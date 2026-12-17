@@ -4,11 +4,11 @@ Status: resolved
 
 ## Acceptance criteria
 
-- [ ] App launches with `--open <mp4>` on `DISPLAY=:0`.
-- [ ] Window geometry captured and screenshot inspected.
-- [ ] Video frame visible inside the app window.
-- [ ] Space key pauses/resumes and is visible in the capture.
-- [ ] Findings recorded, app terminated cleanly.
+- [x] App launches with `--open <mp4>` on `DISPLAY=:0`.
+- [x] Window geometry captured and screenshot inspected.
+- [x] Video frame visible inside the app window.
+- [x] Space key pauses/resumes and is visible in the capture.
+- [x] Findings recorded, app terminated cleanly.
 
 ## Comments
 
@@ -19,3 +19,5 @@ Live verification on KDE Plasma Wayland + XWayland (`DISPLAY=:0`), app built in 
 - **Bug found:** Space did not pause; keybindings never fired because `AppView` had no `FocusHandle`/`track_focus` and the `Player` key context was on an unfocused child. Fixed in `src/app.rs` (focus root + conditional `Player` key context + action handlers on root) and `src/ui/player.rs` (focus Player view on render). Removed duplicate handlers from player view.
 - Re-verified: Space paused (`Paused`, time held at `00:02` across captures), second Space resumed (`Playing 00:03`), Right arrow seeked +10s (`00:13 / 02:00`).
 - App terminated cleanly with no panic/stderr output.
+
+Re-verified on 2026-12-17 with the release binary (`--open /tmp/tvp_gui_long.mp4`, `DISPLAY=:0`, XWayland): 1100x760 window at 410,159, no stderr output; OCR confirmed `Playing 00:05 / 02:00`; video-region frame difference over 1.5 s was 30.0 while playing, 0.0 across two captures after Space (`Paused 00:05`), and 48.6 after the second Space (`Playing`). App terminated cleanly.

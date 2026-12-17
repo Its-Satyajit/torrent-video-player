@@ -17,8 +17,8 @@ manual" gap without relying on headless tests alone.
 
 ## Acceptance criteria
 
-- [ ] App launches on X11 without panic, with a visible 1100x760 window.
-- [ ] Home or Player screen renders readable UI chrome.
-- [ ] Embedded video surface shows decoded frames for the opened file.
-- [ ] Play/pause key toggles playback state in a capture.
-- [ ] Any defect found is fixed or documented.
+- [x] App launches on X11 without panic, with a visible 1100x760 window.
+- [x] Home or Player screen renders readable UI chrome.
+- [x] Embedded video surface shows decoded frames for the opened file.
+- [x] Play/pause key toggles playback state in a capture.
+- [x] Any defect found is fixed or documented.
