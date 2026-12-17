@@ -30,7 +30,7 @@ Remediation tracker: [.scratch/codebase-audit-2026-12-17/](../../../.scratch/cod
 - End-to-end GPUI torrent scenario in `docs/roadmap/testing.md` is explicitly documented as manual in its Current automation status section.
 - Active-transfer pause/resume is covered by `active_download_pause_stops_progress_and_resume_completes` (pauses without growth, resumes, exact bytes).
 - Blocked-output-path test now requires a surfaced storage error or Failed state.
-- True mid-transfer disk-full failure, Wayland embedding, audio sync/resize/fullscreen, larger-list responsiveness and archive installation remain documented manual checks.
+- True mid-transfer disk-full failure, lip-sync, larger-list responsiveness and the project licence decision remain manual/open. Release verification (2026-12-17) confirmed archive install/upgrade, X11 audio output, resize/fullscreen, and that native Wayland embedding via mpv `wid` is unsupported; the app now reports an explicit backend error and docs/ADR 0002 were amended.
 - Project licence decision is still open and no `LICENSE` file exists.
 - Clippy is clean and dead `AppEvent` variants were removed (ticket 11 resolved).
 - Slice acceptance checkboxes reconciled: verified criteria are checked; manual/unverified criteria remain unchecked and are listed in `docs/roadmap/testing.md`.
@@ -39,10 +39,13 @@ Tickets: 10 (test/docs cleanup, resolved), 11 (clippy/dead events, resolved).
 
 ## Remediation outcome
 
-Tickets 01–11 are resolved and covered by tests (full suite: 75 passing,
-clippy clean). Remaining manual/fault-injection checks (full GPUI UI journey,
-true ENOSPC, Wayland, audio/resize/fullscreen, archive install and licence
-decision) are documented in `docs/roadmap/testing.md` and slice 7 status.
+Tickets 01–11 are resolved and covered by tests (full suite: 76 passing,
+clippy clean). Release verification (`.scratch/slice-07-release-verification/`)
+confirmed archive install/upgrade, X11 audio output, resize/fullscreen, and
+native Wayland's explicit unsupported-embedding error. Remaining manual/open
+items (full GPUI E2E, true ENOSPC, lip-sync, larger-list responsiveness,
+licence decision and future libmpv Render API Wayland support) are documented
+in `docs/roadmap/testing.md` and slice 7 status.
 
 ## What remains solid
 

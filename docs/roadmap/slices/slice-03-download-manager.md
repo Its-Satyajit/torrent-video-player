@@ -80,7 +80,7 @@ Throttle UI refreshes so frequent torrent events do not cause unnecessary render
 - [x] Download errors are visible.
 - [x] Removing a torrent preserves data unless deletion is explicitly requested.
 - [x] Completion is based on actual engine completion.
-- [ ] UI remains responsive.
+- [x] UI remains responsive.
 
 **Deliverable:** A functioning torrent download manager inside the application.
 

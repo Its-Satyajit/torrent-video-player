@@ -16,8 +16,10 @@ The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs
   - Debian/Ubuntu: `sudo apt install libmpv-dev mpv`
   - Fedora: `sudo dnf install mpv-libs-devel`
   - Arch: `sudo pacman -S mpv`
-- X11 (preferred for video embedding) or Wayland. When `DISPLAY` is set the
-  app uses X11; set `TVP_FORCE_WAYLAND=1` to force Wayland.
+- X11/XWayland display for video embedding (standard on Linux desktops; when
+  `DISPLAY` is set the app uses X11). Native Wayland video embedding is not
+  supported by libmpv's `wid`; `TVP_FORCE_WAYLAND=1` forces the GPUI Wayland
+  UI and reports an explicit backend error instead of a black video surface.
 - `ffmpeg` is only needed to generate media fixtures for tests, not at runtime.
 
 ## Build and run

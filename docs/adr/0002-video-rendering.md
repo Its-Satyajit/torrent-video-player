@@ -23,3 +23,12 @@ when not on the Player screen.
 - X11 is the reliable path; Wayland embedding depends on platform support.
 - The Render API in-process path stays open as a future upgrade if surface
   embedding causes issues.
+
+## Amendment 2026-12-17 — native Wayland verified unsupported
+
+Live verification of `TVP_FORCE_WAYLAND=1` on KDE Plasma Wayland confirmed that
+libmpv's `--wid` is an X11/Win32 option: passing a `wl_surface` pointer leaves
+the embedded video area black while playback advances. The app now rejects
+native Wayland video embedding with an explicit backend error and continues to
+prefer X11/XWayland whenever `DISPLAY` is set. Proper Wayland rendering requires
+the libmpv Render API path noted above and remains future work.

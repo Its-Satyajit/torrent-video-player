@@ -105,7 +105,7 @@ This is the journey that the roadmap should progressively implement.
 | [Slice 4 — Stream an incomplete torrent video](roadmap/slices/slice-04-torrent-streaming.md) | Stream + seek before download completes (**MVP**) | M4 | Implemented |
 | [Slice 5 — Library and multiple downloads](roadmap/slices/slice-05-library.md) | Library, queue priority, thumbnails | M5 | Implemented |
 | [Slice 6 — Persistence and recovery](roadmap/slices/slice-06-persistence.md) | Restart-safe downloads and playback | M6 | Implemented |
-| [Slice 7 — Reliability, security and distribution](roadmap/slices/slice-07-release.md) | Hardening, packaging, licence audit | M7 | Partial — licence/E2E/Wayland checks pending (Linux) |
+| [Slice 7 — Reliability, security and distribution](roadmap/slices/slice-07-release.md) | Hardening, packaging, licence audit | M7 | Partial — licence decision / Wayland Render API / manual checks pending (Linux) |
 
 **Slice rules:** each slice must produce a working application increment. A
 slice is not complete when its backend functions compile — it is complete when
@@ -116,10 +116,11 @@ smoke pass verified the window, embedded video surface and keyboard shortcuts
 (see `.scratch/gui-smoke-verification/`), while a broader visual review remains
 manual. A 2026-12-17 whole-codebase audit found P1/P2/P3 gaps; P1 and main P2
 remediation landed (tickets 01–09, 11 resolved, 74 tests passing, clippy clean).
-All audit tickets 01–11 are resolved; remaining manual verification (GPUI E2E
-journey, ENOSPC, Wayland, audio/resize/fullscreen, archive install/licence
-decision) is listed in [`roadmap/testing.md`](roadmap/testing.md) and the
-[audit report](roadmap/audits/2026-12-17-codebase-audit.md).
+All audit tickets 01–11 are resolved. Release verification confirmed archive
+install/upgrade, X11 audio output, resizing/fullscreen and that native Wayland
+video embedding is unsupported by libmpv `wid` (now an explicit error).
+Remaining manual/future items (licence decision, true ENOSPC, lip-sync, larger
+list, Wayland Render API) are listed in [`roadmap/testing.md`](roadmap/testing.md).
 Windows/macOS packaging is future work.
 
 ## Milestones

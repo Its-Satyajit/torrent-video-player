@@ -64,13 +64,16 @@ impl EmbeddedSurface {
                     parent,
                 })
             }
-            RawWindowHandle::Wayland(wayland) => {
-                // On Wayland, native child windows are not available through
-                // Xlib. Fall back to the wl_surface pointer as mpv's wid.
-                Ok(Self {
-                    x11: None,
-                    parent: wayland.surface.as_ptr() as usize as u64,
-                })
+            RawWindowHandle::Wayland(_) => {
+                // libmpv's `wid` option only supports X11 and Win32 windows
+                // (it would create/attach to an X11 window, not a Wayland
+                // surface). Report this explicitly instead of rendering a
+                // black video surface. X11/XWayland is used whenever DISPLAY
+                // is set, which covers normal Wayland desktop sessions too.
+                Err(AppError::Player(
+                    "native video embedding requires X11/XWayland; libmpv wid does not support Wayland surfaces"
+                        .into(),
+                ))
             }
             RawWindowHandle::Win32(_) | RawWindowHandle::AppKit(_) => Err(AppError::Player(
                 "native video embedding is only implemented for X11/Wayland in this build".into(),
@@ -233,5 +236,35 @@ impl Drop for X11Surface {
             XFlush(self.display);
             XCloseDisplay(self.display);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use raw_window_handle::{HandleError, RawWindowHandle, WaylandWindowHandle, WindowHandle};
+    use std::ptr::NonNull;
+
+    struct FakeWaylandWindow;
+
+    impl HasWindowHandle for FakeWaylandWindow {
+        fn window_handle(&self) -> std::result::Result<WindowHandle<'_>, HandleError> {
+            let raw = RawWindowHandle::Wayland(WaylandWindowHandle::new(
+                NonNull::<std::ffi::c_void>::dangling(),
+            ));
+            Ok(unsafe { WindowHandle::borrow_raw(raw) })
+        }
+    }
+
+    #[test]
+    fn wayland_native_embedding_reports_explicit_error() {
+        let err = EmbeddedSurface::create(&FakeWaylandWindow)
+            .err()
+            .expect("Wayland embedding should be rejected explicitly");
+        let message = err.to_string();
+        assert!(
+            message.contains("X11/XWayland") && message.contains("Wayland"),
+            "unexpected error: {message}"
+        );
     }
 }

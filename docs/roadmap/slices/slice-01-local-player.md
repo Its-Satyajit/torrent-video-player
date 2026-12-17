@@ -4,7 +4,7 @@
 
 **Depends on:** [Slice 0](slice-00-feasibility.md) · **Next:** [Slice 2 — Add torrent and inspect contents →](slice-02-torrent-inspection.md)
 
-**Implementation status:** Implemented — `src/playback/`, `src/ui/player.rs`; coverage in `tests/local_playback.rs` (MP4, MKV, HEVC, VP9, AV1, broken containers, init failure); live X11 smoke pass verified embedded video and Space/Right-arrow shortcuts (`.scratch/gui-smoke-verification/`).
+**Implementation status:** Implemented — `src/playback/`, `src/ui/player.rs`; coverage in `tests/local_playback.rs` (MP4, MKV, HEVC, VP9, AV1, broken containers, init failure); live X11 smoke pass verified embedded video, Space/Right-arrow shortcuts, audio output, resizing and fullscreen (`.scratch/gui-smoke-verification/`).
 
 
 **User story**
@@ -81,8 +81,8 @@ Shortcuts must not interfere with focused text inputs.
 - [x] Playback controls work.
 - [ ] Audio is synchronized.
 - [x] Seeking works.
-- [ ] Window resizing works.
-- [ ] Fullscreen works.
+- [x] Window resizing works.
+- [x] Fullscreen works.
 - [x] Closing the player releases native resources.
 - [x] Unsupported files display an error rather than crashing.
 

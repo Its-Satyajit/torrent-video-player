@@ -8,11 +8,14 @@ future work.
 | Dependency | Purpose | Notes |
 |---|---|---|
 | `libmpv.so.2` (mpv) | Media decoding, playback, audio | Linked at runtime via `libmpv-sys`; installed system-wide, not bundled. |
-| X11 or Wayland display | GPUI window + mpv video surface | X11 preferred (`wid` embedding); Wayland via `TVP_FORCE_WAYLAND=1`. |
+| X11/XWayland display | GPUI window + mpv video surface | Required for video embedding (`wid` works on X11 only). Native Wayland sessions normally provide XWayland (`DISPLAY` set), which the app prefers; forced native Wayland (`TVP_FORCE_WAYLAND=1`) runs the UI but reports an explicit backend error when opening video. |
 | Audio server (PipeWire/PulseAudio/ALSA) | Audio output | Provided through mpv. |
 | glibc / GPU drivers | OpenGL/Vulkan for GPUI | Provided by the distribution. |
 
 `ffmpeg` is a test-only dependency for generating fixtures.
+
+Native Wayland video embedding via libmpv's Render API is future work; the
+current Linux build requires X11/XWayland for playback.
 
 The app does not bundle codecs or libmpv. Codec support is whatever the
 installed mpv build supports; the app reports unsupported/corrupt media as a
@@ -37,7 +40,7 @@ Produces `dist/torrent-video-player-<version>-linux-<arch>.tar.gz` containing:
 - `README.md`, `docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`
 
 `Cargo.lock` is committed so the locked release build is reproducible from a
-fresh clone. The script does not contact the network beyond Cargo's locked
+fresh clone. `dist/` is generated output and is gitignored. The script does not contact the network beyond Cargo's locked
 build and does not vendor libmpv.
 
 ## Install (user-local)

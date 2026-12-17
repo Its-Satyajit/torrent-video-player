@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Torrent Video Player
-Comment=Stream and play video from BitTorrent
-Exec=torrent-video-player %f
-Terminal=false
-Categories=AudioVideo;Video;Player;
-MimeType=application/x-bittorrent;

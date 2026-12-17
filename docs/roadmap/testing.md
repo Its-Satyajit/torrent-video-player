@@ -99,7 +99,7 @@ selection, active-transfer pause/resume (`active_download_pause_stops_progress_a
 corrupted-piece rejection, blocked/read-only storage errors, peer loss,
 moov-at-end streaming, cancellation, restart recovery, playback restore,
 history fallback, lazy storage/validation, queue priority, thumbnails and the
-fixed media corpus. `cargo test` currently runs 75 tests.
+fixed media corpus. `cargo test` currently runs 76 tests.
 
 The GPUI application journey above is **not yet automated**. The live X11 smoke
 pass in `.scratch/gui-smoke-verification/` covers launching the window, local
@@ -107,15 +107,32 @@ playback, embedded video and keyboard controls; the full
 add-magnet → select → play-before-complete → restart UI journey remains a
 manual checklist against `docs/roadmap/testing.md`.
 
+Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
+
+- `./scripts/package-linux.sh` rebuilt the archive from the committed
+  `Cargo.lock`; extraction/install to a temporary prefix matched the built
+  binary, `desktop-file-validate` passed, `ldd` resolved system
+  `libmpv.so.2`, and the packaged binary played video under X11.
+- A seeded v2 SQLite database launched through the packaged binary migrated
+  to schema v4 with settings and torrent rows preserved.
+- Live X11 playback had an active PipeWire sink-input (`application.name =
+  "mpv"`), window resize updated the embedded surface (1100x760 → 900x650),
+  and `f`/Escape toggled fullscreen (1920x1080) and restored the window while
+  playback continued.
+- Native Wayland (`TVP_FORCE_WAYLAND=1`) opens the GPUI window, but libmpv's
+  `wid` does not support Wayland surfaces; the app now shows an explicit
+  `native video embedding requires X11/XWayland` backend error instead of a
+  black video area. Native Wayland rendering via the libmpv Render API remains
+  unimplemented future work.
+
 Manual/fault-injection checks still required:
 
-- Audio output/synchronization, window resizing and fullscreen.
+- Audio/video lip-synchronization on a visual/audio sync fixture (audio output
+  itself is confirmed active).
 - UI responsiveness with a larger library list.
-- Wayland embedding (`TVP_FORCE_WAYLAND=1`) on a native Wayland session.
 - True mid-transfer `ENOSPC`/disk-full failure and recovery (the automated tests
   cover deterministic blocked-path and read-only-directory storage errors).
-- Extracting/installing the release archive and upgrading over an older install;
-  licence decision tracked in `docs/LICENSE-AUDIT.md`.
+- Project licence decision tracked in `docs/LICENSE-AUDIT.md`.
 
 ---
 
