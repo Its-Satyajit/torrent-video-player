@@ -1,4 +1,4 @@
-use crate::core::state::{AppSettings, HistoryEntry, TorrentStatus, TorrentView};
+use crate::core::state::{HistoryEntry, TorrentStatus, TorrentView};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug)]

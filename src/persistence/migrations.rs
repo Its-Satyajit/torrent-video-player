@@ -57,6 +57,10 @@ DROP INDEX IF EXISTS idx_playback_history_source;
 CREATE UNIQUE INDEX idx_playback_history_source
     ON playback_history(source_path);
 "#,
+    // v3: per-download queue priority
+    r#"
+ALTER TABLE torrents ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;
+"#,
 ];
 
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;

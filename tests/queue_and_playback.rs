@@ -1,0 +1,217 @@
+mod common;
+
+use common::{create_torrent_fixture, generate_large_video, generate_video, Seeder};
+use std::time::{Duration, Instant};
+use torrent_video_player::coordinator::AppCoordinator;
+use torrent_video_player::core::commands::Command;
+use torrent_video_player::core::state::{PlaybackStatus, TorrentStatus};
+use torrent_video_player::persistence::Database;
+
+fn wait_until(mut condition: impl FnMut() -> bool, timeout: Duration, what: &str) {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if condition() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    panic!("timed out waiting for {what}");
+}
+
+struct Setup {
+    tmp: tempfile::TempDir,
+    coord: AppCoordinator,
+    download_dir: std::path::PathBuf,
+    data_dir: std::path::PathBuf,
+    seeders: Vec<Seeder>,
+}
+
+impl Setup {
+    fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let download_dir = tmp.path().join("dl");
+        let coord = AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+        Self {
+            tmp,
+            coord,
+            download_dir,
+            data_dir,
+            seeders: Vec::new(),
+        }
+    }
+
+    fn add_torrent(&mut self, name: &str, large_secs: f32, kind_small: bool) -> String {
+        let source_dir = self.tmp.path().join(format!("src-{name}"));
+        if kind_small {
+            generate_video(&source_dir, &format!("{name}.mp4"), "mp4", 1.0, None);
+        } else {
+            generate_large_video(&source_dir, &format!("{name}.mp4"), large_secs);
+        }
+        let fixture = create_torrent_fixture(
+            &source_dir,
+            &self.tmp.path().join(format!("{name}.torrent")),
+            Some(32 * 1024),
+        );
+        let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+        let addr = seeder.addr;
+        self.seeders.push(seeder);
+        let peers: Vec<_> = self.seeders.iter().map(|s| s.addr).collect();
+        self.coord.set_initial_peers_for_test(peers);
+        self.coord.execute(Command::AddTorrent {
+            reference: fixture.torrent_path.to_string_lossy().to_string(),
+            download_dir: Some(self.download_dir.clone()),
+        });
+        let target_name = fixture.info_hash.clone();
+        wait_until(
+            || {
+                self.coord.process_events();
+                self.coord
+                    .state()
+                    .torrents
+                    .iter()
+                    .any(|t| t.info_hash == target_name && !t.files.is_empty())
+            },
+            Duration::from_secs(20),
+            &format!("torrent {name} metadata resolve from {addr}"),
+        );
+        target_name
+    }
+
+    fn select_and_download(&mut self, info_hash: &str) {
+        self.coord.execute(Command::SelectFile {
+            torrent_id: info_hash.to_string(),
+            file_index: 0,
+        });
+        self.coord.execute(Command::StartDownload {
+            torrent_id: info_hash.to_string(),
+        });
+        self.coord.process_events();
+    }
+
+    fn status(&self, info_hash: &str) -> TorrentStatus {
+        self.coord
+            .state()
+            .torrents
+            .iter()
+            .find(|t| t.info_hash == info_hash)
+            .unwrap()
+            .status
+    }
+}
+
+impl Drop for Setup {
+    fn drop(&mut self) {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.coord.shutdown();
+        }));
+        self.seeders.clear();
+    }
+}
+
+#[test]
+fn queue_runs_higher_priority_torrent_first_and_persists_priority() {
+    let mut s = Setup::new();
+    // Rate-limit so the active download stays in progress while queued ones are added.
+    s.coord.state_mut().settings.max_concurrent_downloads = 1;
+    s.coord.state_mut().settings.download_speed_limit_kbps = Some(32);
+
+    let a = s.add_torrent("a", 4.0, false);
+    s.select_and_download(&a);
+    wait_until(
+        || {
+            s.coord.process_events();
+            s.status(&a) == TorrentStatus::Downloading
+        },
+        Duration::from_secs(5),
+        "first torrent downloading",
+    );
+
+    let b = s.add_torrent("b", 4.0, false);
+    s.select_and_download(&b);
+    let c = s.add_torrent("c", 4.0, false);
+    s.select_and_download(&c);
+    s.coord.process_events();
+    assert_eq!(s.status(&a), TorrentStatus::Downloading);
+    assert_eq!(s.status(&b), TorrentStatus::Queued);
+    assert_eq!(s.status(&c), TorrentStatus::Queued);
+
+    // Mark C (added last) as high priority.
+    s.coord.execute(Command::SetTorrentPriority {
+        torrent_id: c.clone(),
+        priority: 1,
+    });
+
+    // Free the slot: C must start before B.
+    s.coord.execute(Command::PauseDownload {
+        torrent_id: a.clone(),
+    });
+    s.coord.process_events();
+    assert_eq!(s.status(&a), TorrentStatus::Paused);
+    assert_eq!(s.status(&c), TorrentStatus::Downloading, "high priority starts first");
+    assert_eq!(s.status(&b), TorrentStatus::Queued, "normal priority waits");
+
+    // Priority is persisted in SQLite.
+    let db = Database::open(&s.data_dir.join("library.sqlite3")).unwrap();
+    let saved = db.list_torrents().unwrap();
+    let saved_c = saved.iter().find(|t| t.info_hash == c).unwrap();
+    assert_eq!(saved_c.priority, 1);
+    let saved_b = saved.iter().find(|t| t.info_hash == b).unwrap();
+    assert_eq!(saved_b.priority, 0);
+}
+
+#[test]
+fn second_download_does_not_interfere_with_playback() {
+    let mut s = Setup::new();
+    s.coord.ensure_headless_player_for_test().unwrap();
+
+    let a = s.add_torrent("play", 8.0, false);
+    s.coord.execute(Command::PlayTorrent {
+        torrent_id: a.clone(),
+        file_index: 0,
+    });
+    wait_until(
+        || {
+            s.coord.process_events();
+            let st = &s.coord.state().player;
+            matches!(st.status, PlaybackStatus::Playing | PlaybackStatus::Buffering)
+                && st.duration > 0.0
+                && st.position > 0.2
+        },
+        Duration::from_secs(25),
+        "first torrent playback started",
+    );
+
+    let b = s.add_torrent("other", 0.0, true);
+    s.select_and_download(&b);
+    wait_until(
+        || {
+            s.coord.process_events();
+            let st = &s.coord.state().player;
+            let still_ok = matches!(
+                st.status,
+                PlaybackStatus::Playing
+                    | PlaybackStatus::Buffering
+                    | PlaybackStatus::Paused
+                    | PlaybackStatus::Ended
+            ) && st.torrent_id.as_deref() == Some(a.as_str());
+            let b_done = s
+                .coord
+                .state()
+                .torrents
+                .iter()
+                .find(|t| t.info_hash == b)
+                .map(|t| t.stats.progress_bytes > 0 || t.status == TorrentStatus::Completed)
+                .unwrap_or(false);
+            still_ok && b_done
+        },
+        Duration::from_secs(20),
+        "second download progressed while playback continued",
+    );
+
+    // Playback is still the first torrent and never failed.
+    let st = &s.coord.state().player;
+    assert_eq!(st.torrent_id.as_deref(), Some(a.as_str()));
+    assert_ne!(st.status, PlaybackStatus::Failed);
+    assert_ne!(st.status, PlaybackStatus::Idle);
+}

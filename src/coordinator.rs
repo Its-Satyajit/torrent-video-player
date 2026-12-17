@@ -54,8 +54,6 @@ impl AppPaths {
 #[derive(Clone, Debug)]
 struct PendingRequest {
     provisional_id: String,
-    source_reference: String,
-    download_dir: PathBuf,
     restore: Option<RestoreTarget>,
 }
 
@@ -64,6 +62,7 @@ struct RestoreTarget {
     selected_file: Option<usize>,
     saved_status: TorrentStatus,
     added_at: i64,
+    priority: i64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -87,7 +86,6 @@ pub struct AppCoordinator {
     pending_play_position: Option<f64>,
     last_saved_error: Option<String>,
     shutdown_done: bool,
-    startup_notification: Option<(String, bool)>,
     test_initial_peers: Option<Vec<std::net::SocketAddr>>,
 }
 
@@ -136,7 +134,6 @@ impl AppCoordinator {
             pending_play_position: None,
             last_saved_error: None,
             shutdown_done: false,
-            startup_notification: None,
             test_initial_peers: None,
         };
         coordinator.restore_saved_torrents();
@@ -170,7 +167,6 @@ impl AppCoordinator {
             pending_play_position: None,
             last_saved_error: None,
             shutdown_done: false,
-            startup_notification: None,
             test_initial_peers: None,
         };
         coordinator.restore_saved_torrents();
@@ -265,6 +261,7 @@ impl AppCoordinator {
                 source_reference: item.source_reference.clone(),
                 download_dir: PathBuf::from(&item.download_directory),
                 status: saved_status,
+                priority: item.priority,
                 files,
                 selected_file: item.selected_file,
                 stats: DownloadStats::default(),
@@ -289,12 +286,11 @@ impl AppCoordinator {
                 request_id.clone(),
                 PendingRequest {
                     provisional_id: item.info_hash.clone(),
-                    source_reference: item.source_reference.clone(),
-                    download_dir: PathBuf::from(&item.download_directory),
                     restore: Some(RestoreTarget {
                         selected_file: item.selected_file,
                         saved_status,
                         added_at: item.added_at,
+                        priority: item.priority,
                     }),
                 },
             );
@@ -355,6 +351,7 @@ impl AppCoordinator {
             source_reference: reference.clone(),
             download_dir: download_dir.clone(),
             status: TorrentStatus::ResolvingMetadata,
+            priority: 0,
             files: Vec::new(),
             selected_file: None,
             stats: DownloadStats {
@@ -374,8 +371,6 @@ impl AppCoordinator {
             request_id.clone(),
             PendingRequest {
                 provisional_id: request_id.clone(),
-                source_reference: reference.clone(),
-                download_dir: download_dir.clone(),
                 restore: None,
             },
         );
@@ -409,6 +404,10 @@ impl AppCoordinator {
                 delete_files,
             } => self.remove_torrent(&torrent_id, delete_files),
             Command::RetryTorrent { torrent_id } => self.retry_torrent(&torrent_id),
+            Command::SetTorrentPriority {
+                torrent_id,
+                priority,
+            } => self.set_torrent_priority(&torrent_id, priority),
             Command::PlayTorrent {
                 torrent_id,
                 file_index,
@@ -660,12 +659,11 @@ impl AppCoordinator {
             request_id.clone(),
             PendingRequest {
                 provisional_id: torrent_id.to_string(),
-                source_reference: view.source_reference.clone(),
-                download_dir: view.download_dir.clone(),
                 restore: Some(RestoreTarget {
                     selected_file: view.selected_file,
                     saved_status: TorrentStatus::Queued,
                     added_at: view.added_at,
+                    priority: view.priority,
                 }),
             },
         );
@@ -678,6 +676,24 @@ impl AppCoordinator {
             params,
             self.event_tx.clone(),
         );
+    }
+
+    fn set_torrent_priority(&mut self, torrent_id: &str, priority: i64) {
+        let priority = priority.clamp(0, 9);
+        let Some(view) = self.state.torrent_mut(torrent_id) else {
+            self.state.error("Torrent not found");
+            return;
+        };
+        if view.priority == priority {
+            return;
+        }
+        view.priority = priority;
+        view.updated_at = now_unix();
+        let info_hash = view.info_hash.clone();
+        if let Err(e) = self.library.set_torrent_priority(&info_hash, priority) {
+            self.state.error(format!("Failed to save priority: {e}"));
+        }
+        self.enforce_queue();
     }
 
     fn play_torrent(&mut self, torrent_id: &str, file_index: usize, start_position: Option<f64>) {
@@ -815,13 +831,19 @@ impl AppCoordinator {
         if budget == 0 {
             return;
         }
-        let queued_ids: Vec<String> = self
+        let mut queued: Vec<(String, i64, i64)> = self
             .state
             .torrents
             .iter()
             .filter(|t| t.status == TorrentStatus::Queued)
-            .map(|t| t.id.clone())
+            .map(|t| (t.id.clone(), t.priority, t.added_at))
             .collect();
+        queued.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then(a.2.cmp(&b.2))
+                .then(a.0.cmp(&b.0))
+        });
+        let queued_ids: Vec<String> = queued.into_iter().map(|(id, _, _)| id).collect();
         for id in queued_ids {
             if budget == 0 {
                 break;
@@ -923,6 +945,7 @@ impl AppCoordinator {
                     f.selected = selected == Some(f.file_index);
                 }
                 let added = pending.restore.as_ref().map(|r| r.added_at).unwrap_or(added_at);
+                let priority = pending.restore.as_ref().map(|r| r.priority).unwrap_or(0);
                 let status = if let Some(restore) = &pending.restore {
                     if selected.is_some() {
                         if crate::library::manager::should_resume(restore.saved_status)
@@ -950,6 +973,7 @@ impl AppCoordinator {
                     source_reference,
                     download_dir,
                     status,
+                    priority,
                     files,
                     selected_file: selected,
                     stats: DownloadStats {

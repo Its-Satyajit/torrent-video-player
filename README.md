@@ -51,7 +51,8 @@ loopback. Codec-specific tests (HEVC, AV1) skip with a message when the local
   open a local video path.
 - **Torrent details**: inspect the file tree, pick the video, choose a download
   directory, start or pause.
-- **Downloads**: progress, speeds, peers, pause/resume/remove, retry.
+- **Downloads**: progress, speeds, peers, pause/resume/remove, retry, and
+  Prioritize/Normal priority for the download queue.
 - **Library**: downloads and playback history with continue-watching.
 - **Player**: Space play/pause, Left/Right seek, Up/Down volume, `f` fullscreen,
   Escape leave fullscreen, `s` stop.

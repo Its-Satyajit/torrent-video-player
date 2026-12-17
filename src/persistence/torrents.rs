@@ -11,6 +11,7 @@ pub struct SavedTorrent {
     pub download_directory: String,
     pub status: String,
     pub selected_file: Option<usize>,
+    pub priority: i64,
     pub added_at: i64,
     pub updated_at: i64,
 }
@@ -34,6 +35,7 @@ impl Database {
         download_directory: &str,
         status: &str,
         selected_file: Option<usize>,
+        priority: i64,
         files: &[(usize, String, u64, bool, bool)],
         added_at: i64,
         updated_at: i64,
@@ -41,14 +43,15 @@ impl Database {
         let mut conn = self.lock()?;
         let tx = conn.transaction()?;
         tx.execute(
-            "INSERT INTO torrents(info_hash, source_reference, torrent_name, download_directory, status, selected_file, added_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO torrents(info_hash, source_reference, torrent_name, download_directory, status, selected_file, priority, added_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(info_hash) DO UPDATE SET
                 source_reference = excluded.source_reference,
                 torrent_name = excluded.torrent_name,
                 download_directory = excluded.download_directory,
                 status = excluded.status,
                 selected_file = excluded.selected_file,
+                priority = excluded.priority,
                 updated_at = excluded.updated_at",
             params![
                 info_hash,
@@ -57,6 +60,7 @@ impl Database {
                 download_directory,
                 status,
                 selected_file.map(|v| v as i64),
+                priority,
                 added_at,
                 updated_at
             ],
@@ -112,6 +116,20 @@ impl Database {
         Ok(())
     }
 
+    pub fn set_torrent_priority(
+        &self,
+        info_hash: &str,
+        priority: i64,
+        updated_at: i64,
+    ) -> Result<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE torrents SET priority = ?1, updated_at = ?2 WHERE info_hash = ?3",
+            params![priority, updated_at, info_hash],
+        )?;
+        Ok(())
+    }
+
     pub fn remove_torrent(&self, info_hash: &str) -> Result<()> {
         let conn = self.lock()?;
         conn.execute(
@@ -125,7 +143,7 @@ impl Database {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
             "SELECT id, info_hash, source_reference, torrent_name, download_directory, status,
-                    selected_file, added_at, updated_at
+                    selected_file, priority, added_at, updated_at
              FROM torrents ORDER BY added_at ASC, id ASC",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -137,8 +155,9 @@ impl Database {
                 download_directory: row.get(4)?,
                 status: row.get(5)?,
                 selected_file: row.get::<_, Option<i64>>(6)?.map(|v| v as usize),
-                added_at: row.get(7)?,
-                updated_at: row.get(8)?,
+                priority: row.get(7)?,
+                added_at: row.get(8)?,
+                updated_at: row.get(9)?,
             })
         })?;
         let mut out = Vec::new();

@@ -57,6 +57,8 @@ impl AppView {
             let id_remove = t.id.clone();
             let id_delete = t.id.clone();
             let id_play = t.id.clone();
+            let id_priority = t.id.clone();
+            let priority = t.priority;
             let play_file = t.selected_file;
             let can_pause = matches!(
                 t.status,
@@ -100,7 +102,11 @@ impl AppView {
                                 .rounded_md()
                                 .bg(rgb(0x27272a))
                                 .text_sm()
-                                .child(t.status.label()),
+                                .child(if priority > 0 {
+                                    format!("{} • High priority", t.status.label())
+                                } else {
+                                    t.status.label().to_string()
+                                }),
                         ),
                 )
                 .child(progress_bar(t.stats.progress_fraction()))
@@ -177,6 +183,21 @@ impl AppView {
                                         ),
                                     )
                                 })
+                                .child(
+                                    button(
+                                        format!("dl-priority-{}", t.id.clone()),
+                                        if priority > 0 { "Normal priority" } else { "Prioritize" },
+                                    )
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.handle_command(
+                                            Command::SetTorrentPriority {
+                                                torrent_id: id_priority.clone(),
+                                                priority: if priority > 0 { 0 } else { 1 },
+                                            },
+                                            cx,
+                                        );
+                                    })),
+                                )
                                 .child(
                                     button(format!("dl-remove-{}", t.id.clone()), "Remove").on_click(
                                         cx.listener(move |view, _, _, cx| {

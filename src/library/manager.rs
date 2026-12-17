@@ -114,6 +114,7 @@ impl LibraryManager {
             &view.download_dir.to_string_lossy(),
             view.status.as_str(),
             view.selected_file,
+            view.priority,
             &files,
             view.added_at,
             now_unix(),
@@ -131,6 +132,13 @@ impl LibraryManager {
             view.selected_file,
             now_unix(),
         )
+    }
+
+    pub fn set_torrent_priority(&self, info_hash: &str, priority: i64) -> Result<()> {
+        let Some(db) = &self.db else {
+            return Ok(());
+        };
+        db.set_torrent_priority(info_hash, priority, now_unix())
     }
 
     pub fn remove_torrent(&self, info_hash: &str) -> Result<()> {

@@ -273,7 +273,7 @@ fn malformed_piece_is_not_considered_complete() {
     let tmp = tempfile::tempdir().unwrap();
     let source_dir = tmp.path().join("src");
     let video = generate_video(&source_dir, "integrity.mp4", "mp4", 1.0, None);
-    let fixture = create_torrent_fixture(&source_dir, &tmp.path().join("i.torrent"), Some(8 * 1024));
+    let _fixture = create_torrent_fixture(&source_dir, &tmp.path().join("i.torrent"), Some(8 * 1024));
 
     // Simulate an existing destination file with a corrupted byte before the
     // engine verifies it. The engine must not mark it complete merely because

@@ -4,7 +4,7 @@ use crate::core::state::{
     format_bytes, format_time, Screen, TorrentStatus,
 };
 use crate::ui::widgets::{button, card, primary_button, progress_bar};
-use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
 
 impl AppView {
     pub(crate) fn render_home(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

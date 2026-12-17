@@ -29,7 +29,7 @@ fn database_migrations_settings_torrents_and_history() {
     let tmp = tempfile::tempdir().unwrap();
     let db_path = tmp.path().join("state/library.sqlite3");
     let db = Database::open(&db_path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 2);
+    assert_eq!(db.schema_version().unwrap(), 3);
     db.set_setting("volume", "42").unwrap();
     assert_eq!(db.get_setting("volume").unwrap().as_deref(), Some("42"));
 
@@ -56,6 +56,7 @@ fn database_migrations_settings_torrents_and_history() {
         source_reference: "/tmp/test.torrent".into(),
         download_dir: settings.download_dir.clone(),
         status: TorrentStatus::Downloading,
+        priority: 0,
         files: vec![TorrentFileEntry {
             file_index: 0,
             relative_path: "Show/ep1.mp4".into(),
@@ -85,6 +86,11 @@ fn database_migrations_settings_torrents_and_history() {
     db.update_torrent_status(&view.info_hash, "paused", Some(0), now_unix())
         .unwrap();
     assert_eq!(db.list_torrents().unwrap()[0].status, "paused");
+    db.set_torrent_priority(&view.info_hash, 2, now_unix()).unwrap();
+    assert_eq!(db.list_torrents().unwrap()[0].priority, 2);
+    // Upserting the view writes its own priority value.
+    library.save_torrent(&view).unwrap();
+    assert_eq!(db.list_torrents().unwrap()[0].priority, 0);
 
     // History upsert for local file (source_path conflict update).
     let t1 = db
@@ -233,6 +239,7 @@ fn torrent_state_and_queue_restore_on_startup() {
                 source_reference: fixture.torrent_path.to_string_lossy().to_string(),
                 download_dir: download_dir.clone(),
                 status: TorrentStatus::Queued,
+                priority: i as i64,
                 files: vec![TorrentFileEntry {
                     file_index: 0,
                     relative_path: format!("src{i}/movie{i}.mp4"),
@@ -284,7 +291,13 @@ fn torrent_state_and_queue_restore_on_startup() {
         .count();
     assert_eq!(active, 1, "only one torrent should run at max_concurrency=1");
     assert_eq!(queued, 1, "second torrent should remain queued");
-    for t in &state.torrents {
+    for (i, fixture) in fixtures.iter().enumerate() {
+        let t = state
+            .torrents
+            .iter()
+            .find(|t| t.info_hash == fixture.info_hash)
+            .unwrap();
+        assert_eq!(t.priority, i as i64, "priority should survive restart");
         assert_eq!(t.selected_file, Some(0));
         assert_eq!(t.files.len(), 1);
         assert!(t.files[0].is_video);
@@ -333,6 +346,7 @@ fn failed_startup_restore_marks_torrent_failed_without_crash() {
             source_reference: tmp.path().join("gone.torrent").to_string_lossy().to_string(),
             download_dir: download_dir.clone(),
             status: TorrentStatus::Paused,
+            priority: 0,
             files: vec![],
             selected_file: None,
             stats: DownloadStats::default(),

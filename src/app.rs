@@ -3,8 +3,8 @@ use crate::core::commands::Command;
 use crate::core::state::{AppSettings, Screen};
 use crate::ui::widgets::{TextInput, button};
 use gpui::{
-    Action, AnyElement, App, Context, Entity, KeyBinding, PathPromptOptions, Render, SharedString,
-    Subscription, Task, Window, actions, div, prelude::*, px, rgb,
+    AnyElement, App, Context, Entity, KeyBinding, PathPromptOptions, Render, SharedString,
+    Subscription, Task, Window, actions, div, prelude::*, rgb,
 };
 use std::path::PathBuf;
 use std::time::Duration;

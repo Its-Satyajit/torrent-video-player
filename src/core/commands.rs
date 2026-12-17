@@ -31,6 +31,10 @@ pub enum Command {
     RetryTorrent {
         torrent_id: String,
     },
+    SetTorrentPriority {
+        torrent_id: String,
+        priority: i64,
+    },
     PlayTorrent {
         torrent_id: String,
         file_index: usize,

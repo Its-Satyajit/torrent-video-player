@@ -6,7 +6,7 @@ use crate::core::state::{
 use crate::torrent::metadata::TorrentInput;
 use crate::torrent::session::{AddTorrentParams, AddedTorrent, SessionConfig, TorrentSession};
 use crate::torrent::stats::stats_to_view;
-use librqbit::{ManagedTorrent, TorrentStats, TorrentStatsState};
+use librqbit::{TorrentStats, TorrentStatsState};
 use std::sync::Arc;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -321,6 +321,7 @@ impl TorrentManager {
             source_reference: source_reference.to_string(),
             download_dir: dir,
             status,
+            priority: 0,
             files,
             selected_file,
             stats,

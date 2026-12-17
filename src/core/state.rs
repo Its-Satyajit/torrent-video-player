@@ -118,6 +118,7 @@ pub struct TorrentView {
     pub source_reference: String,
     pub download_dir: PathBuf,
     pub status: TorrentStatus,
+    pub priority: i64,
     pub files: Vec<TorrentFileEntry>,
     pub selected_file: Option<usize>,
     pub stats: DownloadStats,

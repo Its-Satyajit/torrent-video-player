@@ -4,8 +4,8 @@ use crate::app::{
 };
 use crate::core::commands::Command;
 use crate::core::state::{format_time, PlaybackStatus};
-use crate::ui::widgets::{button, card, primary_button, progress_bar};
-use gpui::{AnyElement, Context, Window, div, prelude::*, px, rgb};
+use crate::ui::widgets::{button, primary_button, progress_bar};
+use gpui::{AnyElement, Context, Window, div, prelude::*, rgb};
 
 impl AppView {
     pub(crate) fn render_player(

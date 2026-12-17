@@ -81,9 +81,7 @@ impl Mpv {
                 return Err(AppError::Player(format!("mpv_initialize failed: {err}")));
             }
 
-            let _ = call_raw(ctx, |p| unsafe {
-                sys::mpv_request_log_messages(p, c"warn".as_ptr())
-            });
+            let _ = call_raw(ctx, |p| sys::mpv_request_log_messages(p, c"warn".as_ptr()));
 
             for (name, format) in [
                 ("pause", sys::mpv_format_MPV_FORMAT_FLAG),
@@ -119,11 +117,11 @@ impl Mpv {
                         if stop_thread.load(Ordering::Relaxed) {
                             break;
                         }
-                        let event = unsafe { sys::mpv_wait_event(ctx, 0.05) };
+                        let event = sys::mpv_wait_event(ctx, 0.05);
                         if event.is_null() {
                             continue;
                         }
-                        let event = unsafe { &*event };
+                        let event = &*event;
                         match event.event_id {
                             sys::mpv_event_id_MPV_EVENT_NONE => {}
                             sys::mpv_event_id_MPV_EVENT_SHUTDOWN => break,
@@ -137,9 +135,7 @@ impl Mpv {
                                 let _ = tx.send(PlayerEvent::PlaybackRestart);
                             }
                             sys::mpv_event_id_MPV_EVENT_END_FILE => {
-                                let end = unsafe {
-                                    &*(event.data as *const sys::mpv_event_end_file)
-                                };
+                                let end = &*(event.data as *const sys::mpv_event_end_file);
                                 let reason = match end.reason as u32 {
                                     sys::mpv_end_file_reason_MPV_END_FILE_REASON_EOF => {
                                         EndFileReason::Eof
@@ -166,18 +162,14 @@ impl Mpv {
                                 let _ = tx.send(PlayerEvent::EndFile { reason, error });
                             }
                             sys::mpv_event_id_MPV_EVENT_PROPERTY_CHANGE => {
-                                let prop = unsafe {
-                                    &*(event.data as *const sys::mpv_event_property)
-                                };
+                                let prop = &*(event.data as *const sys::mpv_event_property);
                                 if let Some(name) = cptr_to_string(prop.name) {
                                     let value = parse_property(prop);
                                     let _ = tx.send(PlayerEvent::PropertyChanged { name, value });
                                 }
                             }
                             sys::mpv_event_id_MPV_EVENT_LOG_MESSAGE => {
-                                let log = unsafe {
-                                    &*(event.data as *const sys::mpv_event_log_message)
-                                };
+                                let log = &*(event.data as *const sys::mpv_event_log_message);
                                 let level = cptr_to_string(log.level).unwrap_or_default();
                                 let text = cptr_to_string(log.text).unwrap_or_default();
                                 let _ = tx.send(PlayerEvent::Log { level, text });
