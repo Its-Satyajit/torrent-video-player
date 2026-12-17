@@ -15,8 +15,8 @@ licence audit to match the implemented software rendering path.
   window opened without backend error; software-rendered test-pattern frames
   animated in the GPUI video area; controls visible initially then auto-hidden
   after 3 s of playback.
-- Not separately live-checked on Wayland: audio sink output and pointer-move
-  controls reveal (documented as manual checks).
+- Follow-up ticket 04 verified native Wayland audio output on PipeWire and
+  pointer-move controls reveal/auto-hide.
 
 ## Acceptance criteria
 

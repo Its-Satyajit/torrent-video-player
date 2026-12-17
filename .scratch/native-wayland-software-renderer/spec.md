@@ -26,8 +26,6 @@ keeping the existing X11 native `wid` path as the preferred Linux route when
 ## Out of scope
 
 - GPU-accelerated Wayland rendering / OpenGL Render API embedding.
-- Pointer-driven controls reveal live verification under native Wayland (the
-  shared GPUI mouse-move listener is unchanged; X11 polling is skipped).
 - Windows/macOS rendering backends.
 
 ## Acceptance criteria
@@ -45,5 +43,7 @@ keeping the existing X11 native `wid` path as the preferred Linux route when
 - [x] Live forced-Wayland check (`TVP_FORCE_WAYLAND=1`, KDE Plasma Wayland):
   local MP4 opens with no backend error, animated frames paint in the GPUI
   window, and controls auto-hide after 3 s of playback.
-- [x] Docs/ADR/roadmap/evidence/licence audit updated honestly (including
-  unverified Wayland audio/pointer-reveal manual checks).
+- [x] Native Wayland audio output confirmed on PipeWire (`mpv` sink input,
+  non-corked, unmuted, 100% volume) and pointer motion live-verified to reveal
+  hidden controls with auto-hide resuming after inactivity.
+- [x] Docs/ADR/roadmap/evidence/licence audit updated honestly.

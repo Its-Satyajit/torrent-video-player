@@ -123,7 +123,11 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
   through libmpv's software render API into GPUI images: a local MP4 opened
   with no backend error, animated test-pattern frames painted inside the GPUI
   window with no X11 child surface, and player controls auto-hid after 3 s of
-  playback. X11/XWayland remains preferred when `DISPLAY` is set.
+  playback. Pointer motion inside the app window revealed the hidden controls
+  and they hid again after 4 s stationary. Playing an H.264/AAC fixture produced
+  an active PipeWire sink input (`application.name = mpv`, non-corked, unmuted,
+  100% volume, `media.name = "tvp_wl_audio.mp4 - mpv"`). X11/XWayland remains
+  preferred when `DISPLAY` is set.
 - Library with a larger seeded list (100 history entries + 50 torrents)
   rendered, navigated to Library and scrolled through seeded entries under
   X11 without crash or visible stall.
@@ -145,15 +149,13 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
   embedded video or GPUI sidebar reveals them (760 -> 656), pause keeps them
   visible, and resume hides them after 3 s. Under forced native Wayland the
   X11 pointer poll is skipped and controls auto-hide after 3 s of software-
-  rendered playback; pointer-move reveal there relies on the same GPUI
-  mouse-move handler and was not separately live-checked.
+  rendered playback; moving the pointer inside the app window revealed the
+  hidden controls and holding still for 4 s hid them again.
 
 Manual/fault-injection checks still required:
 
 - Audio/video lip-synchronization on a visual/audio sync fixture (audio output
   itself is confirmed active).
-- Native Wayland audio sink output and pointer-move controls reveal were not
-  separately live-checked (software video frames and auto-hide were).
 - True mid-transfer `ENOSPC`/disk-full failure and recovery (the automated tests
   cover deterministic blocked-path and read-only-directory storage errors).
 - None for licensing: project licence is now GPL-2.0-or-later (`LICENSE`),

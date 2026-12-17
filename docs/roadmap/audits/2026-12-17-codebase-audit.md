@@ -43,10 +43,10 @@ clippy clean). Release verification (`.scratch/slice-07-release-verification/`)
 confirmed archive install/upgrade, X11 audio output, resize/fullscreen, and
 native Wayland's explicit unsupported-embedding error. A follow-up landed
 native Wayland software rendering through libmpv's `MPV_RENDER_API_TYPE_SW`
-into GPUI `RenderImage`s (live forced-Wayland playback verified). Remaining
-manual/future items (full GPUI E2E, true ENOSPC, lip-sync, Wayland audio/pointer
-checks, GPU-accelerated Wayland Render API) are documented in
-`docs/roadmap/testing.md` and slice 7 status.
+into GPUI `RenderImage`s, live-verified with animated playback, PipeWire audio
+output and pointer-reveal controls. Remaining manual/future items (full GPUI
+E2E, true ENOSPC, lip-sync, optional GPU-accelerated Wayland Render API) are
+documented in `docs/roadmap/testing.md` and slice 7 status.
 
 ## What remains solid
 

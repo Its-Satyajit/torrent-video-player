@@ -127,8 +127,8 @@ fonts and Lucide icons (see [`UI_DESIGN.md`](UI_DESIGN.md) and
 [`roadmap/audits/2026-12-17-master-prompt-reconciliation.md`](roadmap/audits/2026-12-17-master-prompt-reconciliation.md)).
 WebTorrent WebRTC support is evaluated and deferred pending a real-peer
 prototype ([ADR 0005](adr/0005-webtorrent-interoperability.md)). Remaining
-manual/future items (true ENOSPC, lip-sync, Wayland audio/pointer manual
-checks) are listed in
+manual/future items (true ENOSPC, lip-sync, full GPUI E2E, optional
+GPU-accelerated Wayland Render API) are listed in
 [`roadmap/testing.md`](roadmap/testing.md).
 Windows/macOS packaging is future work.
 
