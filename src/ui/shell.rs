@@ -1,5 +1,6 @@
 use crate::app::AppView;
 use crate::core::state::Screen;
+use crate::ui::layout;
 use crate::ui::theme;
 use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb, svg};
 
@@ -36,7 +37,7 @@ impl AppView {
             .id("sidebar")
             .flex()
             .flex_col()
-            .w(px(216.0))
+            .w(px(layout::SIDEBAR_WIDTH))
             .h_full()
             .flex_shrink_0()
             .bg(rgb(theme::SIDEBAR))

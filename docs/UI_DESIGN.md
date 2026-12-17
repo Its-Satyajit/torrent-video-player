@@ -81,6 +81,11 @@ No icon-font dependency is used; GPUI renders the SVGs through its asset source.
 - The sidebar remains available on every screen except while the Player is in
   fullscreen.
 - Notifications appear above the content area inside the main column.
+- Shared layout constants live in `src/ui/layout.rs`: sidebar 216 px,
+  notification banner 44 px, player controls panel 104 px. The embedded X11
+  video child window is positioned from these constants so the sidebar and
+  player controls are never covered; fullscreen removes the sidebar but keeps
+  the controls panel visible below the video surface.
 
 ## Screens
 
@@ -105,11 +110,11 @@ Reusable primitives live in [`src/ui/widgets.rs`](../src/ui/widgets.rs):
 ## Known gaps
 
 - Player controls do not yet fade after mouse inactivity or stay visible while
-  paused; fullscreen is video-only on X11 because the native child surface can
-  cover the GPUI controls.
+  paused; the native X11 child window receives pointer events over the video
+  area, so a fade design needs explicit input forwarding.
 - No modal dialog system, toast stack, dropdown component, or unified
   focus-visible ring yet.
-- Library uses list cards rather than a poster grid.
+- Library grid has no filters/sorting yet.
 - Drag-and-drop torrent/video input is not implemented.
 - Accessibility is keyboard-driven for playback shortcuts, but screen-reader
   support through GPUI has not been verified.

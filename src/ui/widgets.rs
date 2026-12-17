@@ -1,10 +1,12 @@
 use crate::ui::theme;
 use gpui::{
-    App, Bounds, Context, Div, ElementInputHandler, EntityInputHandler, FocusHandle, IntoElement,
-    Pixels, Point, Render, Stateful, Styled, UTF16Selection, Window, canvas, div, prelude::*, px,
-    relative, rgb, utf8_to_utf16_offset, utf16_to_utf8_offset,
+    AnyElement, App, Bounds, Context, Div, ElementInputHandler, EntityInputHandler, FocusHandle,
+    FontWeight, IntoElement, ObjectFit, Pixels, Point, Render, SharedString, Stateful, Styled,
+    UTF16Selection, Window, canvas, div, img, prelude::*, px, relative, rgb, svg,
+    utf8_to_utf16_offset, utf16_to_utf8_offset,
 };
 use std::ops::Range;
+use std::path::PathBuf;
 
 /// Single-line editable text field with IME/paste support.
 pub struct TextInput {
@@ -282,4 +284,101 @@ pub fn card() -> Div {
         .bg(rgb(theme::SURFACE))
         .border_1()
         .border_color(rgb(theme::ELEVATED))
+}
+
+/// Poster-style media card used by the Library grid.
+pub fn media_card(
+    id: impl Into<gpui::ElementId>,
+    title: impl Into<SharedString>,
+    subtitle: impl Into<SharedString>,
+    badge: impl Into<SharedString>,
+    thumbnail: Option<PathBuf>,
+    progress: Option<f32>,
+    actions: AnyElement,
+) -> Stateful<Div> {
+    let preview: AnyElement = match thumbnail {
+        Some(path) => img(path)
+            .size_full()
+            .object_fit(ObjectFit::Cover)
+            .into_any_element(),
+        None => div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_1()
+            .child(
+                svg()
+                    .path("icons/play.svg")
+                    .size_6()
+                    .text_color(rgb(theme::BORDER)),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child("No preview"),
+            )
+            .into_any_element(),
+    };
+
+    div()
+        .id(id)
+        .w(px(236.0))
+        .flex()
+        .flex_col()
+        .rounded_lg()
+        .overflow_hidden()
+        .bg(rgb(theme::SURFACE))
+        .border_1()
+        .border_color(rgb(theme::ELEVATED))
+        .hover(|style| style.border_color(rgb(theme::ACCENT)))
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .h(px(132.0))
+                .bg(rgb(theme::BG))
+                .child(preview)
+                .child(
+                    div()
+                        .absolute()
+                        .top_2()
+                        .left_2()
+                        .px_2()
+                        .py_0p5()
+                        .rounded_sm()
+                        .bg(rgb(theme::BG))
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT))
+                        .child(badge.into()),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .flex_1()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::TEXT))
+                        .truncate()
+                        .child(title.into()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .font_family(theme::FONT_MONO)
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .truncate()
+                        .child(subtitle.into()),
+                )
+                .when_some(progress, |el, fraction| el.child(progress_bar(fraction)))
+                .child(div().flex().flex_wrap().gap_2().mt_1().child(actions)),
+        )
 }

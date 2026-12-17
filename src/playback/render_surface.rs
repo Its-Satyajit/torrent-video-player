@@ -18,6 +18,57 @@ pub fn video_surface(active: bool, label: impl Into<SharedString>) -> impl IntoE
         .when(!active, |el| el.child(div().h(px(0.0))))
 }
 
+/// Physical-pixel rectangle for the embedded video child window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SurfaceBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Compute the embedded video surface rectangle from GPUI logical layout
+/// inputs. X11 child-window coordinates and sizes are physical pixels, so
+/// logical measurements are multiplied by the window scale factor.
+pub fn compute_surface_bounds(
+    viewport_width: f32,
+    viewport_height: f32,
+    scale_factor: f32,
+    sidebar_visible: bool,
+    notification_visible: bool,
+    controls_visible: bool,
+) -> SurfaceBounds {
+    use crate::ui::layout::{NOTIFICATION_HEIGHT, PLAYER_CONTROLS_HEIGHT, SIDEBAR_WIDTH};
+
+    let scale = scale_factor.max(0.01);
+    let full_width = (viewport_width.max(0.0) * scale).round().max(1.0) as u32;
+    let full_height = (viewport_height.max(0.0) * scale).round().max(1.0) as u32;
+    let sidebar_width = if sidebar_visible {
+        (SIDEBAR_WIDTH * scale).round() as u32
+    } else {
+        0
+    };
+    let top = if notification_visible {
+        (NOTIFICATION_HEIGHT * scale).round() as u32
+    } else {
+        0
+    };
+    let controls_height = if controls_visible {
+        (PLAYER_CONTROLS_HEIGHT * scale).round() as u32
+    } else {
+        0
+    };
+    let width = full_width.saturating_sub(sidebar_width).max(1);
+    let height = full_height.saturating_sub(top + controls_height).max(1);
+    let x = sidebar_width.min(full_width.saturating_sub(width));
+    SurfaceBounds {
+        x: x as i32,
+        y: top.min(full_height.saturating_sub(height)) as i32,
+        width,
+        height,
+    }
+}
+
 /// Window rectangle helpers for fullscreen toggling.
 pub fn fullscreen_hint(is_fullscreen: bool) -> &'static str {
     if is_fullscreen {
@@ -266,5 +317,65 @@ mod tests {
             message.contains("X11/XWayland") && message.contains("Wayland"),
             "unexpected error: {message}"
         );
+    }
+
+    #[test]
+    fn windowed_surface_respects_sidebar_and_controls() {
+        let bounds = compute_surface_bounds(1100.0, 760.0, 1.0, true, false, true);
+        assert_eq!(
+            bounds,
+            SurfaceBounds {
+                x: 216,
+                y: 0,
+                width: 884,
+                height: 656,
+            }
+        );
+    }
+
+    #[test]
+    fn fullscreen_surface_leaves_controls_visible() {
+        let bounds = compute_surface_bounds(1920.0, 1080.0, 1.0, false, false, true);
+        assert_eq!(
+            bounds,
+            SurfaceBounds {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 976,
+            }
+        );
+    }
+
+    #[test]
+    fn notification_offsets_surface_below_banner() {
+        let bounds = compute_surface_bounds(1100.0, 760.0, 1.0, true, true, true);
+        assert_eq!(bounds.x, 216);
+        assert_eq!(bounds.y, 44);
+        assert_eq!(bounds.width, 884);
+        assert_eq!(bounds.height, 612);
+    }
+
+    #[test]
+    fn surface_bounds_scale_with_window_scale_factor() {
+        let bounds = compute_surface_bounds(900.0, 650.0, 1.25, true, false, true);
+        assert_eq!(
+            bounds,
+            SurfaceBounds {
+                x: 270,
+                y: 0,
+                width: 855,
+                height: 683,
+            }
+        );
+    }
+
+    #[test]
+    fn tiny_viewport_never_produces_zero_sized_surface() {
+        let bounds = compute_surface_bounds(100.0, 50.0, 1.0, true, true, true);
+        assert!(bounds.width >= 1);
+        assert!(bounds.height >= 1);
+        assert!(bounds.x >= 0 && bounds.x < 100);
+        assert!(bounds.y >= 0 && bounds.y < 50);
     }
 }

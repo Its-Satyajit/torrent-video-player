@@ -2,8 +2,9 @@ use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{PlaybackStatus, format_time};
 use crate::ui::widgets::{button, primary_button, progress_bar};
-use gpui::{AnyElement, Context, Window, div, prelude::*, rgb};
+use gpui::{AnyElement, Context, Window, div, prelude::*, px, rgb};
 
+use crate::ui::layout;
 use crate::ui::theme;
 impl AppView {
     pub(crate) fn render_player(
@@ -69,7 +70,9 @@ impl AppView {
                 div()
                     .flex()
                     .flex_col()
+                    .justify_between()
                     .gap_2()
+                    .h(px(layout::PLAYER_CONTROLS_HEIGHT))
                     .p_3()
                     .bg(rgb(theme::BG))
                     .border_t_1()

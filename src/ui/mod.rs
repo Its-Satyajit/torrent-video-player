@@ -1,6 +1,7 @@
 pub mod downloads;
 pub mod history;
 pub mod home;
+pub mod layout;
 pub mod library;
 pub mod player;
 pub mod settings;

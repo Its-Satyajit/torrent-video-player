@@ -90,6 +90,8 @@ most of slice 7 are already implemented and tested.
 - WebTorrent prototype (requires native libtorrent toolchain and a real
   browser WebRTC peer; not attempted this session).
 - UI follow-ups listed in `docs/UI_DESIGN.md`: auto-hiding player controls,
-  modal/toast/dropdown components, poster-grid Library, drag-and-drop, grouped
-  Settings, accessibility verification.
+  modal/toast/dropdown components, drag-and-drop, grouped Settings,
+  Library filters/sorting, accessibility verification. The poster-grid Library
+  and sidebar-aware/fullscreen-aware video surface bounds are now implemented
+  (`.scratch/ui-layout-refinement/`).
 - Manual verification items in `docs/roadmap/testing.md`.

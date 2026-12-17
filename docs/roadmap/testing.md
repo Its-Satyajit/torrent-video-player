@@ -99,7 +99,7 @@ selection, active-transfer pause/resume (`active_download_pause_stops_progress_a
 corrupted-piece rejection, blocked/read-only storage errors, peer loss,
 moov-at-end streaming, cancellation, restart recovery, playback restore,
 history fallback, lazy storage/validation, queue priority, thumbnails and the
-fixed media corpus plus design-token WCAG contrast. `cargo test` currently runs 77 tests.
+fixed media corpus plus design-token WCAG contrast and embedded-surface bounds. `cargo test` currently runs 82 tests.
 
 The GPUI application journey above is **not yet automated**. The live X11 smoke
 pass in `.scratch/gui-smoke-verification/` covers launching the window, local
@@ -132,8 +132,10 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
 - UI shell refresh verified under X11: sidebar labels/icons, palette pixel
   values, seeded History entries and Continue action opening the Player, plus
   fullscreen toggle; archive re-packed with font/icon licence notices under
-  `share/licenses/`. Fullscreen stays video-only because the native child
-  surface covers GPUI controls.
+  `share/licenses/`.
+- Layout refinement verified under X11: embedded surface geometry 216,0 884x656
+  windowed and 0,0 1920x976 fullscreen (controls remain visible), and Library
+  renders seeded torrent/local entries as a wrapping media-card grid.
 
 Manual/fault-injection checks still required:
 

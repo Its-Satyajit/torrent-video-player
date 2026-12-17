@@ -4,7 +4,7 @@ use crate::core::state::{AppSettings, Screen};
 use crate::ui::widgets::{TextInput, button};
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, KeyBinding, PathPromptOptions, Render,
-    SharedString, Subscription, Task, Window, actions, div, prelude::*, rgb,
+    SharedString, Subscription, Task, Window, actions, div, prelude::*, px, rgb,
 };
 use std::path::PathBuf;
 use std::time::Duration;
@@ -205,28 +205,21 @@ impl AppView {
             self.coordinator.player_mut().set_surface_visible(false);
             return;
         }
-        let scale = window.scale_factor();
         let viewport = window.viewport_size();
-        let width = (viewport.width.as_f32() * scale).round().max(1.0) as u32;
-        let height = (viewport.height.as_f32() * scale).round().max(1.0) as u32;
-        if window.is_fullscreen() {
-            self.coordinator
-                .player_mut()
-                .set_surface_bounds(0, 0, width, height);
-        } else {
-            let toolbar_h = (38.0 * scale).round() as u32;
-            let notification_h = if self.coordinator.state().notification.is_some() {
-                (34.0 * scale).round() as u32
-            } else {
-                0
-            };
-            let controls_h = (96.0 * scale).round() as u32;
-            let top = toolbar_h + notification_h;
-            let video_h = height.saturating_sub(top + controls_h).max(1);
-            self.coordinator
-                .player_mut()
-                .set_surface_bounds(0, top as i32, width, video_h);
-        }
+        let bounds = crate::playback::render_surface::compute_surface_bounds(
+            viewport.width.as_f32(),
+            viewport.height.as_f32(),
+            window.scale_factor(),
+            !window.is_fullscreen(),
+            self.coordinator.state().notification.is_some(),
+            true,
+        );
+        self.coordinator.player_mut().set_surface_bounds(
+            bounds.x,
+            bounds.y,
+            bounds.width,
+            bounds.height,
+        );
         self.coordinator.player_mut().set_surface_visible(true);
     }
 
@@ -403,8 +396,8 @@ impl AppView {
                 .justify_between()
                 .gap_3()
                 .w_full()
+                .h(px(crate::ui::layout::NOTIFICATION_HEIGHT))
                 .px_4()
-                .py_2()
                 .bg(bg)
                 .child(
                     div()
