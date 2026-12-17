@@ -5,6 +5,7 @@ use crate::torrent::files::flatten_file_tree;
 use crate::ui::widgets::{button, card, danger_button, primary_button, progress_bar};
 use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
 
+use crate::ui::theme;
 impl AppView {
     pub(crate) fn render_torrent_details(
         &mut self,
@@ -60,25 +61,37 @@ impl AppView {
                             .px_2()
                             .py_1()
                             .rounded_md()
-                            .bg(rgb(0x27272a))
+                            .bg(rgb(theme::ELEVATED))
                             .text_sm()
                             .child(view.status.label()),
                     ),
             )
-            .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
-                "Info hash: {}",
-                if view.info_hash.is_empty() {
-                    "pending metadata"
-                } else {
-                    &view.info_hash
-                }
-            )))
-            .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
-                "Total size: {}  •  Files: {}  •  Directory: {}",
-                format_bytes(total_size),
-                view.files.len(),
-                view.download_dir.display()
-            )));
+            .child(
+                div()
+                    .text_sm()
+                    .font_family(theme::FONT_MONO)
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child(format!(
+                        "Info hash: {}",
+                        if view.info_hash.is_empty() {
+                            "pending metadata"
+                        } else {
+                            &view.info_hash
+                        }
+                    )),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .font_family(theme::FONT_MONO)
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child(format!(
+                        "Total size: {}  •  Files: {}  •  Directory: {}",
+                        format_bytes(total_size),
+                        view.files.len(),
+                        view.download_dir.display()
+                    )),
+            );
         root = root.child(info_card);
 
         if view.status == TorrentStatus::ResolvingMetadata {
@@ -88,16 +101,18 @@ impl AppView {
                     .child(
                         div()
                             .text_sm()
-                            .text_color(rgb(0x9ca3af))
+                            .text_color(rgb(theme::TEXT_MUTED))
                             .child("Magnet metadata resolution can take a little while."),
                     ),
             );
         }
         if let Some(error) = &view.error {
             root = root.child(
-                card()
-                    .border_color(rgb(0x7f1d1d))
-                    .child(div().text_color(rgb(0xf87171)).child(error.clone())),
+                card().border_color(rgb(theme::DANGER_BG)).child(
+                    div()
+                        .text_color(rgb(theme::DANGER_TEXT))
+                        .child(error.clone()),
+                ),
             );
         }
 
@@ -113,11 +128,17 @@ impl AppView {
                             .text_lg()
                             .child(format!("Download {}", view.stats.engine_state)),
                     )
-                    .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
-                        "{} / {}",
-                        format_bytes(view.stats.progress_bytes),
-                        format_bytes(view.stats.total_bytes.max(view.stats.progress_bytes))
-                    ))),
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_family(theme::FONT_MONO)
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(format!(
+                                "{} / {}",
+                                format_bytes(view.stats.progress_bytes),
+                                format_bytes(view.stats.total_bytes.max(view.stats.progress_bytes))
+                            )),
+                    ),
             )
             .child(progress_bar(view.stats.progress_fraction()))
             .child(
@@ -125,13 +146,14 @@ impl AppView {
                     .flex()
                     .gap_4()
                     .text_sm()
-                    .text_color(rgb(0x9ca3af))
+                    .font_family(theme::FONT_MONO)
+                    .text_color(rgb(theme::TEXT_MUTED))
                     .child(format!("Down: {}/s", format_bytes(view.stats.download_bps)))
                     .child(format!("Up: {}/s", format_bytes(view.stats.upload_bps)))
                     .child(format!("Peers: {}", view.stats.peers)),
             );
         root = root.child(stats_card);
-        root = root.child(div().text_sm().text_color(rgb(0x9ca3af)).child(
+        root = root.child(div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
             "Peer connections are direct: your IP address is visible to peers you connect to.",
         ));
 
@@ -281,7 +303,7 @@ impl AppView {
                 .child(
                     div()
                         .text_sm()
-                        .text_color(rgb(0x9ca3af))
+                        .text_color(rgb(theme::TEXT_MUTED))
                         .child("Select the video to download and play"),
                 ),
         );
@@ -289,7 +311,7 @@ impl AppView {
             files_card = files_card.child(
                 div()
                     .text_sm()
-                    .text_color(rgb(0x9ca3af))
+                    .text_color(rgb(theme::TEXT_MUTED))
                     .child("No files available yet."),
             );
         }
@@ -307,7 +329,7 @@ impl AppView {
                         .child(
                             div()
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(0xe5e7eb))
+                                .text_color(rgb(theme::TEXT))
                                 .child(row.label.clone()),
                         ),
                 );
@@ -327,9 +349,9 @@ impl AppView {
                 .p_3()
                 .rounded_md()
                 .bg(if selected {
-                    rgb(0x172554)
+                    rgb(theme::SELECTED_BG)
                 } else {
-                    rgb(0x111113)
+                    rgb(theme::BG)
                 })
                 .child(
                     div()
@@ -347,7 +369,8 @@ impl AppView {
                                         div()
                                             .px_2()
                                             .rounded_sm()
-                                            .bg(rgb(0x1d4ed8))
+                                            .bg(rgb(theme::ACCENT))
+                                            .text_color(rgb(theme::INK))
                                             .text_sm()
                                             .child("VIDEO"),
                                     )
@@ -357,7 +380,7 @@ impl AppView {
                                         div()
                                             .px_2()
                                             .rounded_sm()
-                                            .bg(rgb(0x166534))
+                                            .bg(rgb(theme::SUCCESS_BG))
                                             .text_sm()
                                             .child("SELECTED"),
                                     )
@@ -366,7 +389,7 @@ impl AppView {
                         .child(
                             div()
                                 .text_sm()
-                                .text_color(rgb(0x9ca3af))
+                                .text_color(rgb(theme::TEXT_MUTED))
                                 .child(format_bytes(row.size)),
                         ),
                 )
@@ -388,7 +411,7 @@ impl AppView {
                     ),
                 );
             if selected {
-                item = item.border_1().border_color(rgb(0x3b82f6));
+                item = item.border_1().border_color(rgb(theme::ACCENT));
             }
             files_card = files_card.child(item);
         }
@@ -403,14 +426,21 @@ impl AppView {
                     .child(
                         div()
                             .text_sm()
-                            .text_color(rgb(0x9ca3af))
+                            .font_family(theme::FONT_MONO)
+                            .text_color(rgb(theme::TEXT_MUTED))
                             .child(format!("Size: {}", format_bytes(selected.size))),
                     )
-                    .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
-                        "Playback: {} / {}",
-                        format_time(state.player.position),
-                        format_time(state.player.duration)
-                    ))),
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_family(theme::FONT_MONO)
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(format!(
+                                "Playback: {} / {}",
+                                format_time(state.player.position),
+                                format_time(state.player.duration)
+                            )),
+                    ),
             );
         }
 

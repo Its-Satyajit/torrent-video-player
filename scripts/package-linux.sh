@@ -17,11 +17,14 @@ fi
 cargo build --release --locked
 
 rm -rf "$STAGE"
-mkdir -p "$STAGE/bin" "$STAGE/share/applications" "$STAGE/docs"
+mkdir -p "$STAGE/bin" "$STAGE/share/applications" "$STAGE/share/licenses" "$STAGE/docs"
 install -m755 target/release/torrent-video-player "$STAGE/bin/torrent-video-player"
 cp README.md "$STAGE/README.md"
 cp LICENSE "$STAGE/LICENSE"
 cp docs/PACKAGING.md docs/LICENSE-AUDIT.md "$STAGE/docs/"
+cp assets/fonts/OFL-Inter.txt "$STAGE/share/licenses/OFL-Inter.txt"
+cp assets/fonts/OFL-IBMPlexMono.txt "$STAGE/share/licenses/OFL-IBMPlexMono.txt"
+cp assets/icons/LICENSE "$STAGE/share/licenses/ISC-Lucide.txt"
 
 cat > "$STAGE/share/applications/torrent-video-player.desktop" <<'EOF'
 [Desktop Entry]

@@ -13,9 +13,9 @@ This section separates documented capabilities from assumptions that still requi
 | GPUI and libmpv can share GPU resources reliably | Combined API integration | Unproven |
 | rqbit streams can be adapted directly into libmpv callbacks | Combined stream/protocol implementation | Plausible, must prototype |
 | GStreamer can accept random-access app-provided data | AppSrc documentation | Documented |
-| Incomplete video seeking is reliable in the complete application | End-to-end integration | Unproven |
-| Downloads recover correctly after abrupt shutdown | Engine-specific recovery tests | Must verify |
-| Native media dependencies can be distributed under the intended terms | Full build and dependency audit | Must verify |
+| Incomplete video seeking is reliable in the complete application | Automated integration tests (`tests/streaming.rs`, `tests/torrent_flow.rs`) plus live X11 playback checks | Verified (Linux/X11; full GUI journey manual) |
+| Downloads recover correctly after abrupt shutdown | Persistence/recovery tests, lazy storage and resume-restore tests | Verified by automated tests |
+| Native media dependencies can be distributed under the intended terms | `docs/LICENSE-AUDIT.md`, GPL-2.0-or-later decision, system libmpv packaging | Decision recorded; revisit before bundling mpv |
 
 ## Primary references
 
@@ -29,6 +29,12 @@ This section separates documented capabilities from assumptions that still requi
 8. [mpv Render API examples](https://github.com/mpv-player/mpv-examples/tree/master/libmpv)
 9. [GStreamer AppSrc documentation](https://gstreamer.freedesktop.org/documentation/rust/stable/latest/docs/gstreamer_app/struct.AppSrc.html)
 10. [mpv licensing](https://github.com/mpv-player/mpv/blob/master/Copyright)
+11. [frostwire-rlibtorrent crate](https://crates.io/crates/frostwire-rlibtorrent) and [features](https://docs.rs/crate/frostwire-rlibtorrent/latest/features)
+12. [frostwire-rlibtorrent repository](https://github.com/frostwire/frostwire-rlibtorrent)
+13. [libtorrent WebTorrent PR #4123](https://github.com/arvidn/libtorrent/pull/4123)
+14. [WebTorrent README](https://github.com/webtorrent/webtorrent/)
+15. [Inter](https://github.com/rsms/inter) and [IBM Plex](https://github.com/IBM/plex) font licences (SIL OFL 1.1)
+16. [Lucide icons](https://lucide.dev/icons/) (ISC licence)
 
 ---
 

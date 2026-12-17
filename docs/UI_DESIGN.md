@@ -1,0 +1,115 @@
+# UI design — Torrent Video Player
+
+Status as of 2026-12-17. This document records the visual direction, design
+tokens, bundled assets, implemented GPUI shell, and the remaining UI gaps.
+
+## Direction
+
+A native desktop media application: dark charcoal foundation, soft indigo
+accent, clear typographic hierarchy, restrained cards and borders, and a
+permanent left sidebar. The interface prioritises the video and download state
+over technical dashboards.
+
+## Design tokens
+
+Tokens live in [`src/ui/theme.rs`](../src/ui/theme.rs) and are covered by a WCAG
+contrast unit test.
+
+| Token | Hex | Use |
+|---|---|---|
+| `BG` | `#101319` | Application background and inset rows |
+| `SIDEBAR` | `#171C25` | Permanent navigation sidebar |
+| `SURFACE` | `#1D2430` | Cards and content panels |
+| `ELEVATED` | `#293343` | Buttons, badges, progress tracks |
+| `ACCENT` | `#8998FF` | Primary actions, progress fill, active nav |
+| `ACCENT_HOVER` | `#A3AEFF` | Primary button hover |
+| `ACCENT_ACTIVE` | `#7484E8` | Primary button active |
+| `TEXT` | `#E7EBF3` | Primary text |
+| `TEXT_MUTED` | `#A0A8B7` | Secondary labels and statistics |
+| `BORDER` | `#2A3342` | Subtle borders and input outlines |
+| `SELECTED_BG` | `#24304A` | Selected sidebar item / neutral notification |
+| `SUCCESS_BG` / `SUCCESS` | `#1F3D33` / `#6EE7B7` | Enabled toggles and success badges |
+| `DANGER_BG` / `DANGER_HOVER` / `DANGER_TEXT` | `#5B1F24` / `#743038` / `#FCA5A5` | Destructive actions and errors |
+| `INK` | `#0B0E14` | Text on accent fills |
+
+Verified contrast ratios (sRGB relative luminance):
+
+- `TEXT` on `BG` / `SIDEBAR` / `SURFACE`: 15.56 / 14.30 / 13.05 (>= 7.0, AAA)
+- `TEXT_MUTED` on `BG` / `SIDEBAR` / `SURFACE`: 7.77 / 7.14 / 6.52 (>= 4.5, AA)
+- `INK` on `ACCENT`: 7.08 (>= 4.5, AA)
+
+## Typography
+
+- **Inter** — headings, body, buttons, labels, navigation.
+- **IBM Plex Mono** — download speeds, file sizes, times, info hashes, and
+  technical statistics.
+
+Bundled locally under [`assets/fonts/`](../assets/fonts/) and registered at
+startup with `cx.text_system().add_fonts(...)`:
+
+- Inter Regular, Medium, SemiBold (`OFL-Inter.txt`)
+- IBM Plex Mono Regular, Medium, SemiBold (`OFL-IBMPlexMono.txt`)
+
+The root GPUI element sets `font_family("Inter")`; numeric/technical lines set
+`font_family("IBM Plex Mono")`. If font registration fails the app logs a
+warning and falls back to platform fonts.
+
+## Icons
+
+Outline SVG icons from Lucide are bundled under
+[`assets/icons/`](../assets/icons/) with the Lucide ISC licence
+(`assets/icons/LICENSE`) and embedded through
+[`src/assets.rs`](../src/assets.rs):
+
+- `house.svg` (Home)
+- `library.svg` (Library)
+- `download.svg` (Downloads)
+- `clock.svg` saved as `history.svg` (History)
+- `settings.svg` (Settings)
+- `play.svg` (brand mark)
+
+No icon-font dependency is used; GPUI renders the SVGs through its asset source.
+
+## Layout and navigation
+
+- Permanent left sidebar, 216 px wide, with brand block, primary navigation
+  (Home, Library, Downloads, History), a flexible spacer, Settings anchored at
+  the bottom, and the version label.
+- Selected item uses `SELECTED_BG`, an indigo leading border, accent text, and
+  a medium font weight. Unselected items have hover feedback.
+- Main content fills the remaining width with independent vertical scrolling.
+- The sidebar remains available on every screen except while the Player is in
+  fullscreen.
+- Notifications appear above the content area inside the main column.
+
+## Screens
+
+| Screen | Implemented state | Remaining design work |
+|---|---|---|
+| Home | Add magnet/path/URL input, local file open, download directory, active/completed downloads, recently played | Clipboard paste button, drag-and-drop overlay, richer empty states |
+| Torrent details | Metadata info, file tree, selection, progress/stats, play/pause/resume/retry, remove keep/delete | Multi-select video flows |
+| Downloads | Per-torrent progress, speeds, peers, priority, pause/resume/play/remove | Compact/expanded density options |
+| Library | Torrent and local-file cards with thumbnails and actions | Poster-grid layout and filters |
+| History | Dedicated playback-history list with progress, saved position/date and Continue | Clear/remove history actions |
+| Player | Embedded video surface, status, seek/play/stop/volume/fullscreen controls, keyboard shortcuts | Auto-hiding controls and separate torrent vs buffer indicators |
+| Settings | Download directory, concurrency/speed limits, resume/restore/autoplay toggles | Grouped General/Downloads/Playback/Network/Appearance/About sections |
+
+## Components
+
+Reusable primitives live in [`src/ui/widgets.rs`](../src/ui/widgets.rs):
+`TextInput`, `button`, `primary_button`, `danger_button`, `progress_bar`, and
+`card`. Shell navigation lives in
+[`src/ui/shell.rs`](../src/ui/shell.rs) and playback history in
+[`src/ui/history.rs`](../src/ui/history.rs).
+
+## Known gaps
+
+- Player controls do not yet fade after mouse inactivity or stay visible while
+  paused; fullscreen is video-only on X11 because the native child surface can
+  cover the GPUI controls.
+- No modal dialog system, toast stack, dropdown component, or unified
+  focus-visible ring yet.
+- Library uses list cards rather than a poster grid.
+- Drag-and-drop torrent/video input is not implemented.
+- Accessibility is keyboard-driven for playback shortcuts, but screen-reader
+  support through GPUI has not been verified.

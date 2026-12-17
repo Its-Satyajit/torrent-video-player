@@ -1,12 +1,12 @@
 # Technical decisions and evidence
 
-Research checked: **16 December 2026**.
+Research checked: **16 December 2026**; WebTorrent and font/asset additions re-checked **17 December 2026**.
 
 | Component | Candidate | Verified information |
 |---|---|---|
 | UI | GPUI-CE 0.3.0 | Native GPU-rendered UI and background task support |
 | Torrent | librqbit 9.1.0 | Session management, file selection, streaming |
-| Media | libmpv2 7.0.1 | Playback, custom rendering and stream protocols |
+| Media | libmpv-sys 3.1.0 | Raw FFI to system libmpv; playback, custom protocol callbacks and X11 `wid` embedding (libmpv2 7.0.1 was evaluated but is not a dependency) |
 | Async | Tokio | Used by librqbit |
 | Persistence | SQLite | Application metadata and history |
 | Serialization | Serde | Configuration and data models |
@@ -33,34 +33,20 @@ Evidence strength: **Documented capability.**
 
 ## 2.2 Why libmpv?
 
-Evidence: [libmpv2 documentation](https://docs.rs/libmpv2/7.0.1/libmpv2/)
+Evidence: [libmpv2 documentation](https://docs.rs/libmpv2/7.0.1/libmpv2/) and [libmpv-sys 3.1.0](https://docs.rs/libmpv-sys/3.1.0/libmpv_sys/).
 
-It provides a Rust interface to the libmpv media engine.
+The project evaluates libmpv's Rust crates but ships against the raw
+`libmpv-sys 3.1.0` bindings wrapped in an isolated `playback::backend` module.
+libmpv provides play/pause, seek, properties/events, audio/video decoding,
+custom stream protocols, and native surface embedding.
 
-Relevant capabilities:
+The custom stream protocol callbacks (`open`, `read`, `seek`, `get_size`,
+`close`) are used by `src/streaming/` through a custom `tvs://` scheme over a
+`VideoSource` adapter. This is implemented and covered by streaming/torrent
+tests (see ADR 0003); native Wayland `wid` embedding is explicitly rejected
+because libmpv supports `wid` only on X11/Win32 (see ADR 0002 amendment).
 
-- Play and pause.
-- Seek.
-- Playback properties and events.
-- Audio and video decoding.
-- Custom stream protocols.
-- Custom rendering.
-
-One particularly useful capability is its custom stream protocol.
-
-The stream callbacks can provide:
-
-```text
-open()
-read()
-seek()
-get_size()
-close()
-```
-
-This makes direct integration with a torrent file stream worth testing.
-
-Evidence strength: **Documented APIs; integration remains unproven.**
+Evidence strength: **Implemented and tested on Linux/X11.**
 
 ## 2.3 Why GPUI-CE?
 
@@ -96,7 +82,25 @@ This makes it a viable alternative if libmpv becomes unsuitable.
 
 Do not develop both media backends at the same time.
 
-## 2.5 Important licensing decision
+## 2.5 WebTorrent interoperability
+
+Checked 2026-12-17:
+
+- `librqbit 9.1.0` handles conventional TCP/uTP peers, DHT and HTTP/UDP
+  trackers but has no WebRTC peer transport.
+- `frostwire-rlibtorrent 0.1.0` (published 2026-12-04) exposes a `webtorrent`
+  feature forwarding to `rlibtorrent-sys/webtorrent`, wraps libtorrent RC_2_1
+  via C ABI, and requires C++17, CMake, Boost headers and OpenSSL. Its docs
+  expose `has_webtorrent_support()` and `PeerClassSocket::Rtc`.
+- WebTorrent browser peers use WebRTC data channels over WebSocket trackers and
+  cannot connect to TCP/UDP-only clients.
+
+Decision: keep librqbit as the single production engine and defer WebTorrent
+support until a controlled prototype proves hash-verified piece exchange with
+a real browser WebRTC peer. See
+[ADR 0005](../adr/0005-webtorrent-interoperability.md).
+
+## 2.6 Important licensing decision
 
 The `libmpv2` Rust crate has an LGPL-2.1 licence, but this does not automatically determine the licensing of the native mpv build. Project decision (2026-12-17): release under GPL-2.0-or-later and link the system GPL mpv build; see `docs/LICENSE-AUDIT.md`.
 

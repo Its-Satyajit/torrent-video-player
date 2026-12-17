@@ -1,0 +1,166 @@
+use crate::app::AppView;
+use crate::core::state::{Screen, format_date, format_time};
+use crate::ui::theme;
+use crate::ui::widgets::{button, card, primary_button, progress_bar};
+use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
+
+impl AppView {
+    pub(crate) fn render_history(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let history = self.coordinator.state().history.clone();
+
+        let mut root = div()
+            .id("history-screen")
+            .size_full()
+            .overflow_y_scroll()
+            .p_6()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_2xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::TEXT))
+                            .child("History"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Resume videos you have played, including torrents that are no longer in the library."),
+                    ),
+            );
+
+        if history.is_empty() {
+            return root
+                .child(
+                    card()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(theme::TEXT))
+                                .child("Nothing played yet"),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child("Open a local video or play a torrent, and it will appear here with its saved position."),
+                        )
+                        .child(
+                            primary_button("history-browse-library", "Browse Library").on_click(
+                                cx.listener(|view, _, _, cx| {
+                                    view.coordinator.navigate(Screen::Library);
+                                    cx.notify();
+                                }),
+                            ),
+                        ),
+                )
+                .into_any_element();
+        }
+
+        let mut list = card().child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::TEXT))
+                        .child("Continue watching"),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child(format!(
+                            "{} {}",
+                            history.len(),
+                            if history.len() == 1 {
+                                "entry"
+                            } else {
+                                "entries"
+                            }
+                        )),
+                ),
+        );
+
+        for entry in history {
+            let entry_click = entry.clone();
+            let progress = if entry.duration > 0.0 {
+                (entry.position / entry.duration).clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            };
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .p_3()
+                    .rounded_md()
+                    .bg(rgb(theme::BG))
+                    .border_1()
+                    .border_color(rgb(theme::BORDER))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_color(rgb(theme::TEXT))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .child(entry.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .font_family(theme::FONT_MONO)
+                                    .text_sm()
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(format!(
+                                        "{} / {}  •  Last played {}",
+                                        format_time(entry.position),
+                                        format_time(entry.duration),
+                                        format_date(entry.last_played_at)
+                                    )),
+                            )
+                            .child(progress_bar(progress)),
+                    )
+                    .child(
+                        primary_button(format!("history-continue-{}", entry.id), "Continue")
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.coordinator.continue_history(&entry_click);
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+
+        root = root.child(list);
+
+        root.child(div().flex().gap_2().child(
+            button("history-open-library", "Open Library").on_click(cx.listener(
+                |view, _, _, cx| {
+                    view.coordinator.navigate(Screen::Library);
+                    cx.notify();
+                },
+            )),
+        ))
+        .into_any_element()
+    }
+}

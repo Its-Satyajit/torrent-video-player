@@ -1,0 +1,95 @@
+# Repository audit — master prompt reconciliation (2026-12-17)
+
+This audit inspects the actual repository before making changes, preserves the
+existing modular roadmap/ADR convention, and records the gap between the master
+product prompt and the implemented state. It is not a restart: slices 0–6 and
+most of slice 7 are already implemented and tested.
+
+## Baseline validation (before this session's edits)
+
+- `rustc 1.100.1`, `cargo 1.100.1`.
+- `cargo fmt --check`: passed.
+- `cargo check --all-targets`: passed.
+- `cargo test`: **76 passed, 0 failed** (lib 23, plus integration suites:
+  local playback 10, persistence/coordinator 15, queue/playback 3, failure flows
+  4, streaming 5, thumbnails 4, torrent flow 11, smoke 1).
+- Git tree clean at commit `0f4729f`; branch `master`; `Cargo.lock` tracked.
+
+## Existing implementation
+
+- Native GPUI-CE 0.3.0 desktop window; libmpv embedded through X11 `wid`
+  (`libmpv-sys 3.1.0`); explicit error for native Wayland `wid`.
+- librqbit 9.1.0 session/manager with magnets, `.torrent` files, HTTP(S)
+  torrent fetch, metadata resolution, file tree, selective single-video
+  selection, pause/resume/retry/remove, queue priority, custom lazy storage,
+  and restart recovery.
+- Direct custom libmpv protocol (`tvs://`) over a `VideoSource` adapter backed
+  by librqbit's stream; arbitrary random reads wait for missing pieces;
+  cancellation; pause/seek before completion covered by integration tests.
+- SQLite persistence with migrations v1–v4: torrents, torrent_files,
+  playback_history (including fallback path), settings; resume/restore state.
+- Library, downloads, torrent details, home, player, and settings screens;
+  thumbnails; playback position restore; orderly shutdown.
+- Packaging (`scripts/package-linux.sh`), GPL-2.0-or-later licence, packaging
+  and licence audit docs; release archive built/installed/verified under X11.
+
+## Prompt requirement mapping
+
+| Prompt deliverable | Repository location | State |
+|---|---|---|
+| Repository audit, feasibility, ADRs | `docs/adr/0001`–`0005`, `docs/roadmap/` | Present; this audit adds prompt reconciliation |
+| Product/roadmap specs and vertical slices | `docs/ROADMAP.md`, `docs/roadmap/slices/` | Present; slices 0–6 implemented, slice 7 partial |
+| Architecture and concurrency | `docs/roadmap/architecture.md`, `docs/adr/0003` | Present |
+| Technology evaluation | `docs/roadmap/technical-decisions.md`, `evidence.md`, ADR 0005 | Present; WebTorrent evaluation added this session |
+| UI design specification | `docs/UI_DESIGN.md` | Added this session with tokens/fonts/icons/current gaps |
+| Streaming design | `docs/adr/0003`, `src/streaming/` | Implemented; direct protocol documented |
+| Persistence design | `docs/roadmap/architecture.md`, `src/persistence/` | Implemented; schema v4 |
+| Security | `docs/roadmap/slices/slice-07-release.md`, audit, redaction/path tests | Implemented items documented; no standalone SECURITY.md |
+| Testing | `docs/roadmap/testing.md`, `tests/` | Present; manual/future items listed |
+| Build/run/package | `README.md`, `docs/PACKAGING.md` | Present |
+| Licence audit | `docs/LICENSE-AUDIT.md`, `LICENSE` | Present; fonts/icons added this session |
+| WebTorrent WebRTC peer support | ADR 0005, `.scratch/webtorrent-feasibility/` | Evaluated and deferred pending prototype |
+| Backlog in `.scratch/` | Existing resolved specs plus new `ui-shell-refresh` and `webtorrent-feasibility` | Present |
+
+## Gaps found
+
+1. **UI shell did not match the design brief**: top tab bar instead of permanent
+   sidebar; no dedicated History screen; hard-coded zinc/blue palette instead of
+   documented tokens; no bundled Inter/IBM Plex Mono fonts; no bundled outline
+   icons.
+2. **WebTorrent interoperability was unevaluated** despite being required in
+   the brief.
+3. **Documentation was fragmented**: no single UI design document and no
+   prompt-reconciliation audit.
+4. Multi-file video selection, drag-and-drop, player control auto-hide, poster
+   grid, and grouped Settings sections remain product enhancements rather than
+   broken core flows.
+5. The full GPUI end-to-end torrent journey, lip-sync, and true mid-transfer
+   ENOSPC remain manual (documented in `docs/roadmap/testing.md`).
+
+## Work completed this session
+
+- `.scratch/ui-shell-refresh/` (spec + tickets 01–03 resolved): design tokens
+  with WCAG contrast test, bundled Inter/IBM Plex Mono fonts with OFL notices,
+  embedded Lucide icons, permanent sidebar, dedicated History screen, palette
+  application, live X11 check, `docs/UI_DESIGN.md`, packaging licence copies.
+- `.scratch/webtorrent-feasibility/` (spec + open ticket 01): ADR 0005 and a
+  future controlled WebRTC prototype ticket; no production dependency change.
+- Post-change validation: `cargo fmt --check`, `cargo check --all-targets`,
+  `cargo clippy --all-targets` (0 warnings), `cargo test` (**77 passed**),
+  relative-doc-link check (107 links, 0 broken), release packaging rebuilt and
+  archive inspected for licence notices.
+- Live X11 evidence: window 1100x760 at expected coordinates; palette pixels
+  matched tokens; OCR confirmed sidebar labels/icons, History heading/empty
+  state and three seeded history entries; Continue opened the Player for
+  `/tmp/tvp_gui_long.mp4`; `f` toggled 1920x1080 and Escape restored 1100x760.
+  Fullscreen is video-only because the native child surface covers GPUI chrome.
+
+## Remaining backlog
+
+- WebTorrent prototype (requires native libtorrent toolchain and a real
+  browser WebRTC peer; not attempted this session).
+- UI follow-ups listed in `docs/UI_DESIGN.md`: auto-hiding player controls,
+  modal/toast/dropdown components, poster-grid Library, drag-and-drop, grouped
+  Settings, accessibility verification.
+- Manual verification items in `docs/roadmap/testing.md`.

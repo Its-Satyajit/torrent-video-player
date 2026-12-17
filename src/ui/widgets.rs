@@ -1,3 +1,4 @@
+use crate::ui::theme;
 use gpui::{
     App, Bounds, Context, Div, ElementInputHandler, EntityInputHandler, FocusHandle, IntoElement,
     Pixels, Point, Render, Stateful, Styled, UTF16Selection, Window, canvas, div, prelude::*, px,
@@ -154,9 +155,9 @@ impl Render for TextInput {
             self.text.clone()
         };
         let text_color = if is_empty {
-            rgb(0x9ca3af)
+            rgb(theme::TEXT_MUTED)
         } else {
-            rgb(0xe5e7eb)
+            rgb(theme::TEXT)
         };
         let id = self.id;
 
@@ -174,8 +175,8 @@ impl Render for TextInput {
             .px_3()
             .rounded_lg()
             .border_1()
-            .border_color(rgb(0x3f3f46))
-            .bg(rgb(0x18181b))
+            .border_color(rgb(theme::BORDER))
+            .bg(rgb(theme::BG))
             .cursor_text()
             .child(
                 canvas(
@@ -213,13 +214,13 @@ pub fn button(
         .px_3()
         .py_1()
         .rounded_md()
-        .bg(rgb(0x27272a))
-        .text_color(rgb(0xe5e7eb))
+        .bg(rgb(theme::ELEVATED))
+        .text_color(rgb(theme::TEXT))
         .border_1()
-        .border_color(rgb(0x3f3f46))
+        .border_color(rgb(theme::BORDER))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(0x3f3f46)))
-        .active(|s| s.bg(rgb(0x52525b)))
+        .hover(|s| s.bg(rgb(theme::SURFACE)))
+        .active(|s| s.bg(rgb(theme::BORDER)))
         .child(label.into())
 }
 
@@ -232,11 +233,11 @@ pub fn primary_button(
         .px_3()
         .py_1()
         .rounded_md()
-        .bg(rgb(0x2563eb))
-        .text_color(rgb(0xffffff))
+        .bg(rgb(theme::ACCENT))
+        .text_color(rgb(theme::INK))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(0x1d4ed8)))
-        .active(|s| s.bg(rgb(0x1e40af)))
+        .hover(|s| s.bg(rgb(theme::ACCENT_HOVER)))
+        .active(|s| s.bg(rgb(theme::ACCENT_ACTIVE)))
         .child(label.into())
 }
 
@@ -249,10 +250,10 @@ pub fn danger_button(
         .px_3()
         .py_1()
         .rounded_md()
-        .bg(rgb(0x7f1d1d))
-        .text_color(rgb(0xfee2e2))
+        .bg(rgb(theme::DANGER_BG))
+        .text_color(rgb(theme::TEXT))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(0x991b1b)))
+        .hover(|s| s.bg(rgb(theme::DANGER_HOVER)))
         .child(label.into())
 }
 
@@ -261,12 +262,12 @@ pub fn progress_bar(fraction: f32) -> impl IntoElement {
         .w_full()
         .h(px(8.))
         .rounded_full()
-        .bg(rgb(0x27272a))
+        .bg(rgb(theme::ELEVATED))
         .child(
             div()
                 .h_full()
                 .rounded_full()
-                .bg(rgb(0x2563eb))
+                .bg(rgb(theme::ACCENT))
                 .w(relative(fraction.clamp(0.0, 1.0))),
         )
 }
@@ -278,7 +279,7 @@ pub fn card() -> Div {
         .gap_3()
         .p_4()
         .rounded_lg()
-        .bg(rgb(0x18181b))
+        .bg(rgb(theme::SURFACE))
         .border_1()
-        .border_color(rgb(0x27272a))
+        .border_color(rgb(theme::ELEVATED))
 }

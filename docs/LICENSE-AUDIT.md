@@ -12,7 +12,7 @@ and was chosen on 2026-12-17 to satisfy option 2 below for the first release.
 
 | Component | Licence | Notes |
 |---|---|---|
-| `libmpv2` / `libmpv-sys` Rust crates | LGPL-2.1 | Rust binding only. |
+| `libmpv-sys` Rust crate | LGPL-2.1 | Raw FFI binding only (`libmpv2` was evaluated but is not used). |
 | mpv binary/library | GPLv2+ by default | Upstream offers an LGPL build with `-Dgpl=false`, disabling some features; linked codec libraries must also be checked. |
 
 Decision for the first release: **link the system-installed mpv** and do not
@@ -26,6 +26,18 @@ installer that bundles mpv, either:
    source/notice obligations for the bundled mpv build.
 
 Reference: https://github.com/mpv-player/mpv/blob/master/Copyright
+
+## Bundled UI assets (not Rust crates)
+
+| Asset | Licence | Files |
+|---|---|---|
+| Inter (Regular, Medium, SemiBold) | SIL Open Font License 1.1 | `assets/fonts/Inter-*.ttf`, `assets/fonts/OFL-Inter.txt` |
+| IBM Plex Mono (Regular, Medium, SemiBold) | SIL Open Font License 1.1 | `assets/fonts/IBMPlexMono-*.ttf`, `assets/fonts/OFL-IBMPlexMono.txt` |
+| Lucide outline icons | ISC | `assets/icons/*.svg`, `assets/icons/LICENSE` |
+
+The fonts are embedded into the binary with `include_bytes!` and the icons
+through `src/assets.rs`. The packaging script copies the licence notices into
+the release archive under `share/licenses/`.
 
 ## Direct Rust dependencies
 

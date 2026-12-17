@@ -31,13 +31,15 @@ This file is the index. Each slice has its own file under
 
 | Document | What it covers |
 |---|---|
-| [`roadmap/technical-decisions.md`](roadmap/technical-decisions.md) | Stack choices, verified API capability, licensing decision |
+| [`roadmap/technical-decisions.md`](roadmap/technical-decisions.md) | Stack choices, verified API capability, WebTorrent evaluation, licensing decision |
+| [`UI_DESIGN.md`](UI_DESIGN.md) | Design tokens, bundled fonts/icons, shell layout, screens, UI gaps |
 | [`roadmap/architecture.md`](roadmap/architecture.md) | Modular monolith, module boundaries, architectural rules |
 | [`roadmap/slices/`](roadmap/slices/) | One file per vertical slice, plus [`_template.md`](roadmap/slices/_template.md) |
 | [`roadmap/risks.md`](roadmap/risks.md) | Risk register and the three critical engineering rules |
 | [`roadmap/evidence.md`](roadmap/evidence.md) | Evidence vs. assumption matrix and primary references |
 | [`roadmap/testing.md`](roadmap/testing.md) | Test levels and end-to-end scenario |
 | [`roadmap/audits/2026-12-17-codebase-audit.md`](roadmap/audits/2026-12-17-codebase-audit.md) | Deep audit findings and remediation tracker |
+| [`roadmap/audits/2026-12-17-master-prompt-reconciliation.md`](roadmap/audits/2026-12-17-master-prompt-reconciliation.md) | Master-prompt audit, documentation map, new backlog |
 | [`roadmap/issue-workflow.md`](roadmap/issue-workflow.md) | `.scratch/` specs, tickets, and slice workflow |
 | [`roadmap/milestones.md`](roadmap/milestones.md) | Release milestones, MVP definition, development order |
 
@@ -119,8 +121,13 @@ remediation landed (tickets 01–09, 11 resolved, 74 tests passing, clippy clean
 All audit tickets 01–11 are resolved. Release verification confirmed archive
 install/upgrade, X11 audio output, resizing/fullscreen and that native Wayland
 video embedding is unsupported by libmpv `wid` (now an explicit error).
-Project licence settled as GPL-2.0-or-later. Remaining manual/future items (true
-ENOSPC, lip-sync, Wayland Render API) are listed in
+Project licence settled as GPL-2.0-or-later. The UI shell refresh adds the
+permanent sidebar, History screen, design tokens, bundled Inter/IBM Plex Mono
+fonts and Lucide icons (see [`UI_DESIGN.md`](UI_DESIGN.md) and
+[`roadmap/audits/2026-12-17-master-prompt-reconciliation.md`](roadmap/audits/2026-12-17-master-prompt-reconciliation.md)).
+WebTorrent WebRTC support is evaluated and deferred pending a real-peer
+prototype ([ADR 0005](adr/0005-webtorrent-interoperability.md)). Remaining
+manual/future items (true ENOSPC, lip-sync, Wayland Render API) are listed in
 [`roadmap/testing.md`](roadmap/testing.md).
 Windows/macOS packaging is future work.
 

@@ -4,6 +4,7 @@ use crate::core::state::{Screen, TorrentStatus, format_bytes, format_date, forma
 use crate::ui::widgets::{button, card, primary_button, progress_bar};
 use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
 
+use crate::ui::theme;
 impl AppView {
     pub(crate) fn render_home(
         &mut self,
@@ -45,7 +46,7 @@ impl AppView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Add torrent"),
                     )
-                    .child(div().text_sm().text_color(rgb(0x9ca3af)).child(
+                    .child(div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
                         "Paste a magnet link, a .torrent file path, or an HTTP(S) .torrent URL.",
                     ))
                     .child(
@@ -92,7 +93,7 @@ impl AppView {
                 .child(
                     div()
                         .text_sm()
-                        .text_color(rgb(0x9ca3af))
+                        .text_color(rgb(theme::TEXT_MUTED))
                         .child(format!("Download directory: {}", download_dir.display())),
                 )
                 .child(
@@ -107,7 +108,7 @@ impl AppView {
             active_section = active_section.child(
                 div()
                     .text_sm()
-                    .text_color(rgb(0x9ca3af))
+                    .text_color(rgb(theme::TEXT_MUTED))
                     .child("No active downloads."),
             );
         }
@@ -130,7 +131,7 @@ impl AppView {
                 .gap_1()
                 .p_3()
                 .rounded_md()
-                .bg(rgb(0x111113))
+                .bg(rgb(theme::BG))
                 .child(
                     div()
                         .flex()
@@ -140,7 +141,7 @@ impl AppView {
                         .child(
                             div()
                                 .text_sm()
-                                .text_color(rgb(0x9ca3af))
+                                .text_color(rgb(theme::TEXT_MUTED))
                                 .child(t.status.label()),
                         ),
                 )
@@ -151,7 +152,8 @@ impl AppView {
                         .items_center()
                         .justify_between()
                         .text_sm()
-                        .text_color(rgb(0x9ca3af))
+                        .font_family(theme::FONT_MONO)
+                        .text_color(rgb(theme::TEXT_MUTED))
                         .child(format!(
                             "{} / {}  •  ↓ {}/s  ↑ {}/s  •  {} peers",
                             format_bytes(t.stats.progress_bytes),
@@ -200,7 +202,12 @@ impl AppView {
                         ),
                 )
                 .when_some(t.error.clone(), |el, err| {
-                    el.child(div().text_sm().text_color(rgb(0xf87171)).child(err))
+                    el.child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(theme::DANGER_TEXT))
+                            .child(err),
+                    )
                 });
             active_section = active_section.child(row);
         }
@@ -212,7 +219,7 @@ impl AppView {
             completed_section = completed_section.child(
                 div()
                     .text_sm()
-                    .text_color(rgb(0x9ca3af))
+                    .text_color(rgb(theme::TEXT_MUTED))
                     .child("No completed downloads."),
             );
         }
@@ -234,17 +241,23 @@ impl AppView {
                 .gap_3()
                 .p_3()
                 .rounded_md()
-                .bg(rgb(0x111113))
+                .bg(rgb(theme::BG))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .child(div().child(t.name.clone()))
-                        .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
-                            "{}  •  {}",
-                            selected_name,
-                            format_bytes(t.stats.total_bytes)
-                        ))),
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_family(theme::FONT_MONO)
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child(format!(
+                                    "{}  •  {}",
+                                    selected_name,
+                                    format_bytes(t.stats.total_bytes)
+                                )),
+                        ),
                 )
                 .child(
                     div()
@@ -284,7 +297,7 @@ impl AppView {
             recent = recent.child(
                 div()
                     .text_sm()
-                    .text_color(rgb(0x9ca3af))
+                    .text_color(rgb(theme::TEXT_MUTED))
                     .child("Nothing played yet."),
             );
         }
@@ -297,18 +310,24 @@ impl AppView {
                 .gap_3()
                 .p_3()
                 .rounded_md()
-                .bg(rgb(0x111113))
+                .bg(rgb(theme::BG))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .child(div().child(entry.title.clone()))
-                        .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
-                            "{} / {}  •  Last played {}",
-                            format_time(entry.position),
-                            format_time(entry.duration),
-                            format_date(entry.last_played_at)
-                        ))),
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_family(theme::FONT_MONO)
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child(format!(
+                                    "{} / {}  •  Last played {}",
+                                    format_time(entry.position),
+                                    format_time(entry.duration),
+                                    format_date(entry.last_played_at)
+                                )),
+                        ),
                 )
                 .child(
                     primary_button(format!("history-continue-{}", entry.id), "Continue").on_click(

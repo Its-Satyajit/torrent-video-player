@@ -1,7 +1,10 @@
 pub mod downloads;
+pub mod history;
 pub mod home;
 pub mod library;
 pub mod player;
 pub mod settings;
+pub mod shell;
+pub mod theme;
 pub mod torrent_details;
 pub mod widgets;

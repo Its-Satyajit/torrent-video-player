@@ -99,7 +99,7 @@ selection, active-transfer pause/resume (`active_download_pause_stops_progress_a
 corrupted-piece rejection, blocked/read-only storage errors, peer loss,
 moov-at-end streaming, cancellation, restart recovery, playback restore,
 history fallback, lazy storage/validation, queue priority, thumbnails and the
-fixed media corpus. `cargo test` currently runs 76 tests.
+fixed media corpus plus design-token WCAG contrast. `cargo test` currently runs 77 tests.
 
 The GPUI application journey above is **not yet automated**. The live X11 smoke
 pass in `.scratch/gui-smoke-verification/` covers launching the window, local
@@ -129,6 +129,11 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
   X11 without crash or visible stall.
 - Project licence settled as GPL-2.0-or-later; `LICENSE` is included in the
   release archive and `cargo metadata` reports the licence.
+- UI shell refresh verified under X11: sidebar labels/icons, palette pixel
+  values, seeded History entries and Continue action opening the Player, plus
+  fullscreen toggle; archive re-packed with font/icon licence notices under
+  `share/licenses/`. Fullscreen stays video-only because the native child
+  surface covers GPUI controls.
 
 Manual/fault-injection checks still required:
 

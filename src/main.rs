@@ -1,7 +1,9 @@
 use gpui::{App, AppContext, Bounds, QuitMode, Size, WindowBounds, WindowOptions, px, size};
 use std::path::PathBuf;
 use torrent_video_player::app::{AppView, register_keybindings};
+use torrent_video_player::assets::Assets;
 use torrent_video_player::coordinator::{AppCoordinator, AppPaths};
+use torrent_video_player::ui::theme;
 
 fn parse_args() -> Option<PathBuf> {
     let mut args = std::env::args().skip(1);
@@ -35,9 +37,10 @@ fn main() {
         }
     };
 
-    let app = build_application();
+    let app = build_application().with_assets(Assets);
     app.with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
+            theme::load_fonts(cx);
             register_keybindings(cx);
             let bounds = Bounds::centered(None, size(px(1100.0), px(760.0)), cx);
             cx.open_window(

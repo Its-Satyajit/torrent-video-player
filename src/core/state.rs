@@ -155,6 +155,7 @@ pub enum Screen {
     TorrentDetails,
     Downloads,
     Library,
+    History,
     Player,
     Settings,
 }

@@ -389,54 +389,12 @@ impl AppView {
         cx.notify();
     }
 
-    fn render_toolbar(&self, current: Screen, cx: &mut Context<Self>) -> AnyElement {
-        let tabs = [
-            (Screen::Home, "Home", "nav-home"),
-            (Screen::Downloads, "Downloads", "nav-downloads"),
-            (Screen::Library, "Library", "nav-library"),
-            (Screen::Player, "Player", "nav-player"),
-            (Screen::Settings, "Settings", "nav-settings"),
-        ];
-        let mut row = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .w_full()
-            .px_4()
-            .py_2()
-            .bg(rgb(0x111113))
-            .border_b_1()
-            .border_color(rgb(0x27272a))
-            .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(rgb(0xf4f4f5))
-                    .mr_4()
-                    .child("Torrent Video Player"),
-            );
-        for (screen, label, id) in tabs {
-            let is_current = current == screen;
-            let mut el = button(id, label);
-            if is_current {
-                el = el
-                    .bg(rgb(0x2563eb))
-                    .text_color(rgb(0xffffff))
-                    .border_color(rgb(0x3b82f6));
-            }
-            row = row.child(el.on_click(cx.listener(move |view, _, _, cx| {
-                view.coordinator.navigate(screen);
-                cx.notify();
-            })));
-        }
-        row.into_any_element()
-    }
-
     fn render_notification(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let notification = self.coordinator.state().notification.clone()?;
         let bg = if notification.is_error {
-            rgb(0x7f1d1d)
+            rgb(crate::ui::theme::DANGER_BG)
         } else {
-            rgb(0x1e3a8a)
+            rgb(crate::ui::theme::SELECTED_BG)
         };
         Some(
             div()
@@ -450,7 +408,7 @@ impl AppView {
                 .bg(bg)
                 .child(
                     div()
-                        .text_color(rgb(0xffffff))
+                        .text_color(rgb(crate::ui::theme::TEXT))
                         .text_sm()
                         .child(notification.message),
                 )
@@ -471,13 +429,19 @@ impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_backend(window);
         let current = self.coordinator.state().screen;
-        let toolbar = self.render_toolbar(current, cx);
+        let show_sidebar = !(current == Screen::Player && window.is_fullscreen());
+        let sidebar = if show_sidebar {
+            Some(self.render_sidebar(current, window, cx))
+        } else {
+            None
+        };
         let notification = self.render_notification(cx);
         let content: AnyElement = match current {
             Screen::Home => self.render_home(window, cx),
             Screen::TorrentDetails => self.render_torrent_details(window, cx),
             Screen::Downloads => self.render_downloads(window, cx),
             Screen::Library => self.render_library(window, cx),
+            Screen::History => self.render_history(window, cx),
             Screen::Player => self.render_player(window, cx),
             Screen::Settings => self.render_settings(window, cx),
         };
@@ -518,11 +482,20 @@ impl Render for AppView {
             }))
             .size_full()
             .flex()
-            .flex_col()
-            .bg(rgb(0x09090b))
-            .text_color(rgb(0xe5e7eb))
-            .child(toolbar)
-            .when_some(notification, |root, notif| root.child(notif))
-            .child(div().flex_1().min_h_0().w_full().child(content))
+            .flex_row()
+            .bg(rgb(crate::ui::theme::BG))
+            .text_color(rgb(crate::ui::theme::TEXT))
+            .font_family(crate::ui::theme::FONT_UI)
+            .when_some(sidebar, |root, sidebar| root.child(sidebar))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .when_some(notification, |root, notif| root.child(notif))
+                    .child(div().flex_1().min_h_0().w_full().child(content)),
+            )
     }
 }

@@ -1,17 +1,16 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
-use crate::core::state::{TorrentStatus, format_bytes, format_date, format_time};
+use crate::core::state::{TorrentStatus, format_bytes};
 use crate::ui::widgets::{button, card, primary_button, progress_bar};
 use gpui::{AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb};
 
+use crate::ui::theme;
 impl AppView {
     pub(crate) fn render_library(
         &mut self,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let state = self.coordinator.state().clone();
-        let history = state.history.clone();
         let entries = self.coordinator.library_entries();
         let local_entries = self.coordinator.local_entries();
 
@@ -30,65 +29,13 @@ impl AppView {
                     .child("Library"),
             );
 
-        // Continue watching
-        let mut history_card = card().child(div().text_lg().child("Continue watching"));
-        if history.is_empty() {
-            history_card = history_card.child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(0x9ca3af))
-                    .child("Nothing played yet."),
-            );
-        }
-        for entry in history {
-            let entry_click = entry.clone();
-            let progress = if entry.duration > 0.0 {
-                (entry.position / entry.duration).clamp(0.0, 1.0) as f32
-            } else {
-                0.0
-            };
-            history_card = history_card.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .p_3()
-                    .rounded_md()
-                    .bg(rgb(0x111113))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .gap_1()
-                            .child(div().child(entry.title.clone()))
-                            .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
-                                "{} / {}  •  Last played {}",
-                                format_time(entry.position),
-                                format_time(entry.duration),
-                                format_date(entry.last_played_at)
-                            )))
-                            .child(progress_bar(progress)),
-                    )
-                    .child(
-                        primary_button(format!("library-continue-{}", entry.id), "Continue")
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.coordinator.continue_history(&entry_click);
-                                cx.notify();
-                            })),
-                    ),
-            );
-        }
-        root = root.child(history_card);
-
         // Torrent library
         let mut torrents_card = card().child(div().text_lg().child("Torrent library"));
         if entries.is_empty() {
             torrents_card = torrents_card.child(
                 div()
                     .text_sm()
-                    .text_color(rgb(0x9ca3af))
+                    .text_color(rgb(theme::TEXT_MUTED))
                     .child("No torrents in the library."),
             );
         }
@@ -119,7 +66,7 @@ impl AppView {
                     .gap_3()
                     .p_3()
                     .rounded_md()
-                    .bg(rgb(0x111113))
+                    .bg(rgb(theme::BG))
                     .child(
                         div()
                             .flex()
@@ -143,16 +90,20 @@ impl AppView {
                                     .flex_col()
                                     .flex_1()
                                     .child(div().child(entry.name.clone()))
-                                    .child(div().text_sm().text_color(rgb(0x9ca3af)).child(
-                                        format!(
-                                            "{}  •  {}  •  {}  •  ↓ {}/s  ↑ {}/s",
-                                            entry.selected_filename.clone().unwrap_or_default(),
-                                            entry.status.label(),
-                                            format_bytes(entry.total_bytes),
-                                            format_bytes(entry.download_bps),
-                                            format_bytes(entry.upload_bps),
-                                        ),
-                                    ))
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_family(theme::FONT_MONO)
+                                            .text_color(rgb(theme::TEXT_MUTED))
+                                            .child(format!(
+                                                "{}  •  {}  •  {}  •  ↓ {}/s  ↑ {}/s",
+                                                entry.selected_filename.clone().unwrap_or_default(),
+                                                entry.status.label(),
+                                                format_bytes(entry.total_bytes),
+                                                format_bytes(entry.download_bps),
+                                                format_bytes(entry.upload_bps),
+                                            )),
+                                    )
                                     .child(progress_bar(entry.progress_fraction)),
                             ),
                     )
@@ -243,7 +194,7 @@ impl AppView {
             local_card = local_card.child(
                 div()
                     .text_sm()
-                    .text_color(rgb(0x9ca3af))
+                    .text_color(rgb(theme::TEXT_MUTED))
                     .child("No local files opened yet."),
             );
         }
@@ -262,7 +213,7 @@ impl AppView {
                     .gap_3()
                     .p_3()
                     .rounded_md()
-                    .bg(rgb(0x111113))
+                    .bg(rgb(theme::BG))
                     .child(
                         div()
                             .flex()
@@ -284,9 +235,11 @@ impl AppView {
                                     .flex()
                                     .flex_col()
                                     .child(div().child(entry.name.clone()))
-                                    .child(div().text_sm().text_color(rgb(0x9ca3af)).child(
-                                        entry.selected_filename.clone().unwrap_or_default(),
-                                    )),
+                                    .child(
+                                        div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
+                                            entry.selected_filename.clone().unwrap_or_default(),
+                                        ),
+                                    ),
                             ),
                     )
                     .child(

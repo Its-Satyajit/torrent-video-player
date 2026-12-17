@@ -2,6 +2,7 @@ use crate::app::AppView;
 use crate::ui::widgets::{button, card, primary_button};
 use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
 
+use crate::ui::theme;
 impl AppView {
     pub(crate) fn render_settings(
         &mut self,
@@ -18,7 +19,9 @@ impl AppView {
             let text = format!("{label}: {}", if value { "On" } else { "Off" });
             let mut el = button(id, text);
             if value {
-                el = el.bg(rgb(0x166534)).border_color(rgb(0x22c55e));
+                el = el
+                    .bg(rgb(theme::SUCCESS_BG))
+                    .border_color(rgb(theme::SUCCESS));
             }
             el.on_click(cx.listener(move |view, _, _, cx| {
                 let v = field(&mut view.settings_draft);
@@ -115,7 +118,7 @@ impl AppView {
             .child(
                 div()
                     .text_sm()
-                    .text_color(rgb(0x9ca3af))
+                    .text_color(rgb(theme::TEXT_MUTED))
                     .child(
                         "Speed limits are applied when a torrent is added. Changes to the queue limit take effect immediately.",
                     ),

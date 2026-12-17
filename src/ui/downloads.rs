@@ -4,6 +4,7 @@ use crate::core::state::{TorrentStatus, format_bytes};
 use crate::ui::widgets::{button, card, danger_button, primary_button, progress_bar};
 use gpui::{AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb};
 
+use crate::ui::theme;
 impl AppView {
     pub(crate) fn render_downloads(
         &mut self,
@@ -31,18 +32,23 @@ impl AppView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Downloads"),
                     )
-                    .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
-                        "{} torrents  •  max concurrent: {}",
-                        torrents.len(),
-                        state.settings.max_concurrent_downloads
-                    ))),
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(format!(
+                                "{} torrents  •  max concurrent: {}",
+                                torrents.len(),
+                                state.settings.max_concurrent_downloads
+                            )),
+                    ),
             );
         if torrents.is_empty() {
             root = root.child(
                 card().child(div().child("No torrents yet.")).child(
                     div()
                         .text_sm()
-                        .text_color(rgb(0x9ca3af))
+                        .text_color(rgb(theme::TEXT_MUTED))
                         .child("Add a magnet link or .torrent from the Home screen."),
                 ),
             );
@@ -108,7 +114,7 @@ impl AppView {
                                         .child(
                                             div()
                                                 .text_sm()
-                                                .text_color(rgb(0x9ca3af))
+                                                .text_color(rgb(theme::TEXT_MUTED))
                                                 .child(selected_name),
                                         ),
                                 ),
@@ -118,7 +124,7 @@ impl AppView {
                                 .px_2()
                                 .py_1()
                                 .rounded_md()
-                                .bg(rgb(0x27272a))
+                                .bg(rgb(theme::ELEVATED))
                                 .text_sm()
                                 .child(if priority > 0 {
                                     format!("{} • High priority", t.status.label())
@@ -134,7 +140,8 @@ impl AppView {
                         .items_center()
                         .justify_between()
                         .text_sm()
-                        .text_color(rgb(0x9ca3af))
+                        .font_family(theme::FONT_MONO)
+                        .text_color(rgb(theme::TEXT_MUTED))
                         .child(format!(
                             "{} / {}  •  ↓ {}/s  •  ↑ {}/s  •  {} peers",
                             format_bytes(t.stats.progress_bytes),
@@ -250,7 +257,12 @@ impl AppView {
                         ),
                 );
             if let Some(err) = &t.error {
-                item = item.child(div().text_sm().text_color(rgb(0xf87171)).child(err.clone()));
+                item = item.child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(theme::DANGER_TEXT))
+                        .child(err.clone()),
+                );
             }
             root = root.child(item);
         }

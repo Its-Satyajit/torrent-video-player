@@ -4,6 +4,7 @@ use crate::core::state::{PlaybackStatus, format_time};
 use crate::ui::widgets::{button, primary_button, progress_bar};
 use gpui::{AnyElement, Context, Window, div, prelude::*, rgb};
 
+use crate::ui::theme;
 impl AppView {
     pub(crate) fn render_player(
         &mut self,
@@ -56,7 +57,7 @@ impl AppView {
                     .items_center()
                     .justify_center()
                     .bg(rgb(0x000000))
-                    .child(div().text_color(rgb(0x9ca3af)).child(
+                    .child(div().text_color(rgb(theme::TEXT_MUTED)).child(
                         if player.status == PlaybackStatus::Idle {
                             "No video loaded — open a local file or play a torrent".to_string()
                         } else {
@@ -70,22 +71,22 @@ impl AppView {
                     .flex_col()
                     .gap_2()
                     .p_3()
-                    .bg(rgb(0x111113))
+                    .bg(rgb(theme::BG))
                     .border_t_1()
-                    .border_color(rgb(0x27272a))
+                    .border_color(rgb(theme::ELEVATED))
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .justify_between()
                             .text_sm()
-                            .child(div().text_color(rgb(0xe5e7eb)).child(source))
+                            .child(div().text_color(rgb(theme::TEXT)).child(source))
                             .child(
                                 div()
                                     .text_color(if player.status == PlaybackStatus::Failed {
-                                        rgb(0xf87171)
+                                        rgb(theme::DANGER_TEXT)
                                     } else {
-                                        rgb(0x9ca3af)
+                                        rgb(theme::TEXT_MUTED)
                                     })
                                     .child(status_text),
                             ),
@@ -134,13 +135,19 @@ impl AppView {
                                         },
                                     ))),
                             )
-                            .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
-                                "{} / {}  •  vol {:.0}%{}",
-                                format_time(player.position),
-                                format_time(player.duration),
-                                player.volume,
-                                if player.muted { " (muted)" } else { "" }
-                            )))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_family(theme::FONT_MONO)
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(format!(
+                                        "{} / {}  •  vol {:.0}%{}",
+                                        format_time(player.position),
+                                        format_time(player.duration),
+                                        player.volume,
+                                        if player.muted { " (muted)" } else { "" }
+                                    )),
+                            )
                             .child(
                                 div()
                                     .flex()
