@@ -88,6 +88,7 @@ pub struct AppCoordinator {
     last_saved_error: Option<String>,
     shutdown_done: bool,
     startup_notification: Option<(String, bool)>,
+    test_initial_peers: Option<Vec<std::net::SocketAddr>>,
 }
 
 impl AppCoordinator {
@@ -136,6 +137,7 @@ impl AppCoordinator {
             last_saved_error: None,
             shutdown_done: false,
             startup_notification: None,
+            test_initial_peers: None,
         };
         coordinator.restore_saved_torrents();
         Ok(coordinator)
@@ -169,9 +171,23 @@ impl AppCoordinator {
             last_saved_error: None,
             shutdown_done: false,
             startup_notification: None,
+            test_initial_peers: None,
         };
         coordinator.restore_saved_torrents();
         Ok(coordinator)
+    }
+
+    /// Test helper: seed initial peers for local seeding tests.
+    pub fn set_initial_peers_for_test(&mut self, peers: Vec<std::net::SocketAddr>) {
+        self.test_initial_peers = Some(peers);
+    }
+
+    /// Test helper: initialize the mpv backend headlessly without opening media.
+    pub fn ensure_headless_player_for_test(&mut self) -> Result<()> {
+        if !self.player.has_backend() {
+            self.player.ensure_headless_backend(self.state.settings.volume)?;
+        }
+        Ok(())
     }
 
     pub fn state(&self) -> &AppState {
@@ -212,8 +228,6 @@ impl AppCoordinator {
     }
 
     pub fn report_error(&mut self, message: impl Into<String>) {
-        let message = message.into();
-        tracing::error!("{message}");
         self.state.error(message);
     }
 
@@ -265,7 +279,7 @@ impl AppCoordinator {
                 Err(e) => {
                     if let Some(view) = self.state.torrent_mut(&item.info_hash) {
                         view.status = TorrentStatus::Failed;
-                        view.error = Some(format!("saved source is invalid: {e}"));
+                        view.error = Some(crate::core::errors::redact_sensitive(&format!("saved source is invalid: {e}")));
                     }
                     continue;
                 }
@@ -307,7 +321,7 @@ impl AppCoordinator {
             kbps.and_then(|v| NonZeroU32::new(v.saturating_mul(1024).max(1)))
         };
         AddTorrentParams {
-            initial_peers: None,
+            initial_peers: self.test_initial_peers.clone(),
             disable_trackers: false,
             ratelimits: LimitsConfig {
                 download_bps: to_rate(self.state.settings.download_speed_limit_kbps),
@@ -837,7 +851,7 @@ impl AppCoordinator {
                 Err(e) => {
                     if let Some(v) = self.state.torrent_mut(&id) {
                         v.status = TorrentStatus::Failed;
-                        v.error = Some(e.to_string());
+                        v.error = Some(crate::core::errors::redact_sensitive(&e.to_string()));
                     }
                     self.persist_torrent(&id);
                 }
@@ -954,7 +968,7 @@ impl AppCoordinator {
                     && let Err(e) = self.manager.select_file(&id, sel)
                 {
                     if let Some(v) = self.state.torrent_mut(&id) {
-                        v.error = Some(format!("Failed to restore selected file: {e}"));
+                        v.error = Some(crate::core::errors::redact_sensitive(&format!("Failed to restore selected file: {e}")));
                     }
                 }
                 // Inspect actual engine state after selection/verification.
@@ -981,7 +995,7 @@ impl AppCoordinator {
                     if pending.restore.is_some() {
                         if let Some(view) = self.state.torrent_mut(&pending.provisional_id) {
                             view.status = TorrentStatus::Failed;
-                            view.error = Some(error.clone());
+                            view.error = Some(crate::core::errors::redact_sensitive(&error));
                         }
                         self.persist_torrent(&pending.provisional_id);
                     } else {
@@ -1028,7 +1042,7 @@ impl AppCoordinator {
             AppEvent::TorrentError { id, error } => {
                 if let Some(view) = self.state.torrent_mut(&id) {
                     view.status = TorrentStatus::Failed;
-                    view.error = Some(error.clone());
+                    view.error = Some(crate::core::errors::redact_sensitive(&error));
                 }
                 self.state.error(error);
             }
@@ -1085,7 +1099,7 @@ impl AppCoordinator {
                 file_index: _,
                 error,
             } => {
-                self.state.player.error = Some(error.clone());
+                self.state.player.error = Some(crate::core::errors::redact_sensitive(&error));
                 self.state.player.status = PlaybackStatus::Failed;
                 self.state.error(format!("Playback failed: {error}"));
             }
@@ -1117,7 +1131,7 @@ impl AppCoordinator {
             let old_progress = view.stats.progress_bytes;
             view.stats = stats.clone();
             if stats.error.is_some() {
-                view.error = stats.error.clone();
+                view.error = stats.error.as_deref().map(crate::core::errors::redact_sensitive);
             }
             let new_status = match old_status {
                 TorrentStatus::ResolvingMetadata

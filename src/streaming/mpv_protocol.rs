@@ -38,12 +38,7 @@ impl StreamRegistry {
 
     pub fn register(&self, source: Arc<dyn VideoSource>, size: u64, runtime: Handle) -> String {
         let n = self.counter.fetch_add(1, Ordering::Relaxed);
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let pid = std::process::id();
-        let token = format!("{pid:x}-{nanos:x}-{n:x}");
+        let token = random_token(n);
         if let Ok(mut entries) = self.entries.lock() {
             entries.insert(
                 token.clone(),
@@ -96,6 +91,25 @@ impl Drop for StreamProtocolGuard {
             self.registry_ptr = std::ptr::null();
         }
     }
+}
+
+/// Token derived from per-process OS-seeded `RandomState` keys plus the
+/// registration counter, so it is not predictable from pid/time alone.
+fn random_token(counter: u64) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut out = String::with_capacity(32);
+    for round in 0..2u64 {
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        hasher.write_u64(counter);
+        hasher.write_u64(round);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        hasher.write_u128(nanos);
+        out.push_str(&format!("{:016x}", hasher.finish()));
+    }
+    out
 }
 
 struct StreamCookie {
@@ -270,6 +284,9 @@ mod tests {
         let a = reg.register(source.clone(), 5, rt.handle().clone());
         let b = reg.register(source, 5, rt.handle().clone());
         assert_ne!(a, b);
+        assert_eq!(a.len(), 32);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert!(!a.contains(&std::process::id().to_string()));
         assert!(StreamRegistry::uri_for_token(&a).starts_with("tvs://"));
         assert!(reg.get(&a).is_some());
         reg.unregister(&a);

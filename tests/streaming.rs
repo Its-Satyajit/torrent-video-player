@@ -1,6 +1,6 @@
 mod common;
 
-use common::{create_torrent_fixture, generate_large_video, generate_video, Seeder};
+use common::{create_torrent_fixture, generate_large_video, generate_mp4_moov_at_end, generate_video, Seeder};
 use librqbit::limits::LimitsConfig;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -315,4 +315,193 @@ fn source_trait_works_with_local_file() {
         assert!(eof.is_empty());
         source.close().await.unwrap();
     });
+}
+
+#[test]
+fn streamed_mp4_with_moov_at_end_plays_before_completion() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("src");
+    let video = generate_mp4_moov_at_end(&source_dir, "moov_end.mp4", 3.0);
+    let original_len = std::fs::metadata(&video).unwrap().len();
+    assert!(original_len > 200 * 1024, "fixture too small: {original_len}");
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("m.torrent"),
+        Some(32 * 1024),
+    );
+    let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+
+    let download_dir = tmp.path().join("dl");
+    let manager = TorrentManager::new(SessionConfig::local_test(
+        download_dir.clone(),
+        Some(([127, 0, 0, 1], 0).into()),
+    ))
+    .unwrap();
+    let added = manager
+        .add_torrent_blocking(
+            &TorrentInput::TorrentFile(fixture.torrent_path.clone()),
+            &download_dir,
+            AddTorrentParams {
+                initial_peers: Some(vec![seeder.addr]),
+                disable_trackers: true,
+                ratelimits: LimitsConfig {
+                    download_bps: NonZeroU32::new(120 * 1024),
+                    upload_bps: None,
+                },
+                metadata_timeout: Duration::from_secs(5),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let id = added.info_hash.clone();
+    let file_idx = added.files[0].file_index;
+    manager.select_file(&id, file_idx).unwrap();
+    manager.start_download(&id).unwrap();
+
+    let (source, len) = manager
+        .open_video_source_blocking(&id, file_idx, "moov at end".into())
+        .unwrap();
+    let mut player = PlayerController::new();
+    let registry = player.stream_registry().clone();
+    let token = registry.register(source, len, manager.session().runtime_handle());
+    player.ensure_headless_backend(60.0).unwrap();
+    player
+        .open_registered_stream(&token, len, "moov_end.mp4".into(), Some(id.clone()), Some(file_idx))
+        .unwrap();
+    player.play().unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(25);
+    loop {
+        player.process_events();
+        let stats = manager.stats(&id).unwrap();
+        if matches!(
+            player.state().status,
+            PlaybackStatus::Playing | PlaybackStatus::Buffering
+        ) && player.state().duration > 0.0
+        {
+            assert!(
+                stats.progress_bytes < stats.total_bytes,
+                "should have started before the download finished"
+            );
+            break;
+        }
+        if Instant::now() > deadline {
+            panic!(
+                "moov-at-end stream never started: state={:?} stats={:?}",
+                player.state(),
+                stats
+            );
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    player.stop().unwrap();
+    drop(player);
+    registry.unregister(&token);
+    drop(manager);
+    seeder.stop();
+}
+
+#[test]
+fn peer_disconnect_during_playback_does_not_crash() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("src");
+    let video = generate_large_video(&source_dir, "disconnect.mp4", 5.0);
+    let original_len = std::fs::metadata(&video).unwrap().len();
+    assert!(original_len > 500 * 1024);
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("d.torrent"),
+        Some(32 * 1024),
+    );
+    let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+
+    let download_dir = tmp.path().join("dl");
+    let manager = TorrentManager::new(SessionConfig::local_test(
+        download_dir.clone(),
+        Some(([127, 0, 0, 1], 0).into()),
+    ))
+    .unwrap();
+    let added = manager
+        .add_torrent_blocking(
+            &TorrentInput::TorrentFile(fixture.torrent_path.clone()),
+            &download_dir,
+            AddTorrentParams {
+                initial_peers: Some(vec![seeder.addr]),
+                disable_trackers: true,
+                ratelimits: LimitsConfig {
+                    download_bps: NonZeroU32::new(64 * 1024),
+                    upload_bps: None,
+                },
+                metadata_timeout: Duration::from_secs(5),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let id = added.info_hash.clone();
+    let file_idx = added.files[0].file_index;
+    manager.select_file(&id, file_idx).unwrap();
+    manager.start_download(&id).unwrap();
+
+    let (source, len) = manager
+        .open_video_source_blocking(&id, file_idx, "peer disconnect".into())
+        .unwrap();
+    let mut player = PlayerController::new();
+    let registry = player.stream_registry().clone();
+    let token = registry.register(source, len, manager.session().runtime_handle());
+    player.ensure_headless_backend(60.0).unwrap();
+    player
+        .open_registered_stream(&token, len, "disconnect.mp4".into(), Some(id.clone()), Some(file_idx))
+        .unwrap();
+    player.play().unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        player.process_events();
+        if matches!(
+            player.state().status,
+            PlaybackStatus::Playing | PlaybackStatus::Buffering
+        ) && player.state().duration > 0.0
+        {
+            break;
+        }
+        if Instant::now() > deadline {
+            panic!("player never started: {:?}", player.state());
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+
+    // The only peer disappears mid-playback.
+    seeder.stop();
+
+    // Seek into the region that has not downloaded yet.
+    if player.state().duration > 0.5 {
+        let target = player.state().duration * 0.8;
+        let _ = player.seek_absolute(target);
+        let _ = player.play();
+    }
+
+    let settle = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < settle {
+        player.process_events();
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    assert!(matches!(
+        player.state().status,
+        PlaybackStatus::Playing
+            | PlaybackStatus::Buffering
+            | PlaybackStatus::Seeking
+            | PlaybackStatus::Paused
+            | PlaybackStatus::Failed
+            | PlaybackStatus::Ended
+    ));
+    let stats = manager.stats(&id).unwrap();
+    assert!(!stats.finished, "download must still be incomplete after peer loss");
+
+    // Stopping playback releases blocked reads promptly.
+    let started = Instant::now();
+    player.stop().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(player.state().status, PlaybackStatus::Idle);
+    drop(player);
+    registry.unregister(&token);
 }

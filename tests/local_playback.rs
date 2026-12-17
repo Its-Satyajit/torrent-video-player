@@ -1,6 +1,6 @@
 mod common;
 
-use common::generate_video;
+use common::{ffmpeg_encoder_available, generate_large_video, generate_video};
 use std::time::{Duration, Instant};
 use torrent_video_player::core::state::PlaybackStatus;
 use torrent_video_player::playback::Mpv;
@@ -170,4 +170,94 @@ fn webm_vp9_if_available() {
         matches!(p.state().status, PlaybackStatus::Playing | PlaybackStatus::Buffering)
             && p.state().duration > 0.0
     });
+}
+
+fn opens_and_reports_duration(path: &std::path::Path) {
+    let mut player = PlayerController::new();
+    player.ensure_headless_backend(60.0).unwrap();
+    player.open_local(path).unwrap();
+    player.play().unwrap();
+    pump_player(&mut player, Duration::from_secs(15), |p| {
+        matches!(
+            p.state().status,
+            PlaybackStatus::Playing | PlaybackStatus::Buffering
+        ) && p.state().duration > 0.0
+    });
+    assert!(player.state().duration > 0.3, "duration was {}", player.state().duration);
+    player.stop().unwrap();
+    player.shutdown();
+}
+
+#[test]
+fn mkv_hevc_plays_if_available() {
+    if !ffmpeg_encoder_available("libx265") {
+        eprintln!("skipping: ffmpeg has no libx265 encoder");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let path = generate_video(tmp.path(), "hevc.mkv", "mkv-hevc", 1.5, None);
+    opens_and_reports_duration(&path);
+}
+
+#[test]
+fn webm_av1_plays_if_available() {
+    if !ffmpeg_encoder_available("libsvtav1") && !ffmpeg_encoder_available("libaom-av1") {
+        eprintln!("skipping: ffmpeg has no AV1 encoder");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let path = generate_video(tmp.path(), "av1.webm", "webm-av1", 1.5, None);
+    opens_and_reports_duration(&path);
+}
+
+#[test]
+fn high_bitrate_large_video_plays() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = generate_large_video(tmp.path(), "large.mp4", 4.0);
+    let size = std::fs::metadata(&path).unwrap().len();
+    assert!(size > 400 * 1024, "large fixture was only {size} bytes");
+    opens_and_reports_duration(&path);
+}
+
+#[test]
+fn broken_container_fails_cleanly() {
+    let tmp = tempfile::tempdir().unwrap();
+    // MP4 without faststart: moov atom lives at the end, truncating it breaks the container.
+    let path = tmp.path().join("broken.mp4");
+    let status = std::process::Command::new("ffmpeg")
+        .args([
+            "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc=size=320x240:rate=24",
+            "-t", "1.5",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+        ])
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let len = std::fs::metadata(&path).unwrap().len();
+    let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_len(len / 2).unwrap();
+
+    let mut player = PlayerController::new();
+    player.ensure_headless_backend(50.0).unwrap();
+    player.open_local(&path).unwrap();
+    player.play().unwrap();
+    pump_player(&mut player, Duration::from_secs(8), |p| {
+        p.state().status == PlaybackStatus::Failed
+    });
+    assert!(player.state().error.is_some());
+}
+
+#[test]
+fn open_without_backend_returns_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let video = generate_video(tmp.path(), "x.mp4", "mp4", 0.5, None);
+    let mut player = PlayerController::new();
+    let err = player.open_local(&video).unwrap_err();
+    assert!(err.to_string().contains("not initialized"));
+    let err = player
+        .open_registered_stream("token", 10, "x".into(), None, None)
+        .unwrap_err();
+    assert!(err.to_string().contains("not initialized"));
 }

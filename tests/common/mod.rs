@@ -20,8 +20,16 @@ pub fn ffmpeg_available() -> bool {
         .unwrap_or(false)
 }
 
+pub fn ffmpeg_encoder_available(name: &str) -> bool {
+    Command::new("ffmpeg")
+        .args(["-hide_banner", "-encoders"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains(name))
+        .unwrap_or(false)
+}
+
 /// Generate a small deterministic video fixture.
-/// `kind` is "mp4" or "mkv" or "webm".
+/// `kind` is "mp4", "mkv", "webm", "mkv-hevc" or "webm-av1".
 pub fn generate_video(
     dir: &Path,
     name: &str,
@@ -79,6 +87,25 @@ pub fn generate_video(
                 "-c:v", "libvpx-vp9", "-b:v", "300k", "-deadline", "realtime", "-cpu-used", "8",
                 "-c:a", "libopus", "-shortest",
             ]);
+        }
+        "mkv-hevc" => {
+            cmd.args([
+                "-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                "-x265-params", "log-level=error", "-c:a", "aac", "-shortest",
+            ]);
+        }
+        "webm-av1" => {
+            if ffmpeg_encoder_available("libsvtav1") {
+                cmd.args([
+                    "-c:v", "libsvtav1", "-preset", "12", "-crf", "50",
+                    "-c:a", "libopus", "-shortest",
+                ]);
+            } else {
+                cmd.args([
+                    "-c:v", "libaom-av1", "-cpu-used", "8", "-b:v", "300k",
+                    "-c:a", "libopus", "-shortest",
+                ]);
+            }
         }
         _ => panic!("unsupported fixture kind {kind}"),
     }
@@ -235,4 +262,26 @@ impl Drop for Seeder {
             });
         }));
     }
+}
+
+/// MP4 whose `moov` atom is at the end (no faststart), to expose assumptions
+/// about sequential reads when streaming from a torrent.
+pub fn generate_mp4_moov_at_end(dir: &Path, name: &str, duration_secs: f32) -> PathBuf {
+    assert!(ffmpeg_available(), "ffmpeg is required for media fixtures");
+    std::fs::create_dir_all(dir).unwrap();
+    let path = dir.join(name);
+    let status = Command::new("ffmpeg")
+        .args([
+            "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=640x480:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100",
+            "-t", &format!("{duration_secs}"),
+            "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "1500k",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+        ])
+        .arg(&path)
+        .status()
+        .expect("run ffmpeg");
+    assert!(status.success(), "ffmpeg moov-at-end fixture failed");
+    path
 }

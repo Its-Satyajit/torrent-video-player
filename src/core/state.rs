@@ -274,7 +274,7 @@ impl AppState {
     }
 
     pub fn error(&mut self, message: impl Into<String>) {
-        let message = message.into();
+        let message = crate::core::errors::redact_sensitive(&message.into());
         tracing::error!("{message}");
         self.notification = Some(Notification {
             message,

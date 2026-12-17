@@ -29,8 +29,16 @@ pub fn validate_relative_path(path: &Path) -> Result<()> {
             &s[..s.len().min(80)]
         )));
     }
-    if s.contains('\0') {
-        return Err(AppError::InvalidInput("torrent path contains NUL".into()));
+    if s.chars().any(|c| c.is_control()) {
+        return Err(AppError::InvalidInput(
+            "torrent path contains control characters".into(),
+        ));
+    }
+    if s.chars().any(|c| matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*')) {
+        return Err(AppError::InvalidInput(format!(
+            "torrent path contains characters invalid on common filesystems: {}",
+            path.display()
+        )));
     }
     if path.is_absolute() {
         return Err(AppError::InvalidInput(format!(
@@ -60,6 +68,18 @@ pub fn validate_relative_path(path: &Path) -> Result<()> {
                         path.display()
                     )));
                 }
+                if part_s.ends_with(' ') || part_s.ends_with('.') {
+                    return Err(AppError::InvalidInput(format!(
+                        "torrent path component ends with space or dot: {}",
+                        path.display()
+                    )));
+                }
+                if is_reserved_device_name(&part_s) {
+                    return Err(AppError::InvalidInput(format!(
+                        "torrent path uses a reserved device name: {}",
+                        path.display()
+                    )));
+                }
             }
             Component::RootDir | Component::Prefix(_) | Component::ParentDir | Component::CurDir => {
                 return Err(AppError::InvalidInput(format!(
@@ -70,6 +90,20 @@ pub fn validate_relative_path(path: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn is_reserved_device_name(part: &str) -> bool {
+    let stem = part
+        .split('.')
+        .next()
+        .unwrap_or(part)
+        .trim_end_matches([' ', '.'])
+        .to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit()
+            && stem.as_bytes()[3] != b'0')
 }
 
 /// Join a torrent-provided relative path under `base` after validation, and
@@ -182,6 +216,19 @@ mod tests {
         assert!(entries[0].is_video);
         assert_eq!(entries[0].relative_path, "Show/Season1/ep1.mkv");
         assert!(!entries[1].is_video);
+    }
+
+    #[test]
+    fn rejects_invalid_and_reserved_filenames() {
+        assert!(validate_relative_path(Path::new("bad\u{7}name.mp4")).is_err());
+        assert!(validate_relative_path(Path::new("CON")).is_err());
+        assert!(validate_relative_path(Path::new("dir/NUL.txt")).is_err());
+        assert!(validate_relative_path(Path::new("COM1.mp4")).is_err());
+        assert!(validate_relative_path(Path::new("episode.mp4.")).is_err());
+        assert!(validate_relative_path(Path::new("episode.mp4 ")).is_err());
+        assert!(validate_relative_path(Path::new("a:b.mp4")).is_err());
+        assert!(validate_relative_path(Path::new("console.mp4")).is_ok());
+        assert!(validate_relative_path(Path::new("COM10.mp4")).is_ok());
     }
 
     #[test]
