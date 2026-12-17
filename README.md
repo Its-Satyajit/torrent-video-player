@@ -60,8 +60,10 @@ loopback. Codec-specific tests (HEVC, AV1) skip with a message when the local
   thumbnails, status badges, progress and actions.
 - **History**: recent playback with saved positions and Continue actions.
 - **Player**: Space play/pause, Left/Right seek, Up/Down volume, `f` fullscreen,
-  Escape leave fullscreen, `s` stop. On startup the most recent playback is
-  restored (position and autoplay follow Settings).
+  Escape leave fullscreen, `s` stop. Controls auto-hide after 3 s while playing
+  and stay visible when paused or not playing; move the pointer over the video
+  or window, or press a playback key, to show them. On startup the most recent
+  playback is restored (position and autoplay follow Settings).
 - **Settings**: download directory, max concurrent downloads, upload/download
   rate limits, resume/restore/autoplay toggles.
 

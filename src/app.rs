@@ -1,13 +1,14 @@
 use crate::coordinator::AppCoordinator;
 use crate::core::commands::Command;
 use crate::core::state::{AppSettings, Screen};
+use crate::ui::player_controls::PlayerControlsState;
 use crate::ui::widgets::{TextInput, button};
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, KeyBinding, PathPromptOptions, Render,
     SharedString, Subscription, Task, Window, actions, div, prelude::*, px, rgb,
 };
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 actions!(
     tvp_player,
@@ -50,6 +51,7 @@ pub struct AppView {
     pub(crate) startup_restore_done: bool,
     pub(crate) focus_handle: FocusHandle,
     pub(crate) backend_error: Option<String>,
+    pub(crate) player_controls: PlayerControlsState,
     pub(crate) _tick_task: Task<()>,
     pub(crate) _subscriptions: Vec<Subscription>,
 }
@@ -130,7 +132,19 @@ impl AppView {
                     .timer(Duration::from_millis(100))
                     .await;
                 let updated = view.update(cx, |view, cx| {
-                    let changed = view.coordinator.process_events();
+                    let mut changed = view.coordinator.process_events();
+                    if view.coordinator.state().screen == Screen::Player {
+                        let now = Instant::now();
+                        if view.coordinator.player_mut().poll_surface_pointer_moved()
+                            && view.player_controls.record_activity(now)
+                        {
+                            changed = true;
+                        }
+                    }
+                    let status = view.coordinator.state().player.status;
+                    if view.player_controls.sync(status, Instant::now()) {
+                        changed = true;
+                    }
                     if changed {
                         cx.notify();
                     }
@@ -160,6 +174,7 @@ impl AppView {
             startup_restore_done: false,
             focus_handle,
             backend_error: None,
+            player_controls: PlayerControlsState::default(),
             _tick_task: tick_task,
             _subscriptions: vec![quit_subscription],
         }
@@ -212,7 +227,7 @@ impl AppView {
             window.scale_factor(),
             !window.is_fullscreen(),
             self.coordinator.state().notification.is_some(),
-            true,
+            self.player_controls.is_visible(),
         );
         self.coordinator.player_mut().set_surface_bounds(
             bounds.x,
@@ -223,7 +238,19 @@ impl AppView {
         self.coordinator.player_mut().set_surface_visible(true);
     }
 
+    fn on_pointer_activity(&mut self, cx: &mut Context<Self>) {
+        if self.coordinator.state().screen != Screen::Player {
+            return;
+        }
+        if self.player_controls.record_activity(Instant::now()) {
+            cx.notify();
+        }
+    }
+
     pub(crate) fn handle_command(&mut self, command: Command, cx: &mut Context<Self>) {
+        if self.coordinator.state().screen == Screen::Player {
+            self.player_controls.record_activity(Instant::now());
+        }
         self.coordinator.execute(command);
         cx.notify();
     }
@@ -443,6 +470,9 @@ impl Render for AppView {
             .id("app-root")
             .track_focus(&self.focus_handle)
             .when(current == Screen::Player, |el| el.key_context("Player"))
+            .on_mouse_move(cx.listener(|view, _: &gpui::MouseMoveEvent, _window, cx| {
+                view.on_pointer_activity(cx)
+            }))
             .on_action(cx.listener(|view, _: &TogglePlay, _window, cx| {
                 view.handle_command(Command::PlaybackToggle, cx);
             }))

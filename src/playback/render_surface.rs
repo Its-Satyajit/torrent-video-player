@@ -155,6 +155,16 @@ impl EmbeddedSurface {
         }
     }
 
+    /// True when the pointer moved inside the embedded X11 child window since
+    /// the previous poll. Always false on non-X11/Wayland surfaces.
+    pub fn poll_pointer_moved(&mut self) -> bool {
+        #[cfg(target_os = "linux")]
+        if let Some(x11) = &mut self.x11 {
+            return x11.poll_pointer_moved();
+        }
+        false
+    }
+
     pub fn native_window_id(&self) -> u64 {
         #[cfg(target_os = "linux")]
         if let Some(x11) = &self.x11 {
@@ -181,6 +191,8 @@ struct X11Surface {
     window: u64,
     parent: u64,
     mapped: bool,
+    bounds: (i32, i32, u32, u32),
+    last_pointer: Option<(i32, i32)>,
 }
 
 #[cfg(target_os = "linux")]
@@ -218,6 +230,17 @@ unsafe extern "C" {
     ) -> i32;
     fn XFlush(display: *mut c_void) -> i32;
     fn XSync(display: *mut c_void, discard: i32) -> i32;
+    fn XQueryPointer(
+        display: *mut c_void,
+        window: u64,
+        root_return: *mut u64,
+        child_return: *mut u64,
+        root_x_return: *mut i32,
+        root_y_return: *mut i32,
+        win_x_return: *mut i32,
+        win_y_return: *mut i32,
+        mask_return: *mut u32,
+    ) -> i32;
 }
 
 #[cfg(target_os = "linux")]
@@ -247,6 +270,8 @@ impl X11Surface {
             window,
             parent,
             mapped: false,
+            bounds: (0, 40, 800, 600),
+            last_pointer: None,
         })
     }
 
@@ -254,9 +279,52 @@ impl X11Surface {
         if width == 0 || height == 0 {
             return;
         }
+        let x = x.max(0);
+        let y = y.max(0);
+        self.bounds = (x, y, width, height);
         unsafe {
-            XMoveResizeWindow(self.display, self.window, x.max(0), y.max(0), width, height);
+            XMoveResizeWindow(self.display, self.window, x, y, width, height);
             XFlush(self.display);
+        }
+    }
+
+    fn poll_pointer_moved(&mut self) -> bool {
+        let mut root = 0u64;
+        let mut child = 0u64;
+        let mut root_x = 0i32;
+        let mut root_y = 0i32;
+        let mut win_x = 0i32;
+        let mut win_y = 0i32;
+        let mut mask = 0u32;
+        let ok = unsafe {
+            XQueryPointer(
+                self.display,
+                self.window,
+                &mut root,
+                &mut child,
+                &mut root_x,
+                &mut root_y,
+                &mut win_x,
+                &mut win_y,
+                &mut mask,
+            )
+        };
+        if ok == 0 {
+            self.last_pointer = None;
+            return false;
+        }
+        let (_, _, width, height) = self.bounds;
+        let inside = win_x >= 0 && win_y >= 0 && (win_x as u32) < width && (win_y as u32) < height;
+        if !inside {
+            self.last_pointer = None;
+            return false;
+        }
+        let position = (root_x, root_y);
+        if self.last_pointer == Some(position) {
+            false
+        } else {
+            self.last_pointer = Some(position);
+            true
         }
     }
 
@@ -272,6 +340,7 @@ impl X11Surface {
             } else {
                 XUnmapWindow(self.display, self.window);
                 XFlush(self.display);
+                self.last_pointer = None;
             }
         }
         self.mapped = visible;

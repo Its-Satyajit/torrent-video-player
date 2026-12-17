@@ -116,6 +116,14 @@ impl PlayerController {
         }
     }
 
+    /// Poll pointer movement over the native X11 video child, if present.
+    /// Returns false on Wayland/headless surfaces so GPUI events drive input.
+    pub fn poll_surface_pointer_moved(&mut self) -> bool {
+        self.surface
+            .as_mut()
+            .is_some_and(|surface| surface.poll_pointer_moved())
+    }
+
     pub fn surface_native_window_id(&self) -> Option<u64> {
         self.surface.as_ref().map(|s| s.native_window_id())
     }

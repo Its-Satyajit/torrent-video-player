@@ -61,9 +61,9 @@ most of slice 7 are already implemented and tested.
    the brief.
 3. **Documentation was fragmented**: no single UI design document and no
    prompt-reconciliation audit.
-4. Drag-and-drop, player control auto-hide and grouped Settings sections remain
-   product enhancements rather than broken core flows. Multi-file selection and
-   the Library media-card grid are now implemented.
+4. Drag-and-drop and grouped Settings sections remain product enhancements
+   rather than broken core flows. Multi-file selection, the Library media-card
+   grid and player control auto-hide are now implemented.
 5. The full GPUI end-to-end torrent journey, lip-sync, and true mid-transfer
    ENOSPC remain manual (documented in `docs/roadmap/testing.md`).
 
@@ -89,10 +89,11 @@ most of slice 7 are already implemented and tested.
 
 - WebTorrent prototype (requires native libtorrent toolchain and a real
   browser WebRTC peer; not attempted this session).
-- UI follow-ups listed in `docs/UI_DESIGN.md`: auto-hiding player controls,
-  modal/toast/dropdown components, drag-and-drop, grouped Settings,
-  Library filters/sorting, bulk select-all-videos, accessibility verification.
-  The poster-grid Library, sidebar/fullscreen-aware surface bounds and
-  multi-file selection are now implemented (`.scratch/ui-layout-refinement/`,
-  `.scratch/multi-file-selection/`).
+- UI follow-ups listed in `docs/UI_DESIGN.md`: modal/toast/dropdown
+  components, drag-and-drop, grouped Settings, Library filters/sorting, bulk
+  select-all-videos, accessibility verification. The poster-grid Library,
+  sidebar/fullscreen-aware surface bounds, multi-file selection and
+  player-controls auto-hide are now implemented
+  (`.scratch/ui-layout-refinement/`, `.scratch/multi-file-selection/`,
+  `.scratch/player-controls-auto-hide/`).
 - Manual verification items in `docs/roadmap/testing.md`.

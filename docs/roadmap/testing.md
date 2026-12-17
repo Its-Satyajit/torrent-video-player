@@ -99,7 +99,7 @@ selection, active-transfer pause/resume (`active_download_pause_stops_progress_a
 corrupted-piece rejection, blocked/read-only storage errors, peer loss,
 moov-at-end streaming, cancellation, restart recovery, playback restore,
 history fallback, lazy storage/validation, queue priority, thumbnails and the
-fixed media corpus plus design-token WCAG contrast, embedded-surface bounds and multi-file selection persistence. `cargo test` currently runs 84 tests.
+fixed media corpus plus design-token WCAG contrast, embedded-surface bounds, multi-file selection persistence and player-controls visibility state. `cargo test` currently runs 88 tests.
 
 The GPUI application journey above is **not yet automated**. The live X11 smoke
 pass in `.scratch/gui-smoke-verification/` covers launching the window, local
@@ -140,6 +140,12 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
   (two selected files downloaded with verified bytes, unselected file absent,
   restart restore, SQLite flags) and a live X11 Torrent Details check
   (two videos toggled to SELECTED/Deselect with updated totals).
+- Player controls auto-hide verified under X11: playing collapses controls and
+  expands the video child surface (656 -> 760 high), pointer movement over the
+  embedded video or GPUI sidebar reveals them (760 -> 656), pause keeps them
+  visible, and resume hides them after 3 s. Forced Wayland launch renders the
+  Home window without invoking X11 pointer code; native Wayland video embedding
+  remains the documented limitation.
 
 Manual/fault-injection checks still required:
 

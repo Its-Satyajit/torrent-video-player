@@ -80,6 +80,12 @@ No icon-font dependency is used; GPUI renders the SVGs through its asset source.
 - Main content fills the remaining width with independent vertical scrolling.
 - The sidebar remains available on every screen except while the Player is in
   fullscreen.
+- Player controls auto-hide after 3 s of inactivity while Playing and stay
+  visible in every non-Playing state. Activity comes from GPUI mouse events
+  (window chrome and Wayland UI) plus `XQueryPointer` polling of the native X11
+  video child window; without an X11 child (Wayland) the X11 poll is skipped
+  and GPUI events drive visibility. Hidden controls collapse so the video
+  surface expands, and reappear on pointer/keyboard activity.
 - Notifications appear above the content area inside the main column.
 - Shared layout constants live in `src/ui/layout.rs`: sidebar 216 px,
   notification banner 44 px, player controls panel 104 px. The embedded X11
@@ -109,9 +115,9 @@ Reusable primitives live in [`src/ui/widgets.rs`](../src/ui/widgets.rs):
 
 ## Known gaps
 
-- Player controls do not yet fade after mouse inactivity or stay visible while
-  paused; the native X11 child window receives pointer events over the video
-  area, so a fade design needs explicit input forwarding.
+- Native Wayland libmpv video embedding is still unsupported (explicit backend
+  error); the auto-hide/activity feature itself is display-server agnostic and
+  uses GPUI events whenever no X11 child surface exists.
 - No modal dialog system, toast stack, dropdown component, or unified
   focus-visible ring yet.
 - Library grid has no filters/sorting yet.

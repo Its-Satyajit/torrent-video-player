@@ -42,7 +42,7 @@ impl AppView {
         let can_controls = player.status != PlaybackStatus::Idle;
         let is_fullscreen = window.is_fullscreen();
 
-        div()
+        let mut root = div()
             .id("player-screen")
             .size_full()
             .flex()
@@ -65,8 +65,9 @@ impl AppView {
                             String::new()
                         },
                     )),
-            )
-            .child(
+            );
+        if self.player_controls.is_visible() {
+            root = root.child(
                 div()
                     .flex()
                     .flex_col()
@@ -197,7 +198,8 @@ impl AppView {
                             ),
                     )
                     .when(!can_controls, |el| el.opacity(0.6)),
-            )
-            .into_any_element()
+            );
+        }
+        root.into_any_element()
     }
 }
