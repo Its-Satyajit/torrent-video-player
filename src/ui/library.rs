@@ -1,6 +1,6 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
-use crate::core::state::{format_bytes, format_time};
+use crate::core::state::{format_bytes, format_time, TorrentStatus};
 use crate::ui::widgets::{button, card, primary_button, progress_bar};
 use gpui::{AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb};
 
@@ -92,8 +92,19 @@ impl AppView {
         for entry in entries {
             let id_details = entry.id.clone();
             let id_play = entry.id.clone();
+            let id_pause = entry.id.clone();
+            let id_resume = entry.id.clone();
+            let id_remove = entry.id.clone();
             let file_index = entry.file_index;
             let playable = entry.can_play && file_index.is_some();
+            let can_pause = matches!(
+                entry.status,
+                TorrentStatus::Downloading | TorrentStatus::Queued
+            );
+            let can_resume = matches!(
+                entry.status,
+                TorrentStatus::Paused | TorrentStatus::Failed | TorrentStatus::AwaitingSelection
+            ) && file_index.is_some();
             let thumbnail = entry
                 .file_index
                 .and_then(|fi| self.coordinator.thumbnail_for_torrent(&entry.id, fi));
@@ -134,10 +145,12 @@ impl AppView {
                                             .text_sm()
                                             .text_color(rgb(0x9ca3af))
                                             .child(format!(
-                                                "{}  •  {}  •  {}",
+                                                "{}  •  {}  •  {}  •  ↓ {}/s  ↑ {}/s",
                                                 entry.selected_filename.clone().unwrap_or_default(),
                                                 entry.status.label(),
-                                                format_bytes(entry.total_bytes)
+                                                format_bytes(entry.total_bytes),
+                                                format_bytes(entry.download_bps),
+                                                format_bytes(entry.upload_bps),
                                             )),
                                     )
                                     .child(progress_bar(entry.progress_fraction)),
@@ -146,6 +159,7 @@ impl AppView {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .gap_2()
                             .child(
                                 button(format!("library-details-{}", entry.id.clone()), "Details").on_click(
@@ -170,7 +184,45 @@ impl AppView {
                                             }
                                         })),
                                 )
-                            }),
+                            })
+                            .when(can_pause, |el| {
+                                el.child(
+                                    button(format!("library-pause-{}", entry.id.clone()), "Pause")
+                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                            view.handle_command(
+                                                Command::PauseDownload {
+                                                    torrent_id: id_pause.clone(),
+                                                },
+                                                cx,
+                                            );
+                                        })),
+                                )
+                            })
+                            .when(can_resume, |el| {
+                                el.child(
+                                    button(format!("library-resume-{}", entry.id.clone()), "Resume")
+                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                            view.handle_command(
+                                                Command::ResumeDownload {
+                                                    torrent_id: id_resume.clone(),
+                                                },
+                                                cx,
+                                            );
+                                        })),
+                                )
+                            })
+                            .child(
+                                button(format!("library-remove-{}", entry.id.clone()), "Remove")
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.handle_command(
+                                            Command::RemoveTorrent {
+                                                torrent_id: id_remove.clone(),
+                                                delete_files: false,
+                                            },
+                                            cx,
+                                        );
+                                    })),
+                            ),
                     ),
             );
         }

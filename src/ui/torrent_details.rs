@@ -4,7 +4,8 @@ use crate::core::state::{
     format_bytes, format_time, TorrentStatus,
 };
 use crate::ui::widgets::{button, card, danger_button, primary_button, progress_bar};
-use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
+use gpui::{AnyElement, Context, FontWeight, Window, div, px, prelude::*, rgb};
+use crate::torrent::files::flatten_file_tree;
 
 impl AppView {
     pub(crate) fn render_torrent_details(
@@ -286,15 +287,37 @@ impl AppView {
                     .child("No files available yet."),
             );
         }
-        for file in &view.files {
-            let selected = file.selected || view.selected_file == Some(file.file_index);
-            let file_index = file.file_index;
+        for row in flatten_file_tree(&view.files) {
+            let indent = px(16.0 * row.depth as f32);
+            if row.is_folder {
+                files_card = files_card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .ml(indent)
+                        .px_2()
+                        .py_1()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(0xe5e7eb))
+                                .child(row.label.clone()),
+                        ),
+                );
+                continue;
+            }
+            let Some(file_index) = row.file_index else {
+                continue;
+            };
+            let selected = view.selected_file == Some(file_index);
             let torrent_id = id.clone();
-            let mut row = div()
+            let mut item = div()
                 .flex()
                 .items_center()
                 .justify_between()
                 .gap_3()
+                .ml(indent)
                 .p_3()
                 .rounded_md()
                 .bg(if selected { rgb(0x172554) } else { rgb(0x111113) })
@@ -308,8 +331,8 @@ impl AppView {
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(div().child(file.relative_path.clone()))
-                                .when(file.is_video, |el| {
+                                .child(div().child(row.label.clone()))
+                                .when(row.is_video, |el| {
                                     el.child(
                                         div()
                                             .px_2()
@@ -334,27 +357,30 @@ impl AppView {
                             div()
                                 .text_sm()
                                 .text_color(rgb(0x9ca3af))
-                                .child(format_bytes(file.size)),
+                                .child(format_bytes(row.size)),
                         ),
                 )
                 .child(
                     div().flex().gap_2().child(
-                        button(format!("select-file-{}", file.file_index), if selected { "Selected" } else { "Select" })
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.handle_command(
-                                    Command::SelectFile {
-                                        torrent_id: torrent_id.clone(),
-                                        file_index,
-                                    },
-                                    cx,
-                                );
-                            })),
+                        button(
+                            format!("select-file-{}", file_index),
+                            if selected { "Selected" } else { "Select" },
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.handle_command(
+                                Command::SelectFile {
+                                    torrent_id: torrent_id.clone(),
+                                    file_index,
+                                },
+                                cx,
+                            );
+                        })),
                     ),
                 );
             if selected {
-                row = row.border_1().border_color(rgb(0x3b82f6));
+                item = item.border_1().border_color(rgb(0x3b82f6));
             }
-            files_card = files_card.child(row);
+            files_card = files_card.child(item);
         }
         root = root.child(files_card);
 

@@ -169,6 +169,57 @@ pub fn build_file_entries(files: &[(PathBuf, u64)]) -> Result<Vec<TorrentFileEnt
         .collect())
 }
 
+/// A row in the flattened torrent file tree shown by the inspection UI.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileTreeRow {
+    pub depth: usize,
+    pub label: String,
+    pub is_folder: bool,
+    pub file_index: Option<usize>,
+    pub size: u64,
+    pub is_video: bool,
+}
+
+/// Flatten torrent entries into folder + file rows preserving input order and
+/// emitting each directory once.
+pub fn flatten_file_tree(files: &[TorrentFileEntry]) -> Vec<FileTreeRow> {
+    let mut rows = Vec::new();
+    let mut seen_folders: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for file in files {
+        let parts: Vec<&str> = file
+            .relative_path
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect();
+        if parts.is_empty() {
+            continue;
+        }
+        let dirs = &parts[..parts.len().saturating_sub(1)];
+        for (depth, part) in dirs.iter().enumerate() {
+            let prefix = dirs[..=depth].join("/");
+            if seen_folders.insert(prefix) {
+                rows.push(FileTreeRow {
+                    depth,
+                    label: (*part).to_string(),
+                    is_folder: true,
+                    file_index: None,
+                    size: 0,
+                    is_video: false,
+                });
+            }
+        }
+        rows.push(FileTreeRow {
+            depth: dirs.len(),
+            label: parts[parts.len() - 1].to_string(),
+            is_folder: false,
+            file_index: Some(file.file_index),
+            size: file.size,
+            is_video: file.is_video,
+        });
+    }
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,6 +280,50 @@ mod tests {
         assert!(validate_relative_path(Path::new("a:b.mp4")).is_err());
         assert!(validate_relative_path(Path::new("console.mp4")).is_ok());
         assert!(validate_relative_path(Path::new("COM10.mp4")).is_ok());
+    }
+
+    #[test]
+    fn flattens_folder_hierarchy_in_order() {
+        let entries = vec![
+            TorrentFileEntry {
+                file_index: 0,
+                relative_path: "Show/Season1/ep1.mkv".into(),
+                size: 100,
+                selected: false,
+                is_video: true,
+            },
+            TorrentFileEntry {
+                file_index: 1,
+                relative_path: "Show/info.txt".into(),
+                size: 10,
+                selected: false,
+                is_video: false,
+            },
+            TorrentFileEntry {
+                file_index: 2,
+                relative_path: "readme.txt".into(),
+                size: 5,
+                selected: false,
+                is_video: false,
+            },
+        ];
+        let rows = flatten_file_tree(&entries);
+        let summary: Vec<(usize, &str, bool, Option<usize>)> = rows
+            .iter()
+            .map(|r| (r.depth, r.label.as_str(), r.is_folder, r.file_index))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (0, "Show", true, None),
+                (1, "Season1", true, None),
+                (2, "ep1.mkv", false, Some(0)),
+                (1, "info.txt", false, Some(1)),
+                (0, "readme.txt", false, Some(2)),
+            ]
+        );
+        assert_eq!(rows[2].size, 100);
+        assert!(rows[2].is_video);
     }
 
     #[test]
