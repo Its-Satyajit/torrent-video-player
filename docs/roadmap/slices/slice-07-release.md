@@ -2,7 +2,7 @@
 
 **Depends on:** slices 0–6 · **Next:** —
 
-**Implementation status:** Implemented for Linux — hardening, failure tests, packaging script and licence audit (`docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`); coverage in `tests/failure_flows.rs`, `tests/local_playback.rs`, `tests/persistence_and_coordinator.rs`. Windows/macOS packaging remains future work.
+**Implementation status:** Partial for Linux — hardening, failure tests, packaging script and licence audit (`docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`); coverage in `tests/failure_flows.rs`, `tests/local_playback.rs`, `tests/persistence_and_coordinator.rs`. Audit fixes landed: committed Cargo.lock and lazy storage/path validation before filesystem side effects; remaining: licence decision, GPUI end-to-end/disk-full/Wayland coverage (ticket 10) (see [audit report](../audits/2026-12-17-codebase-audit.md)). Windows/macOS packaging remains future work.
 
 **User story**
 

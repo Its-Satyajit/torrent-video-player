@@ -1,6 +1,6 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
-use crate::core::state::{format_time, PlaybackStatus};
+use crate::core::state::{PlaybackStatus, format_time};
 use crate::ui::widgets::{button, primary_button, progress_bar};
 use gpui::{AnyElement, Context, Window, div, prelude::*, rgb};
 
@@ -26,7 +26,10 @@ impl AppView {
             PlaybackStatus::Seeking => "Seeking...".to_string(),
             PlaybackStatus::Failed => format!(
                 "Playback failed: {}",
-                player.error.clone().unwrap_or_else(|| "unknown error".into())
+                player
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "unknown error".into())
             ),
             other => other.label().to_string(),
         };
@@ -53,15 +56,13 @@ impl AppView {
                     .items_center()
                     .justify_center()
                     .bg(rgb(0x000000))
-                    .child(
-                        div()
-                            .text_color(rgb(0x9ca3af))
-                            .child(if player.status == PlaybackStatus::Idle {
-                                "No video loaded — open a local file or play a torrent".to_string()
-                            } else {
-                                String::new()
-                            }),
-                    ),
+                    .child(div().text_color(rgb(0x9ca3af)).child(
+                        if player.status == PlaybackStatus::Idle {
+                            "No video loaded — open a local file or play a torrent".to_string()
+                        } else {
+                            String::new()
+                        },
+                    )),
             )
             .child(
                 div()
@@ -100,97 +101,88 @@ impl AppView {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .child(
-                                        button("player-back-10", "-10s").on_click(cx.listener(
-                                            |view, _, _, cx| {
-                                                view.handle_command(
-                                                    Command::PlaybackSeekBy { delta: -10.0 },
-                                                    cx,
-                                                );
-                                            },
-                                        )),
-                                    )
+                                    .child(button("player-back-10", "-10s").on_click(cx.listener(
+                                        |view, _, _, cx| {
+                                            view.handle_command(
+                                                Command::PlaybackSeekBy { delta: -10.0 },
+                                                cx,
+                                            );
+                                        },
+                                    )))
                                     .child(
                                         primary_button(
                                             "player-play-pause",
                                             if is_playing { "Pause" } else { "Play" },
                                         )
-                                        .on_click(cx.listener(|view, _, _, cx| {
-                                            view.handle_command(Command::PlaybackToggle, cx);
-                                        })),
-                                    )
-                                    .child(
-                                        button("player-forward-10", "+10s").on_click(
+                                        .on_click(
                                             cx.listener(|view, _, _, cx| {
-                                                view.handle_command(
-                                                    Command::PlaybackSeekBy { delta: 10.0 },
-                                                    cx,
-                                                );
+                                                view.handle_command(Command::PlaybackToggle, cx);
                                             }),
                                         ),
                                     )
-                                    .child(
-                                        button("player-stop", "Stop").on_click(cx.listener(
-                                            |view, _, _, cx| {
-                                                view.handle_command(Command::StopPlayback, cx);
-                                            },
-                                        )),
-                                    ),
+                                    .child(button("player-forward-10", "+10s").on_click(
+                                        cx.listener(|view, _, _, cx| {
+                                            view.handle_command(
+                                                Command::PlaybackSeekBy { delta: 10.0 },
+                                                cx,
+                                            );
+                                        }),
+                                    ))
+                                    .child(button("player-stop", "Stop").on_click(cx.listener(
+                                        |view, _, _, cx| {
+                                            view.handle_command(Command::StopPlayback, cx);
+                                        },
+                                    ))),
                             )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(0x9ca3af))
-                                    .child(format!(
-                                        "{} / {}  •  vol {:.0}%{}",
-                                        format_time(player.position),
-                                        format_time(player.duration),
-                                        player.volume,
-                                        if player.muted { " (muted)" } else { "" }
-                                    )),
-                            )
+                            .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
+                                "{} / {}  •  vol {:.0}%{}",
+                                format_time(player.position),
+                                format_time(player.duration),
+                                player.volume,
+                                if player.muted { " (muted)" } else { "" }
+                            )))
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .child(
-                                        button("player-mute", "Mute").on_click(cx.listener(
-                                            |view, _, _, cx| {
-                                                view.handle_command(Command::ToggleMute, cx);
-                                            },
-                                        )),
-                                    )
-                                    .child(
-                                        button("player-vol-down", "Vol-").on_click(cx.listener(
-                                            |view, _, _, cx| {
-                                                view.handle_command(
-                                                    Command::AdjustVolume { delta: -5.0 },
-                                                    cx,
-                                                );
-                                            },
-                                        )),
-                                    )
-                                    .child(
-                                        button("player-vol-up", "Vol+").on_click(cx.listener(
-                                            |view, _, _, cx| {
-                                                view.handle_command(
-                                                    Command::AdjustVolume { delta: 5.0 },
-                                                    cx,
-                                                );
-                                            },
-                                        )),
-                                    )
+                                    .child(button("player-mute", "Mute").on_click(cx.listener(
+                                        |view, _, _, cx| {
+                                            view.handle_command(Command::ToggleMute, cx);
+                                        },
+                                    )))
+                                    .child(button("player-vol-down", "Vol-").on_click(cx.listener(
+                                        |view, _, _, cx| {
+                                            view.handle_command(
+                                                Command::AdjustVolume { delta: -5.0 },
+                                                cx,
+                                            );
+                                        },
+                                    )))
+                                    .child(button("player-vol-up", "Vol+").on_click(cx.listener(
+                                        |view, _, _, cx| {
+                                            view.handle_command(
+                                                Command::AdjustVolume { delta: 5.0 },
+                                                cx,
+                                            );
+                                        },
+                                    )))
                                     .child(
                                         button(
                                             "player-fullscreen",
-                                            if is_fullscreen { "Leave Fullscreen" } else { "Fullscreen" },
+                                            if is_fullscreen {
+                                                "Leave Fullscreen"
+                                            } else {
+                                                "Fullscreen"
+                                            },
                                         )
-                                        .on_click(cx.listener(|view, _, window, cx| {
-                                            window.toggle_fullscreen();
-                                            view.is_fullscreen = window.is_fullscreen();
-                                            cx.notify();
-                                        })),
+                                        .on_click(
+                                            cx.listener(|view, _, window, cx| {
+                                                window.toggle_fullscreen();
+                                                view.is_fullscreen = window.is_fullscreen();
+                                                cx.notify();
+                                            }),
+                                        ),
                                     ),
                             ),
                     )

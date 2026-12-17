@@ -1,17 +1,15 @@
 use crate::core::errors::{AppError, Result};
 use crate::core::events::AppEvent;
-use crate::core::state::{
-    now_unix, DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
-};
+use crate::core::state::{DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView, now_unix};
 use crate::torrent::metadata::TorrentInput;
 use crate::torrent::session::{AddTorrentParams, AddedTorrent, SessionConfig, TorrentSession};
 use crate::torrent::stats::stats_to_view;
 use librqbit::{TorrentStats, TorrentStatsState};
-use std::sync::Arc;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Sender;
+use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::mpsc::Sender;
 
 struct ManagerInner {
     session: TorrentSession,
@@ -86,9 +84,11 @@ impl TorrentManager {
         let manager = self.clone();
         let input = input.clone();
         let download_dir = download_dir.to_path_buf();
-        self.inner
-            .session
-            .block_on(async move { manager.add_torrent_async(&input, &download_dir, params).await })
+        self.inner.session.block_on(async move {
+            manager
+                .add_torrent_async(&input, &download_dir, params)
+                .await
+        })
     }
 
     /// Spawn metadata resolution on the torrent runtime and report through events.
@@ -184,7 +184,9 @@ impl TorrentManager {
     }
 
     pub fn status_and_stats(&self, id: &str) -> Option<(TorrentStatus, DownloadStats)> {
-        let stats = self.stats(id)?;
+        let handle = self.handle(id)?;
+        let stats = handle.stats();
+        let awaiting_selection = handle.only_files().is_some_and(|files| files.is_empty());
         let status = match stats.state {
             TorrentStatsState::Initializing { paused } => {
                 if paused {
@@ -209,7 +211,13 @@ impl TorrentManager {
             }
             TorrentStatsState::Error => TorrentStatus::Failed,
         };
-        Some((status, stats_to_view(&stats)))
+        let mut view = stats_to_view(&stats);
+        if awaiting_selection && matches!(status, TorrentStatus::Paused | TorrentStatus::Completed)
+        {
+            view.finished = false;
+            return Some((TorrentStatus::AwaitingSelection, view));
+        }
+        Some((status, view))
     }
 
     pub fn is_file_complete(&self, id: &str, file_index: usize) -> bool {
@@ -220,7 +228,8 @@ impl TorrentManager {
                     .get(file_index)
                     .copied()
                     .unwrap_or(0)
-                    >= h.with_metadata(|m| m.file_infos.get(file_index).map(|f| f.len).unwrap_or(0)).unwrap_or(0)
+                    >= h.with_metadata(|m| m.file_infos.get(file_index).map(|f| f.len).unwrap_or(0))
+                        .unwrap_or(0)
             })
             .unwrap_or(false)
     }
@@ -248,22 +257,18 @@ impl TorrentManager {
             .ok_or_else(|| AppError::TorrentNotFound(id.to_string()))?;
         let len = handle
             .with_metadata(|m| {
-                m.file_infos
-                    .get(file_index)
-                    .map(|f| f.len)
-                    .ok_or_else(|| AppError::InvalidInput(format!("file index {file_index} out of range")))
+                m.file_infos.get(file_index).map(|f| f.len).ok_or_else(|| {
+                    AppError::InvalidInput(format!("file index {file_index} out of range"))
+                })
             })
             .map_err(|e| AppError::Torrent(format!("metadata unavailable: {e:#}")))??;
         let stream = handle
             .stream(file_index)
             .await
             .map_err(|e| AppError::Torrent(format!("failed to open torrent stream: {e:#}")))?;
-        let source: std::sync::Arc<dyn crate::streaming::VideoSource> =
-            std::sync::Arc::new(crate::streaming::TorrentVideoSource::new(
-                stream,
-                len,
-                label,
-            ));
+        let source: std::sync::Arc<dyn crate::streaming::VideoSource> = std::sync::Arc::new(
+            crate::streaming::TorrentVideoSource::new(stream, len, label),
+        );
         Ok((source, len))
     }
 

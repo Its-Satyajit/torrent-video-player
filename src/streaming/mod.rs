@@ -4,5 +4,5 @@ pub mod mpv_protocol;
 pub mod stream;
 
 pub use cancellation::Cancellation;
-pub use mpv_protocol::{StreamRegistry, PROTOCOL_NAME};
+pub use mpv_protocol::{PROTOCOL_NAME, StreamRegistry};
 pub use stream::{LocalFileSource, TorrentVideoSource, VideoSource};

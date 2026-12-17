@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
 /// Explicit playback state, derived from backend events rather than clicks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum PlaybackStatus {
+    #[default]
     Idle,
     Opening,
     Buffering,
@@ -148,12 +149,6 @@ pub struct PlayerState {
     pub local_path: Option<PathBuf>,
 }
 
-impl Default for PlaybackStatus {
-    fn default() -> Self {
-        PlaybackStatus::Idle
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
     Home,
@@ -177,6 +172,9 @@ pub struct HistoryEntry {
     pub file_index: Option<usize>,
     pub title: String,
     pub source_path: Option<String>,
+    /// Resolved download path for torrent history entries, used when the
+    /// torrent is no longer available but its downloaded file still exists.
+    pub fallback_path: Option<String>,
     pub position: f64,
     pub duration: f64,
     pub last_played_at: i64,
@@ -320,7 +318,6 @@ pub fn format_time(seconds: f64) -> String {
         format!("{m:02}:{s:02}")
     }
 }
-
 
 /// Format a Unix timestamp (seconds since epoch, UTC) as `YYYY-MM-DD`.
 pub fn format_date(unix_secs: i64) -> String {

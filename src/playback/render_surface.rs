@@ -1,5 +1,5 @@
 use crate::core::errors::{AppError, Result};
-use gpui::{div, prelude::*, px, rgb, IntoElement, SharedString, Text};
+use gpui::{IntoElement, SharedString, Text, div, prelude::*, px, rgb};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 /// Placeholder element occupying the video surface area in GPUI.
@@ -73,8 +73,7 @@ impl EmbeddedSurface {
                 })
             }
             RawWindowHandle::Win32(_) | RawWindowHandle::AppKit(_) => Err(AppError::Player(
-                "native video embedding is only implemented for X11/Wayland in this build"
-                    .into(),
+                "native video embedding is only implemented for X11/Wayland in this build".into(),
             )),
             _ => Err(AppError::Player("unsupported window handle".into())),
         }
@@ -177,9 +176,7 @@ impl X11Surface {
             ));
         }
         // Start with a reasonable rect; the UI updates it on every render.
-        let window = unsafe {
-            XCreateSimpleWindow(display, parent, 0, 40, 800, 600, 0, 0, 0)
-        };
+        let window = unsafe { XCreateSimpleWindow(display, parent, 0, 40, 800, 600, 0, 0, 0) };
         if window == 0 {
             unsafe {
                 XCloseDisplay(display);

@@ -1,11 +1,9 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
-use crate::core::state::{
-    format_bytes, format_time, TorrentStatus,
-};
-use crate::ui::widgets::{button, card, danger_button, primary_button, progress_bar};
-use gpui::{AnyElement, Context, FontWeight, Window, div, px, prelude::*, rgb};
+use crate::core::state::{TorrentStatus, format_bytes, format_time};
 use crate::torrent::files::flatten_file_tree;
+use crate::ui::widgets::{button, card, danger_button, primary_button, progress_bar};
+use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
 
 impl AppView {
     pub(crate) fn render_torrent_details(
@@ -22,12 +20,12 @@ impl AppView {
                 .flex_col()
                 .gap_3()
                 .child(div().text_xl().child("No torrent selected"))
-                .child(
-                    button("details-home", "Go to Home").on_click(cx.listener(|view, _, _, cx| {
+                .child(button("details-home", "Go to Home").on_click(cx.listener(
+                    |view, _, _, cx| {
                         view.coordinator.navigate(crate::core::state::Screen::Home);
                         cx.notify();
-                    })),
-                )
+                    },
+                )))
                 .into_any_element();
         };
 
@@ -51,7 +49,12 @@ impl AppView {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(view.name.clone()))
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(view.name.clone()),
+                    )
                     .child(
                         div()
                             .px_2()
@@ -62,33 +65,32 @@ impl AppView {
                             .child(view.status.label()),
                     ),
             )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(0x9ca3af))
-                    .child(format!("Info hash: {}", if view.info_hash.is_empty() { "pending metadata" } else { &view.info_hash })),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(0x9ca3af))
-                    .child(format!(
-                        "Total size: {}  •  Files: {}  •  Directory: {}",
-                        format_bytes(total_size),
-                        view.files.len(),
-                        view.download_dir.display()
-                    )),
-            );
+            .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
+                "Info hash: {}",
+                if view.info_hash.is_empty() {
+                    "pending metadata"
+                } else {
+                    &view.info_hash
+                }
+            )))
+            .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
+                "Total size: {}  •  Files: {}  •  Directory: {}",
+                format_bytes(total_size),
+                view.files.len(),
+                view.download_dir.display()
+            )));
         root = root.child(info_card);
 
         if view.status == TorrentStatus::ResolvingMetadata {
             root = root.child(
-                card().child(div().child("Resolving torrent metadata...")).child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(0x9ca3af))
-                        .child("Magnet metadata resolution can take a little while."),
-                ),
+                card()
+                    .child(div().child("Resolving torrent metadata..."))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(0x9ca3af))
+                            .child("Magnet metadata resolution can take a little while."),
+                    ),
             );
         }
         if let Some(error) = &view.error {
@@ -107,21 +109,15 @@ impl AppView {
                     .items_center()
                     .justify_between()
                     .child(
-                        div().text_lg().child(format!(
-                            "Download {}",
-                            view.stats.engine_state
-                        )),
-                    )
-                    .child(
                         div()
-                            .text_sm()
-                            .text_color(rgb(0x9ca3af))
-                            .child(format!(
-                                "{} / {}",
-                                format_bytes(view.stats.progress_bytes),
-                                format_bytes(view.stats.total_bytes.max(view.stats.progress_bytes))
-                            )),
-                    ),
+                            .text_lg()
+                            .child(format!("Download {}", view.stats.engine_state)),
+                    )
+                    .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
+                        "{} / {}",
+                        format_bytes(view.stats.progress_bytes),
+                        format_bytes(view.stats.total_bytes.max(view.stats.progress_bytes))
+                    ))),
             )
             .child(progress_bar(view.stats.progress_fraction()))
             .child(
@@ -135,14 +131,9 @@ impl AppView {
                     .child(format!("Peers: {}", view.stats.peers)),
             );
         root = root.child(stats_card);
-        root = root.child(
-            div()
-                .text_sm()
-                .text_color(rgb(0x9ca3af))
-                .child(
-                    "Peer connections are direct: your IP address is visible to peers you connect to.",
-                ),
-        );
+        root = root.child(div().text_sm().text_color(rgb(0x9ca3af)).child(
+            "Peer connections are direct: your IP address is visible to peers you connect to.",
+        ));
 
         // Actions
         let id = view.id.clone();
@@ -153,8 +144,8 @@ impl AppView {
         let id_retry = view.id.clone();
         let id_rm_keep = view.id.clone();
         let id_rm_delete = view.id.clone();
-        let can_start = view.selected_file.is_some()
-            && matches!(view.status, TorrentStatus::AwaitingSelection);
+        let can_start =
+            view.selected_file.is_some() && matches!(view.status, TorrentStatus::AwaitingSelection);
         let can_pause = matches!(
             view.status,
             TorrentStatus::Downloading | TorrentStatus::Queued
@@ -177,15 +168,18 @@ impl AppView {
                 .gap_2()
                 .when(can_start, |el| {
                     el.child(
-                        primary_button(format!("details-start-{}", id_start.clone()), "Start Download")
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.handle_command(
-                                    Command::StartDownload {
-                                        torrent_id: id_start.clone(),
-                                    },
-                                    cx,
-                                );
-                            })),
+                        primary_button(
+                            format!("details-start-{}", id_start.clone()),
+                            "Start Download",
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.handle_command(
+                                Command::StartDownload {
+                                    torrent_id: id_start.clone(),
+                                },
+                                cx,
+                            );
+                        })),
                     )
                 })
                 .when(can_pause, |el| {
@@ -219,8 +213,8 @@ impl AppView {
                 .when(can_play, |el| {
                     let file_index = view.selected_file.unwrap_or(0);
                     el.child(
-                        primary_button(format!("details-play-{}", id_play.clone()), "Play").on_click(
-                            cx.listener(move |view, _, _, cx| {
+                        primary_button(format!("details-play-{}", id_play.clone()), "Play")
+                            .on_click(cx.listener(move |view, _, _, cx| {
                                 view.handle_command(
                                     Command::PlayTorrent {
                                         torrent_id: id_play.clone(),
@@ -228,8 +222,7 @@ impl AppView {
                                     },
                                     cx,
                                 );
-                            }),
-                        ),
+                            })),
                     )
                 })
                 .when(can_retry, |el| {
@@ -247,29 +240,34 @@ impl AppView {
                     )
                 })
                 .child(
-                    button(format!("details-remove-keep-{}", id_rm_keep.clone()), "Remove (keep files)").on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            view.handle_command(
-                                Command::RemoveTorrent {
-                                    torrent_id: id_rm_keep.clone(),
-                                    delete_files: false,
-                                },
-                                cx,
-                            );
-                        }),
-                    ),
+                    button(
+                        format!("details-remove-keep-{}", id_rm_keep.clone()),
+                        "Remove (keep files)",
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.handle_command(
+                            Command::RemoveTorrent {
+                                torrent_id: id_rm_keep.clone(),
+                                delete_files: false,
+                            },
+                            cx,
+                        );
+                    })),
                 )
                 .child(
-                    danger_button(format!("details-remove-delete-{}", id_rm_delete.clone()), "Remove + Delete files")
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.handle_command(
-                                Command::RemoveTorrent {
-                                    torrent_id: id_rm_delete.clone(),
-                                    delete_files: true,
-                                },
-                                cx,
-                            );
-                        })),
+                    danger_button(
+                        format!("details-remove-delete-{}", id_rm_delete.clone()),
+                        "Remove + Delete files",
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.handle_command(
+                            Command::RemoveTorrent {
+                                torrent_id: id_rm_delete.clone(),
+                                delete_files: true,
+                            },
+                            cx,
+                        );
+                    })),
                 ),
         );
 
@@ -328,7 +326,11 @@ impl AppView {
                 .ml(indent)
                 .p_3()
                 .rounded_md()
-                .bg(if selected { rgb(0x172554) } else { rgb(0x111113) })
+                .bg(if selected {
+                    rgb(0x172554)
+                } else {
+                    rgb(0x111113)
+                })
                 .child(
                     div()
                         .flex()
@@ -404,16 +406,11 @@ impl AppView {
                             .text_color(rgb(0x9ca3af))
                             .child(format!("Size: {}", format_bytes(selected.size))),
                     )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(0x9ca3af))
-                            .child(format!(
-                                "Playback: {} / {}",
-                                format_time(state.player.position),
-                                format_time(state.player.duration)
-                            )),
-                    ),
+                    .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
+                        "Playback: {} / {}",
+                        format_time(state.player.position),
+                        format_time(state.player.duration)
+                    ))),
             );
         }
 

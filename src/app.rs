@@ -65,28 +65,38 @@ impl AppView {
         window.focus(&focus_handle, cx);
         let settings = coordinator.state().settings.clone();
         let torrent_input = cx.new(|cx| {
-            TextInput::new(cx, "torrent-input", "magnet:?xt=..., /path/to/file.torrent, or https://...torrent")
+            TextInput::new(
+                cx,
+                "torrent-input",
+                "magnet:?xt=..., /path/to/file.torrent, or https://...torrent",
+            )
         });
         let local_path_input = cx.new(|cx| {
-            TextInput::new(cx, "local-path-input", "or type a local video path and click Open Local")
+            TextInput::new(
+                cx,
+                "local-path-input",
+                "or type a local video path and click Open Local",
+            )
         });
-        let settings_download_dir = cx.new(|cx| {
-            TextInput::new(cx, "settings-download-dir", "Download directory")
-        });
+        let settings_download_dir =
+            cx.new(|cx| TextInput::new(cx, "settings-download-dir", "Download directory"));
         let settings_download_dir = {
             settings_download_dir.update(cx, |i, cx| {
                 i.set_text(settings.download_dir.to_string_lossy().to_string(), cx)
             });
             settings_download_dir
         };
-        let settings_max_concurrent = cx.new(|cx| {
-            TextInput::new(cx, "settings-max-concurrent", "Max concurrent downloads")
-        });
+        let settings_max_concurrent =
+            cx.new(|cx| TextInput::new(cx, "settings-max-concurrent", "Max concurrent downloads"));
         settings_max_concurrent.update(cx, |i, cx| {
             i.set_text(settings.max_concurrent_downloads.to_string(), cx)
         });
         let settings_dl_limit = cx.new(|cx| {
-            TextInput::new(cx, "settings-dl-limit", "Download limit KB/s (empty = unlimited)")
+            TextInput::new(
+                cx,
+                "settings-dl-limit",
+                "Download limit KB/s (empty = unlimited)",
+            )
         });
         settings_dl_limit.update(cx, |i, cx| {
             i.set_text(
@@ -98,7 +108,11 @@ impl AppView {
             )
         });
         let settings_ul_limit = cx.new(|cx| {
-            TextInput::new(cx, "settings-ul-limit", "Upload limit KB/s (empty = unlimited)")
+            TextInput::new(
+                cx,
+                "settings-ul-limit",
+                "Upload limit KB/s (empty = unlimited)",
+            )
         });
         settings_ul_limit.update(cx, |i, cx| {
             i.set_text(
@@ -112,7 +126,9 @@ impl AppView {
 
         let tick_task = cx.spawn(async move |view, cx| {
             loop {
-                cx.background_executor().timer(Duration::from_millis(100)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
                 let updated = view.update(cx, |view, cx| {
                     let changed = view.coordinator.process_events();
                     if changed {
@@ -123,6 +139,11 @@ impl AppView {
                     break;
                 }
             }
+        });
+
+        let quit_subscription = cx.on_app_quit(|view, _cx| {
+            view.coordinator.shutdown();
+            async {}
         });
 
         Self {
@@ -140,19 +161,22 @@ impl AppView {
             focus_handle,
             backend_error: None,
             _tick_task: tick_task,
-            _subscriptions: Vec::new(),
+            _subscriptions: vec![quit_subscription],
         }
     }
 
     pub(crate) fn ensure_backend(&mut self, window: &mut Window) {
         if !self.coordinator.player().has_backend() {
             let volume = self.coordinator.state().settings.volume;
-            if let Err(e) = self.coordinator.player_mut().ensure_backend(&*window, volume) {
-                if self.backend_error.is_none() {
-                    self.backend_error = Some(e.to_string());
-                    self.coordinator
-                        .report_error(format!("Video backend failed to initialize: {e}"));
-                }
+            if let Err(e) = self
+                .coordinator
+                .player_mut()
+                .ensure_backend(&*window, volume)
+                && self.backend_error.is_none()
+            {
+                self.backend_error = Some(e.to_string());
+                self.coordinator
+                    .report_error(format!("Video backend failed to initialize: {e}"));
             }
         }
         let mut handled_auto_open = false;
@@ -221,11 +245,10 @@ impl AppView {
         }
         self.torrent_input
             .update(cx, |input, cx| input.set_text("", cx));
-        self.coordinator
-            .execute(Command::AddTorrent {
-                reference,
-                download_dir: None,
-            });
+        self.coordinator.execute(Command::AddTorrent {
+            reference,
+            download_dir: None,
+        });
         cx.notify();
     }
 
@@ -251,26 +274,25 @@ impl AppView {
             multiple: false,
             prompt: Some(SharedString::from("Open video file")),
         });
-        cx.spawn(async move |view, cx| {
-            match receiver.await {
-                Ok(Ok(Some(paths))) => {
-                    if let Some(path) = paths.into_iter().next() {
-                        let _ = view.update(cx, |view, cx| {
-                            view.coordinator.execute(Command::OpenLocalFile { path });
-                            cx.notify();
-                        });
-                    }
-                }
-                Ok(Ok(None)) => {}
-                Ok(Err(e)) => {
+        cx.spawn(async move |view, cx| match receiver.await {
+            Ok(Ok(Some(paths))) => {
+                if let Some(path) = paths.into_iter().next() {
                     let _ = view.update(cx, |view, cx| {
-                        view.coordinator
-                            .report_error(format!("File dialog unavailable: {e}. Use the path field instead."));
+                        view.coordinator.execute(Command::OpenLocalFile { path });
                         cx.notify();
                     });
                 }
-                Err(_) => {}
             }
+            Ok(Ok(None)) => {}
+            Ok(Err(e)) => {
+                let _ = view.update(cx, |view, cx| {
+                    view.coordinator.report_error(format!(
+                        "File dialog unavailable: {e}. Use the path field instead."
+                    ));
+                    cx.notify();
+                });
+            }
+            Err(_) => {}
         })
         .detach();
     }
@@ -288,12 +310,14 @@ impl AppView {
             {
                 let _ = view.update(cx, |view, cx| {
                     view.settings_draft.download_dir = path.clone();
-                    view.settings_download_dir
-                        .update(cx, |i, cx| i.set_text(path.to_string_lossy().to_string(), cx));
-                    view.coordinator
-                        .execute(Command::SaveSettings {
-                            settings: view.settings_draft.clone(),
-                        });
+                    view.settings_download_dir.update(cx, |i, cx| {
+                        i.set_text(path.to_string_lossy().to_string(), cx)
+                    });
+                    // Persist only the directory choice, not unrelated unsaved
+                    // toggles/inputs from the settings draft.
+                    let mut settings = view.coordinator.state().settings.clone();
+                    settings.download_dir = path;
+                    view.coordinator.execute(Command::SaveSettings { settings });
                     cx.notify();
                 });
             }
@@ -346,7 +370,8 @@ impl AppView {
         match parse_optional(&dl) {
             Ok(v) => settings.download_speed_limit_kbps = v,
             Err(e) => {
-                self.coordinator.report_error(format!("Download limit: {e}"));
+                self.coordinator
+                    .report_error(format!("Download limit: {e}"));
                 cx.notify();
                 return;
             }
@@ -360,8 +385,7 @@ impl AppView {
             }
         }
         self.settings_draft = settings.clone();
-        self.coordinator
-            .execute(Command::SaveSettings { settings });
+        self.coordinator.execute(Command::SaveSettings { settings });
         cx.notify();
     }
 
@@ -394,7 +418,10 @@ impl AppView {
             let is_current = current == screen;
             let mut el = button(id, label);
             if is_current {
-                el = el.bg(rgb(0x2563eb)).text_color(rgb(0xffffff)).border_color(rgb(0x3b82f6));
+                el = el
+                    .bg(rgb(0x2563eb))
+                    .text_color(rgb(0xffffff))
+                    .border_color(rgb(0x3b82f6));
             }
             row = row.child(el.on_click(cx.listener(move |view, _, _, cx| {
                 view.coordinator.navigate(screen);
@@ -428,11 +455,12 @@ impl AppView {
                         .child(notification.message),
                 )
                 .child(
-                    button("dismiss-notification", "Dismiss")
-                        .on_click(cx.listener(|view, _, _, cx| {
+                    button("dismiss-notification", "Dismiss").on_click(cx.listener(
+                        |view, _, _, cx| {
                             view.coordinator.clear_notification();
                             cx.notify();
-                        })),
+                        },
+                    )),
                 )
                 .into_any_element(),
         )

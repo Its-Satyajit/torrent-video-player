@@ -1,15 +1,17 @@
 mod common;
 
-use common::{create_torrent_fixture, generate_large_video, generate_mp4_moov_at_end, generate_video, Seeder};
+use common::{
+    Seeder, create_torrent_fixture, generate_large_video, generate_mp4_moov_at_end, generate_video,
+};
 use librqbit::limits::LimitsConfig;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use torrent_video_player::core::state::{PlaybackStatus, TorrentStatus};
 use torrent_video_player::playback::PlayerController;
+use torrent_video_player::streaming::VideoSource;
 use torrent_video_player::streaming::cancellation::Cancellation;
 use torrent_video_player::streaming::stream::blocking_read;
-use torrent_video_player::streaming::VideoSource;
 use torrent_video_player::torrent::session::{AddTorrentParams, SessionConfig};
 use torrent_video_player::torrent::{TorrentInput, TorrentManager};
 
@@ -31,8 +33,12 @@ fn incomplete_stream_reads_seek_waits_and_cancellation() {
     // ~250-400 KB video with small pieces.
     let video = generate_video(&source_dir, "stream.mp4", "mp4", 2.0, Some(1200));
     let original = std::fs::read(&video).unwrap();
-    assert!(original.len() > 100 * 1024, "fixture should be large enough");
-    let fixture = create_torrent_fixture(&source_dir, &tmp.path().join("s.torrent"), Some(16 * 1024));
+    assert!(
+        original.len() > 100 * 1024,
+        "fixture should be large enough"
+    );
+    let fixture =
+        create_torrent_fixture(&source_dir, &tmp.path().join("s.torrent"), Some(16 * 1024));
     let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
 
     let download_dir = tmp.path().join("dl");
@@ -53,7 +59,6 @@ fn incomplete_stream_reads_seek_waits_and_cancellation() {
                     upload_bps: None,
                 },
                 metadata_timeout: Duration::from_secs(5),
-                ..Default::default()
             },
         )
         .unwrap();
@@ -100,7 +105,11 @@ fn incomplete_stream_reads_seek_waits_and_cancellation() {
     // librqbit prioritizes first/last pieces of a file, so pick a middle offset.
     let missing_offset = len / 2;
     let missing = rt.block_on(async {
-        tokio::time::timeout(Duration::from_millis(400), source.read_at(missing_offset, 512)).await
+        tokio::time::timeout(
+            Duration::from_millis(400),
+            source.read_at(missing_offset, 512),
+        )
+        .await
     });
     assert!(missing.is_err(), "read of missing piece should block");
 
@@ -144,7 +153,10 @@ fn incomplete_stream_reads_seek_waits_and_cancellation() {
         Duration::from_secs(15),
         "stream download completion",
     );
-    assert_eq!(manager.status_and_stats(&id).unwrap().0, TorrentStatus::Completed);
+    assert_eq!(
+        manager.status_and_stats(&id).unwrap().0,
+        TorrentStatus::Completed
+    );
 
     // Read a random offset from the completed file.
     let random = rt
@@ -163,11 +175,8 @@ fn mpv_streams_torrent_before_completion_and_keeps_downloading() {
     let video = generate_large_video(&source_dir, "play.mp4", 4.0);
     let original_len = std::fs::metadata(&video).unwrap().len();
     assert!(original_len > 500 * 1024, "fixture should be >500KB");
-    let fixture = create_torrent_fixture(
-        &source_dir,
-        &tmp.path().join("p.torrent"),
-        Some(32 * 1024),
-    );
+    let fixture =
+        create_torrent_fixture(&source_dir, &tmp.path().join("p.torrent"), Some(32 * 1024));
     let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
 
     let download_dir = tmp.path().join("dl");
@@ -188,7 +197,6 @@ fn mpv_streams_torrent_before_completion_and_keeps_downloading() {
                     upload_bps: None,
                 },
                 metadata_timeout: Duration::from_secs(5),
-                ..Default::default()
             },
         )
         .unwrap();
@@ -205,7 +213,13 @@ fn mpv_streams_torrent_before_completion_and_keeps_downloading() {
     let token = registry.register(source, len, manager.session().runtime_handle());
     player.ensure_headless_backend(70.0).unwrap();
     player
-        .open_registered_stream(&token, len, "play.mp4".into(), Some(id.clone()), Some(file_idx))
+        .open_registered_stream(
+            &token,
+            len,
+            "play.mp4".into(),
+            Some(id.clone()),
+            Some(file_idx),
+        )
         .unwrap();
     player.play().unwrap();
 
@@ -265,7 +279,10 @@ fn mpv_streams_torrent_before_completion_and_keeps_downloading() {
             break;
         }
         if Instant::now() > deadline {
-            panic!("did not resume after seeking into missing data: {:?}", player.state());
+            panic!(
+                "did not resume after seeking into missing data: {:?}",
+                player.state()
+            );
         }
         std::thread::sleep(Duration::from_millis(30));
     }
@@ -299,9 +316,8 @@ fn source_trait_works_with_local_file() {
     let path = tmp.path().join("data.bin");
     let data: Vec<u8> = (0..50_000u32).map(|i| (i % 251) as u8).collect();
     std::fs::write(&path, &data).unwrap();
-    let source = Arc::new(
-        torrent_video_player::streaming::LocalFileSource::new(&path).unwrap(),
-    ) as Arc<dyn VideoSource>;
+    let source = Arc::new(torrent_video_player::streaming::LocalFileSource::new(&path).unwrap())
+        as Arc<dyn VideoSource>;
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
         source.open().await.unwrap();
@@ -323,12 +339,12 @@ fn streamed_mp4_with_moov_at_end_plays_before_completion() {
     let source_dir = tmp.path().join("src");
     let video = generate_mp4_moov_at_end(&source_dir, "moov_end.mp4", 3.0);
     let original_len = std::fs::metadata(&video).unwrap().len();
-    assert!(original_len > 200 * 1024, "fixture too small: {original_len}");
-    let fixture = create_torrent_fixture(
-        &source_dir,
-        &tmp.path().join("m.torrent"),
-        Some(32 * 1024),
+    assert!(
+        original_len > 200 * 1024,
+        "fixture too small: {original_len}"
     );
+    let fixture =
+        create_torrent_fixture(&source_dir, &tmp.path().join("m.torrent"), Some(32 * 1024));
     let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
 
     let download_dir = tmp.path().join("dl");
@@ -349,7 +365,6 @@ fn streamed_mp4_with_moov_at_end_plays_before_completion() {
                     upload_bps: None,
                 },
                 metadata_timeout: Duration::from_secs(5),
-                ..Default::default()
             },
         )
         .unwrap();
@@ -366,7 +381,13 @@ fn streamed_mp4_with_moov_at_end_plays_before_completion() {
     let token = registry.register(source, len, manager.session().runtime_handle());
     player.ensure_headless_backend(60.0).unwrap();
     player
-        .open_registered_stream(&token, len, "moov_end.mp4".into(), Some(id.clone()), Some(file_idx))
+        .open_registered_stream(
+            &token,
+            len,
+            "moov_end.mp4".into(),
+            Some(id.clone()),
+            Some(file_idx),
+        )
         .unwrap();
     player.play().unwrap();
 
@@ -408,11 +429,8 @@ fn peer_disconnect_during_playback_does_not_crash() {
     let video = generate_large_video(&source_dir, "disconnect.mp4", 5.0);
     let original_len = std::fs::metadata(&video).unwrap().len();
     assert!(original_len > 500 * 1024);
-    let fixture = create_torrent_fixture(
-        &source_dir,
-        &tmp.path().join("d.torrent"),
-        Some(32 * 1024),
-    );
+    let fixture =
+        create_torrent_fixture(&source_dir, &tmp.path().join("d.torrent"), Some(32 * 1024));
     let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
 
     let download_dir = tmp.path().join("dl");
@@ -433,7 +451,6 @@ fn peer_disconnect_during_playback_does_not_crash() {
                     upload_bps: None,
                 },
                 metadata_timeout: Duration::from_secs(5),
-                ..Default::default()
             },
         )
         .unwrap();
@@ -450,7 +467,13 @@ fn peer_disconnect_during_playback_does_not_crash() {
     let token = registry.register(source, len, manager.session().runtime_handle());
     player.ensure_headless_backend(60.0).unwrap();
     player
-        .open_registered_stream(&token, len, "disconnect.mp4".into(), Some(id.clone()), Some(file_idx))
+        .open_registered_stream(
+            &token,
+            len,
+            "disconnect.mp4".into(),
+            Some(id.clone()),
+            Some(file_idx),
+        )
         .unwrap();
     player.play().unwrap();
 
@@ -495,7 +518,10 @@ fn peer_disconnect_during_playback_does_not_crash() {
             | PlaybackStatus::Ended
     ));
     let stats = manager.stats(&id).unwrap();
-    assert!(!stats.finished, "download must still be incomplete after peer loss");
+    assert!(
+        !stats.finished,
+        "download must still be incomplete after peer loss"
+    );
 
     // Stopping playback releases blocked reads promptly.
     let started = Instant::now();

@@ -1,6 +1,6 @@
 mod common;
 
-use common::{create_torrent_fixture, generate_video, Seeder};
+use common::{Seeder, create_torrent_fixture, generate_video};
 use std::time::{Duration, Instant};
 use torrent_video_player::coordinator::AppCoordinator;
 use torrent_video_player::core::commands::Command;
@@ -91,8 +91,7 @@ fn completed_torrent_generates_thumbnail() {
 
     let data_dir = tmp.path().join("data");
     let download_dir = tmp.path().join("dl");
-    let mut coordinator =
-        AppCoordinator::new_local_test(data_dir, download_dir.clone()).unwrap();
+    let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir.clone()).unwrap();
     coordinator.set_initial_peers_for_test(vec![seeder.addr]);
     coordinator.execute(Command::AddTorrent {
         reference: fixture.torrent_path.to_string_lossy().to_string(),

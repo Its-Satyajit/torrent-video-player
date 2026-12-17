@@ -61,6 +61,10 @@ CREATE UNIQUE INDEX idx_playback_history_source
     r#"
 ALTER TABLE torrents ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;
 "#,
+    // v4: resolved local path for torrent playback history fallback
+    r#"
+ALTER TABLE playback_history ADD COLUMN fallback_path TEXT;
+"#,
 ];
 
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;

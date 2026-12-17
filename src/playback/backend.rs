@@ -1,13 +1,15 @@
 use crate::core::errors::{AppError, Result};
 use crate::playback::events::{EndFileReason, PlayerEvent, PropertyValue};
-use crate::streaming::mpv_protocol::{register_stream_protocol, StreamProtocolGuard, StreamRegistry};
+use crate::streaming::mpv_protocol::{
+    StreamProtocolGuard, StreamRegistry, register_stream_protocol,
+};
 use libmpv_sys as sys;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -288,7 +290,11 @@ impl Mpv {
         events
     }
 
-    pub fn wait_for_event(&self, timeout: Duration, predicate: impl Fn(&PlayerEvent) -> bool) -> Option<PlayerEvent> {
+    pub fn wait_for_event(
+        &self,
+        timeout: Duration,
+        predicate: impl Fn(&PlayerEvent) -> bool,
+    ) -> Option<PlayerEvent> {
         let deadline = std::time::Instant::now() + timeout;
         while std::time::Instant::now() < deadline {
             for event in self.poll_events() {
@@ -315,7 +321,8 @@ impl Mpv {
     pub fn set_property_string(&self, name: &str, value: &str) -> Result<()> {
         let c_name = CString::new(name).map_err(|e| AppError::Player(e.to_string()))?;
         let c_value = CString::new(value).map_err(|e| AppError::Player(e.to_string()))?;
-        let rc = unsafe { sys::mpv_set_property_string(self.ctx, c_name.as_ptr(), c_value.as_ptr()) };
+        let rc =
+            unsafe { sys::mpv_set_property_string(self.ctx, c_name.as_ptr(), c_value.as_ptr()) };
         self.check(rc, "set_property_string")
     }
 
@@ -353,7 +360,9 @@ impl Mpv {
         if ptr.is_null() {
             return None;
         }
-        let value = unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned();
+        let value = unsafe { CStr::from_ptr(ptr) }
+            .to_string_lossy()
+            .into_owned();
         unsafe { sys::mpv_free(ptr as *mut c_void) };
         Some(value)
     }
@@ -369,11 +378,7 @@ impl Mpv {
                 &mut val as *mut _ as *mut c_void,
             )
         };
-        if rc < 0 {
-            None
-        } else {
-            Some(val != 0)
-        }
+        if rc < 0 { None } else { Some(val != 0) }
     }
 
     pub fn get_property_double(&self, name: &str) -> Option<f64> {
@@ -387,16 +392,15 @@ impl Mpv {
                 &mut val as *mut _ as *mut c_void,
             )
         };
-        if rc < 0 {
-            None
-        } else {
-            Some(val)
-        }
+        if rc < 0 { None } else { Some(val) }
     }
 
     fn check(&self, rc: std::os::raw::c_int, what: &str) -> Result<()> {
         if rc < 0 {
-            Err(AppError::Player(format!("{what} failed: {}", mpv_error_string(rc))))
+            Err(AppError::Player(format!(
+                "{what} failed: {}",
+                mpv_error_string(rc)
+            )))
         } else {
             Ok(())
         }
@@ -459,7 +463,11 @@ fn cptr_to_string(ptr: *const c_char) -> Option<String> {
     if ptr.is_null() {
         None
     } else {
-        Some(unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned())
+        Some(
+            unsafe { CStr::from_ptr(ptr) }
+                .to_string_lossy()
+                .into_owned(),
+        )
     }
 }
 
@@ -501,15 +509,13 @@ fn window_handle_to_wid(window: &dyn HasWindowHandle) -> Result<String> {
     match raw {
         RawWindowHandle::Xlib(xlib) => Ok(xlib.window.to_string()),
         RawWindowHandle::Xcb(xcb) => Ok(xcb.window.to_string()),
-        RawWindowHandle::Wayland(wayland) => {
-            Ok((wayland.surface.as_ptr() as usize).to_string())
-        }
-        RawWindowHandle::Win32(_) => {
-            Err(AppError::Player("Windows window embedding not implemented".into()))
-        }
-        RawWindowHandle::AppKit(_) => {
-            Err(AppError::Player("macOS window embedding not implemented".into()))
-        }
+        RawWindowHandle::Wayland(wayland) => Ok((wayland.surface.as_ptr() as usize).to_string()),
+        RawWindowHandle::Win32(_) => Err(AppError::Player(
+            "Windows window embedding not implemented".into(),
+        )),
+        RawWindowHandle::AppKit(_) => Err(AppError::Player(
+            "macOS window embedding not implemented".into(),
+        )),
         _ => Err(AppError::Player("unsupported window handle".into())),
     }
 }

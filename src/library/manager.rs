@@ -1,7 +1,7 @@
 use crate::core::errors::Result;
-use crate::core::state::{now_unix, AppSettings, HistoryEntry, TorrentStatus, TorrentView};
-use crate::persistence::torrents::SavedTorrent;
+use crate::core::state::{AppSettings, HistoryEntry, TorrentStatus, TorrentView, now_unix};
 use crate::persistence::Database;
+use crate::persistence::torrents::SavedTorrent;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -82,10 +82,7 @@ impl LibraryManager {
             "restore_playback_position",
             &settings.restore_playback_position.to_string(),
         )?;
-        db.set_setting(
-            "autoplay_on_open",
-            &settings.autoplay_on_open.to_string(),
-        )?;
+        db.set_setting("autoplay_on_open", &settings.autoplay_on_open.to_string())?;
         db.set_setting("volume", &settings.volume.to_string())?;
         Ok(())
     }
@@ -177,7 +174,39 @@ impl LibraryManager {
         let Some(db) = &self.db else {
             return Ok(now_unix());
         };
-        db.record_playback(torrent_id, file_index, title, source_path, position, duration)
+        db.record_playback(
+            torrent_id,
+            file_index,
+            title,
+            source_path,
+            position,
+            duration,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_playback_with_fallback(
+        &self,
+        torrent_id: Option<&str>,
+        file_index: Option<usize>,
+        title: &str,
+        source_path: Option<&str>,
+        fallback_path: Option<&str>,
+        position: f64,
+        duration: f64,
+    ) -> Result<i64> {
+        let Some(db) = &self.db else {
+            return Ok(now_unix());
+        };
+        db.record_playback_with_fallback(
+            torrent_id,
+            file_index,
+            title,
+            source_path,
+            fallback_path,
+            position,
+            duration,
+        )
     }
 
     pub fn history(&self, limit: usize) -> Vec<HistoryEntry> {
@@ -190,15 +219,15 @@ impl LibraryManager {
     pub fn history_for(&self, torrent_id: &str, file_index: usize) -> Option<HistoryEntry> {
         self.db
             .as_ref()
-            .and_then(|db| db.find_history_for_torrent_file(torrent_id, file_index).ok())
+            .and_then(|db| {
+                db.find_history_for_torrent_file(torrent_id, file_index)
+                    .ok()
+            })
             .flatten()
     }
 }
 
 /// Statuses that indicate a download is eligible to run.
 pub fn should_resume(status: TorrentStatus) -> bool {
-    matches!(
-        status,
-        TorrentStatus::Queued | TorrentStatus::Downloading
-    )
+    matches!(status, TorrentStatus::Queued | TorrentStatus::Downloading)
 }

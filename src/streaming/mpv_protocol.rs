@@ -1,8 +1,8 @@
 use crate::core::errors::{AppError, Result};
-use crate::streaming::stream::{blocking_close, blocking_read, VideoSource};
+use crate::streaming::stream::{VideoSource, blocking_close, blocking_read};
 use libmpv_sys as sys;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
@@ -168,7 +168,11 @@ unsafe extern "C" fn open_callback(
     else {
         return sys::mpv_error_MPV_ERROR_LOADING_FAILED;
     };
-    let token = rest.trim_start_matches('/').split(['?', '#', '/']).next().unwrap_or("");
+    let token = rest
+        .trim_start_matches('/')
+        .split(['?', '#', '/'])
+        .next()
+        .unwrap_or("");
     let Some((source, size, runtime)) = registry.get(token) else {
         return sys::mpv_error_MPV_ERROR_LOADING_FAILED;
     };
@@ -190,11 +194,7 @@ unsafe extern "C" fn open_callback(
     0
 }
 
-unsafe extern "C" fn read_callback(
-    cookie: *mut c_void,
-    buf: *mut c_char,
-    nbytes: u64,
-) -> i64 {
+unsafe extern "C" fn read_callback(cookie: *mut c_void, buf: *mut c_char, nbytes: u64) -> i64 {
     if cookie.is_null() || buf.is_null() || nbytes == 0 {
         return 0;
     }
@@ -277,9 +277,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.bin");
         std::fs::write(&path, b"hello").unwrap();
-        let source: Arc<dyn VideoSource> = Arc::new(
-            crate::streaming::stream::LocalFileSource::new(&path).unwrap(),
-        );
+        let source: Arc<dyn VideoSource> =
+            Arc::new(crate::streaming::stream::LocalFileSource::new(&path).unwrap());
         let rt = tokio::runtime::Runtime::new().unwrap();
         let a = reg.register(source.clone(), 5, rt.handle().clone());
         let b = reg.register(source, 5, rt.handle().clone());

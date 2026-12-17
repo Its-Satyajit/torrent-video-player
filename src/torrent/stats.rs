@@ -5,7 +5,12 @@ use librqbit::{TorrentStats, TorrentStatsState};
 pub fn stats_to_view(stats: &TorrentStats) -> DownloadStats {
     let (engine_state, download_bps, upload_bps, peers) = match &stats.state {
         TorrentStatsState::Initializing { paused } => (
-            if *paused { "initializing (paused)" } else { "initializing" }.to_string(),
+            if *paused {
+                "initializing (paused)"
+            } else {
+                "initializing"
+            }
+            .to_string(),
             0,
             0,
             0,

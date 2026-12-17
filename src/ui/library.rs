@@ -1,6 +1,6 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
-use crate::core::state::{format_bytes, format_date, format_time, TorrentStatus};
+use crate::core::state::{TorrentStatus, format_bytes, format_date, format_time};
 use crate::ui::widgets::{button, card, primary_button, progress_bar};
 use gpui::{AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb};
 
@@ -33,8 +33,12 @@ impl AppView {
         // Continue watching
         let mut history_card = card().child(div().text_lg().child("Continue watching"));
         if history.is_empty() {
-            history_card = history_card
-                .child(div().text_sm().text_color(rgb(0x9ca3af)).child("Nothing played yet."));
+            history_card = history_card.child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x9ca3af))
+                    .child("Nothing played yet."),
+            );
         }
         for entry in history {
             let entry_click = entry.clone();
@@ -59,26 +63,20 @@ impl AppView {
                             .flex_1()
                             .gap_1()
                             .child(div().child(entry.title.clone()))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(0x9ca3af))
-                                    .child(format!(
-                                        "{} / {}  •  Last played {}",
-                                        format_time(entry.position),
-                                        format_time(entry.duration),
-                                        format_date(entry.last_played_at)
-                                    )),
-                            )
+                            .child(div().text_sm().text_color(rgb(0x9ca3af)).child(format!(
+                                "{} / {}  •  Last played {}",
+                                format_time(entry.position),
+                                format_time(entry.duration),
+                                format_date(entry.last_played_at)
+                            )))
                             .child(progress_bar(progress)),
                     )
                     .child(
-                        primary_button(format!("library-continue-{}", entry.id), "Continue").on_click(
-                            cx.listener(move |view, _, _, cx| {
+                        primary_button(format!("library-continue-{}", entry.id), "Continue")
+                            .on_click(cx.listener(move |view, _, _, cx| {
                                 view.coordinator.continue_history(&entry_click);
                                 cx.notify();
-                            }),
-                        ),
+                            })),
                     ),
             );
         }
@@ -87,8 +85,12 @@ impl AppView {
         // Torrent library
         let mut torrents_card = card().child(div().text_lg().child("Torrent library"));
         if entries.is_empty() {
-            torrents_card = torrents_card
-                .child(div().text_sm().text_color(rgb(0x9ca3af)).child("No torrents in the library."));
+            torrents_card = torrents_card.child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x9ca3af))
+                    .child("No torrents in the library."),
+            );
         }
         for entry in entries {
             let id_details = entry.id.clone();
@@ -141,19 +143,16 @@ impl AppView {
                                     .flex_col()
                                     .flex_1()
                                     .child(div().child(entry.name.clone()))
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(rgb(0x9ca3af))
-                                            .child(format!(
-                                                "{}  •  {}  •  {}  •  ↓ {}/s  ↑ {}/s",
-                                                entry.selected_filename.clone().unwrap_or_default(),
-                                                entry.status.label(),
-                                                format_bytes(entry.total_bytes),
-                                                format_bytes(entry.download_bps),
-                                                format_bytes(entry.upload_bps),
-                                            )),
-                                    )
+                                    .child(div().text_sm().text_color(rgb(0x9ca3af)).child(
+                                        format!(
+                                            "{}  •  {}  •  {}  •  ↓ {}/s  ↑ {}/s",
+                                            entry.selected_filename.clone().unwrap_or_default(),
+                                            entry.status.label(),
+                                            format_bytes(entry.total_bytes),
+                                            format_bytes(entry.download_bps),
+                                            format_bytes(entry.upload_bps),
+                                        ),
+                                    ))
                                     .child(progress_bar(entry.progress_fraction)),
                             ),
                     )
@@ -163,17 +162,20 @@ impl AppView {
                             .flex_wrap()
                             .gap_2()
                             .child(
-                                button(format!("library-details-{}", entry.id.clone()), "Details").on_click(
-                                    cx.listener(move |view, _, _, cx| {
+                                button(format!("library-details-{}", entry.id.clone()), "Details")
+                                    .on_click(cx.listener(move |view, _, _, cx| {
                                         view.coordinator.select_torrent(id_details.clone());
                                         cx.notify();
-                                    }),
-                                ),
+                                    })),
                             )
                             .when(playable, |el| {
                                 el.child(
-                                    primary_button(format!("library-play-{}", entry.id.clone()), "Play")
-                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                    primary_button(
+                                        format!("library-play-{}", entry.id.clone()),
+                                        "Play",
+                                    )
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
                                             if let Some(fi) = file_index {
                                                 view.handle_command(
                                                     Command::PlayTorrent {
@@ -183,7 +185,8 @@ impl AppView {
                                                     cx,
                                                 );
                                             }
-                                        })),
+                                        },
+                                    )),
                                 )
                             })
                             .when(can_pause, |el| {
@@ -201,15 +204,20 @@ impl AppView {
                             })
                             .when(can_resume, |el| {
                                 el.child(
-                                    button(format!("library-resume-{}", entry.id.clone()), "Resume")
-                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                    button(
+                                        format!("library-resume-{}", entry.id.clone()),
+                                        "Resume",
+                                    )
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
                                             view.handle_command(
                                                 Command::ResumeDownload {
                                                     torrent_id: id_resume.clone(),
                                                 },
                                                 cx,
                                             );
-                                        })),
+                                        },
+                                    )),
                                 )
                             })
                             .child(
@@ -232,8 +240,12 @@ impl AppView {
         // Local files
         let mut local_card = card().child(div().text_lg().child("Local files"));
         if local_entries.is_empty() {
-            local_card = local_card
-                .child(div().text_sm().text_color(rgb(0x9ca3af)).child("No local files opened yet."));
+            local_card = local_card.child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x9ca3af))
+                    .child("No local files opened yet."),
+            );
         }
         for entry in local_entries {
             let path = entry.local_path.clone();
@@ -272,22 +284,16 @@ impl AppView {
                                     .flex()
                                     .flex_col()
                                     .child(div().child(entry.name.clone()))
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(rgb(0x9ca3af))
-                                            .child(entry.selected_filename.clone().unwrap_or_default()),
-                                    ),
+                                    .child(div().text_sm().text_color(rgb(0x9ca3af)).child(
+                                        entry.selected_filename.clone().unwrap_or_default(),
+                                    )),
                             ),
                     )
                     .child(
                         primary_button(format!("library-local-play-{}", id), "Play").on_click(
                             cx.listener(move |view, _, _, cx| {
                                 if let Some(path) = path.clone() {
-                                    view.handle_command(
-                                        Command::OpenLocalFile { path },
-                                        cx,
-                                    );
+                                    view.handle_command(Command::OpenLocalFile { path }, cx);
                                 }
                             }),
                         ),

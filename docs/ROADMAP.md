@@ -37,6 +37,7 @@ This file is the index. Each slice has its own file under
 | [`roadmap/risks.md`](roadmap/risks.md) | Risk register and the three critical engineering rules |
 | [`roadmap/evidence.md`](roadmap/evidence.md) | Evidence vs. assumption matrix and primary references |
 | [`roadmap/testing.md`](roadmap/testing.md) | Test levels and end-to-end scenario |
+| [`roadmap/audits/2026-12-17-codebase-audit.md`](roadmap/audits/2026-12-17-codebase-audit.md) | Deep audit findings and remediation tracker |
 | [`roadmap/issue-workflow.md`](roadmap/issue-workflow.md) | `.scratch/` specs, tickets, and slice workflow |
 | [`roadmap/milestones.md`](roadmap/milestones.md) | Release milestones, MVP definition, development order |
 
@@ -104,7 +105,7 @@ This is the journey that the roadmap should progressively implement.
 | [Slice 4 — Stream an incomplete torrent video](roadmap/slices/slice-04-torrent-streaming.md) | Stream + seek before download completes (**MVP**) | M4 | Implemented |
 | [Slice 5 — Library and multiple downloads](roadmap/slices/slice-05-library.md) | Library, queue priority, thumbnails | M5 | Implemented |
 | [Slice 6 — Persistence and recovery](roadmap/slices/slice-06-persistence.md) | Restart-safe downloads and playback | M6 | Implemented |
-| [Slice 7 — Reliability, security and distribution](roadmap/slices/slice-07-release.md) | Hardening, packaging, licence audit | M7 | Implemented for Linux |
+| [Slice 7 — Reliability, security and distribution](roadmap/slices/slice-07-release.md) | Hardening, packaging, licence audit | M7 | Partial — licence/E2E/Wayland checks pending (Linux) |
 
 **Slice rules:** each slice must produce a working application increment. A
 slice is not complete when its backend functions compile — it is complete when
@@ -113,7 +114,11 @@ the user can perform its described journey through the actual application.
 State reflects this repository: automated tests cover each slice; a live X11
 smoke pass verified the window, embedded video surface and keyboard shortcuts
 (see `.scratch/gui-smoke-verification/`), while a broader visual review remains
-manual. Windows/macOS packaging is future work.
+manual. A 2026-12-17 whole-codebase audit found P1/P2/P3 gaps; P1 and main P2
+remediation landed (tickets 01–09, 11 resolved, 74 tests passing, clippy clean).
+Remaining coverage/docs debt is ticket 10 in `.scratch/codebase-audit-2026-12-17/`
+and [`roadmap/audits/2026-12-17-codebase-audit.md`](roadmap/audits/2026-12-17-codebase-audit.md).
+Windows/macOS packaging is future work.
 
 ## Milestones
 

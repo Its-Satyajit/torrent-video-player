@@ -39,7 +39,10 @@ pub fn parse_torrent_input(input: &str) -> Result<TorrentInput> {
     if trimmed.is_empty() {
         return Err(AppError::InvalidInput("torrent input is empty".into()));
     }
-    if trimmed.len() > MAX_MAGNET_LEN && !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+    if trimmed.len() > MAX_MAGNET_LEN
+        && !trimmed.starts_with("http://")
+        && !trimmed.starts_with("https://")
+    {
         return Err(AppError::InvalidInput(format!(
             "torrent input is too long ({} bytes, max {})",
             trimmed.len(),
@@ -64,9 +67,7 @@ pub fn parse_torrent_input(input: &str) -> Result<TorrentInput> {
             )));
         }
         if url.host_str().is_none() {
-            return Err(AppError::InvalidInput(
-                "torrent URL has no host".into(),
-            ));
+            return Err(AppError::InvalidInput("torrent URL has no host".into()));
         }
         if url.path().to_ascii_lowercase().ends_with(".torrent") {
             return Ok(TorrentInput::Url(url.to_string()));
@@ -79,7 +80,11 @@ pub fn parse_torrent_input(input: &str) -> Result<TorrentInput> {
     // Any other scheme such as ftp:// or file:// is rejected explicitly.
     if let Some(colon) = trimmed.find("://") {
         let scheme = &trimmed[..colon];
-        if !scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.') {
+        if !scheme.is_empty()
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.')
+        {
             return Err(AppError::InvalidInput(format!(
                 "unsupported torrent scheme: {scheme}://"
             )));
@@ -92,8 +97,9 @@ pub fn parse_torrent_input(input: &str) -> Result<TorrentInput> {
 }
 
 pub fn validate_local_torrent_file(path: &Path) -> Result<()> {
-    let meta = std::fs::metadata(path)
-        .map_err(|e| AppError::InvalidInput(format!("cannot open torrent file {}: {e}", path.display())))?;
+    let meta = std::fs::metadata(path).map_err(|e| {
+        AppError::InvalidInput(format!("cannot open torrent file {}: {e}", path.display()))
+    })?;
     if !meta.is_file() {
         return Err(AppError::InvalidInput(format!(
             "torrent path is not a file: {}",
@@ -172,7 +178,9 @@ pub async fn fetch_limited_url(
         bytes.extend_from_slice(&chunk);
     }
     if bytes.is_empty() {
-        return Err(AppError::InvalidInput("remote torrent file is empty".into()));
+        return Err(AppError::InvalidInput(
+            "remote torrent file is empty".into(),
+        ));
     }
     Ok(bytes)
 }
@@ -202,7 +210,10 @@ mod tests {
 
     #[test]
     fn rejects_oversized_input() {
-        let huge = format!("magnet:?xt=urn:btih:cab507494d02ebb1178b38f2e9d7be299c86b862&dn={}", "a".repeat(MAX_MAGNET_LEN + 10));
+        let huge = format!(
+            "magnet:?xt=urn:btih:cab507494d02ebb1178b38f2e9d7be299c86b862&dn={}",
+            "a".repeat(MAX_MAGNET_LEN + 10)
+        );
         assert!(parse_torrent_input(&huge).is_err());
     }
 

@@ -1,4 +1,4 @@
-use crate::core::state::{DownloadStats, PlayerState, TorrentFileEntry, TorrentStatus};
+use crate::core::state::TorrentFileEntry;
 
 /// Events sent from background workers (Tokio runtime, mpv event thread) to
 /// the UI coordinator. The UI never assumes state from button clicks.
@@ -25,22 +25,6 @@ pub enum AppEvent {
         reference: String,
         error: String,
     },
-    TorrentUpdated {
-        id: String,
-        status: TorrentStatus,
-        stats: DownloadStats,
-        error: Option<String>,
-    },
-    TorrentCompleted {
-        id: String,
-    },
-    TorrentRemoved {
-        id: String,
-    },
-    TorrentError {
-        id: String,
-        error: String,
-    },
     StreamReady {
         token: String,
         size: u64,
@@ -52,11 +36,6 @@ pub enum AppEvent {
         torrent_id: String,
         file_index: usize,
         error: String,
-    },
-    PlayerUpdated(PlayerState),
-    PlaybackPosition {
-        position: f64,
-        duration: f64,
     },
     ThumbnailReady {
         torrent_id: Option<String>,

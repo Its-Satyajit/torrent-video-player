@@ -85,31 +85,87 @@ mod tests {
     #[test]
     fn derives_explicit_states() {
         assert_eq!(
-            derive_playback_status(PlaybackStatus::Idle, false, false, false, false, false, false),
+            derive_playback_status(
+                PlaybackStatus::Idle,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+            ),
             PlaybackStatus::Idle
         );
         assert_eq!(
-            derive_playback_status(PlaybackStatus::Opening, true, true, false, false, false, false),
+            derive_playback_status(
+                PlaybackStatus::Opening,
+                true,
+                true,
+                false,
+                false,
+                false,
+                false
+            ),
             PlaybackStatus::Buffering
         );
         assert_eq!(
-            derive_playback_status(PlaybackStatus::Playing, true, false, true, false, false, false),
+            derive_playback_status(
+                PlaybackStatus::Playing,
+                true,
+                false,
+                true,
+                false,
+                false,
+                false
+            ),
             PlaybackStatus::Seeking
         );
         assert_eq!(
-            derive_playback_status(PlaybackStatus::Seeking, true, false, false, false, false, false),
+            derive_playback_status(
+                PlaybackStatus::Seeking,
+                true,
+                false,
+                false,
+                false,
+                false,
+                false
+            ),
             PlaybackStatus::Playing
         );
         assert_eq!(
-            derive_playback_status(PlaybackStatus::Playing, true, false, false, true, false, false),
+            derive_playback_status(
+                PlaybackStatus::Playing,
+                true,
+                false,
+                false,
+                true,
+                false,
+                false
+            ),
             PlaybackStatus::Paused
         );
         assert_eq!(
-            derive_playback_status(PlaybackStatus::Playing, true, false, false, false, true, false),
+            derive_playback_status(
+                PlaybackStatus::Playing,
+                true,
+                false,
+                false,
+                false,
+                true,
+                false
+            ),
             PlaybackStatus::Ended
         );
         assert_eq!(
-            derive_playback_status(PlaybackStatus::Playing, true, false, false, false, false, true),
+            derive_playback_status(
+                PlaybackStatus::Playing,
+                true,
+                false,
+                false,
+                false,
+                false,
+                true
+            ),
             PlaybackStatus::Failed
         );
     }

@@ -2,7 +2,7 @@
 
 **Depends on:** [Slice 3](slice-03-download-manager.md), [Slice 5](slice-05-library.md) · **Next:** [Slice 7 — Reliability, security and distribution →](slice-07-release.md)
 
-**Implementation status:** Implemented — `src/persistence/`, `src/library/`; coverage in `tests/persistence_and_coordinator.rs`, `tests/torrent_flow.rs`, `tests/queue_and_playback.rs` (restart recovery incl. last playback for local/torrent, autoplay preference, v2→v3 migration).
+**Implementation status:** Implemented — `src/persistence/`, `src/library/`; coverage in `tests/persistence_and_coordinator.rs`, `tests/torrent_flow.rs`, `tests/queue_and_playback.rs` (restart recovery incl. last playback for local/torrent, autoplay preference, migrations). Audit P1 fixes landed: resume-on-start preference, shutdown-on-close, completed-download history fallback (schema v4) (see [audit report](../audits/2026-12-17-codebase-audit.md)).
 
 **User story**
 

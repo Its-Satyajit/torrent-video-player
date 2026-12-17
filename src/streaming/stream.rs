@@ -227,10 +227,7 @@ pub fn blocking_read(
 }
 
 /// Blocking helper for protocol `size`/`close` callbacks.
-pub fn blocking_close(
-    source: &Arc<dyn VideoSource>,
-    runtime: &tokio::runtime::Handle,
-) {
+pub fn blocking_close(source: &Arc<dyn VideoSource>, runtime: &tokio::runtime::Handle) {
     let source = source.clone();
     runtime.block_on(async move {
         let _ = source.close().await;

@@ -140,6 +140,9 @@ mod tests {
 
     #[test]
     fn leaves_plain_text_untouched() {
-        assert_eq!(redact_sensitive("plain error: disk full"), "plain error: disk full");
+        assert_eq!(
+            redact_sensitive("plain error: disk full"),
+            "plain error: disk full"
+        );
     }
 }

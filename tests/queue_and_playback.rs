@@ -1,6 +1,6 @@
 mod common;
 
-use common::{create_torrent_fixture, generate_large_video, generate_video, Seeder};
+use common::{Seeder, create_torrent_fixture, generate_large_video, generate_video};
 use std::time::{Duration, Instant};
 use torrent_video_player::coordinator::AppCoordinator;
 use torrent_video_player::core::commands::Command;
@@ -148,7 +148,11 @@ fn queue_runs_higher_priority_torrent_first_and_persists_priority() {
     });
     s.coord.process_events();
     assert_eq!(s.status(&a), TorrentStatus::Paused);
-    assert_eq!(s.status(&c), TorrentStatus::Downloading, "high priority starts first");
+    assert_eq!(
+        s.status(&c),
+        TorrentStatus::Downloading,
+        "high priority starts first"
+    );
     assert_eq!(s.status(&b), TorrentStatus::Queued, "normal priority waits");
 
     // Priority is persisted in SQLite.
@@ -174,8 +178,10 @@ fn second_download_does_not_interfere_with_playback() {
         || {
             s.coord.process_events();
             let st = &s.coord.state().player;
-            matches!(st.status, PlaybackStatus::Playing | PlaybackStatus::Buffering)
-                && st.duration > 0.0
+            matches!(
+                st.status,
+                PlaybackStatus::Playing | PlaybackStatus::Buffering
+            ) && st.duration > 0.0
                 && st.position > 0.2
         },
         Duration::from_secs(25),
@@ -242,12 +248,7 @@ fn torrent_playback_restores_on_start_after_metadata_ready() {
         let deadline = Instant::now() + Duration::from_secs(20);
         let info_hash = loop {
             coord.process_events();
-            if let Some(view) = coord
-                .state()
-                .torrents
-                .iter()
-                .find(|t| !t.files.is_empty())
-            {
+            if let Some(view) = coord.state().torrents.iter().find(|t| !t.files.is_empty()) {
                 break view.info_hash.clone();
             }
             if Instant::now() > deadline {
@@ -263,8 +264,10 @@ fn torrent_playback_restores_on_start_after_metadata_ready() {
             || {
                 coord.process_events();
                 let p = &coord.state().player;
-                matches!(p.status, PlaybackStatus::Playing | PlaybackStatus::Buffering)
-                    && p.duration > 0.0
+                matches!(
+                    p.status,
+                    PlaybackStatus::Playing | PlaybackStatus::Buffering
+                ) && p.duration > 0.0
                     && p.position > 0.4
             },
             Duration::from_secs(25),
@@ -286,8 +289,10 @@ fn torrent_playback_restores_on_start_after_metadata_ready() {
         || {
             coord.process_events();
             let p = &coord.state().player;
-            matches!(p.status, PlaybackStatus::Playing | PlaybackStatus::Buffering)
-                && p.torrent_id.as_deref() == Some(info_hash.as_str())
+            matches!(
+                p.status,
+                PlaybackStatus::Playing | PlaybackStatus::Buffering
+            ) && p.torrent_id.as_deref() == Some(info_hash.as_str())
                 && p.duration > 0.0
                 && p.position >= saved_position - 1.0
         },

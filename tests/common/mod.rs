@@ -72,38 +72,86 @@ pub fn generate_video(
     match kind {
         "mp4" => {
             cmd.args([
-                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac",
-                "-shortest", "-movflags", "+faststart",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+                "-movflags",
+                "+faststart",
             ]);
         }
         "mkv" => {
             cmd.args([
-                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
                 "-shortest",
             ]);
         }
         "webm" => {
             cmd.args([
-                "-c:v", "libvpx-vp9", "-b:v", "300k", "-deadline", "realtime", "-cpu-used", "8",
-                "-c:a", "libopus", "-shortest",
+                "-c:v",
+                "libvpx-vp9",
+                "-b:v",
+                "300k",
+                "-deadline",
+                "realtime",
+                "-cpu-used",
+                "8",
+                "-c:a",
+                "libopus",
+                "-shortest",
             ]);
         }
         "mkv-hevc" => {
             cmd.args([
-                "-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-                "-x265-params", "log-level=error", "-c:a", "aac", "-shortest",
+                "-c:v",
+                "libx265",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-x265-params",
+                "log-level=error",
+                "-c:a",
+                "aac",
+                "-shortest",
             ]);
         }
         "webm-av1" => {
             if ffmpeg_encoder_available("libsvtav1") {
                 cmd.args([
-                    "-c:v", "libsvtav1", "-preset", "12", "-crf", "50",
-                    "-c:a", "libopus", "-shortest",
+                    "-c:v",
+                    "libsvtav1",
+                    "-preset",
+                    "12",
+                    "-crf",
+                    "50",
+                    "-c:a",
+                    "libopus",
+                    "-shortest",
                 ]);
             } else {
                 cmd.args([
-                    "-c:v", "libaom-av1", "-cpu-used", "8", "-b:v", "300k",
-                    "-c:a", "libopus", "-shortest",
+                    "-c:v",
+                    "libaom-av1",
+                    "-cpu-used",
+                    "8",
+                    "-b:v",
+                    "300k",
+                    "-c:a",
+                    "libopus",
+                    "-shortest",
                 ]);
             }
         }
@@ -126,12 +174,31 @@ pub fn generate_large_video(dir: &Path, name: &str, duration_secs: f32) -> PathB
     let path = dir.join(name);
     let status = Command::new("ffmpeg")
         .args([
-            "-hide_banner", "-loglevel", "error", "-y",
-            "-f", "lavfi", "-i", "testsrc2=size=640x480:rate=24",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100",
-            "-t", &format!("{duration_secs}"),
-            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-shortest", "-movflags", "+faststart",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x480:rate=24",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=44100",
+            "-t",
+            &format!("{duration_secs}"),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            "-movflags",
+            "+faststart",
         ])
         .arg(&path)
         .status()
@@ -272,12 +339,31 @@ pub fn generate_mp4_moov_at_end(dir: &Path, name: &str, duration_secs: f32) -> P
     let path = dir.join(name);
     let status = Command::new("ffmpeg")
         .args([
-            "-hide_banner", "-loglevel", "error", "-y",
-            "-f", "lavfi", "-i", "testsrc2=size=640x480:rate=24",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100",
-            "-t", &format!("{duration_secs}"),
-            "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "1500k",
-            "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x480:rate=24",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=44100",
+            "-t",
+            &format!("{duration_secs}"),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-b:v",
+            "1500k",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
         ])
         .arg(&path)
         .status()

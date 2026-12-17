@@ -1,7 +1,7 @@
 use gpui::{
     App, Bounds, Context, Div, ElementInputHandler, EntityInputHandler, FocusHandle, IntoElement,
-    Pixels, Point, Render, Stateful, Styled, UTF16Selection, Window, canvas, div, prelude::*,
-    px, rgb, relative, utf16_to_utf8_offset, utf8_to_utf16_offset,
+    Pixels, Point, Render, Stateful, Styled, UTF16Selection, Window, canvas, div, prelude::*, px,
+    relative, rgb, utf8_to_utf16_offset, utf16_to_utf8_offset,
 };
 use std::ops::Range;
 
@@ -204,7 +204,10 @@ impl Render for TextInput {
 }
 
 /// Small styled button element.
-pub fn button(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>) -> Stateful<Div> {
+pub fn button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+) -> Stateful<Div> {
     div()
         .id(id)
         .px_3()

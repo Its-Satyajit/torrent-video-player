@@ -27,6 +27,7 @@ pub struct SavedTorrentFile {
 }
 
 impl Database {
+    #[allow(clippy::too_many_arguments)]
     pub fn save_torrent(
         &self,
         info_hash: &str,

@@ -36,8 +36,9 @@ Produces `dist/torrent-video-player-<version>-linux-<arch>.tar.gz` containing:
 - `share/applications/torrent-video-player.desktop`
 - `README.md`, `docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`
 
-The script does not contact the network beyond Cargo's locked build and does
-not vendor libmpv.
+`Cargo.lock` is committed so the locked release build is reproducible from a
+fresh clone. The script does not contact the network beyond Cargo's locked
+build and does not vendor libmpv.
 
 ## Install (user-local)
 

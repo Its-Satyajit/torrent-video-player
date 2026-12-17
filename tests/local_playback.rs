@@ -6,7 +6,11 @@ use torrent_video_player::core::state::PlaybackStatus;
 use torrent_video_player::playback::Mpv;
 use torrent_video_player::playback::PlayerController;
 
-fn pump_player(player: &mut PlayerController, timeout: Duration, mut ready: impl FnMut(&PlayerController) -> bool) {
+fn pump_player(
+    player: &mut PlayerController,
+    timeout: Duration,
+    mut ready: impl FnMut(&PlayerController) -> bool,
+) {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
         player.process_events();
@@ -15,10 +19,7 @@ fn pump_player(player: &mut PlayerController, timeout: Duration, mut ready: impl
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    panic!(
-        "timed out; state={:?}",
-        player.state()
-    );
+    panic!("timed out; state={:?}", player.state());
 }
 
 #[test]
@@ -35,8 +36,10 @@ fn playback_pause_seek_volume_and_stop_for_mp4_and_mkv() {
         player.play().unwrap();
 
         pump_player(&mut player, Duration::from_secs(8), |p| {
-            matches!(p.state().status, PlaybackStatus::Playing | PlaybackStatus::Buffering)
-                && p.state().duration > 0.0
+            matches!(
+                p.state().status,
+                PlaybackStatus::Playing | PlaybackStatus::Buffering
+            ) && p.state().duration > 0.0
         });
         assert!(player.state().duration > 1.0);
         assert!(matches!(
@@ -124,12 +127,29 @@ fn video_formats_and_metadata_at_end() {
     let path = tmp.path().join("moov-at-end.mp4");
     let status = std::process::Command::new("ffmpeg")
         .args([
-            "-hide_banner", "-loglevel", "error", "-y",
-            "-f", "lavfi", "-i", "testsrc=size=320x240:rate=24",
-            "-f", "lavfi", "-i", "sine=frequency=440",
-            "-t", "1.5",
-            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-shortest",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=24",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440",
+            "-t",
+            "1.5",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
         ])
         .arg(&path)
         .status()
@@ -141,8 +161,10 @@ fn video_formats_and_metadata_at_end() {
     player.open_local(&path).unwrap();
     player.play().unwrap();
     pump_player(&mut player, Duration::from_secs(8), |p| {
-        matches!(p.state().status, PlaybackStatus::Playing | PlaybackStatus::Buffering)
-            && p.state().duration > 0.0
+        matches!(
+            p.state().status,
+            PlaybackStatus::Playing | PlaybackStatus::Buffering
+        ) && p.state().duration > 0.0
     });
     assert!(player.state().duration > 0.5);
 }
@@ -167,8 +189,10 @@ fn webm_vp9_if_available() {
     player.open_local(&path).unwrap();
     player.play().unwrap();
     pump_player(&mut player, Duration::from_secs(8), |p| {
-        matches!(p.state().status, PlaybackStatus::Playing | PlaybackStatus::Buffering)
-            && p.state().duration > 0.0
+        matches!(
+            p.state().status,
+            PlaybackStatus::Playing | PlaybackStatus::Buffering
+        ) && p.state().duration > 0.0
     });
 }
 
@@ -183,7 +207,11 @@ fn opens_and_reports_duration(path: &std::path::Path) {
             PlaybackStatus::Playing | PlaybackStatus::Buffering
         ) && p.state().duration > 0.0
     });
-    assert!(player.state().duration > 0.3, "duration was {}", player.state().duration);
+    assert!(
+        player.state().duration > 0.3,
+        "duration was {}",
+        player.state().duration
+    );
     player.stop().unwrap();
     player.shutdown();
 }
@@ -226,10 +254,22 @@ fn broken_container_fails_cleanly() {
     let path = tmp.path().join("broken.mp4");
     let status = std::process::Command::new("ffmpeg")
         .args([
-            "-hide_banner", "-loglevel", "error", "-y",
-            "-f", "lavfi", "-i", "testsrc=size=320x240:rate=24",
-            "-t", "1.5",
-            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=320x240:rate=24",
+            "-t",
+            "1.5",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
         ])
         .arg(&path)
         .status()

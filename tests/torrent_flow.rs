@@ -1,10 +1,10 @@
 mod common;
 
-use common::{create_torrent_fixture, generate_video, Seeder};
+use common::{Seeder, create_torrent_fixture, generate_video};
 use std::time::{Duration, Instant};
 use torrent_video_player::core::events::AppEvent;
 use torrent_video_player::core::state::TorrentStatus;
-use torrent_video_player::torrent::metadata::{parse_torrent_input, TorrentInput};
+use torrent_video_player::torrent::metadata::{TorrentInput, parse_torrent_input};
 use torrent_video_player::torrent::session::{AddTorrentParams, SessionConfig};
 use torrent_video_player::torrent::{TorrentManager, TorrentSession};
 
@@ -58,9 +58,20 @@ fn metadata_inspection_file_selection_and_download() {
             },
         )
         .unwrap();
+    let entries: Vec<_> = std::fs::read_dir(&download_dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert!(
+        entries.is_empty(),
+        "adding a torrent must not create files or directories before selection: {entries:?}"
+    );
     assert_eq!(added.info_hash, fixture.info_hash);
     assert_eq!(added.files.len(), 2);
-    assert_eq!(added.files[0].relative_path, fixture.files[0].0.to_string_lossy());
+    assert_eq!(
+        added.files[0].relative_path,
+        fixture.files[0].0.to_string_lossy()
+    );
     assert!(added.files.iter().all(|f| !f.relative_path.contains("..")));
     let extras_idx = added
         .files
@@ -86,12 +97,7 @@ fn metadata_inspection_file_selection_and_download() {
     manager.start_download(&id).unwrap();
 
     wait_until(
-        || {
-            manager
-                .stats(&id)
-                .map(|s| s.finished)
-                .unwrap_or(false)
-        },
+        || manager.stats(&id).map(|s| s.finished).unwrap_or(false),
         Duration::from_secs(15),
         "video download completion",
     );
@@ -105,7 +111,10 @@ fn metadata_inspection_file_selection_and_download() {
         stats_raw.file_progress[extras_idx], 0,
         "unselected file must have no downloaded pieces"
     );
-    assert_eq!(manager.handle(&id).unwrap().only_files(), Some(vec![video_idx]));
+    assert_eq!(
+        manager.handle(&id).unwrap().only_files(),
+        Some(vec![video_idx])
+    );
 
     let downloaded = manager.output_path(&id, video_idx).unwrap();
     assert_eq!(
@@ -113,16 +122,12 @@ fn metadata_inspection_file_selection_and_download() {
         original_video,
         "downloaded video must match source bytes"
     );
-    // Storage may preallocate the unmapped file to its full length, but its
-    // bytes must not have been fetched from peers.
+    // Unselected files must never be created, resized or downloaded.
     let downloaded_extras = download_dir.join("Show/extras.bin");
-    if downloaded_extras.exists() {
-        let bytes = std::fs::read(&downloaded_extras).unwrap();
-        assert!(
-            !bytes.starts_with(&[0xAB; 1024]),
-            "unselected file content must not be downloaded"
-        );
-    }
+    assert!(
+        !downloaded_extras.exists(),
+        "unselected file must not be created on disk"
+    );
 
     // Pause/resume lifecycle.
     manager.pause_download(&id).unwrap();
@@ -154,7 +159,10 @@ fn metadata_inspection_file_selection_and_download() {
         .unwrap();
     assert_eq!(added2.info_hash, id);
     manager2.remove_torrent(&id, true).unwrap();
-    assert!(!downloaded.exists(), "explicit deletion should remove files");
+    assert!(
+        !downloaded.exists(),
+        "explicit deletion should remove files"
+    );
     seeder.stop();
 }
 
@@ -169,11 +177,8 @@ fn magnet_metadata_resolves_from_local_peer() {
 
     let input = parse_torrent_input(&fixture.magnet).unwrap();
     assert!(matches!(input, TorrentInput::Magnet(_)));
-    let manager = TorrentManager::new(SessionConfig::local_test(
-        tmp.path().join("dl"),
-        None,
-    ))
-    .unwrap();
+    let manager =
+        TorrentManager::new(SessionConfig::local_test(tmp.path().join("dl"), None)).unwrap();
     let added = manager
         .add_torrent_blocking(
             &input,
@@ -197,11 +202,8 @@ fn invalid_and_malformed_torrent_inputs_fail_cleanly() {
     let tmp = tempfile::tempdir().unwrap();
     let bad = tmp.path().join("bad.torrent");
     std::fs::write(&bad, b"not a bencoded torrent").unwrap();
-    let manager = TorrentManager::new(SessionConfig::local_test(
-        tmp.path().join("dl"),
-        None,
-    ))
-    .unwrap();
+    let manager =
+        TorrentManager::new(SessionConfig::local_test(tmp.path().join("dl"), None)).unwrap();
     let err = manager
         .add_torrent_blocking(
             &TorrentInput::TorrentFile(bad.clone()),
@@ -249,11 +251,8 @@ fn remote_http_torrent_url_is_fetched_with_size_limit() {
     let url = format!("http://{addr}/file.torrent");
     let input = parse_torrent_input(&url).unwrap();
     assert!(matches!(input, TorrentInput::Url(_)));
-    let session = TorrentSession::new(SessionConfig::local_test(
-        tmp.path().join("dl"),
-        None,
-    ))
-    .unwrap();
+    let session =
+        TorrentSession::new(SessionConfig::local_test(tmp.path().join("dl"), None)).unwrap();
     let added = session
         .block_on(session.add_paused(
             &input,
@@ -273,7 +272,8 @@ fn malformed_piece_is_not_considered_complete() {
     let tmp = tempfile::tempdir().unwrap();
     let source_dir = tmp.path().join("src");
     let video = generate_video(&source_dir, "integrity.mp4", "mp4", 1.0, None);
-    let _fixture = create_torrent_fixture(&source_dir, &tmp.path().join("i.torrent"), Some(8 * 1024));
+    let _fixture =
+        create_torrent_fixture(&source_dir, &tmp.path().join("i.torrent"), Some(8 * 1024));
 
     // Simulate an existing destination file with a corrupted byte before the
     // engine verifies it. The engine must not mark it complete merely because
@@ -285,11 +285,8 @@ fn malformed_piece_is_not_considered_complete() {
     corrupted[mid] ^= 0xff;
     std::fs::write(download_dir.join("integrity.mp4"), &corrupted).unwrap();
 
-    let manager = TorrentManager::new(SessionConfig::local_test(
-        download_dir.clone(),
-        None,
-    ))
-    .unwrap();
+    let manager =
+        TorrentManager::new(SessionConfig::local_test(download_dir.clone(), None)).unwrap();
     let added = manager
         .add_torrent_blocking(
             &TorrentInput::TorrentFile(tmp.path().join("i.torrent")),
@@ -301,7 +298,10 @@ fn malformed_piece_is_not_considered_complete() {
         )
         .unwrap();
     let (status, stats) = manager.status_and_stats(&added.info_hash).unwrap();
-    assert!(!stats.finished, "corrupted file must not be marked finished");
+    assert!(
+        !stats.finished,
+        "corrupted file must not be marked finished"
+    );
     assert_ne!(status, TorrentStatus::Completed);
 }
 
@@ -311,11 +311,8 @@ fn resolve_events_report_metadata_and_failures() {
     let source_dir = tmp.path().join("src");
     generate_video(&source_dir, "event.mp4", "mp4", 1.0, None);
     let fixture = create_torrent_fixture(&source_dir, &tmp.path().join("e.torrent"), None);
-    let manager = TorrentManager::new(SessionConfig::local_test(
-        tmp.path().join("dl"),
-        None,
-    ))
-    .unwrap();
+    let manager =
+        TorrentManager::new(SessionConfig::local_test(tmp.path().join("dl"), None)).unwrap();
     let (tx, rx) = std::sync::mpsc::channel::<AppEvent>();
     manager.spawn_resolve(
         "req-1".into(),
@@ -331,13 +328,13 @@ fn resolve_events_report_metadata_and_failures() {
     let mut resolved = false;
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
-        if let Ok(event) = rx.try_recv() {
-            if let AppEvent::TorrentMetadataResolved { id, files, .. } = event {
-                assert_eq!(id, fixture.info_hash);
-                assert_eq!(files.len(), 1);
-                resolved = true;
-                break;
-            }
+        if let Ok(event) = rx.try_recv()
+            && let AppEvent::TorrentMetadataResolved { id, files, .. } = event
+        {
+            assert_eq!(id, fixture.info_hash);
+            assert_eq!(files.len(), 1);
+            resolved = true;
+            break;
         }
         std::thread::sleep(Duration::from_millis(25));
     }
@@ -360,14 +357,15 @@ fn resolve_events_report_metadata_and_failures() {
     let mut failed = false;
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
-        if let Ok(event) = rx.try_recv() {
-            if let AppEvent::TorrentResolveFailed { request_id, error, .. } = event {
-                if request_id == "req-2" {
-                    assert!(!error.is_empty());
-                    failed = true;
-                    break;
-                }
-            }
+        if let Ok(event) = rx.try_recv()
+            && let AppEvent::TorrentResolveFailed {
+                request_id, error, ..
+            } = event
+            && request_id == "req-2"
+        {
+            assert!(!error.is_empty());
+            failed = true;
+            break;
         }
         std::thread::sleep(Duration::from_millis(25));
     }
@@ -406,7 +404,6 @@ fn incomplete_download_recovers_after_restart() {
                         upload_bps: None,
                     },
                     metadata_timeout: Duration::from_secs(5),
-                    ..Default::default()
                 },
             )
             .unwrap();
@@ -459,6 +456,81 @@ fn incomplete_download_recovers_after_restart() {
 }
 
 #[test]
+fn adding_torrent_preserves_existing_unselected_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let fixture_dir = tmp.path().join("source");
+    std::fs::create_dir_all(fixture_dir.join("Show")).unwrap();
+    generate_video(&fixture_dir.join("Show"), "movie.mp4", "mp4", 1.0, None);
+    let extras = fixture_dir.join("Show/extras.bin");
+    std::fs::write(&extras, vec![0xABu8; 16 * 1024]).unwrap();
+    let fixture = create_torrent_fixture(
+        &fixture_dir,
+        &tmp.path().join("preserve.torrent"),
+        Some(4 * 1024),
+    );
+    let download_dir = tmp.path().join("downloads");
+    std::fs::create_dir_all(download_dir.join("Show")).unwrap();
+    let existing = download_dir.join("Show/extras.bin");
+    let marker = vec![0x5Au8; 64 * 1024];
+    std::fs::write(&existing, &marker).unwrap();
+
+    let manager =
+        TorrentManager::new(SessionConfig::local_test(download_dir.clone(), None)).unwrap();
+    let added = manager
+        .add_torrent_blocking(
+            &TorrentInput::TorrentFile(fixture.torrent_path.clone()),
+            &download_dir,
+            AddTorrentParams {
+                metadata_timeout: Duration::from_secs(5),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(added.info_hash, fixture.info_hash);
+    assert_eq!(
+        std::fs::read(&existing).unwrap(),
+        marker,
+        "existing unrelated/unselected file must not be resized or truncated"
+    );
+    manager.remove_torrent(&added.info_hash, false).unwrap();
+}
+
+#[test]
+fn invalid_torrent_path_fails_without_creating_files_or_leaking_handle() {
+    let tmp = tempfile::tempdir().unwrap();
+    let fixture_dir = tmp.path().join("source");
+    std::fs::create_dir_all(&fixture_dir).unwrap();
+    std::fs::write(fixture_dir.join("CON"), b"reserved name").unwrap();
+    let fixture = create_torrent_fixture(
+        &fixture_dir,
+        &tmp.path().join("reserved.torrent"),
+        Some(1024),
+    );
+    let download_dir = tmp.path().join("downloads");
+    std::fs::create_dir_all(&download_dir).unwrap();
+    let manager =
+        TorrentManager::new(SessionConfig::local_test(download_dir.clone(), None)).unwrap();
+    let result = manager.add_torrent_blocking(
+        &TorrentInput::TorrentFile(fixture.torrent_path.clone()),
+        &download_dir,
+        AddTorrentParams {
+            metadata_timeout: Duration::from_secs(5),
+            ..Default::default()
+        },
+    );
+    assert!(result.is_err(), "reserved device filename must be rejected");
+    assert!(
+        std::fs::read_dir(&download_dir).unwrap().next().is_none(),
+        "rejected torrent must not create files or directories"
+    );
+    let key = librqbit::api::TorrentIdOrHash::parse(&fixture.info_hash).unwrap();
+    assert!(
+        manager.session().session().get(key).is_none(),
+        "rejected torrent must not remain registered in the session"
+    );
+}
+
+#[test]
 fn readonly_download_directory_reports_error() {
     use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();
@@ -471,11 +543,7 @@ fn readonly_download_directory_reports_error() {
     perms.set_mode(0o555);
     std::fs::set_permissions(&ro_dir, perms).unwrap();
 
-    let manager = TorrentManager::new(SessionConfig::local_test(
-        ro_dir.clone(),
-        None,
-    ))
-    .unwrap();
+    let manager = TorrentManager::new(SessionConfig::local_test(ro_dir.clone(), None)).unwrap();
     let result = manager.add_torrent_blocking(
         &TorrentInput::TorrentFile(fixture.torrent_path),
         &ro_dir,
@@ -491,7 +559,10 @@ fn readonly_download_directory_reports_error() {
     if nix_is_root() {
         return;
     }
-    assert!(result.is_err(), "read-only download dir should fail cleanly");
+    assert!(
+        result.is_err(),
+        "read-only download dir should fail cleanly"
+    );
 }
 
 fn nix_is_root() -> bool {

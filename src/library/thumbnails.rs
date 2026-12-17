@@ -1,6 +1,6 @@
 use crate::core::errors::{AppError, Result};
-use crate::playback::events::PlayerEvent;
 use crate::playback::Mpv;
+use crate::playback::events::PlayerEvent;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -18,7 +18,13 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 fn sanitize_component(value: &str) -> String {
     let mut out: String = value
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .take(64)
         .collect();
     if out.is_empty() {
@@ -105,7 +111,10 @@ pub fn generate_thumbnail(source: &Path, output: &Path) -> Result<()> {
             let tmp_str = tmp.to_string_lossy().to_string();
             let _ = mpv.command(&["screenshot-to-file", &tmp_str, "video"]);
             std::thread::sleep(Duration::from_millis(150));
-            if std::fs::metadata(&tmp).map(|m| m.len() > 0).unwrap_or(false) {
+            if std::fs::metadata(&tmp)
+                .map(|m| m.len() > 0)
+                .unwrap_or(false)
+            {
                 std::fs::rename(&tmp, output).map_err(AppError::from)?;
                 return Ok(());
             }
@@ -139,7 +148,10 @@ mod tests {
         let source = PathBuf::from("/videos/movie.mp4");
         let local_a = local_thumbnail_path(&dir, &source);
         assert_eq!(local_a, local_thumbnail_path(&dir, &source));
-        assert_ne!(local_a, local_thumbnail_path(&dir, Path::new("/videos/other.mp4")));
+        assert_ne!(
+            local_a,
+            local_thumbnail_path(&dir, Path::new("/videos/other.mp4"))
+        );
         assert!(local_a.extension().and_then(|e| e.to_str()) == Some("png"));
     }
 }

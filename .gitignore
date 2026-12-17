@@ -1,6 +1,5 @@
 /target
 **/*.rs.bak
-Cargo.lock
 *.swp
 *~
 .DS_Store

@@ -1,10 +1,10 @@
 use crate::core::errors::{AppError, Result};
 use crate::core::state::{PlaybackStatus, PlayerState};
 use crate::playback::backend::Mpv;
-use crate::playback::render_surface::EmbeddedSurface;
 use crate::playback::events::{EndFileReason, PlayerEvent, PropertyValue};
+use crate::playback::render_surface::EmbeddedSurface;
 use crate::streaming::buffering::derive_playback_status;
-use crate::streaming::mpv_protocol::{StreamRegistry, PROTOCOL_NAME};
+use crate::streaming::mpv_protocol::{PROTOCOL_NAME, StreamRegistry};
 use raw_window_handle::HasWindowHandle;
 use std::path::Path;
 use std::sync::Arc;
@@ -231,7 +231,10 @@ impl PlayerController {
     }
 
     pub fn play(&mut self) -> Result<()> {
-        let mpv = self.mpv.as_ref().ok_or_else(|| AppError::Player("player backend not initialized".into()))?;
+        let mpv = self
+            .mpv
+            .as_ref()
+            .ok_or_else(|| AppError::Player("player backend not initialized".into()))?;
         mpv.play()?;
         self.paused = false;
         self.ended = false;
@@ -240,7 +243,10 @@ impl PlayerController {
     }
 
     pub fn pause(&mut self) -> Result<()> {
-        let mpv = self.mpv.as_ref().ok_or_else(|| AppError::Player("player backend not initialized".into()))?;
+        let mpv = self
+            .mpv
+            .as_ref()
+            .ok_or_else(|| AppError::Player("player backend not initialized".into()))?;
         mpv.pause()?;
         self.paused = true;
         self.refresh_status();
@@ -256,7 +262,10 @@ impl PlayerController {
     }
 
     pub fn seek_absolute(&mut self, position: f64) -> Result<()> {
-        let mpv = self.mpv.as_ref().ok_or_else(|| AppError::Player("player backend not initialized".into()))?;
+        let mpv = self
+            .mpv
+            .as_ref()
+            .ok_or_else(|| AppError::Player("player backend not initialized".into()))?;
         let target = position.max(0.0);
         mpv.seek_absolute(target)?;
         self.seeking = true;
@@ -334,16 +343,18 @@ impl PlayerController {
         for event in events {
             self.apply_event(event);
         }
-        if self.file_loaded && !self.failed && !self.ended {
-            if let Some(mpv) = &self.mpv {
-                if let Some(pos) = mpv.time_pos() {
-                    self.state.position = pos;
-                }
-                if let Some(dur) = mpv.duration() {
-                    if dur > 0.0 {
-                        self.state.duration = dur;
-                    }
-                }
+        if self.file_loaded
+            && !self.failed
+            && !self.ended
+            && let Some(mpv) = &self.mpv
+        {
+            if let Some(pos) = mpv.time_pos() {
+                self.state.position = pos;
+            }
+            if let Some(dur) = mpv.duration()
+                && dur > 0.0
+            {
+                self.state.duration = dur;
             }
         }
         self.refresh_status();
@@ -360,22 +371,22 @@ impl PlayerController {
             PlayerEvent::FileLoaded => {
                 self.file_loaded = true;
                 if let Some(mpv) = &self.mpv {
-                    if let Some(dur) = mpv.duration() {
-                        if dur > 0.0 {
-                            self.state.duration = dur;
-                        }
+                    if let Some(dur) = mpv.duration()
+                        && dur > 0.0
+                    {
+                        self.state.duration = dur;
                     }
                     if let Some(pos) = mpv.time_pos() {
                         self.state.position = pos;
                     }
                     // Only seek to a restored/pending position after the media
                     // has actually opened successfully.
-                    if let Some(target) = self.pending_seek.take() {
-                        if target > 0.5 {
-                            let _ = mpv.seek_absolute(target);
-                            self.seeking = true;
-                            self.seek_requested = true;
-                        }
+                    if let Some(target) = self.pending_seek.take()
+                        && target > 0.5
+                    {
+                        let _ = mpv.seek_absolute(target);
+                        self.seeking = true;
+                        self.seek_requested = true;
                     }
                 }
             }
@@ -424,13 +435,13 @@ impl PlayerController {
                 }
                 ("mute", PropertyValue::Flag(v)) => self.state.muted = v,
                 ("eof-reached", PropertyValue::Flag(true)) => self.ended = true,
-                (
-                    "core-idle",
-                    PropertyValue::Flag(true),
-                ) => {
-                    if !self.file_loaded && !self.failed && !self.ended && self.state.source_label.is_some() {
-                        self.state.status = PlaybackStatus::Opening;
-                    }
+                ("core-idle", PropertyValue::Flag(true))
+                    if !self.file_loaded
+                        && !self.failed
+                        && !self.ended
+                        && self.state.source_label.is_some() =>
+                {
+                    self.state.status = PlaybackStatus::Opening;
                 }
                 _ => {}
             },
@@ -459,7 +470,9 @@ impl PlayerController {
             self.failed,
         );
         if self.state.status == PlaybackStatus::Failed {
-            self.state.error.get_or_insert_with(|| "playback failed".into());
+            self.state
+                .error
+                .get_or_insert_with(|| "playback failed".into());
         }
     }
 

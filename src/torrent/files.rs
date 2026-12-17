@@ -4,8 +4,8 @@ use crate::torrent::metadata::{MAX_PATH_LEN, MAX_TORRENT_FILES};
 use std::path::{Component, Path, PathBuf};
 
 const VIDEO_EXTENSIONS: &[&str] = &[
-    "mp4", "m4v", "mkv", "webm", "mov", "avi", "ts", "m2ts", "flv", "ogv", "mpg", "mpeg",
-    "wmv", "3gp",
+    "mp4", "m4v", "mkv", "webm", "mov", "avi", "ts", "m2ts", "flv", "ogv", "mpg", "mpeg", "wmv",
+    "3gp",
 ];
 
 pub fn is_video_file(path: &Path) -> bool {
@@ -20,7 +20,9 @@ pub fn is_video_file(path: &Path) -> bool {
 pub fn validate_relative_path(path: &Path) -> Result<()> {
     let s = path.to_string_lossy();
     if s.is_empty() {
-        return Err(AppError::InvalidInput("torrent contains an empty path".into()));
+        return Err(AppError::InvalidInput(
+            "torrent contains an empty path".into(),
+        ));
     }
     if s.len() > MAX_PATH_LEN {
         return Err(AppError::InvalidInput(format!(
@@ -34,7 +36,9 @@ pub fn validate_relative_path(path: &Path) -> Result<()> {
             "torrent path contains control characters".into(),
         ));
     }
-    if s.chars().any(|c| matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*')) {
+    if s.chars()
+        .any(|c| matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+    {
         return Err(AppError::InvalidInput(format!(
             "torrent path contains characters invalid on common filesystems: {}",
             path.display()
@@ -46,7 +50,9 @@ pub fn validate_relative_path(path: &Path) -> Result<()> {
             path.display()
         )));
     }
-    if s.split(['/', '\\']).any(|segment| segment.is_empty() || segment == "." || segment == "..") {
+    if s.split(['/', '\\'])
+        .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+    {
         return Err(AppError::InvalidInput(format!(
             "invalid path component in torrent path: {}",
             path.display()
@@ -81,7 +87,10 @@ pub fn validate_relative_path(path: &Path) -> Result<()> {
                     )));
                 }
             }
-            Component::RootDir | Component::Prefix(_) | Component::ParentDir | Component::CurDir => {
+            Component::RootDir
+            | Component::Prefix(_)
+            | Component::ParentDir
+            | Component::CurDir => {
                 return Err(AppError::InvalidInput(format!(
                     "torrent path escapes download directory: {}",
                     path.display()
@@ -119,13 +128,13 @@ pub fn safe_join(base: &Path, relative: &Path) -> Result<PathBuf> {
             )));
         };
         current.push(part);
-        if let Ok(meta) = std::fs::symlink_metadata(&current) {
-            if meta.file_type().is_symlink() {
-                return Err(AppError::InvalidInput(format!(
-                    "refusing to write through symlink: {}",
-                    current.display()
-                )));
-            }
+        if let Ok(meta) = std::fs::symlink_metadata(&current)
+            && meta.file_type().is_symlink()
+        {
+            return Err(AppError::InvalidInput(format!(
+                "refusing to write through symlink: {}",
+                current.display()
+            )));
         }
     }
     Ok(current)
@@ -328,10 +337,7 @@ mod tests {
 
     #[test]
     fn rejects_duplicate_paths() {
-        let files = vec![
-            (PathBuf::from("a.mp4"), 1),
-            (PathBuf::from("A.MP4"), 2),
-        ];
+        let files = vec![(PathBuf::from("a.mp4"), 1), (PathBuf::from("A.MP4"), 2)];
         assert!(build_file_entries(&files).is_err());
     }
 }

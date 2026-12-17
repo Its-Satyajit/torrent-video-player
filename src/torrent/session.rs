@@ -2,13 +2,14 @@ use crate::core::errors::{AppError, Result};
 use crate::core::state::TorrentFileEntry;
 use crate::torrent::files::{build_file_entries, safe_join};
 use crate::torrent::metadata::{
-    fetch_limited_url, read_limited_file, TorrentInput, MAX_TORRENT_METADATA_BYTES,
+    MAX_TORRENT_METADATA_BYTES, TorrentInput, fetch_limited_url, read_limited_file,
 };
+use crate::torrent::storage::boxed_lazy_fs_factory;
 use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, DhtSessionConfig, ListenerOptions,
-    Session, SessionOptions, SessionPersistenceConfig,
+    AddTorrent, AddTorrentOptions, DhtSessionConfig, ListenerOptions, Session, SessionOptions,
+    SessionPersistenceConfig,
 };
 use std::collections::HashSet;
 use std::future::Future;
@@ -151,6 +152,27 @@ impl TorrentSession {
                 download_dir.display()
             ))
         })?;
+        // Fail early with an actionable error when the destination is not
+        // writable, without creating any torrent files yet.
+        let probe = download_dir.join(format!(
+            ".tvp-write-check-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        if let Err(e) = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&probe)
+        {
+            return Err(AppError::Io(format!(
+                "download directory {} is not writable: {e}",
+                download_dir.display()
+            )));
+        }
+        let _ = std::fs::remove_file(&probe);
 
         let add = match input {
             TorrentInput::Magnet(raw) => AddTorrent::from_url(raw.clone()),
@@ -159,8 +181,7 @@ impl TorrentSession {
                 AddTorrent::from_bytes(bytes)
             }
             TorrentInput::Url(url) => {
-                let bytes =
-                    fetch_limited_url(&self.http, url, MAX_TORRENT_METADATA_BYTES).await?;
+                let bytes = fetch_limited_url(&self.http, url, MAX_TORRENT_METADATA_BYTES).await?;
                 AddTorrent::from_bytes(bytes)
             }
         };
@@ -169,6 +190,12 @@ impl TorrentSession {
             paused: true,
             output_folder: Some(download_dir.to_string_lossy().to_string()),
             overwrite: true,
+            // Start with no selected files so librqbit does not preallocate
+            // unselected entries. The lazy storage also avoids touching disk
+            // until a specific file is opened; selection happens after the
+            // user inspects the file list.
+            only_files: Some(Vec::new()),
+            storage_factory: Some(boxed_lazy_fs_factory(download_dir.to_path_buf())),
             disable_trackers: params.disable_trackers,
             ratelimits: params.ratelimits,
             initial_peers: params.initial_peers,
@@ -215,21 +242,30 @@ impl TorrentSession {
             .filter(|n| !n.trim().is_empty())
             .unwrap_or_else(|| "Unnamed torrent".to_string());
 
-        let (files, total_size) = handle
-            .with_metadata(|metadata| {
-                let file_list: Vec<(PathBuf, u64)> = metadata
-                    .file_infos
-                    .iter()
-                    .map(|fi| (fi.relative_filename.clone(), fi.len))
-                    .collect();
-                let entries = build_file_entries(&file_list)?;
-                for entry in &entries {
-                    safe_join(download_dir, Path::new(&entry.relative_path))?;
-                }
-                let total = metadata.lengths().total_length();
-                Ok::<_, AppError>((entries, total))
-            })
-            .map_err(|e| AppError::Torrent(format!("metadata unavailable: {e:#}")))??;
+        let metadata_result = handle.with_metadata(|metadata| {
+            let file_list: Vec<(PathBuf, u64)> = metadata
+                .file_infos
+                .iter()
+                .map(|fi| (fi.relative_filename.clone(), fi.len))
+                .collect();
+            let entries = build_file_entries(&file_list)?;
+            for entry in &entries {
+                safe_join(download_dir, Path::new(&entry.relative_path))?;
+            }
+            let total = metadata.lengths().total_length();
+            Ok::<_, AppError>((entries, total))
+        });
+        let (files, total_size) = match metadata_result {
+            Ok(Ok(value)) => value,
+            Ok(Err(e)) => {
+                let _ = self.session.delete(handle.info_hash().into(), false).await;
+                return Err(e);
+            }
+            Err(e) => {
+                let _ = self.session.delete(handle.info_hash().into(), false).await;
+                return Err(AppError::Torrent(format!("metadata unavailable: {e:#}")));
+            }
+        };
 
         Ok(AddedTorrent {
             handle,
