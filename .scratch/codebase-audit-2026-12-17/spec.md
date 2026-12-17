@@ -35,4 +35,4 @@ remaining UX, testing, lint and documentation debt for follow-up.
 
 ## Comments
 
-P1 tickets 01–06, cancellation 07, UX/clippy tickets 08, 09, 11 and test/docs ticket 10 are resolved. Full `cargo test` (76 tests), `cargo build` and clippy pass; full GPUI E2E, disk-full, licence decision and future Render API Wayland support remain documented manual/future items.
+P1 tickets 01–06, cancellation 07, UX/clippy tickets 08, 09, 11 and test/docs ticket 10 are resolved. Full `cargo test` (76 tests), `cargo build` and clippy pass; full GPUI E2E and future Render API Wayland support remain documented manual/future items; disk-full was later fault-injected and fixed in `.scratch/disk-full-recovery/`.

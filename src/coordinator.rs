@@ -773,9 +773,16 @@ impl AppCoordinator {
                 .error("Select at least one video file before resuming");
             return;
         }
-        if self.manager.handle(torrent_id).is_none() {
+        let engine_failed = self
+            .manager
+            .status_and_stats(torrent_id)
+            .map(|(status, _)| status == TorrentStatus::Failed)
+            .unwrap_or(false);
+        if self.manager.handle(torrent_id).is_none() || engine_failed {
             // The torrent failed before a handle was created (e.g. startup
-            // re-resolution failed). Re-resolve its source and resume it.
+            // re-resolution failed) or its engine handle is in the fatal
+            // error state (e.g. disk full). librqbit cannot unpause an error
+            // state handle, so re-add it from its source and resume.
             self.retry_torrent(torrent_id);
             return;
         }

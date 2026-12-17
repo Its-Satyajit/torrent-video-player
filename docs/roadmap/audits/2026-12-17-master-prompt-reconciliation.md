@@ -66,9 +66,10 @@ most of slice 7 are already implemented and tested.
 4. Drag-and-drop and grouped Settings sections remain product enhancements
    rather than broken core flows. Multi-file selection, the Library media-card
    grid and player control auto-hide are now implemented.
-5. The full GPUI end-to-end torrent journey and true mid-transfer ENOSPC
-   remain manual; A/V lip-sync was measured with a frame-barcode + 2 kHz beep
-   fixture (~+36 ms X11, ~−14 ms native Wayland software rendering).
+5. The full GPUI end-to-end torrent journey remains manual; true mid-transfer
+   ENOSPC and recovery were fault-injected and fixed with regression coverage;
+   A/V lip-sync was measured with a frame-barcode + 2 kHz beep fixture
+   (~+36 ms X11, ~−14 ms native Wayland software rendering).
 
 ## Work completed this session
 
@@ -78,6 +79,9 @@ most of slice 7 are already implemented and tested.
   application, live X11 check, `docs/UI_DESIGN.md`, packaging licence copies.
 - `.scratch/webtorrent-feasibility/` (spec + open ticket 01): ADR 0005 and a
   future controlled WebRTC prototype ticket; no production dependency change.
+- `.scratch/disk-full-recovery/` (spec + tickets 01–02 resolved):
+  fault-injected mid-transfer ENOSPC; fixed Resume recovery for errored torrent
+  handles and added regression test `resume_recovers_failed_torrent_with_errored_handle`.
 - Post-change validation: `cargo fmt --check`, `cargo check --all-targets`,
   `cargo clippy --all-targets` (0 warnings), `cargo test` (**77 passed**),
   relative-doc-link check (107 links, 0 broken), release packaging rebuilt and

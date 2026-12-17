@@ -126,9 +126,10 @@ permanent sidebar, History screen, design tokens, bundled Inter/IBM Plex Mono
 fonts and Lucide icons (see [`UI_DESIGN.md`](UI_DESIGN.md) and
 [`roadmap/audits/2026-12-17-master-prompt-reconciliation.md`](roadmap/audits/2026-12-17-master-prompt-reconciliation.md)).
 WebTorrent WebRTC support is evaluated and deferred pending a real-peer
-prototype ([ADR 0005](adr/0005-webtorrent-interoperability.md)). Remaining
-manual/future items (true ENOSPC, full GPUI E2E, optional GPU-accelerated
-Wayland Render API) are listed in
+prototype ([ADR 0005](adr/0005-webtorrent-interoperability.md)). True
+mid-transfer ENOSPC and Resume recovery were fault-injected and fixed with
+regression coverage. Remaining manual/future items (full GPUI E2E, optional
+GPU-accelerated Wayland Render API) are listed in
 [`roadmap/testing.md`](roadmap/testing.md).
 Windows/macOS packaging is future work.
 

@@ -99,7 +99,7 @@ selection, active-transfer pause/resume (`active_download_pause_stops_progress_a
 corrupted-piece rejection, blocked/read-only storage errors, peer loss,
 moov-at-end streaming, cancellation, restart recovery, playback restore,
 history fallback, lazy storage/validation, queue priority, thumbnails and the
-fixed media corpus plus design-token WCAG contrast, embedded-surface bounds, multi-file selection persistence, player-controls visibility state and software-renderer frame output. `cargo test` currently runs 90 tests.
+fixed media corpus plus design-token WCAG contrast, embedded-surface bounds, multi-file selection persistence, player-controls visibility state, failed-download resume recovery and software-renderer frame output. `cargo test` currently runs 91 tests.
 
 The GPUI application journey above is **not yet automated**. The live X11 smoke
 pass in `.scratch/gui-smoke-verification/` covers launching the window, local
@@ -157,11 +157,23 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
   X11 pointer poll is skipped and controls auto-hide after 3 s of software-
   rendered playback; moving the pointer inside the app window revealed the
   hidden controls and holding still for 4 s hid them again.
+- True mid-transfer disk-full was fault-injected with an `LD_PRELOAD` shim
+  returning `ENOSPC` on `pwritev`/`pwrite64` writes under the download
+  directory after 1,000,000 bytes of a 2,508,269-byte torrent. The torrent
+  entered Failed state with `ENOSPC: No space left on device`, 866,634 bytes of
+  partial data remained on disk, and after disabling the shim the Resume
+  action re-added the errored torrent and completed all 2,508,269 bytes
+  identically. Resume previously left the torrent Failed; fixed in coordinator
+  recovery and covered by `resume_recovers_failed_torrent_with_errored_handle`.
 
 Manual/fault-injection checks still required:
 
-- True mid-transfer `ENOSPC`/disk-full failure and recovery (the automated tests
-  cover deterministic blocked-path and read-only-directory storage errors).
+- Full GPUI end-to-end torrent journey (add magnet -> select -> play before
+  completion -> restart) remains a manual checklist against this document; the
+  live X11 pass covers local playback and keyboard controls.
+- None for storage: true mid-transfer `ENOSPC` and recovery were fault-injected
+  (above), and the automated tests cover deterministic blocked-path and
+  read-only-directory storage errors.
 - None for licensing: project licence is now GPL-2.0-or-later (`LICENSE`),
   with the mpv decision recorded in `docs/LICENSE-AUDIT.md`.
 

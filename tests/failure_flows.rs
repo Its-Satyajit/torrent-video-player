@@ -311,3 +311,96 @@ fn blocked_output_path_reports_storage_error_cleanly() {
     }
     seeder.stop();
 }
+
+#[test]
+fn resume_recovers_failed_torrent_with_errored_handle() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("src");
+    let video = generate_video(&source_dir, "blocked.mp4", "mp4", 1.0, None);
+    let original = std::fs::read(&video).unwrap();
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("blocked.torrent"),
+        Some(8 * 1024),
+    );
+    let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+    let download_dir = tmp.path().join("dl");
+    std::fs::create_dir_all(&download_dir).unwrap();
+    // Occupy the output path with a directory so the engine enters its fatal
+    // error state when the download starts.
+    std::fs::create_dir(download_dir.join("blocked.mp4")).unwrap();
+
+    let data_dir = tmp.path().join("data");
+    let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir.clone()).unwrap();
+    coordinator.set_initial_peers_for_test(vec![seeder.addr]);
+    coordinator.execute(Command::AddTorrent {
+        reference: fixture.torrent_path.to_string_lossy().to_string(),
+        download_dir: Some(download_dir.clone()),
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let torrent_id = loop {
+        coordinator.process_events();
+        if let Some(view) = coordinator
+            .state()
+            .torrents
+            .iter()
+            .find(|t| !t.files.is_empty() && t.status != TorrentStatus::Failed)
+        {
+            let id = view.id.clone();
+            let file_index = view.files.iter().find(|f| f.is_video).unwrap().file_index;
+            coordinator.execute(Command::SelectFile {
+                torrent_id: id.clone(),
+                file_index,
+            });
+            coordinator.execute(Command::StartDownload {
+                torrent_id: id.clone(),
+            });
+            break id;
+        }
+        assert!(Instant::now() < deadline, "torrent never resolved");
+        std::thread::sleep(Duration::from_millis(25));
+    };
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        coordinator.process_events();
+        if let Some(view) = coordinator.state().torrent(&torrent_id)
+            && view.status == TorrentStatus::Failed
+        {
+            assert!(
+                view.error.is_some(),
+                "failed torrent should expose an error"
+            );
+            break;
+        }
+        assert!(Instant::now() < deadline, "torrent never failed");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+
+    // Remove the obstacle, then use the same Resume action the Home screen
+    // offers for failed downloads.
+    std::fs::remove_dir(download_dir.join("blocked.mp4")).unwrap();
+    coordinator.execute(Command::ResumeDownload {
+        torrent_id: torrent_id.clone(),
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(25);
+    loop {
+        coordinator.process_events();
+        if let Some(view) = coordinator.state().torrent(&torrent_id) {
+            if view.status == TorrentStatus::Completed {
+                break;
+            }
+            if view.status == TorrentStatus::Failed {
+                panic!("resume did not recover: {:?}", view.error);
+            }
+        }
+        assert!(Instant::now() < deadline, "resume did not complete");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let output = download_dir.join("blocked.mp4");
+    assert_eq!(std::fs::read(output).unwrap(), original);
+    coordinator.shutdown();
+    seeder.stop();
+}
