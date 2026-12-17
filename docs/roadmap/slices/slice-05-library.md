@@ -2,7 +2,7 @@
 
 **Depends on:** [Slice 3](slice-03-download-manager.md) · **Next:** [Slice 6 — Persistence and recovery →](slice-06-persistence.md)
 
-**Implementation status:** Implemented — library, history, queue priority and thumbnails; coverage in `tests/queue_and_playback.rs`, `tests/thumbnails.rs`, `tests/persistence_and_coordinator.rs`; history shows last-played dates. Specs: `.scratch/slice-05-queue-priority/`, `.scratch/slice-05-thumbnails/`, `.scratch/slice-ui-completeness/`. Audit P1 fix landed: Continue watching falls back to the stored downloaded file for removed/failed-restored torrents (see [audit report](../audits/2026-12-17-codebase-audit.md)).
+**Implementation status:** Implemented — library, history, queue priority and thumbnails; coverage in `tests/queue_and_playback.rs`, `tests/thumbnails.rs`, `tests/persistence_and_coordinator.rs`; history shows last-played dates. Specs: `.scratch/slice-05-queue-priority/`, `.scratch/slice-05-thumbnails/`, `.scratch/slice-ui-completeness/`. Audit P1 fix landed: Continue watching falls back to the stored downloaded file for removed/failed-restored torrents; larger-list verification completed (100 history + 50 torrents) (see [audit report](../audits/2026-12-17-codebase-audit.md)).
 
 **User story**
 
@@ -75,7 +75,7 @@ Do not make thumbnail generation a dependency of video playback.
 - [x] Recently played videos are visible.
 - [x] A second download does not interfere with existing playback.
 - [x] Removing a torrent does not accidentally remove unrelated files.
-- [ ] The UI remains responsive with a larger list.
+- [x] The UI remains responsive with a larger list.
 
 **Deliverable:** A practical download and video library application.
 

@@ -16,6 +16,7 @@ surfaces.
 - Verify audio output, window resizing and fullscreen on X11.
 - Native Wayland (`TVP_FORCE_WAYLAND=1`): verify the issue, return an explicit
   backend error instead of a black video surface, and update docs.
+- Verify Library rendering/scrolling with a larger seeded list.
 
 ## Acceptance criteria
 
@@ -25,3 +26,4 @@ surfaces.
 - [x] X11 audio output, resize and fullscreen verified live.
 - [x] Wayland returns an explicit unsupported-embedding error, covered by a
       unit test and documented; slice checkboxes match verified reality.
+- [x] Larger Library list renders and scrolls without crash/stall.

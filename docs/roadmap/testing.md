@@ -124,12 +124,14 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
   `native video embedding requires X11/XWayland` backend error instead of a
   black video area. Native Wayland rendering via the libmpv Render API remains
   unimplemented future work.
+- Library with a larger seeded list (100 history entries + 50 torrents)
+  rendered, navigated to Library and scrolled through seeded entries under
+  X11 without crash or visible stall.
 
 Manual/fault-injection checks still required:
 
 - Audio/video lip-synchronization on a visual/audio sync fixture (audio output
   itself is confirmed active).
-- UI responsiveness with a larger library list.
 - True mid-transfer `ENOSPC`/disk-full failure and recovery (the automated tests
   cover deterministic blocked-path and read-only-directory storage errors).
 - Project licence decision tracked in `docs/LICENSE-AUDIT.md`.

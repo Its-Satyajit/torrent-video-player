@@ -119,8 +119,8 @@ remediation landed (tickets 01–09, 11 resolved, 74 tests passing, clippy clean
 All audit tickets 01–11 are resolved. Release verification confirmed archive
 install/upgrade, X11 audio output, resizing/fullscreen and that native Wayland
 video embedding is unsupported by libmpv `wid` (now an explicit error).
-Remaining manual/future items (licence decision, true ENOSPC, lip-sync, larger
-list, Wayland Render API) are listed in [`roadmap/testing.md`](roadmap/testing.md).
+Remaining manual/future items (licence decision, true ENOSPC, lip-sync,
+Wayland Render API) are listed in [`roadmap/testing.md`](roadmap/testing.md).
 Windows/macOS packaging is future work.
 
 ## Milestones
