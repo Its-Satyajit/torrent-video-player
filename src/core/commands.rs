@@ -1,0 +1,59 @@
+use std::path::PathBuf;
+
+/// User-facing commands. Every UI action maps to one command and is executed
+/// through the coordinator / backend modules.
+#[derive(Clone, Debug)]
+pub enum Command {
+    OpenLocalFile {
+        path: PathBuf,
+    },
+    AddTorrent {
+        reference: String,
+        download_dir: Option<PathBuf>,
+    },
+    SelectFile {
+        torrent_id: String,
+        file_index: usize,
+    },
+    StartDownload {
+        torrent_id: String,
+    },
+    PauseDownload {
+        torrent_id: String,
+    },
+    ResumeDownload {
+        torrent_id: String,
+    },
+    RemoveTorrent {
+        torrent_id: String,
+        delete_files: bool,
+    },
+    RetryTorrent {
+        torrent_id: String,
+    },
+    PlayTorrent {
+        torrent_id: String,
+        file_index: usize,
+    },
+    PlaybackPlay,
+    PlaybackPause,
+    PlaybackToggle,
+    PlaybackSeek {
+        position: f64,
+    },
+    PlaybackSeekBy {
+        delta: f64,
+    },
+    SetVolume {
+        volume: f64,
+    },
+    AdjustVolume {
+        delta: f64,
+    },
+    ToggleMute,
+    StopPlayback,
+    SaveSettings {
+        settings: crate::core::state::AppSettings,
+    },
+    Shutdown,
+}

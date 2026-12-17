@@ -1,1 +1,14 @@
-pub mod mpv;
+pub mod app;
+pub mod coordinator;
+pub mod core;
+pub mod library;
+pub mod persistence;
+pub mod playback;
+pub mod streaming;
+pub mod torrent;
+pub mod ui;
+
+/// Backwards-compatible re-export of the libmpv wrapper.
+pub mod mpv {
+    pub use crate::playback::backend::Mpv;
+}

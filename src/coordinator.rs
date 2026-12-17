@@ -1,0 +1,1285 @@
+use crate::core::commands::Command;
+use crate::core::errors::{AppError, Result};
+use crate::core::events::AppEvent;
+use crate::core::state::{
+    default_download_dir, now_unix, AppSettings, AppState, DownloadStats, HistoryEntry,
+    PlaybackStatus, Screen, TorrentFileEntry, TorrentStatus, TorrentView,
+};
+use crate::library::{LibraryManager, models::LibraryEntry};
+use crate::persistence::Database;
+use crate::playback::PlayerController;
+use crate::torrent::manager::TorrentManager;
+use crate::torrent::metadata::parse_torrent_input;
+use crate::torrent::session::{AddTorrentParams, SessionConfig};
+use librqbit::limits::LimitsConfig;
+use std::collections::HashMap;
+use std::num::NonZeroU32;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug)]
+pub struct AppPaths {
+    pub data_dir: PathBuf,
+    pub database_path: PathBuf,
+    pub torrent_state_dir: PathBuf,
+    pub default_download_dir: PathBuf,
+}
+
+impl AppPaths {
+    pub fn app_default() -> Self {
+        let data_dir = dirs::data_dir()
+            .or_else(|| dirs::home_dir().map(|h| h.join(".local/share")))
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("torrent-video-player");
+        Self {
+            database_path: data_dir.join("library.sqlite3"),
+            torrent_state_dir: data_dir.join("torrent-state"),
+            data_dir,
+            default_download_dir: default_download_dir(),
+        }
+    }
+
+    pub fn custom(data_dir: PathBuf, download_dir: PathBuf) -> Self {
+        Self {
+            database_path: data_dir.join("library.sqlite3"),
+            torrent_state_dir: data_dir.join("torrent-state"),
+            data_dir,
+            default_download_dir: download_dir,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct PendingRequest {
+    provisional_id: String,
+    source_reference: String,
+    download_dir: PathBuf,
+    restore: Option<RestoreTarget>,
+}
+
+#[derive(Clone, Debug)]
+struct RestoreTarget {
+    selected_file: Option<usize>,
+    saved_status: TorrentStatus,
+    added_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum PlaybackIdentity {
+    Torrent { id: String, file_index: usize, title: String },
+    Local { path: PathBuf, title: String },
+}
+
+pub struct AppCoordinator {
+    state: AppState,
+    manager: TorrentManager,
+    library: LibraryManager,
+    player: PlayerController,
+    event_tx: Sender<AppEvent>,
+    event_rx: Receiver<AppEvent>,
+    pending: HashMap<String, PendingRequest>,
+    next_request_id: u64,
+    last_stats_poll: Instant,
+    last_position_save: Instant,
+    playback_identity: Option<PlaybackIdentity>,
+    pending_play_position: Option<f64>,
+    last_saved_error: Option<String>,
+    shutdown_done: bool,
+    startup_notification: Option<(String, bool)>,
+}
+
+impl AppCoordinator {
+    pub fn new(paths: AppPaths) -> Result<Self> {
+        let mut startup_error: Option<String> = None;
+        let db = match Database::open(&paths.database_path) {
+            Ok(db) => Some(Arc::new(db)),
+            Err(e) => {
+                startup_error = Some(format!(
+                    "database unavailable ({}), running without persistence",
+                    e
+                ));
+                None
+            }
+        };
+        let library = LibraryManager::new(db.clone());
+        let mut settings = library.load_settings();
+        if settings.download_dir.as_os_str().is_empty() {
+            settings.download_dir = paths.default_download_dir.clone();
+        }
+        let session_config = SessionConfig::app(settings.download_dir.clone(), Some(paths.torrent_state_dir.clone()));
+        let manager = TorrentManager::new(session_config)
+            .map_err(|e| AppError::Torrent(format!("failed to start torrent engine: {e}")))?;
+
+        let (event_tx, event_rx) = mpsc::channel();
+        let player = PlayerController::new();
+        let mut state = AppState::new(settings);
+        state.history = library.history(100);
+        if let Some(err) = startup_error {
+            state.error(err);
+        }
+
+        let mut coordinator = Self {
+            state,
+            manager,
+            library,
+            player,
+            event_tx,
+            event_rx,
+            pending: HashMap::new(),
+            next_request_id: 1,
+            last_stats_poll: Instant::now() - Duration::from_secs(10),
+            last_position_save: Instant::now() - Duration::from_secs(10),
+            playback_identity: None,
+            pending_play_position: None,
+            last_saved_error: None,
+            shutdown_done: false,
+            startup_notification: None,
+        };
+        coordinator.restore_saved_torrents();
+        Ok(coordinator)
+    }
+
+    /// Build a coordinator suitable for tests with a local-only torrent session.
+    pub fn new_local_test(data_dir: PathBuf, download_dir: PathBuf) -> Result<Self> {
+        let paths = AppPaths::custom(data_dir, download_dir.clone());
+        let db = Database::open(&paths.database_path).ok().map(Arc::new);
+        let library = LibraryManager::new(db);
+        let settings = library.load_settings();
+        let session_config = SessionConfig::local_test(download_dir, Some(([127, 0, 0, 1], 0).into()));
+        let manager = TorrentManager::new(session_config)?;
+        let (event_tx, event_rx) = mpsc::channel();
+        let player = PlayerController::new();
+        let mut state = AppState::new(settings);
+        state.history = library.history(100);
+        let mut coordinator = Self {
+            state,
+            manager,
+            library,
+            player,
+            event_tx,
+            event_rx,
+            pending: HashMap::new(),
+            next_request_id: 1,
+            last_stats_poll: Instant::now() - Duration::from_secs(10),
+            last_position_save: Instant::now() - Duration::from_secs(10),
+            playback_identity: None,
+            pending_play_position: None,
+            last_saved_error: None,
+            shutdown_done: false,
+            startup_notification: None,
+        };
+        coordinator.restore_saved_torrents();
+        Ok(coordinator)
+    }
+
+    pub fn state(&self) -> &AppState {
+        &self.state
+    }
+
+    pub fn manager(&self) -> &TorrentManager {
+        &self.manager
+    }
+
+    pub fn library(&self) -> &LibraryManager {
+        &self.library
+    }
+
+    pub fn player(&self) -> &PlayerController {
+        &self.player
+    }
+
+    pub fn player_mut(&mut self) -> &mut PlayerController {
+        &mut self.player
+    }
+
+    pub fn event_sender(&self) -> Sender<AppEvent> {
+        self.event_tx.clone()
+    }
+
+    pub fn navigate(&mut self, screen: Screen) {
+        self.state.screen = screen;
+    }
+
+    pub fn select_torrent(&mut self, id: String) {
+        self.state.selected_torrent = Some(id);
+        self.state.screen = Screen::TorrentDetails;
+    }
+
+    pub fn clear_notification(&mut self) {
+        self.state.notification = None;
+    }
+
+    pub fn report_error(&mut self, message: impl Into<String>) {
+        let message = message.into();
+        tracing::error!("{message}");
+        self.state.error(message);
+    }
+
+    pub fn report_notice(&mut self, message: impl Into<String>) {
+        self.state.notify(message);
+    }
+
+    pub fn state_mut(&mut self) -> &mut AppState {
+        &mut self.state
+    }
+
+    pub fn set_screen(&mut self, screen: Screen) {
+        self.state.screen = screen;
+    }
+
+    fn restore_saved_torrents(&mut self) {
+        let saved = self.library.saved_torrents();
+        for item in saved {
+            let saved_files = self.library.saved_torrent_files(&item.info_hash);
+            let files: Vec<TorrentFileEntry> = saved_files
+                .into_iter()
+                .map(|f| TorrentFileEntry {
+                    file_index: f.file_index,
+                    relative_path: f.relative_path,
+                    size: f.file_size,
+                    selected: f.selected,
+                    is_video: f.is_video,
+                })
+                .collect();
+            let saved_status = TorrentStatus::from_db_str(&item.status);
+            let view = TorrentView {
+                id: item.info_hash.clone(),
+                info_hash: item.info_hash.clone(),
+                name: item.torrent_name.clone(),
+                source_reference: item.source_reference.clone(),
+                download_dir: PathBuf::from(&item.download_directory),
+                status: saved_status,
+                files,
+                selected_file: item.selected_file,
+                stats: DownloadStats::default(),
+                error: None,
+                added_at: item.added_at,
+                updated_at: item.updated_at,
+            };
+            self.state.upsert_torrent(view);
+
+            let input = match parse_torrent_input(&item.source_reference) {
+                Ok(input) => input,
+                Err(e) => {
+                    if let Some(view) = self.state.torrent_mut(&item.info_hash) {
+                        view.status = TorrentStatus::Failed;
+                        view.error = Some(format!("saved source is invalid: {e}"));
+                    }
+                    continue;
+                }
+            };
+            let request_id = self.alloc_request_id();
+            self.pending.insert(
+                request_id.clone(),
+                PendingRequest {
+                    provisional_id: item.info_hash.clone(),
+                    source_reference: item.source_reference.clone(),
+                    download_dir: PathBuf::from(&item.download_directory),
+                    restore: Some(RestoreTarget {
+                        selected_file: item.selected_file,
+                        saved_status,
+                        added_at: item.added_at,
+                    }),
+                },
+            );
+            let params = self.add_params();
+            self.manager.spawn_resolve(
+                request_id,
+                input,
+                item.source_reference.clone(),
+                PathBuf::from(&item.download_directory),
+                params,
+                self.event_tx.clone(),
+            );
+        }
+    }
+
+    fn alloc_request_id(&mut self) -> String {
+        let id = format!("req-{}", self.next_request_id);
+        self.next_request_id += 1;
+        id
+    }
+
+    fn add_params(&self) -> AddTorrentParams {
+        let to_rate = |kbps: Option<u32>| -> Option<NonZeroU32> {
+            kbps.and_then(|v| NonZeroU32::new(v.saturating_mul(1024).max(1)))
+        };
+        AddTorrentParams {
+            initial_peers: None,
+            disable_trackers: false,
+            ratelimits: LimitsConfig {
+                download_bps: to_rate(self.state.settings.download_speed_limit_kbps),
+                upload_bps: to_rate(self.state.settings.upload_speed_limit_kbps),
+            },
+            metadata_timeout: Duration::from_secs(30),
+        }
+    }
+
+    pub fn submit_torrent(&mut self, reference: String, download_dir: Option<PathBuf>) {
+        let input = match parse_torrent_input(&reference) {
+            Ok(input) => input,
+            Err(e) => {
+                self.state.error(e.to_string());
+                return;
+            }
+        };
+        let download_dir = download_dir.unwrap_or_else(|| self.state.settings.download_dir.clone());
+        if let Err(e) = std::fs::create_dir_all(&download_dir) {
+            self.state.error(format!(
+                "cannot create download directory {}: {e}",
+                download_dir.display()
+            ));
+            return;
+        }
+        let request_id = self.alloc_request_id();
+        let provisional = TorrentView {
+            id: request_id.clone(),
+            info_hash: String::new(),
+            name: "Resolving metadata...".into(),
+            source_reference: reference.clone(),
+            download_dir: download_dir.clone(),
+            status: TorrentStatus::ResolvingMetadata,
+            files: Vec::new(),
+            selected_file: None,
+            stats: DownloadStats {
+                total_bytes: 0,
+                ..Default::default()
+            },
+            error: None,
+            added_at: now_unix(),
+            updated_at: now_unix(),
+        };
+        self.state.upsert_torrent(provisional);
+        self.state.selected_torrent = Some(request_id.clone());
+        self.state.screen = Screen::TorrentDetails;
+        self.state.notification = None;
+
+        self.pending.insert(
+            request_id.clone(),
+            PendingRequest {
+                provisional_id: request_id.clone(),
+                source_reference: reference.clone(),
+                download_dir: download_dir.clone(),
+                restore: None,
+            },
+        );
+        let params = self.add_params();
+        self.manager.spawn_resolve(
+            request_id,
+            input,
+            reference,
+            download_dir,
+            params,
+            self.event_tx.clone(),
+        );
+    }
+
+    pub fn execute(&mut self, command: Command) {
+        match command {
+            Command::OpenLocalFile { path } => self.open_local(path, 0.0),
+            Command::AddTorrent {
+                reference,
+                download_dir,
+            } => self.submit_torrent(reference, download_dir),
+            Command::SelectFile {
+                torrent_id,
+                file_index,
+            } => self.select_file(&torrent_id, file_index),
+            Command::StartDownload { torrent_id } => self.start_download(&torrent_id),
+            Command::PauseDownload { torrent_id } => self.pause_download(&torrent_id),
+            Command::ResumeDownload { torrent_id } => self.resume_download(&torrent_id),
+            Command::RemoveTorrent {
+                torrent_id,
+                delete_files,
+            } => self.remove_torrent(&torrent_id, delete_files),
+            Command::RetryTorrent { torrent_id } => self.retry_torrent(&torrent_id),
+            Command::PlayTorrent {
+                torrent_id,
+                file_index,
+            } => self.play_torrent(&torrent_id, file_index, None),
+            Command::PlaybackPlay => {
+                if let Err(e) = self.player.play() {
+                    self.state.error(e.to_string());
+                }
+                self.sync_player_state();
+            }
+            Command::PlaybackPause => {
+                if let Err(e) = self.player.pause() {
+                    self.state.error(e.to_string());
+                }
+                self.sync_player_state();
+                self.save_playback_position(true);
+            }
+            Command::PlaybackToggle => {
+                if let Err(e) = self.player.toggle() {
+                    self.state.error(e.to_string());
+                }
+                self.sync_player_state();
+                self.save_playback_position(true);
+            }
+            Command::PlaybackSeek { position } => {
+                if let Err(e) = self.player.seek_absolute(position) {
+                    self.state.error(e.to_string());
+                }
+                self.sync_player_state();
+            }
+            Command::PlaybackSeekBy { delta } => {
+                if let Err(e) = self.player.seek_relative(delta) {
+                    self.state.error(e.to_string());
+                }
+                self.sync_player_state();
+            }
+            Command::SetVolume { volume } => {
+                if let Err(e) = self.player.set_volume(volume) {
+                    self.state.error(e.to_string());
+                }
+                self.sync_player_state();
+            }
+            Command::AdjustVolume { delta } => {
+                let volume = (self.player.state().volume + delta).clamp(0.0, 100.0);
+                if let Err(e) = self.player.set_volume(volume) {
+                    self.state.error(e.to_string());
+                }
+                self.sync_player_state();
+            }
+            Command::ToggleMute => {
+                if let Err(e) = self.player.toggle_mute() {
+                    self.state.error(e.to_string());
+                }
+                self.sync_player_state();
+            }
+            Command::StopPlayback => {
+                self.save_playback_position(true);
+                if let Err(e) = self.player.stop() {
+                    self.state.error(e.to_string());
+                }
+                self.playback_identity = None;
+                self.sync_player_state();
+                self.state.screen = Screen::Home;
+            }
+            Command::SaveSettings { settings } => self.save_settings(settings),
+            Command::Shutdown => self.shutdown(),
+        }
+    }
+
+    fn sync_player_state(&mut self) {
+        self.state.player = self.player.state().clone();
+    }
+
+    fn open_local(&mut self, path: PathBuf, position: f64) {
+        if !self.player.has_backend() {
+            self.state.error("Player backend is not initialized yet");
+            return;
+        }
+        self.save_playback_position(true);
+        match self.player.open_local_at(&path, position) {
+            Ok(()) => {
+                let title = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| path.to_string_lossy().to_string());
+                self.playback_identity = Some(PlaybackIdentity::Local {
+                    path: path.clone(),
+                    title: title.clone(),
+                });
+                if self.state.settings.autoplay_on_open {
+                    let _ = self.player.play();
+                }
+                self.sync_player_state();
+                self.state.screen = Screen::Player;
+                self.save_playback_position(true);
+            }
+            Err(e) => {
+                self.state.error(e.to_string());
+                self.sync_player_state();
+            }
+        }
+    }
+
+    fn select_file(&mut self, torrent_id: &str, file_index: usize) {
+        let Some(view) = self.state.torrent(torrent_id) else {
+            self.state.error("Torrent not found");
+            return;
+        };
+        if !view.files.iter().any(|f| f.file_index == file_index) {
+            self.state.error("Selected file does not exist in torrent");
+            return;
+        }
+        if let Err(e) = self.manager.select_file(torrent_id, file_index) {
+            self.state.error(e.to_string());
+            return;
+        }
+        let mut save_needed = false;
+        if let Some(view) = self.state.torrent_mut(torrent_id) {
+            view.selected_file = Some(file_index);
+            for file in &mut view.files {
+                file.selected = file.file_index == file_index;
+            }
+            if view.status == TorrentStatus::AwaitingSelection {
+                // Selection is confirmed before download starts by the user.
+            }
+            view.updated_at = now_unix();
+            save_needed = true;
+        }
+        if save_needed
+            && let Some(view) = self.state.torrent(torrent_id)
+            && let Err(e) = self.library.update_torrent_status(view)
+        {
+            self.state.error(format!("Failed to save selection: {e}"));
+        }
+    }
+
+    fn start_download(&mut self, torrent_id: &str) {
+        let Some(view) = self.state.torrent(torrent_id) else {
+            self.state.error("Torrent not found");
+            return;
+        };
+        let Some(file_index) = view.selected_file else {
+            self.state.error("Select a video file before starting the download");
+            return;
+        };
+        if let Err(e) = self.manager.select_file(torrent_id, file_index) {
+            self.state.error(e.to_string());
+            return;
+        }
+        if let Some(view) = self.state.torrent_mut(torrent_id) {
+            view.status = TorrentStatus::Queued;
+            view.error = None;
+            view.updated_at = now_unix();
+        }
+        self.persist_torrent(torrent_id);
+        self.enforce_queue();
+    }
+
+    fn pause_download(&mut self, torrent_id: &str) {
+        match self.manager.pause_download(torrent_id) {
+            Ok(()) => {
+                if let Some(view) = self.state.torrent_mut(torrent_id) {
+                    view.status = TorrentStatus::Paused;
+                    view.updated_at = now_unix();
+                }
+                self.persist_torrent(torrent_id);
+                self.enforce_queue();
+            }
+            Err(e) => self.state.error(e.to_string()),
+        }
+    }
+
+    fn resume_download(&mut self, torrent_id: &str) {
+        let Some(view) = self.state.torrent(torrent_id) else {
+            self.state.error("Torrent not found");
+            return;
+        };
+        if view.selected_file.is_none() {
+            self.state.error("Select a video file before resuming");
+            return;
+        }
+        if let Some(view) = self.state.torrent_mut(torrent_id) {
+            view.status = TorrentStatus::Queued;
+            view.error = None;
+            view.updated_at = now_unix();
+        }
+        self.persist_torrent(torrent_id);
+        self.enforce_queue();
+    }
+
+    fn remove_torrent(&mut self, torrent_id: &str, delete_files: bool) {
+        let Some(view) = self.state.torrent(torrent_id).cloned() else {
+            self.state.error("Torrent not found");
+            return;
+        };
+        let was_playing = self.state.player.torrent_id.as_deref() == Some(torrent_id);
+        if was_playing {
+            self.save_playback_position(true);
+            let _ = self.player.stop();
+            self.playback_identity = None;
+            self.sync_player_state();
+        }
+        match self.manager.remove_torrent(torrent_id, delete_files) {
+            Ok(()) => {
+                self.state.torrents.retain(|t| t.id != torrent_id);
+                if self.state.selected_torrent.as_deref() == Some(torrent_id) {
+                    self.state.selected_torrent = None;
+                }
+                if let Err(e) = self.library.remove_torrent(&view.info_hash) {
+                    self.state.error(format!("Failed to update library: {e}"));
+                }
+                if was_playing {
+                    self.state.notify(
+                        "Playback stopped: the torrent was removed. Downloaded files were kept.",
+                    );
+                } else if delete_files {
+                    self.state.notify("Torrent and downloaded files removed");
+                } else {
+                    self.state
+                        .notify("Torrent removed; downloaded files were kept");
+                }
+                self.enforce_queue();
+            }
+            Err(e) => self.state.error(e.to_string()),
+        }
+    }
+
+    fn retry_torrent(&mut self, torrent_id: &str) {
+        let Some(view) = self.state.torrent(torrent_id).cloned() else {
+            self.state.error("Torrent not found");
+            return;
+        };
+        let input = match parse_torrent_input(&view.source_reference) {
+            Ok(input) => input,
+            Err(e) => {
+                self.state.error(e.to_string());
+                return;
+            }
+        };
+        // Drop stale handle if present.
+        let _ = self.manager.remove_torrent(torrent_id, false);
+        if let Some(view) = self.state.torrent_mut(torrent_id) {
+            view.status = TorrentStatus::ResolvingMetadata;
+            view.error = None;
+            view.updated_at = now_unix();
+        }
+        let request_id = self.alloc_request_id();
+        self.pending.insert(
+            request_id.clone(),
+            PendingRequest {
+                provisional_id: torrent_id.to_string(),
+                source_reference: view.source_reference.clone(),
+                download_dir: view.download_dir.clone(),
+                restore: Some(RestoreTarget {
+                    selected_file: view.selected_file,
+                    saved_status: TorrentStatus::Queued,
+                    added_at: view.added_at,
+                }),
+            },
+        );
+        let params = self.add_params();
+        self.manager.spawn_resolve(
+            request_id,
+            input,
+            view.source_reference,
+            view.download_dir,
+            params,
+            self.event_tx.clone(),
+        );
+    }
+
+    fn play_torrent(&mut self, torrent_id: &str, file_index: usize, start_position: Option<f64>) {
+        if !self.player.has_backend() {
+            self.state.error("Player backend is not initialized yet");
+            return;
+        }
+        let Some(view) = self.state.torrent(torrent_id).cloned() else {
+            self.state.error("Torrent not found");
+            return;
+        };
+        let Some(file) = view.files.iter().find(|f| f.file_index == file_index).cloned() else {
+            self.state.error("Selected file does not exist in torrent");
+            return;
+        };
+        if self.manager.handle(torrent_id).is_none() {
+            self.state
+                .error("Torrent is not ready for playback yet");
+            return;
+        }
+        // Playing a torrent should make progress even if the download was
+        // waiting for selection or paused.
+        if matches!(
+            view.status,
+            TorrentStatus::AwaitingSelection | TorrentStatus::Queued | TorrentStatus::Paused
+        ) {
+            if view.selected_file != Some(file_index) {
+                self.select_file(torrent_id, file_index);
+            }
+            if let Some(v) = self.state.torrent_mut(torrent_id) {
+                if matches!(v.status, TorrentStatus::AwaitingSelection | TorrentStatus::Paused) {
+                    v.status = TorrentStatus::Queued;
+                    v.selected_file = Some(file_index);
+                }
+            }
+            self.persist_torrent(torrent_id);
+            self.enforce_queue();
+        }
+        let label = format!("{} — {}", view.name, file.relative_path);
+        self.pending_play_position = start_position;
+        let manager = self.manager.clone();
+        let registry = self.player.stream_registry().clone();
+        let runtime = self.manager.session().runtime_handle();
+        let runtime_for_task = runtime.clone();
+        let events = self.event_tx.clone();
+        let id = torrent_id.to_string();
+        let label_for_task = label.clone();
+        runtime.spawn(async move {
+            match manager
+                .open_video_source(&id, file_index, label_for_task)
+                .await
+            {
+                Ok((source, size)) => {
+                    let token = registry.register(source, size, runtime_for_task);
+                    let _ = events.send(AppEvent::StreamReady {
+                        token,
+                        size,
+                        label,
+                        torrent_id: id,
+                        file_index,
+                    });
+                }
+                Err(e) => {
+                    let _ = events.send(AppEvent::StreamFailed {
+                        torrent_id: id,
+                        file_index,
+                        error: e.to_string(),
+                    });
+                }
+            }
+        });
+    }
+
+    pub fn continue_history(&mut self, entry: &HistoryEntry) {
+        if let (Some(torrent_id), Some(file_index)) = (&entry.torrent_id, entry.file_index) {
+            self.play_torrent(torrent_id, file_index, Some(entry.position));
+        } else if let Some(path) = &entry.source_path {
+            self.open_local(PathBuf::from(path), entry.position);
+        } else {
+            self.state.error("This history entry has no playable source");
+        }
+    }
+
+    fn save_settings(&mut self, settings: AppSettings) {
+        let mut settings = settings;
+        settings.volume = settings.volume.clamp(0.0, 100.0);
+        settings.max_concurrent_downloads = settings.max_concurrent_downloads.max(1);
+        if settings.download_dir.as_os_str().is_empty() {
+            self.state.error("Download directory cannot be empty");
+            return;
+        }
+        if let Err(e) = std::fs::create_dir_all(&settings.download_dir) {
+            self.state
+                .error(format!("Cannot create download directory: {e}"));
+            return;
+        }
+        if let Err(e) = self.library.save_settings(&settings) {
+            self.state.error(format!("Failed to save settings: {e}"));
+            return;
+        }
+        self.state.settings = settings.clone();
+        self.player.set_volume_initial(settings.volume);
+        self.sync_player_state();
+        self.state.notify("Settings saved");
+        self.enforce_queue();
+    }
+
+    fn persist_torrent(&mut self, torrent_id: &str) {
+        let Some(view) = self.state.torrent(torrent_id).cloned() else {
+            return;
+        };
+        let result = if self.library.saved_torrents().iter().any(|s| s.info_hash == view.info_hash) {
+            self.library.update_torrent_status(&view)
+        } else {
+            self.library.save_torrent(&view)
+        };
+        if let Err(e) = result
+            && self.last_saved_error.as_deref() != Some(&e.to_string())
+        {
+            self.last_saved_error = Some(e.to_string());
+            self.state
+                .error(format!("Library storage error: {e}"));
+        }
+    }
+
+    fn enforce_queue(&mut self) {
+        let max = self.state.settings.max_concurrent_downloads.max(1) as usize;
+        let active = self
+            .state
+            .torrents
+            .iter()
+            .filter(|t| t.status == TorrentStatus::Downloading)
+            .count();
+        let mut budget = max.saturating_sub(active);
+        if budget == 0 {
+            return;
+        }
+        let queued_ids: Vec<String> = self
+            .state
+            .torrents
+            .iter()
+            .filter(|t| t.status == TorrentStatus::Queued)
+            .map(|t| t.id.clone())
+            .collect();
+        for id in queued_ids {
+            if budget == 0 {
+                break;
+            }
+            let Some(view) = self.state.torrent(&id).cloned() else {
+                continue;
+            };
+            let Some(file_index) = view.selected_file else {
+                if let Some(v) = self.state.torrent_mut(&id) {
+                    v.status = TorrentStatus::AwaitingSelection;
+                }
+                continue;
+            };
+            if self.manager.handle(&id).is_none() {
+                continue;
+            }
+            match self.manager.select_file(&id, file_index).and_then(|_| self.manager.start_download(&id)) {
+                Ok(()) => {
+                    if let Some(v) = self.state.torrent_mut(&id) {
+                        v.status = TorrentStatus::Downloading;
+                        v.error = None;
+                        v.updated_at = now_unix();
+                    }
+                    self.persist_torrent(&id);
+                    budget = budget.saturating_sub(1);
+                }
+                Err(e) => {
+                    if let Some(v) = self.state.torrent_mut(&id) {
+                        v.status = TorrentStatus::Failed;
+                        v.error = Some(e.to_string());
+                    }
+                    self.persist_torrent(&id);
+                }
+            }
+        }
+    }
+
+    pub fn play_local_for_test(&mut self, path: PathBuf) {
+        if !self.player.has_backend() {
+            let _ = self.player.ensure_headless_backend(self.state.settings.volume);
+        }
+        self.open_local(path, 0.0);
+    }
+
+    /// Drain backend events, poll engine stats, and manage the download queue.
+    /// Returns true when UI-visible state may have changed.
+    pub fn process_events(&mut self) -> bool {
+        let mut changed = false;
+        while let Ok(event) = self.event_rx.try_recv() {
+            changed = true;
+            self.apply_event(event);
+        }
+        if self.player.process_events() {
+            self.sync_player_state();
+            changed = true;
+        }
+        if self.last_stats_poll.elapsed() >= Duration::from_millis(400) {
+            self.last_stats_poll = Instant::now();
+            if self.poll_torrent_stats() {
+                changed = true;
+            }
+        }
+        self.save_playback_position(false);
+        changed
+    }
+
+    fn apply_event(&mut self, event: AppEvent) {
+        match event {
+            AppEvent::TorrentResolveStarted {
+                request_id: _,
+                reference: _,
+                download_dir: _,
+            } => {}
+            AppEvent::TorrentMetadataResolved {
+                request_id,
+                id,
+                info_hash,
+                name,
+                source_reference,
+                download_dir,
+                files,
+                total_size,
+                added_at,
+            } => {
+                let Some(pending) = self.pending.remove(&request_id) else {
+                    return;
+                };
+                let selected = pending.restore.as_ref().and_then(|r| {
+                    if let Some(sel) = r.selected_file
+                        && files.iter().any(|f| f.file_index == sel)
+                    {
+                        Some(sel)
+                    } else {
+                        None
+                    }
+                });
+                let mut files = files;
+                for f in &mut files {
+                    f.selected = selected == Some(f.file_index);
+                }
+                let added = pending.restore.as_ref().map(|r| r.added_at).unwrap_or(added_at);
+                let status = if let Some(restore) = &pending.restore {
+                    if selected.is_some() {
+                        if crate::library::manager::should_resume(restore.saved_status)
+                            && self.state.settings.resume_downloads_on_start
+                        {
+                            TorrentStatus::Queued
+                        } else {
+                            restore.saved_status
+                        }
+                    } else {
+                        TorrentStatus::AwaitingSelection
+                    }
+                } else {
+                    TorrentStatus::AwaitingSelection
+                };
+                let provisional_id = pending.provisional_id.clone();
+                let was_selected = self.state.selected_torrent.as_deref() == Some(provisional_id.as_str());
+                if provisional_id != id {
+                    self.state.torrents.retain(|t| t.id != provisional_id);
+                }
+                let view = TorrentView {
+                    id: id.clone(),
+                    info_hash: info_hash.clone(),
+                    name,
+                    source_reference,
+                    download_dir,
+                    status,
+                    files,
+                    selected_file: selected,
+                    stats: DownloadStats {
+                        total_bytes: total_size,
+                        ..Default::default()
+                    },
+                    error: None,
+                    added_at: added,
+                    updated_at: now_unix(),
+                };
+                self.state.upsert_torrent(view);
+                if was_selected || pending.restore.is_some() {
+                    self.state.selected_torrent = Some(id.clone());
+                }
+                if let Some(sel) = selected
+                    && let Err(e) = self.manager.select_file(&id, sel)
+                {
+                    if let Some(v) = self.state.torrent_mut(&id) {
+                        v.error = Some(format!("Failed to restore selected file: {e}"));
+                    }
+                }
+                // Inspect actual engine state after selection/verification.
+                if let Some((engine_status, stats)) = self.manager.status_and_stats(&id) {
+                    if let Some(v) = self.state.torrent_mut(&id) {
+                        v.stats = stats;
+                        if pending.restore.is_some()
+                            && v.status != TorrentStatus::Queued
+                            && engine_status == TorrentStatus::Completed
+                        {
+                            v.status = TorrentStatus::Completed;
+                        }
+                    }
+                }
+                self.persist_torrent(&id);
+                self.enforce_queue();
+            }
+            AppEvent::TorrentResolveFailed {
+                request_id,
+                reference: _,
+                error,
+            } => {
+                if let Some(pending) = self.pending.remove(&request_id) {
+                    if pending.restore.is_some() {
+                        if let Some(view) = self.state.torrent_mut(&pending.provisional_id) {
+                            view.status = TorrentStatus::Failed;
+                            view.error = Some(error.clone());
+                        }
+                        self.persist_torrent(&pending.provisional_id);
+                    } else {
+                        self.state.torrents.retain(|t| t.id != pending.provisional_id);
+                        if self.state.selected_torrent.as_deref()
+                            == Some(pending.provisional_id.as_str())
+                        {
+                            self.state.selected_torrent = None;
+                        }
+                    }
+                }
+                self.state.error(format!("Torrent failed: {error}"));
+            }
+            AppEvent::TorrentUpdated {
+                id,
+                status,
+                stats,
+                error,
+            } => {
+                let Some(view) = self.state.torrent_mut(&id) else {
+                    return;
+                };
+                let was_completed = view.status == TorrentStatus::Completed;
+                view.stats = stats;
+                view.error = error;
+                if view.status != TorrentStatus::AwaitingSelection
+                    && view.status != TorrentStatus::ResolvingMetadata
+                    && view.status != TorrentStatus::Queued
+                {
+                    view.status = status;
+                }
+                view.updated_at = now_unix();
+                if !was_completed && status == TorrentStatus::Completed {
+                    self.persist_torrent(&id);
+                }
+            }
+            AppEvent::TorrentCompleted { id } => {
+                self.persist_torrent(&id);
+                self.enforce_queue();
+            }
+            AppEvent::TorrentRemoved { id } => {
+                self.state.torrents.retain(|t| t.id != id);
+            }
+            AppEvent::TorrentError { id, error } => {
+                if let Some(view) = self.state.torrent_mut(&id) {
+                    view.status = TorrentStatus::Failed;
+                    view.error = Some(error.clone());
+                }
+                self.state.error(error);
+            }
+            AppEvent::StreamReady {
+                token,
+                size,
+                label,
+                torrent_id,
+                file_index,
+            } => {
+                let restore_pos = self.pending_play_position.take().or_else(|| {
+                    if self.state.settings.restore_playback_position {
+                        self.library
+                            .history_for(&torrent_id, file_index)
+                            .map(|h| h.position)
+                    } else {
+                        None
+                    }
+                });
+                match self.player.open_registered_stream(
+                    &token,
+                    size,
+                    label.clone(),
+                    Some(torrent_id.clone()),
+                    Some(file_index),
+                ) {
+                    Ok(()) => {
+                        if let Some(pos) = restore_pos {
+                            if pos > 0.5 {
+                                self.player.request_initial_position(pos);
+                            }
+                        }
+                        if self.state.settings.autoplay_on_open {
+                            if let Err(e) = self.player.play() {
+                                self.state.error(e.to_string());
+                            }
+                        }
+                        self.playback_identity = Some(PlaybackIdentity::Torrent {
+                            id: torrent_id,
+                            file_index,
+                            title: label,
+                        });
+                        self.sync_player_state();
+                        self.state.screen = Screen::Player;
+                    }
+                    Err(e) => {
+                        self.player.stream_registry().unregister(&token);
+                        self.state.error(e.to_string());
+                    }
+                }
+            }
+            AppEvent::StreamFailed {
+                torrent_id: _,
+                file_index: _,
+                error,
+            } => {
+                self.state.player.error = Some(error.clone());
+                self.state.player.status = PlaybackStatus::Failed;
+                self.state.error(format!("Playback failed: {error}"));
+            }
+            AppEvent::PlayerUpdated(state) => {
+                self.state.player = state;
+            }
+            AppEvent::PlaybackPosition { position, duration } => {
+                self.state.player.position = position;
+                self.state.player.duration = duration;
+            }
+            AppEvent::Notification { message, is_error } => {
+                self.state.notification = Some(crate::core::state::Notification { message, is_error });
+            }
+        }
+    }
+
+    fn poll_torrent_stats(&mut self) -> bool {
+        let ids = self.manager.ids();
+        let mut changed = false;
+        let mut newly_completed = Vec::new();
+        for id in ids {
+            let Some((engine_status, stats)) = self.manager.status_and_stats(&id) else {
+                continue;
+            };
+            let Some(view) = self.state.torrent_mut(&id) else {
+                continue;
+            };
+            let old_status = view.status;
+            let old_progress = view.stats.progress_bytes;
+            view.stats = stats.clone();
+            if stats.error.is_some() {
+                view.error = stats.error.clone();
+            }
+            let new_status = match old_status {
+                TorrentStatus::ResolvingMetadata
+                | TorrentStatus::AwaitingSelection
+                | TorrentStatus::Queued => old_status,
+                _ => engine_status,
+            };
+            view.status = new_status;
+            if old_status != new_status || old_progress != stats.progress_bytes || stats.error.is_some() {
+                changed = true;
+                view.updated_at = now_unix();
+            }
+            if new_status == TorrentStatus::Completed && old_status != TorrentStatus::Completed {
+                newly_completed.push(id.clone());
+            } else if old_status != new_status {
+                self.persist_torrent(&id);
+            }
+            if new_status == TorrentStatus::Failed && old_status != TorrentStatus::Failed {
+                self.persist_torrent(&id);
+            }
+        }
+        for id in newly_completed {
+            if let Some(view) = self.state.torrent_mut(&id) {
+                view.stats.finished = true;
+                view.updated_at = now_unix();
+            }
+            let name = self
+                .state
+                .torrent(&id)
+                .map(|v| v.name.clone())
+                .unwrap_or_else(|| id.clone());
+            self.persist_torrent(&id);
+            self.state.notify(format!("Download completed: {name}"));
+            changed = true;
+        }
+        self.enforce_queue();
+        changed
+    }
+
+    fn save_playback_position(&mut self, force: bool) {
+        if !force && self.last_position_save.elapsed() < Duration::from_secs(2) {
+            return;
+        }
+        let Some(identity) = self.playback_identity.clone() else {
+            return;
+        };
+        let player_state = self.player.state();
+        let position = player_state.position;
+        let duration = player_state.duration;
+        if !force
+            && !matches!(
+                player_state.status,
+                PlaybackStatus::Playing | PlaybackStatus::Paused
+            )
+        {
+            return;
+        }
+        self.last_position_save = Instant::now();
+        let result = match &identity {
+            PlaybackIdentity::Torrent {
+                id,
+                file_index,
+                title,
+            } => self.library.record_playback(
+                Some(id),
+                Some(*file_index),
+                title,
+                None,
+                position,
+                duration,
+            ),
+            PlaybackIdentity::Local { path, title } => self.library.record_playback(
+                None,
+                None,
+                title,
+                Some(&path.to_string_lossy()),
+                position,
+                duration,
+            ),
+        };
+        if let Err(e) = result {
+            if self.last_saved_error.as_deref() != Some(&e.to_string()) {
+                self.last_saved_error = Some(e.to_string());
+                self.state.error(format!("Failed to save playback position: {e}"));
+            }
+        } else {
+            self.state.history = self.library.history(100);
+        }
+    }
+
+    pub fn library_entries(&self) -> Vec<LibraryEntry> {
+        self.state
+            .torrents
+            .iter()
+            .map(LibraryEntry::from_torrent)
+            .collect()
+    }
+
+    pub fn local_entries(&self) -> Vec<LibraryEntry> {
+        let mut entries: Vec<LibraryEntry> = self
+            .state
+            .history
+            .iter()
+            .filter_map(|h| {
+                let path = h.source_path.as_ref()?;
+                let path = PathBuf::from(path);
+                Some(LibraryEntry {
+                    id: format!("local:{}", path.display()),
+                    name: h.title.clone(),
+                    selected_filename: Some(path.to_string_lossy().to_string()),
+                    status: TorrentStatus::Completed,
+                    progress_fraction: 1.0,
+                    progress_bytes: 0,
+                    total_bytes: 0,
+                    download_bps: 0,
+                    upload_bps: 0,
+                    download_dir: path
+                        .parent()
+                        .map(|p| p.to_path_buf())
+                        .unwrap_or_default(),
+                    file_index: None,
+                    local_path: Some(path),
+                    is_local: true,
+                    can_play: true,
+                })
+            })
+            .collect();
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        entries.dedup_by(|a, b| a.id == b.id);
+        entries
+    }
+
+    pub fn shutdown(&mut self) {
+        if self.shutdown_done {
+            return;
+        }
+        self.shutdown_done = true;
+        self.save_playback_position(true);
+        self.player.shutdown();
+        let session = self.manager.session().session().clone();
+        let runtime = self.manager.session().runtime_handle();
+        runtime.block_on(async move {
+            session.stop().await;
+        });
+    }
+}
+
+impl Drop for AppCoordinator {
+    fn drop(&mut self) {
+        if !self.shutdown_done {
+            // Best-effort orderly shutdown; ignore errors during unwind.
+            let session = self.manager.session().session().clone();
+            let runtime = self.manager.session().runtime_handle();
+            if tokio::runtime::Handle::try_current().is_err() {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    runtime.block_on(async move {
+                        session.stop().await;
+                    });
+                }));
+            }
+            self.player.shutdown();
+            self.shutdown_done = true;
+        }
+    }
+}

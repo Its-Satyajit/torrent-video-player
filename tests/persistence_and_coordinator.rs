@@ -1,0 +1,430 @@
+mod common;
+
+use common::{create_torrent_fixture, generate_video};
+use std::time::{Duration, Instant};
+use torrent_video_player::coordinator::AppCoordinator;
+use torrent_video_player::core::commands::Command;
+use torrent_video_player::core::state::{
+    now_unix, AppSettings, DownloadStats, PlaybackStatus, TorrentFileEntry, TorrentStatus,
+    TorrentView,
+};
+use torrent_video_player::library::LibraryManager;
+use torrent_video_player::persistence::Database;
+use torrent_video_player::playback::events::PropertyValue;
+use std::sync::Arc;
+
+fn wait_until(mut condition: impl FnMut() -> bool, timeout: Duration, what: &str) {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if condition() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    panic!("timed out waiting for {what}");
+}
+
+#[test]
+fn database_migrations_settings_torrents_and_history() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db_path = tmp.path().join("state/library.sqlite3");
+    let db = Database::open(&db_path).unwrap();
+    assert_eq!(db.schema_version().unwrap(), 2);
+    db.set_setting("volume", "42").unwrap();
+    assert_eq!(db.get_setting("volume").unwrap().as_deref(), Some("42"));
+
+    let db = Arc::new(db);
+    let library = LibraryManager::new(Some(db.clone()));
+    let mut settings = AppSettings::default();
+    settings.download_dir = tmp.path().join("downloads");
+    settings.max_concurrent_downloads = 2;
+    settings.download_speed_limit_kbps = Some(512);
+    settings.resume_downloads_on_start = false;
+    settings.volume = 42.0;
+    library.save_settings(&settings).unwrap();
+    let loaded = library.load_settings();
+    assert_eq!(loaded.download_dir, settings.download_dir);
+    assert_eq!(loaded.max_concurrent_downloads, 2);
+    assert_eq!(loaded.download_speed_limit_kbps, Some(512));
+    assert!(!loaded.resume_downloads_on_start);
+    assert_eq!(loaded.volume, 42.0);
+
+    let view = TorrentView {
+        id: "a".repeat(40),
+        info_hash: "a".repeat(40),
+        name: "Test Torrent".into(),
+        source_reference: "/tmp/test.torrent".into(),
+        download_dir: settings.download_dir.clone(),
+        status: TorrentStatus::Downloading,
+        files: vec![TorrentFileEntry {
+            file_index: 0,
+            relative_path: "Show/ep1.mp4".into(),
+            size: 1234,
+            selected: true,
+            is_video: true,
+        }],
+        selected_file: Some(0),
+        stats: DownloadStats {
+            total_bytes: 1234,
+            ..Default::default()
+        },
+        error: None,
+        added_at: now_unix(),
+        updated_at: now_unix(),
+    };
+    library.save_torrent(&view).unwrap();
+    let torrents = db.list_torrents().unwrap();
+    assert_eq!(torrents.len(), 1);
+    assert_eq!(torrents[0].torrent_name, "Test Torrent");
+    assert_eq!(torrents[0].selected_file, Some(0));
+    let files = db.list_torrent_files(&view.info_hash).unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].relative_path, "Show/ep1.mp4");
+    assert!(files[0].is_video);
+
+    db.update_torrent_status(&view.info_hash, "paused", Some(0), now_unix())
+        .unwrap();
+    assert_eq!(db.list_torrents().unwrap()[0].status, "paused");
+
+    // History upsert for local file (source_path conflict update).
+    let t1 = db
+        .record_playback(None, None, "local.mp4", Some("/tmp/local.mp4"), 10.0, 100.0)
+        .unwrap();
+    let t2 = db
+        .record_playback(None, None, "local.mp4", Some("/tmp/local.mp4"), 25.0, 100.0)
+        .unwrap();
+    assert!(t2 >= t1);
+    let history = db.list_history(10).unwrap();
+    assert_eq!(history.len(), 1);
+    assert!((history[0].position - 25.0).abs() < 0.01);
+
+    // History upsert for torrent file.
+    db.record_playback(Some("b".repeat(40).as_str()), Some(1), "Torrent ep1", None, 5.0, 60.0)
+        .unwrap();
+    db.record_playback(Some("b".repeat(40).as_str()), Some(1), "Torrent ep1", None, 7.0, 60.0)
+        .unwrap();
+    let found = db
+        .find_history_for_torrent_file(&"b".repeat(40), 1)
+        .unwrap()
+        .unwrap();
+    assert!((found.position - 7.0).abs() < 0.01);
+
+    library.remove_torrent(&view.info_hash).unwrap();
+    assert!(db.list_torrents().unwrap().is_empty());
+    // Removing a torrent should not wipe history.
+    assert!(!db.list_history(10).unwrap().is_empty());
+}
+
+#[test]
+fn local_playback_position_persists_and_restores_across_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let video = generate_video(tmp.path(), "resume.mp4", "mp4", 4.0, None);
+
+    let mut coordinator = AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+    coordinator.player_mut().ensure_headless_backend(70.0).unwrap();
+    coordinator.execute(Command::OpenLocalFile {
+        path: video.clone(),
+    });
+    wait_until(
+        || {
+            coordinator.process_events();
+            matches!(
+                coordinator.state().player.status,
+                PlaybackStatus::Playing | PlaybackStatus::Buffering
+            )
+        },
+        Duration::from_secs(8),
+        "local playback start",
+    );
+    wait_until(
+        || {
+            coordinator.process_events();
+            coordinator.state().player.position >= 1.2
+        },
+        Duration::from_secs(8),
+        "playback position advance",
+    );
+    coordinator.execute(Command::PlaybackPause);
+    let saved_position = coordinator.state().player.position;
+    assert!(saved_position >= 1.0);
+    coordinator.execute(Command::Shutdown);
+    drop(coordinator);
+
+    // Restart with the same data dir: history must be loaded from SQLite.
+    let mut coordinator = AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+    let history = coordinator.state().history.clone();
+    assert!(!history.is_empty(), "history should survive restart");
+    let entry = history
+        .iter()
+        .find(|h| h.title.contains("resume.mp4"))
+        .expect("history entry for local file")
+        .clone();
+    assert!((entry.position - saved_position).abs() < 1.0);
+    assert_eq!(entry.source_path.as_deref(), Some(video.to_string_lossy().as_ref()));
+
+    coordinator.player_mut().ensure_headless_backend(70.0).unwrap();
+    coordinator.continue_history(&entry);
+    wait_until(
+        || {
+            coordinator.process_events();
+            let p = &coordinator.state().player;
+            matches!(p.status, PlaybackStatus::Playing | PlaybackStatus::Buffering | PlaybackStatus::Paused)
+                && p.position >= saved_position - 0.8
+        },
+        Duration::from_secs(10),
+        "restored playback position",
+    );
+    coordinator.execute(Command::PlaybackPause);
+    assert!(coordinator.state().player.position >= saved_position - 0.8);
+    coordinator.execute(Command::Shutdown);
+}
+
+#[test]
+fn missing_local_file_is_handled_without_crashing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    coordinator.player_mut().ensure_headless_backend(60.0).unwrap();
+    coordinator.execute(Command::OpenLocalFile {
+        path: tmp.path().join("missing.mp4"),
+    });
+    coordinator.process_events();
+    let p = &coordinator.state().player;
+    assert_eq!(p.status, PlaybackStatus::Failed);
+    assert!(p.error.as_deref().unwrap_or("").contains("file not found"));
+    assert!(coordinator.state().notification.is_some());
+}
+
+#[test]
+fn torrent_state_and_queue_restore_on_startup() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    std::fs::create_dir_all(&download_dir).unwrap();
+
+    let mut fixtures = Vec::new();
+    for i in 0..2 {
+        let source_dir = tmp.path().join(format!("src{i}"));
+        generate_video(&source_dir, &format!("movie{i}.mp4"), "mp4", 1.0, None);
+        let fixture = create_torrent_fixture(
+            &source_dir,
+            &tmp.path().join(format!("t{i}.torrent")),
+            Some(16 * 1024),
+        );
+        fixtures.push(fixture);
+    }
+
+    // Seed the database with settings + two torrents saved as Queued.
+    {
+        let db = Arc::new(Database::open(&data_dir.join("library.sqlite3")).unwrap());
+        let library = LibraryManager::new(Some(db));
+        let mut settings = AppSettings::default();
+        settings.download_dir = download_dir.clone();
+        settings.max_concurrent_downloads = 1;
+        library.save_settings(&settings).unwrap();
+        for (i, fixture) in fixtures.iter().enumerate() {
+            let view = TorrentView {
+                id: fixture.info_hash.clone(),
+                info_hash: fixture.info_hash.clone(),
+                name: format!("Restored {i}"),
+                source_reference: fixture.torrent_path.to_string_lossy().to_string(),
+                download_dir: download_dir.clone(),
+                status: TorrentStatus::Queued,
+                files: vec![TorrentFileEntry {
+                    file_index: 0,
+                    relative_path: format!("src{i}/movie{i}.mp4"),
+                    size: fixture.files[0].1,
+                    selected: true,
+                    is_video: true,
+                }],
+                selected_file: Some(0),
+                stats: DownloadStats::default(),
+                error: None,
+                added_at: now_unix(),
+                updated_at: now_unix(),
+            };
+            library.save_torrent(&view).unwrap();
+        }
+    }
+
+    let mut coordinator = AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+    wait_until(
+        || {
+            coordinator.process_events();
+            let state = coordinator.state();
+            state.torrents.len() == 2
+                && state
+                    .torrents
+                    .iter()
+                    .all(|t| t.status != TorrentStatus::ResolvingMetadata)
+                && state
+                    .torrents
+                    .iter()
+                    .filter(|t| t.status == TorrentStatus::Downloading)
+                    .count()
+                    == 1
+        },
+        Duration::from_secs(10),
+        "torrent metadata restoration and queue start",
+    );
+    let state = coordinator.state();
+    assert_eq!(state.settings.max_concurrent_downloads, 1);
+    let active = state
+        .torrents
+        .iter()
+        .filter(|t| t.status == TorrentStatus::Downloading)
+        .count();
+    let queued = state
+        .torrents
+        .iter()
+        .filter(|t| t.status == TorrentStatus::Queued)
+        .count();
+    assert_eq!(active, 1, "only one torrent should run at max_concurrency=1");
+    assert_eq!(queued, 1, "second torrent should remain queued");
+    for t in &state.torrents {
+        assert_eq!(t.selected_file, Some(0));
+        assert_eq!(t.files.len(), 1);
+        assert!(t.files[0].is_video);
+    }
+
+    // Removing the active torrent should promote the queued one.
+    let active_id = state
+        .torrents
+        .iter()
+        .find(|t| t.status == TorrentStatus::Downloading)
+        .unwrap()
+        .id
+        .clone();
+    coordinator.execute(Command::RemoveTorrent {
+        torrent_id: active_id,
+        delete_files: false,
+    });
+    wait_until(
+        || {
+            coordinator.process_events();
+            coordinator
+                .state()
+                .torrents
+                .iter()
+                .any(|t| t.status == TorrentStatus::Downloading)
+        },
+        Duration::from_secs(5),
+        "queued torrent promoted",
+    );
+    assert_eq!(coordinator.state().torrents.len(), 1);
+    coordinator.execute(Command::Shutdown);
+}
+
+#[test]
+fn failed_startup_restore_marks_torrent_failed_without_crash() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    {
+        let db = Arc::new(Database::open(&data_dir.join("library.sqlite3")).unwrap());
+        let library = LibraryManager::new(Some(db));
+        let view = TorrentView {
+            id: "c".repeat(40),
+            info_hash: "c".repeat(40),
+            name: "Missing source".into(),
+            source_reference: tmp.path().join("gone.torrent").to_string_lossy().to_string(),
+            download_dir: download_dir.clone(),
+            status: TorrentStatus::Paused,
+            files: vec![],
+            selected_file: None,
+            stats: DownloadStats::default(),
+            error: None,
+            added_at: now_unix(),
+            updated_at: now_unix(),
+        };
+        library.save_torrent(&view).unwrap();
+    }
+    let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    coordinator.process_events();
+    let t = coordinator.state().torrent("c".repeat(40).as_str()).unwrap();
+    assert_eq!(t.status, TorrentStatus::Failed);
+    assert!(t.error.is_some());
+    coordinator.execute(Command::Shutdown);
+}
+
+#[test]
+fn corrupted_database_open_does_not_crash_startup() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    // Write garbage to the sqlite file so opening fails.
+    std::fs::write(data_dir.join("library.sqlite3"), b"not a sqlite database").unwrap();
+    let coordinator = AppCoordinator::new_local_test(data_dir, tmp.path().join("dl")).unwrap();
+    // Local test coordinator tolerates a bad DB by running without persistence.
+    assert!(coordinator.state().history.is_empty());
+    drop(coordinator);
+}
+
+#[test]
+fn playback_state_and_settings_commands() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let video = generate_video(tmp.path(), "controls.mp4", "mp4", 3.0, None);
+    let mut coordinator = AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+    coordinator.player_mut().ensure_headless_backend(70.0).unwrap();
+    coordinator.execute(Command::OpenLocalFile { path: video });
+    wait_until(
+        || {
+            coordinator.process_events();
+            coordinator.state().player.duration > 0.0
+                && matches!(coordinator.state().player.status, PlaybackStatus::Playing | PlaybackStatus::Buffering)
+        },
+        Duration::from_secs(8),
+        "controls video playback",
+    );
+    coordinator.execute(Command::PlaybackPause);
+    wait_until(
+        || {
+            coordinator.process_events();
+            coordinator.state().player.status == PlaybackStatus::Paused
+        },
+        Duration::from_secs(3),
+        "paused state",
+    );
+    coordinator.execute(Command::PlaybackSeek { position: 1.0 });
+    coordinator.process_events();
+    wait_until(
+        || {
+            coordinator.process_events();
+            coordinator.state().player.status == PlaybackStatus::Paused
+                && (coordinator.state().player.position - 1.0).abs() < 0.6
+        },
+        Duration::from_secs(5),
+        "seek via command",
+    );
+    coordinator.execute(Command::SetVolume { volume: 25.0 });
+    assert!((coordinator.state().player.volume - 25.0).abs() < 0.5);
+    coordinator.execute(Command::ToggleMute);
+    assert!(coordinator.state().player.muted);
+    coordinator.execute(Command::ToggleMute);
+    assert!(!coordinator.state().player.muted);
+
+    let mut settings = coordinator.state().settings.clone();
+    settings.max_concurrent_downloads = 5;
+    settings.download_speed_limit_kbps = Some(2048);
+    coordinator.execute(Command::SaveSettings {
+        settings: settings.clone(),
+    });
+    assert_eq!(coordinator.state().settings.max_concurrent_downloads, 5);
+    // Persisted across restart.
+    coordinator.execute(Command::Shutdown);
+    drop(coordinator);
+    let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    assert_eq!(coordinator.state().settings.max_concurrent_downloads, 5);
+    assert_eq!(coordinator.state().settings.download_speed_limit_kbps, Some(2048));
+}
+
+#[test]
+fn app_event_types_are_constructible() {
+    // Compile-level sanity for event/state conversions used by the UI.
+    let _ = PropertyValue::Flag(true);
+}

@@ -1,94 +1,76 @@
-use gpui::prelude::*;
-use gpui::{div, px, rgb, SharedString, Size, Text, WindowBounds, WindowOptions};
+use gpui::{
+    AppContext,
+    App, Bounds, QuitMode, Size, WindowBounds, WindowOptions, px, size,
+};
+use std::path::PathBuf;
+use torrent_video_player::app::{AppView, register_keybindings};
+use torrent_video_player::coordinator::{AppCoordinator, AppPaths};
 
-mod mpv;
-
-struct AppView;
-
-impl gpui::Render for AppView {
-    fn render(
-        &mut self,
-        _window: &mut gpui::Window,
-        cx: &mut gpui::Context<'_, Self>,
-    ) -> impl gpui::IntoElement {
-        div()
-            .size_full()
-            .child(Text::new_inaccessible(SharedString::from(
-                "Torrent Video Player",
-            )))
-            .child(cx.new(|_cx| VideoPlayer::new()))
-    }
-}
-
-/// Video player view backed by libmpv.
-///
-/// Lazily creates an mpv instance on first render, embedding video into
-/// this GPUI window via the `wid` option (X11/Xcb on Linux).
-struct VideoPlayer {
-    mpv: Option<mpv::Mpv>,
-    path: Option<String>,
-}
-
-impl VideoPlayer {
-    fn new() -> Self {
-        Self { mpv: None, path: None }
-    }
-
-    /// Queue a file for playback on first render.
-    fn loadfile(&mut self, path: String) {
-        self.path = Some(path);
-    }
-}
-
-impl gpui::Render for VideoPlayer {
-    fn render(
-        &mut self,
-        window: &mut gpui::Window,
-        _cx: &mut gpui::Context<'_, Self>,
-    ) -> impl gpui::IntoElement {
-        // Lazily create mpv on first render, embedding into this window.
-        if self.mpv.is_none() {
-            self.mpv = Some(
-                mpv::Mpv::new(window, &[("vo", "gpu")]).expect("mpv should create and initialize"),
-            );
+fn parse_args() -> Option<PathBuf> {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--open" {
+            return args.next().map(PathBuf::from);
         }
-
-        // Play the queued file once, on the first frame mpv is ready.
-        if let Some(path) = self.path.take() {
-            if let Some(mpv) = &self.mpv {
-                if let Err(e) = mpv.loadfile(&path) {
-                    eprintln!("failed to loadfile {path}: {e}");
-                }
-            }
+        if !arg.starts_with('-') {
+            return Some(PathBuf::from(arg));
         }
-
-        div()
-            .size_full()
-            .bg(rgb(0x000000))
-            .child(Text::new_inaccessible(SharedString::from(
-                "Video surface (mpv) — placeholder",
-            )))
     }
+    None
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    let video_path = args.get(1).cloned();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
+        )
+        .with_target(false)
+        .init();
 
-    gpui_ce_platform::application().run(|cx| {
+    let auto_open = parse_args();
+    let paths = AppPaths::app_default();
+    let coordinator = match AppCoordinator::new(paths) {
+        Ok(coordinator) => coordinator,
+        Err(e) => {
+            eprintln!("Failed to start Torrent Video Player: {e}");
+            std::process::exit(1);
+        }
+    };
+
+    let app = build_application();
+    app.with_quit_mode(QuitMode::LastWindowClosed).run(move |cx: &mut App| {
+        register_keybindings(cx);
+        let bounds = Bounds::centered(None, size(px(1100.0), px(760.0)), cx);
         cx.open_window(
-            WindowOptions::default().window_bounds(Some(WindowBounds::centered(
-                Size::new(px(900.0), px(600.0)),
-                cx,
-            ))),
-            |_window, cx| {
-                let mut view = cx.new(|_cx| VideoPlayer::new());
-                if let Some(path) = video_path {
-                    view.update(cx, |view, _cx| view.loadfile(path));
-                }
-                view
+            WindowOptions::default().window_bounds(Some(WindowBounds::Windowed(bounds))),
+            move |_window, cx| {
+                cx.new(|cx| AppView::new(cx, coordinator, auto_open))
             },
         )
-        .unwrap();
+        .expect("failed to open main window");
+        cx.activate(true);
     });
 }
+
+/// Prefer X11 on Linux when an X display is available, because libmpv embeds
+/// its video surface reliably into X11 windows via `wid`. Falls back to the
+/// platform default (Wayland) when no X display is present.
+fn build_application() -> gpui::Application {
+    #[cfg(target_os = "linux")]
+    {
+        let has_x11 = std::env::var("DISPLAY")
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false);
+        let force_wayland = std::env::var("TVP_FORCE_WAYLAND")
+            .map(|v| v == "1")
+            .unwrap_or(false);
+        if has_x11 && !force_wayland {
+            return gpui_ce_platform::linux(gpui::WindowingModes::X11);
+        }
+    }
+    gpui_ce_platform::application()
+}
+
+#[allow(dead_code)]
+fn _unused_size(_: Size<gpui::Pixels>) {}

@@ -1,0 +1,214 @@
+use crate::app::AppView;
+use crate::core::commands::Command;
+use crate::core::state::{format_bytes, TorrentStatus};
+use crate::ui::widgets::{button, card, danger_button, primary_button, progress_bar};
+use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
+
+impl AppView {
+    pub(crate) fn render_downloads(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let state = self.coordinator.state().clone();
+        let torrents = state.torrents.clone();
+        let mut root = div()
+            .id("downloads-screen")
+            .size_full()
+            .overflow_y_scroll()
+            .p_6()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child("Downloads"))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(0x9ca3af))
+                            .child(format!(
+                                "{} torrents  •  max concurrent: {}",
+                                torrents.len(),
+                                state.settings.max_concurrent_downloads
+                            )),
+                    ),
+            );
+        if torrents.is_empty() {
+            root = root.child(
+                card()
+                    .child(div().child("No torrents yet."))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(0x9ca3af))
+                            .child("Add a magnet link or .torrent from the Home screen."),
+                    ),
+            );
+            return root.into_any_element();
+        }
+        for t in torrents {
+            let id_details = t.id.clone();
+            let id_pause = t.id.clone();
+            let id_resume = t.id.clone();
+            let id_remove = t.id.clone();
+            let id_delete = t.id.clone();
+            let id_play = t.id.clone();
+            let play_file = t.selected_file;
+            let can_pause = matches!(
+                t.status,
+                TorrentStatus::Downloading | TorrentStatus::Queued
+            );
+            let can_resume = matches!(
+                t.status,
+                TorrentStatus::Paused | TorrentStatus::Failed | TorrentStatus::AwaitingSelection
+            ) && t.selected_file.is_some();
+            let can_play = t.selected_file.is_some()
+                && !matches!(
+                    t.status,
+                    TorrentStatus::ResolvingMetadata | TorrentStatus::Failed
+                );
+            let selected_name = t
+                .selected_file_entry()
+                .map(|f| f.relative_path.clone())
+                .unwrap_or_else(|| "No file selected".to_string());
+            let mut item = card()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .child(div().font_weight(FontWeight::MEDIUM).child(t.name.clone()))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(rgb(0x9ca3af))
+                                        .child(selected_name),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .bg(rgb(0x27272a))
+                                .text_sm()
+                                .child(t.status.label()),
+                        ),
+                )
+                .child(progress_bar(t.stats.progress_fraction()))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .text_sm()
+                        .text_color(rgb(0x9ca3af))
+                        .child(format!(
+                            "{} / {}  •  ↓ {}/s  •  ↑ {}/s  •  {} peers",
+                            format_bytes(t.stats.progress_bytes),
+                            format_bytes(t.stats.total_bytes.max(t.stats.progress_bytes)),
+                            format_bytes(t.stats.download_bps),
+                            format_bytes(t.stats.upload_bps),
+                            t.stats.peers
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(
+                                    button(format!("dl-details-{}", t.id.clone()), "Details").on_click(
+                                        cx.listener(move |view, _, _, cx| {
+                                            view.coordinator.select_torrent(id_details.clone());
+                                            cx.notify();
+                                        }),
+                                    ),
+                                )
+                                .when(can_play, |el| {
+                                    el.child(
+                                        primary_button(format!("dl-play-{}", t.id.clone()), "Play").on_click(
+                                            cx.listener(move |view, _, _, cx| {
+                                                if let Some(fi) = play_file {
+                                                    view.handle_command(
+                                                        Command::PlayTorrent {
+                                                            torrent_id: id_play.clone(),
+                                                            file_index: fi,
+                                                        },
+                                                        cx,
+                                                    );
+                                                }
+                                            }),
+                                        ),
+                                    )
+                                })
+                                .when(can_pause, |el| {
+                                    el.child(
+                                        button(format!("dl-pause-{}", t.id.clone()), "Pause").on_click(
+                                            cx.listener(move |view, _, _, cx| {
+                                                view.handle_command(
+                                                    Command::PauseDownload {
+                                                        torrent_id: id_pause.clone(),
+                                                    },
+                                                    cx,
+                                                );
+                                            }),
+                                        ),
+                                    )
+                                })
+                                .when(can_resume, |el| {
+                                    el.child(
+                                        button(format!("dl-resume-{}", t.id.clone()), "Resume").on_click(
+                                            cx.listener(move |view, _, _, cx| {
+                                                view.handle_command(
+                                                    Command::ResumeDownload {
+                                                        torrent_id: id_resume.clone(),
+                                                    },
+                                                    cx,
+                                                );
+                                            }),
+                                        ),
+                                    )
+                                })
+                                .child(
+                                    button(format!("dl-remove-{}", t.id.clone()), "Remove").on_click(
+                                        cx.listener(move |view, _, _, cx| {
+                                            view.handle_command(
+                                                Command::RemoveTorrent {
+                                                    torrent_id: id_remove.clone(),
+                                                    delete_files: false,
+                                                },
+                                                cx,
+                                            );
+                                        }),
+                                    ),
+                                )
+                                .child(
+                                    danger_button(format!("dl-delete-{}", t.id.clone()), "Delete files")
+                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                            view.handle_command(
+                                                Command::RemoveTorrent {
+                                                    torrent_id: id_delete.clone(),
+                                                    delete_files: true,
+                                                },
+                                                cx,
+                                            );
+                                        })),
+                                ),
+                        ),
+                );
+            if let Some(err) = &t.error {
+                item = item.child(div().text_sm().text_color(rgb(0xf87171)).child(err.clone()));
+            }
+            root = root.child(item);
+        }
+        root.into_any_element()
+    }
+}

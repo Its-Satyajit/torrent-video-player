@@ -1,0 +1,281 @@
+use gpui::{
+    App, Bounds, Context, Div, ElementInputHandler, EntityInputHandler, FocusHandle, IntoElement,
+    Pixels, Point, Render, Stateful, Styled, UTF16Selection, Window, canvas, div, prelude::*,
+    px, rgb, relative, utf16_to_utf8_offset, utf8_to_utf16_offset,
+};
+use std::ops::Range;
+
+/// Single-line editable text field with IME/paste support.
+pub struct TextInput {
+    id: &'static str,
+    focus_handle: FocusHandle,
+    text: String,
+    placeholder: &'static str,
+}
+
+impl TextInput {
+    pub fn new(cx: &mut Context<Self>, id: &'static str, placeholder: &'static str) -> Self {
+        Self {
+            id,
+            focus_handle: cx.focus_handle(),
+            text: String::new(),
+            placeholder,
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn set_text(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.text = text.into();
+        cx.notify();
+    }
+
+    pub fn focus_handle(&self) -> &FocusHandle {
+        &self.focus_handle
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.focus_handle, cx);
+    }
+
+    fn text_len_utf16(&self) -> usize {
+        utf8_to_utf16_offset(&self.text, self.text.len())
+    }
+
+    fn replace_utf16_range(&mut self, range: Range<usize>, text: &str) {
+        let start = utf16_to_utf8_offset(&self.text, range.start);
+        let end = utf16_to_utf8_offset(&self.text, range.end);
+        self.text.replace_range(start..end, text);
+    }
+}
+
+impl EntityInputHandler for TextInput {
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        adjusted_range: &mut Option<Range<usize>>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let start = utf16_to_utf8_offset(&self.text, range.start);
+        let end = utf16_to_utf8_offset(&self.text, range.end);
+        let clamped = start.min(self.text.len())..end.min(self.text.len());
+        let result = self.text.get(clamped).unwrap_or("").to_string();
+        *adjusted_range = Some(range);
+        Some(result)
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _ignore_disabled_input: bool,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        let end = self.text_len_utf16();
+        Some(UTF16Selection {
+            range: end..end,
+            reversed: false,
+        })
+    }
+
+    fn marked_text_range(
+        &self,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Range<usize>> {
+        None
+    }
+
+    fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
+
+    fn replace_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let len = self.text_len_utf16();
+        let range = range.unwrap_or(len..len);
+        self.replace_utf16_range(range, text);
+        cx.notify();
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        new_text: &str,
+        _new_selected_range: Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.replace_text_in_range(range, new_text, window, cx);
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        _range_utf16: Range<usize>,
+        element_bounds: Bounds<Pixels>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        Some(element_bounds)
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _point: Point<Pixels>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        Some(self.text_len_utf16())
+    }
+
+    fn text_length_utf16(
+        &mut self,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        Some(self.text_len_utf16())
+    }
+}
+
+impl Render for TextInput {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let focus_handle = self.focus_handle.clone();
+        let focus_for_paint = focus_handle.clone();
+        let is_empty = self.text.is_empty();
+        let display_text = if is_empty {
+            self.placeholder.to_string()
+        } else {
+            self.text.clone()
+        };
+        let text_color = if is_empty {
+            rgb(0x9ca3af)
+        } else {
+            rgb(0xe5e7eb)
+        };
+        let id = self.id;
+
+        div()
+            .id(id)
+            .track_focus(&self.focus_handle)
+            .on_click(move |_ev, window, cx| {
+                window.focus(&focus_handle, cx);
+            })
+            .relative()
+            .flex()
+            .items_center()
+            .w_full()
+            .h(px(34.))
+            .px_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(rgb(0x3f3f46))
+            .bg(rgb(0x18181b))
+            .cursor_text()
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, cx| {
+                        window.handle_input(
+                            &focus_for_paint,
+                            ElementInputHandler::new(bounds, view),
+                            cx,
+                        );
+                    },
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .child(
+                div()
+                    .text_color(text_color)
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .child(display_text),
+            )
+    }
+}
+
+/// Small styled button element.
+pub fn button(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_3()
+        .py_1()
+        .rounded_md()
+        .bg(rgb(0x27272a))
+        .text_color(rgb(0xe5e7eb))
+        .border_1()
+        .border_color(rgb(0x3f3f46))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(0x3f3f46)))
+        .active(|s| s.bg(rgb(0x52525b)))
+        .child(label.into())
+}
+
+pub fn primary_button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_3()
+        .py_1()
+        .rounded_md()
+        .bg(rgb(0x2563eb))
+        .text_color(rgb(0xffffff))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(0x1d4ed8)))
+        .active(|s| s.bg(rgb(0x1e40af)))
+        .child(label.into())
+}
+
+pub fn danger_button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_3()
+        .py_1()
+        .rounded_md()
+        .bg(rgb(0x7f1d1d))
+        .text_color(rgb(0xfee2e2))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(0x991b1b)))
+        .child(label.into())
+}
+
+pub fn progress_bar(fraction: f32) -> impl IntoElement {
+    div()
+        .w_full()
+        .h(px(8.))
+        .rounded_full()
+        .bg(rgb(0x27272a))
+        .child(
+            div()
+                .h_full()
+                .rounded_full()
+                .bg(rgb(0x2563eb))
+                .w(relative(fraction.clamp(0.0, 1.0))),
+        )
+}
+
+pub fn card() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .p_4()
+        .rounded_lg()
+        .bg(rgb(0x18181b))
+        .border_1()
+        .border_color(rgb(0x27272a))
+}

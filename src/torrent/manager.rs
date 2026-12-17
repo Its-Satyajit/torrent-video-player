@@ -1,0 +1,332 @@
+use crate::core::errors::{AppError, Result};
+use crate::core::events::AppEvent;
+use crate::core::state::{
+    now_unix, DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
+};
+use crate::torrent::metadata::TorrentInput;
+use crate::torrent::session::{AddTorrentParams, AddedTorrent, SessionConfig, TorrentSession};
+use crate::torrent::stats::stats_to_view;
+use librqbit::{ManagedTorrent, TorrentStats, TorrentStatsState};
+use std::sync::Arc;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Sender;
+use std::sync::Mutex;
+
+struct ManagerInner {
+    session: TorrentSession,
+    handles: Mutex<HashMap<String, std::sync::Arc<librqbit::ManagedTorrent>>>,
+}
+
+#[derive(Clone)]
+pub struct TorrentManager {
+    inner: Arc<ManagerInner>,
+}
+
+impl TorrentManager {
+    pub fn new(config: SessionConfig) -> Result<Self> {
+        let session = TorrentSession::new(config)?;
+        Ok(Self {
+            inner: Arc::new(ManagerInner {
+                session,
+                handles: Mutex::new(HashMap::new()),
+            }),
+        })
+    }
+
+    pub fn session(&self) -> &TorrentSession {
+        &self.inner.session
+    }
+
+    pub fn register(&self, handle: std::sync::Arc<librqbit::ManagedTorrent>) -> String {
+        let id = handle.info_hash().as_string();
+        if let Ok(mut handles) = self.inner.handles.lock() {
+            handles.insert(id.clone(), handle);
+        }
+        id
+    }
+
+    pub fn handle(&self, id: &str) -> Option<std::sync::Arc<librqbit::ManagedTorrent>> {
+        self.inner
+            .handles
+            .lock()
+            .ok()
+            .and_then(|h| h.get(id).cloned())
+    }
+
+    pub fn ids(&self) -> Vec<String> {
+        self.inner
+            .handles
+            .lock()
+            .map(|h| h.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    pub async fn add_torrent_async(
+        &self,
+        input: &TorrentInput,
+        download_dir: &Path,
+        params: AddTorrentParams,
+    ) -> Result<AddedTorrent> {
+        let added = self
+            .inner
+            .session
+            .add_paused(input, download_dir, params)
+            .await?;
+        self.register(added.handle.clone());
+        Ok(added)
+    }
+
+    pub fn add_torrent_blocking(
+        &self,
+        input: &TorrentInput,
+        download_dir: &Path,
+        params: AddTorrentParams,
+    ) -> Result<AddedTorrent> {
+        let manager = self.clone();
+        let input = input.clone();
+        let download_dir = download_dir.to_path_buf();
+        self.inner
+            .session
+            .block_on(async move { manager.add_torrent_async(&input, &download_dir, params).await })
+    }
+
+    /// Spawn metadata resolution on the torrent runtime and report through events.
+    pub fn spawn_resolve(
+        &self,
+        request_id: String,
+        input: TorrentInput,
+        source_reference: String,
+        download_dir: PathBuf,
+        params: AddTorrentParams,
+        events: Sender<AppEvent>,
+    ) {
+        let manager = self.clone();
+        let session = self.inner.session.clone();
+        let runtime = session.runtime_handle();
+        runtime.spawn(async move {
+            let _ = events.send(AppEvent::TorrentResolveStarted {
+                request_id: request_id.clone(),
+                reference: source_reference.clone(),
+                download_dir: download_dir.clone(),
+            });
+            match manager
+                .add_torrent_async(&input, &download_dir, params)
+                .await
+            {
+                Ok(added) => {
+                    let id = added.info_hash.clone();
+                    let _ = events.send(AppEvent::TorrentMetadataResolved {
+                        request_id,
+                        id,
+                        info_hash: added.info_hash,
+                        name: added.name,
+                        source_reference,
+                        download_dir: added.download_dir,
+                        files: added.files,
+                        total_size: added.total_size,
+                        added_at: now_unix(),
+                    });
+                }
+                Err(error) => {
+                    let _ = events.send(AppEvent::TorrentResolveFailed {
+                        request_id,
+                        reference: source_reference,
+                        error: error.to_string(),
+                    });
+                }
+            }
+        });
+    }
+
+    pub fn select_file(&self, id: &str, file_index: usize) -> Result<()> {
+        let handle = self
+            .handle(id)
+            .ok_or_else(|| AppError::TorrentNotFound(id.to_string()))?;
+        self.inner
+            .session
+            .block_on(self.inner.session.update_only_files(&handle, file_index))
+    }
+
+    pub fn start_download(&self, id: &str) -> Result<()> {
+        let handle = self
+            .handle(id)
+            .ok_or_else(|| AppError::TorrentNotFound(id.to_string()))?;
+        self.inner
+            .session
+            .block_on(self.inner.session.unpause(&handle))
+    }
+
+    pub fn pause_download(&self, id: &str) -> Result<()> {
+        let handle = self
+            .handle(id)
+            .ok_or_else(|| AppError::TorrentNotFound(id.to_string()))?;
+        self.inner
+            .session
+            .block_on(self.inner.session.pause(&handle))
+    }
+
+    pub fn remove_torrent(&self, id: &str, delete_files: bool) -> Result<()> {
+        let handle = self
+            .handle(id)
+            .ok_or_else(|| AppError::TorrentNotFound(id.to_string()))?;
+        self.inner
+            .session
+            .block_on(self.inner.session.delete(&handle, delete_files))?;
+        if let Ok(mut handles) = self.inner.handles.lock() {
+            handles.remove(id);
+        }
+        Ok(())
+    }
+
+    pub fn stats(&self, id: &str) -> Option<TorrentStats> {
+        self.handle(id).map(|h| h.stats())
+    }
+
+    pub fn status_and_stats(&self, id: &str) -> Option<(TorrentStatus, DownloadStats)> {
+        let stats = self.stats(id)?;
+        let status = match stats.state {
+            TorrentStatsState::Initializing { paused } => {
+                if paused {
+                    TorrentStatus::Paused
+                } else {
+                    TorrentStatus::ResolvingMetadata
+                }
+            }
+            TorrentStatsState::Paused => {
+                if stats.finished {
+                    TorrentStatus::Completed
+                } else {
+                    TorrentStatus::Paused
+                }
+            }
+            TorrentStatsState::Live => {
+                if stats.finished {
+                    TorrentStatus::Completed
+                } else {
+                    TorrentStatus::Downloading
+                }
+            }
+            TorrentStatsState::Error => TorrentStatus::Failed,
+        };
+        Some((status, stats_to_view(&stats)))
+    }
+
+    pub fn is_file_complete(&self, id: &str, file_index: usize) -> bool {
+        self.handle(id)
+            .map(|h| {
+                h.stats()
+                    .file_progress
+                    .get(file_index)
+                    .copied()
+                    .unwrap_or(0)
+                    >= h.with_metadata(|m| m.file_infos.get(file_index).map(|f| f.len).unwrap_or(0)).unwrap_or(0)
+            })
+            .unwrap_or(false)
+    }
+
+    pub fn output_path(&self, id: &str, file_index: usize) -> Option<PathBuf> {
+        let handle = self.handle(id)?;
+        handle
+            .with_metadata(|m| {
+                let info = m.file_infos.get(file_index)?;
+                Some(handle.output_folder().join(&info.relative_filename))
+            })
+            .ok()
+            .flatten()
+    }
+
+    /// Open a torrent file as a `VideoSource` usable by the mpv protocol layer.
+    pub async fn open_video_source(
+        &self,
+        id: &str,
+        file_index: usize,
+        label: String,
+    ) -> Result<(std::sync::Arc<dyn crate::streaming::VideoSource>, u64)> {
+        let handle = self
+            .handle(id)
+            .ok_or_else(|| AppError::TorrentNotFound(id.to_string()))?;
+        let len = handle
+            .with_metadata(|m| {
+                m.file_infos
+                    .get(file_index)
+                    .map(|f| f.len)
+                    .ok_or_else(|| AppError::InvalidInput(format!("file index {file_index} out of range")))
+            })
+            .map_err(|e| AppError::Torrent(format!("metadata unavailable: {e:#}")))??;
+        let stream = handle
+            .stream(file_index)
+            .await
+            .map_err(|e| AppError::Torrent(format!("failed to open torrent stream: {e:#}")))?;
+        let source: std::sync::Arc<dyn crate::streaming::VideoSource> =
+            std::sync::Arc::new(crate::streaming::TorrentVideoSource::new(
+                stream,
+                len,
+                label,
+            ));
+        Ok((source, len))
+    }
+
+    pub fn open_video_source_blocking(
+        &self,
+        id: &str,
+        file_index: usize,
+        label: String,
+    ) -> Result<(std::sync::Arc<dyn crate::streaming::VideoSource>, u64)> {
+        let manager = self.clone();
+        let id = id.to_string();
+        self.inner
+            .session
+            .block_on(async move { manager.open_video_source(&id, file_index, label).await })
+    }
+
+    pub fn file_entries(&self, id: &str) -> Option<Vec<TorrentFileEntry>> {
+        let handle = self.handle(id)?;
+        handle
+            .with_metadata(|m| {
+                let files: Vec<(PathBuf, u64)> = m
+                    .file_infos
+                    .iter()
+                    .map(|fi| (fi.relative_filename.clone(), fi.len))
+                    .collect();
+                crate::torrent::files::build_file_entries(&files).ok()
+            })
+            .ok()
+            .flatten()
+    }
+
+    pub fn to_view(
+        &self,
+        id: &str,
+        source_reference: &str,
+        download_dir: Option<PathBuf>,
+        added_at: i64,
+    ) -> Option<TorrentView> {
+        let handle = self.handle(id)?;
+        let name = handle
+            .name()
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| "Unnamed torrent".to_string());
+        let files = self.file_entries(id).unwrap_or_default();
+        let (mut status, stats) = self.status_and_stats(id)?;
+        let selected_file = handle.only_files().and_then(|f| f.first().copied());
+        if status == TorrentStatus::Paused && selected_file.is_none() {
+            status = TorrentStatus::AwaitingSelection;
+        }
+        let dir = download_dir.unwrap_or_else(|| handle.output_folder().to_path_buf());
+        Some(TorrentView {
+            id: id.to_string(),
+            info_hash: id.to_string(),
+            name,
+            source_reference: source_reference.to_string(),
+            download_dir: dir,
+            status,
+            files,
+            selected_file,
+            stats,
+            error: None,
+            added_at,
+            updated_at: now_unix(),
+        })
+    }
+}

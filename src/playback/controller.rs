@@ -1,0 +1,471 @@
+use crate::core::errors::{AppError, Result};
+use crate::core::state::{PlaybackStatus, PlayerState};
+use crate::playback::backend::Mpv;
+use crate::playback::render_surface::EmbeddedSurface;
+use crate::playback::events::{EndFileReason, PlayerEvent, PropertyValue};
+use crate::streaming::buffering::derive_playback_status;
+use crate::streaming::mpv_protocol::{StreamRegistry, PROTOCOL_NAME};
+use raw_window_handle::HasWindowHandle;
+use std::path::Path;
+use std::sync::Arc;
+
+/// Owns the media backend and derives explicit player state from backend events.
+pub struct PlayerController {
+    mpv: Option<Mpv>,
+    surface: Option<EmbeddedSurface>,
+    state: PlayerState,
+    stream_registry: Arc<StreamRegistry>,
+    attached_window: bool,
+    file_loaded: bool,
+    paused_for_cache: bool,
+    seeking: bool,
+    paused: bool,
+    ended: bool,
+    failed: bool,
+    pending_seek: Option<f64>,
+    seek_requested: bool,
+    tvs_token: Option<String>,
+}
+
+impl Default for PlayerController {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PlayerController {
+    pub fn new() -> Self {
+        Self {
+            mpv: None,
+            surface: None,
+            state: PlayerState {
+                status: PlaybackStatus::Idle,
+                volume: 100.0,
+                ..Default::default()
+            },
+            stream_registry: Arc::new(StreamRegistry::new()),
+            attached_window: false,
+            file_loaded: false,
+            paused_for_cache: false,
+            seeking: false,
+            paused: false,
+            ended: false,
+            failed: false,
+            pending_seek: None,
+            seek_requested: false,
+            tvs_token: None,
+        }
+    }
+
+    pub fn state(&self) -> &PlayerState {
+        &self.state
+    }
+
+    pub fn state_mut(&mut self) -> &mut PlayerState {
+        &mut self.state
+    }
+
+    pub fn stream_registry(&self) -> &Arc<StreamRegistry> {
+        &self.stream_registry
+    }
+
+    pub fn has_backend(&self) -> bool {
+        self.mpv.is_some()
+    }
+
+    pub fn is_attached_to_window(&self) -> bool {
+        self.attached_window
+    }
+
+    /// Create the mpv backend embedded into a dedicated child surface of the
+    /// given GPUI window.
+    pub fn ensure_backend(&mut self, window: &dyn HasWindowHandle, volume: f64) -> Result<()> {
+        if self.mpv.is_some() {
+            return Ok(());
+        }
+        let surface = EmbeddedSurface::create(window)?;
+        let wid = surface.wid_string();
+        let mut options: Vec<(&str, &str)> = vec![
+            ("hwdec", "auto-safe"),
+            ("vo", "gpu"),
+            ("force-window", "no"),
+        ];
+        if surface.is_x11() {
+            // Force mpv's GPU backend onto X11. Otherwise, in a Wayland
+            // session, mpv prefers its Wayland VO and ignores the X11 `wid`.
+            options.push(("gpu-context", "x11egl"));
+        }
+        let mpv = Mpv::new_with_wid(Some(wid), Some(self.stream_registry.clone()), &options)?;
+        mpv.set_volume(volume)?;
+        self.mpv = Some(mpv);
+        self.surface = Some(surface);
+        self.attached_window = true;
+        self.state.volume = volume;
+        Ok(())
+    }
+
+    pub fn set_surface_bounds(&mut self, x: i32, y: i32, width: u32, height: u32) {
+        if let Some(surface) = &mut self.surface {
+            surface.set_bounds(x, y, width, height);
+        }
+    }
+
+    pub fn set_surface_visible(&mut self, visible: bool) {
+        if let Some(surface) = &mut self.surface {
+            surface.set_visible(visible);
+        }
+    }
+
+    pub fn surface_native_window_id(&self) -> Option<u64> {
+        self.surface.as_ref().map(|s| s.native_window_id())
+    }
+
+    /// Create a headless backend for tests and background verification.
+    pub fn ensure_headless_backend(&mut self, volume: f64) -> Result<()> {
+        if self.mpv.is_some() {
+            return Ok(());
+        }
+        let registry = self.stream_registry.clone();
+        let mpv = Mpv::new_headless_with_protocol(registry, &[])?;
+        mpv.set_volume(volume)?;
+        self.mpv = Some(mpv);
+        self.state.volume = volume;
+        self.attached_window = false;
+        Ok(())
+    }
+
+    pub fn set_volume_initial(&mut self, volume: f64) {
+        self.state.volume = volume.clamp(0.0, 100.0);
+        if let Some(mpv) = &self.mpv {
+            let _ = mpv.set_volume(self.state.volume);
+        }
+    }
+
+    pub fn open_local(&mut self, path: &Path) -> Result<()> {
+        if self.mpv.is_none() {
+            return Err(AppError::Player("player backend not initialized".into()));
+        }
+        if !path.exists() {
+            let err = format!("file not found: {}", path.display());
+            self.mark_failed(err.clone());
+            return Err(AppError::Player(err));
+        }
+        self.reset_for_open();
+        self.state.source_label = Some(path.to_string_lossy().to_string());
+        self.state.local_path = Some(path.to_path_buf());
+        self.state.torrent_id = None;
+        self.state.file_index = None;
+        self.state.status = PlaybackStatus::Opening;
+        let result = self.mpv.as_ref().unwrap().load_path(path);
+        if let Err(e) = result {
+            self.mark_failed(e.to_string());
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Open a registered custom-protocol stream (`tvs://token`).
+    /// Queue a position to restore once the media has opened and loaded.
+    pub fn request_initial_position(&mut self, position: f64) {
+        self.pending_seek = Some(position.max(0.0));
+    }
+
+    pub fn open_registered_stream(
+        &mut self,
+        token: &str,
+        size: u64,
+        label: String,
+        torrent_id: Option<String>,
+        file_index: Option<usize>,
+    ) -> Result<()> {
+        if self.mpv.is_none() {
+            return Err(AppError::Player("player backend not initialized".into()));
+        }
+        if size == 0 {
+            let err = "cannot play a zero-length source".to_string();
+            self.mark_failed(err.clone());
+            return Err(AppError::Player(err));
+        }
+        self.reset_for_open();
+        self.tvs_token = Some(token.to_string());
+        self.state.source_label = Some(label);
+        self.state.torrent_id = torrent_id;
+        self.state.file_index = file_index;
+        self.state.status = PlaybackStatus::Opening;
+        let uri = format!("{PROTOCOL_NAME}://{token}");
+        let result = self.mpv.as_ref().unwrap().loadfile(&uri);
+        if let Err(e) = result {
+            self.mark_failed(e.to_string());
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    fn reset_for_open(&mut self) {
+        self.state.error = None;
+        self.state.position = 0.0;
+        self.state.duration = 0.0;
+        self.file_loaded = false;
+        self.paused_for_cache = false;
+        self.seeking = false;
+        self.paused = false;
+        self.ended = false;
+        self.failed = false;
+        self.pending_seek = None;
+        self.seek_requested = false;
+    }
+
+    /// Open a source and schedule a restored position in one step.
+    pub fn open_local_at(&mut self, path: &std::path::Path, position: f64) -> Result<()> {
+        self.open_local(path)?;
+        if position > 0.0 {
+            self.request_initial_position(position);
+        }
+        Ok(())
+    }
+
+    fn mark_failed(&mut self, error: String) {
+        self.failed = true;
+        self.state.status = PlaybackStatus::Failed;
+        self.state.error = Some(error);
+    }
+
+    pub fn play(&mut self) -> Result<()> {
+        let mpv = self.mpv.as_ref().ok_or_else(|| AppError::Player("player backend not initialized".into()))?;
+        mpv.play()?;
+        self.paused = false;
+        self.ended = false;
+        self.refresh_status();
+        Ok(())
+    }
+
+    pub fn pause(&mut self) -> Result<()> {
+        let mpv = self.mpv.as_ref().ok_or_else(|| AppError::Player("player backend not initialized".into()))?;
+        mpv.pause()?;
+        self.paused = true;
+        self.refresh_status();
+        Ok(())
+    }
+
+    pub fn toggle(&mut self) -> Result<()> {
+        if self.paused {
+            self.play()
+        } else {
+            self.pause()
+        }
+    }
+
+    pub fn seek_absolute(&mut self, position: f64) -> Result<()> {
+        let mpv = self.mpv.as_ref().ok_or_else(|| AppError::Player("player backend not initialized".into()))?;
+        let target = position.max(0.0);
+        mpv.seek_absolute(target)?;
+        self.seeking = true;
+        self.seek_requested = true;
+        self.pending_seek = Some(target);
+        self.state.status = PlaybackStatus::Seeking;
+        self.state.position = target;
+        Ok(())
+    }
+
+    pub fn seek_relative(&mut self, delta: f64) -> Result<()> {
+        let current = self.state.position;
+        let duration = self.state.duration;
+        let mut target = current + delta;
+        if target < 0.0 {
+            target = 0.0;
+        }
+        if duration > 0.0 && target > duration {
+            target = (duration - 0.25).max(0.0);
+        }
+        self.seek_absolute(target)
+    }
+
+    pub fn set_volume(&mut self, volume: f64) -> Result<()> {
+        let volume = volume.clamp(0.0, 100.0);
+        if let Some(mpv) = &self.mpv {
+            mpv.set_volume(volume)?;
+        }
+        self.state.volume = volume;
+        Ok(())
+    }
+
+    pub fn toggle_mute(&mut self) -> Result<()> {
+        if let Some(mpv) = &self.mpv {
+            mpv.toggle_mute()?;
+        }
+        self.state.muted = !self.state.muted;
+        Ok(())
+    }
+
+    pub fn stop(&mut self) -> Result<()> {
+        if let Some(mpv) = &self.mpv {
+            let _ = mpv.stop();
+        }
+        if let Some(token) = self.tvs_token.take() {
+            self.stream_registry.unregister(&token);
+        }
+        self.file_loaded = false;
+        self.seeking = false;
+        self.paused_for_cache = false;
+        self.paused = false;
+        self.ended = false;
+        self.failed = false;
+        self.state.status = PlaybackStatus::Idle;
+        self.state.position = 0.0;
+        self.state.duration = 0.0;
+        self.state.error = None;
+        self.state.source_label = None;
+        self.state.torrent_id = None;
+        self.state.file_index = None;
+        self.state.local_path = None;
+        Ok(())
+    }
+
+    /// Drain backend events and update explicit playback state. Returns true if
+    /// state changed in a way the UI should redraw.
+    pub fn process_events(&mut self) -> bool {
+        let events = match &self.mpv {
+            Some(mpv) => mpv.poll_events(),
+            None => return false,
+        };
+        if events.is_empty() {
+            return false;
+        }
+        for event in events {
+            self.apply_event(event);
+        }
+        if self.file_loaded && !self.failed && !self.ended {
+            if let Some(mpv) = &self.mpv {
+                if let Some(pos) = mpv.time_pos() {
+                    self.state.position = pos;
+                }
+                if let Some(dur) = mpv.duration() {
+                    if dur > 0.0 {
+                        self.state.duration = dur;
+                    }
+                }
+            }
+        }
+        self.refresh_status();
+        true
+    }
+
+    fn apply_event(&mut self, event: PlayerEvent) {
+        match event {
+            PlayerEvent::StartFile => {
+                if !self.failed && !self.ended {
+                    self.state.status = PlaybackStatus::Opening;
+                }
+            }
+            PlayerEvent::FileLoaded => {
+                self.file_loaded = true;
+                if let Some(mpv) = &self.mpv {
+                    if let Some(dur) = mpv.duration() {
+                        if dur > 0.0 {
+                            self.state.duration = dur;
+                        }
+                    }
+                    if let Some(pos) = mpv.time_pos() {
+                        self.state.position = pos;
+                    }
+                    // Only seek to a restored/pending position after the media
+                    // has actually opened successfully.
+                    if let Some(target) = self.pending_seek.take() {
+                        if target > 0.5 {
+                            let _ = mpv.seek_absolute(target);
+                            self.seeking = true;
+                            self.seek_requested = true;
+                        }
+                    }
+                }
+            }
+            PlayerEvent::PlaybackRestart => {
+                self.seeking = false;
+                self.seek_requested = false;
+                if let Some(mpv) = &self.mpv {
+                    if let Some(pos) = mpv.time_pos() {
+                        self.state.position = pos;
+                    }
+                    self.paused = mpv.is_paused();
+                }
+            }
+            PlayerEvent::EndFile { reason, error } => match reason {
+                EndFileReason::Eof => {
+                    self.ended = true;
+                }
+                EndFileReason::Error => {
+                    self.mark_failed(error.unwrap_or_else(|| "playback failed".into()));
+                }
+                EndFileReason::Stop | EndFileReason::Quit => {
+                    if !self.ended {
+                        self.file_loaded = false;
+                    }
+                }
+                EndFileReason::Redirect | EndFileReason::Other(_) => {}
+            },
+            PlayerEvent::PropertyChanged { name, value } => match (name.as_str(), value) {
+                ("pause", PropertyValue::Flag(v)) => self.paused = v,
+                ("seeking", PropertyValue::Flag(v)) => self.seeking = v,
+                ("paused-for-cache", PropertyValue::Flag(v)) => self.paused_for_cache = v,
+                ("time-pos", PropertyValue::Double(v)) => {
+                    if v.is_finite() && v >= 0.0 {
+                        self.state.position = v;
+                    }
+                }
+                ("duration", PropertyValue::Double(v)) => {
+                    if v.is_finite() && v > 0.0 {
+                        self.state.duration = v;
+                    }
+                }
+                ("volume", PropertyValue::Double(v)) => {
+                    if v.is_finite() {
+                        self.state.volume = v;
+                    }
+                }
+                ("mute", PropertyValue::Flag(v)) => self.state.muted = v,
+                ("eof-reached", PropertyValue::Flag(true)) => self.ended = true,
+                (
+                    "core-idle",
+                    PropertyValue::Flag(true),
+                ) => {
+                    if !self.file_loaded && !self.failed && !self.ended && self.state.source_label.is_some() {
+                        self.state.status = PlaybackStatus::Opening;
+                    }
+                }
+                _ => {}
+            },
+            PlayerEvent::Log { level, text } => {
+                if level == "error" || level == "fatal" {
+                    let msg = text.trim().to_string();
+                    if !msg.is_empty() && !self.failed {
+                        // Keep first meaningful error; mpv may log several.
+                        if self.state.error.is_none() {
+                            self.state.error = Some(msg);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn refresh_status(&mut self) {
+        self.state.status = derive_playback_status(
+            self.state.status,
+            self.file_loaded,
+            self.paused_for_cache,
+            self.seeking,
+            self.paused,
+            self.ended,
+            self.failed,
+        );
+        if self.state.status == PlaybackStatus::Failed {
+            self.state.error.get_or_insert_with(|| "playback failed".into());
+        }
+    }
+
+    pub fn shutdown(&mut self) {
+        let _ = self.stop();
+        self.mpv = None;
+        self.surface = None;
+    }
+}

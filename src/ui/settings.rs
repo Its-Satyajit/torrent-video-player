@@ -1,0 +1,140 @@
+use crate::app::AppView;
+use crate::ui::widgets::{button, card, primary_button};
+use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
+
+impl AppView {
+    pub(crate) fn render_settings(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let draft = self.settings_draft.clone();
+
+        let toggle_button = |id: &'static str,
+                             label: &'static str,
+                             value: bool,
+                             field: fn(&mut crate::core::state::AppSettings) -> &mut bool,
+                             cx: &mut Context<Self>| {
+            let text = format!("{label}: {}", if value { "On" } else { "Off" });
+            let mut el = button(id, text);
+            if value {
+                el = el.bg(rgb(0x166534)).border_color(rgb(0x22c55e));
+            }
+            el.on_click(cx.listener(move |view, _, _, cx| {
+                let v = field(&mut view.settings_draft);
+                *v = !*v;
+                cx.notify();
+            }))
+        };
+
+        let body = card()
+            .child(
+                div()
+                    .text_2xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Settings"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_sm().child("Download directory"))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .items_center()
+                            .child(div().flex_1().child(self.settings_download_dir.clone()))
+                            .child(
+                                button("settings-choose-dir", "Choose...").on_click(
+                                    cx.listener(|view, _, _, cx| view.prompt_download_dir(cx)),
+                                ),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_4()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .flex_1()
+                            .child(div().text_sm().child("Max concurrent downloads"))
+                            .child(self.settings_max_concurrent.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .flex_1()
+                            .child(div().text_sm().child("Download speed limit (KB/s)"))
+                            .child(self.settings_dl_limit.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .flex_1()
+                            .child(div().text_sm().child("Upload speed limit (KB/s)"))
+                            .child(self.settings_ul_limit.clone()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(toggle_button(
+                        "settings-resume",
+                        "Resume downloads on start",
+                        draft.resume_downloads_on_start,
+                        |s| &mut s.resume_downloads_on_start,
+                        cx,
+                    ))
+                    .child(toggle_button(
+                        "settings-restore-pos",
+                        "Restore playback position",
+                        draft.restore_playback_position,
+                        |s| &mut s.restore_playback_position,
+                        cx,
+                    ))
+                    .child(toggle_button(
+                        "settings-autoplay",
+                        "Autoplay on open",
+                        draft.autoplay_on_open,
+                        |s| &mut s.autoplay_on_open,
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x9ca3af))
+                    .child(
+                        "Speed limits are applied when a torrent is added. Changes to the queue limit take effect immediately.",
+                    ),
+            )
+            .child(
+                primary_button("settings-save", "Save Settings").on_click(cx.listener(
+                    |view, _, _, cx| view.apply_settings_from_inputs(cx),
+                )),
+            );
+
+        div()
+            .id("settings-screen")
+            .size_full()
+            .overflow_y_scroll()
+            .p_6()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(body)
+            .into_any_element()
+    }
+}

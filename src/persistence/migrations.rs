@@ -1,0 +1,82 @@
+use rusqlite::Connection;
+
+/// Ordered migrations. Never edit an applied migration; append a new one.
+const MIGRATIONS: &[&str] = &[
+    // v1: initial schema
+    r#"
+CREATE TABLE IF NOT EXISTS torrents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    info_hash TEXT NOT NULL UNIQUE,
+    source_reference TEXT NOT NULL,
+    torrent_name TEXT NOT NULL,
+    download_directory TEXT NOT NULL,
+    status TEXT NOT NULL,
+    selected_file INTEGER,
+    added_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS torrent_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    torrent_id INTEGER NOT NULL REFERENCES torrents(id) ON DELETE CASCADE,
+    file_index INTEGER NOT NULL,
+    relative_path TEXT NOT NULL,
+    file_size INTEGER NOT NULL,
+    selected INTEGER NOT NULL DEFAULT 0,
+    is_video INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_torrent_files_torrent
+    ON torrent_files(torrent_id);
+
+CREATE TABLE IF NOT EXISTS playback_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    torrent_id TEXT,
+    file_index INTEGER,
+    title TEXT NOT NULL,
+    source_path TEXT,
+    position REAL NOT NULL DEFAULT 0,
+    duration REAL NOT NULL DEFAULT 0,
+    last_played_at INTEGER NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_playback_history_torrent_file
+    ON playback_history(torrent_id, file_index);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_playback_history_source
+    ON playback_history(source_path);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+"#,
+    // v2: SQLite requires conflict targets to match a non-partial unique index
+    r#"
+DROP INDEX IF EXISTS idx_playback_history_source;
+CREATE UNIQUE INDEX idx_playback_history_source
+    ON playback_history(source_path);
+"#,
+];
+
+pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;
+
+pub fn run_migrations(conn: &mut Connection) -> rusqlite::Result<()> {
+    let current: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if current > LATEST_VERSION {
+        return Err(rusqlite::Error::InvalidParameterName(format!(
+            "database schema version {current} is newer than supported {LATEST_VERSION}"
+        )));
+    }
+    for (index, sql) in MIGRATIONS.iter().enumerate() {
+        let version = (index + 1) as i64;
+        if version <= current {
+            continue;
+        }
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", version)?;
+        tx.commit()?;
+    }
+    Ok(())
+}

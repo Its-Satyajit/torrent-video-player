@@ -1,0 +1,196 @@
+use crate::core::errors::Result;
+use crate::core::state::{now_unix, AppSettings, HistoryEntry, TorrentStatus, TorrentView};
+use crate::persistence::torrents::SavedTorrent;
+use crate::persistence::Database;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// Library facade over SQLite. Persistence failures are returned and surfaced
+/// to the user as notifications instead of crashing the application.
+pub struct LibraryManager {
+    db: Option<Arc<Database>>,
+}
+
+impl LibraryManager {
+    pub fn new(db: Option<Arc<Database>>) -> Self {
+        Self { db }
+    }
+
+    pub fn db(&self) -> Option<&Arc<Database>> {
+        self.db.as_ref()
+    }
+
+    pub fn load_settings(&self) -> AppSettings {
+        let mut settings = AppSettings::default();
+        let Some(db) = &self.db else {
+            return settings;
+        };
+        let get = |key: &str| db.get_setting(key).ok().flatten();
+        if let Some(dir) = get("download_dir")
+            && !dir.trim().is_empty()
+        {
+            settings.download_dir = PathBuf::from(dir);
+        }
+        if let Some(v) = get("max_concurrent_downloads").and_then(|v| v.parse().ok()) {
+            settings.max_concurrent_downloads = v;
+        }
+        if let Some(v) = get("download_speed_limit_kbps").and_then(|v| v.parse().ok()) {
+            settings.download_speed_limit_kbps = Some(v);
+        }
+        if let Some(v) = get("upload_speed_limit_kbps").and_then(|v| v.parse().ok()) {
+            settings.upload_speed_limit_kbps = Some(v);
+        }
+        if let Some(v) = get("resume_downloads_on_start").and_then(|v| v.parse().ok()) {
+            settings.resume_downloads_on_start = v;
+        }
+        if let Some(v) = get("restore_playback_position").and_then(|v| v.parse().ok()) {
+            settings.restore_playback_position = v;
+        }
+        if let Some(v) = get("autoplay_on_open").and_then(|v| v.parse().ok()) {
+            settings.autoplay_on_open = v;
+        }
+        if let Some(v) = get("volume").and_then(|v| v.parse().ok()) {
+            settings.volume = v;
+        }
+        settings
+    }
+
+    pub fn save_settings(&self, settings: &AppSettings) -> Result<()> {
+        let Some(db) = &self.db else {
+            return Ok(());
+        };
+        db.set_setting("download_dir", &settings.download_dir.to_string_lossy())?;
+        db.set_setting(
+            "max_concurrent_downloads",
+            &settings.max_concurrent_downloads.to_string(),
+        )?;
+        if let Some(v) = settings.download_speed_limit_kbps {
+            db.set_setting("download_speed_limit_kbps", &v.to_string())?;
+        } else {
+            db.set_setting("download_speed_limit_kbps", "")?;
+        }
+        if let Some(v) = settings.upload_speed_limit_kbps {
+            db.set_setting("upload_speed_limit_kbps", &v.to_string())?;
+        } else {
+            db.set_setting("upload_speed_limit_kbps", "")?;
+        }
+        db.set_setting(
+            "resume_downloads_on_start",
+            &settings.resume_downloads_on_start.to_string(),
+        )?;
+        db.set_setting(
+            "restore_playback_position",
+            &settings.restore_playback_position.to_string(),
+        )?;
+        db.set_setting(
+            "autoplay_on_open",
+            &settings.autoplay_on_open.to_string(),
+        )?;
+        db.set_setting("volume", &settings.volume.to_string())?;
+        Ok(())
+    }
+
+    pub fn save_torrent(&self, view: &TorrentView) -> Result<()> {
+        let Some(db) = &self.db else {
+            return Ok(());
+        };
+        let files: Vec<_> = view
+            .files
+            .iter()
+            .map(|f| {
+                (
+                    f.file_index,
+                    f.relative_path.clone(),
+                    f.size,
+                    f.selected,
+                    f.is_video,
+                )
+            })
+            .collect();
+        db.save_torrent(
+            &view.info_hash,
+            &view.source_reference,
+            &view.name,
+            &view.download_dir.to_string_lossy(),
+            view.status.as_str(),
+            view.selected_file,
+            &files,
+            view.added_at,
+            now_unix(),
+        )?;
+        Ok(())
+    }
+
+    pub fn update_torrent_status(&self, view: &TorrentView) -> Result<()> {
+        let Some(db) = &self.db else {
+            return Ok(());
+        };
+        db.update_torrent_status(
+            &view.info_hash,
+            view.status.as_str(),
+            view.selected_file,
+            now_unix(),
+        )
+    }
+
+    pub fn remove_torrent(&self, info_hash: &str) -> Result<()> {
+        let Some(db) = &self.db else {
+            return Ok(());
+        };
+        db.remove_torrent(info_hash)
+    }
+
+    pub fn saved_torrents(&self) -> Vec<SavedTorrent> {
+        self.db
+            .as_ref()
+            .and_then(|db| db.list_torrents().ok())
+            .unwrap_or_default()
+    }
+
+    pub fn saved_torrent_files(
+        &self,
+        info_hash: &str,
+    ) -> Vec<crate::persistence::torrents::SavedTorrentFile> {
+        self.db
+            .as_ref()
+            .and_then(|db| db.list_torrent_files(info_hash).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn record_playback(
+        &self,
+        torrent_id: Option<&str>,
+        file_index: Option<usize>,
+        title: &str,
+        source_path: Option<&str>,
+        position: f64,
+        duration: f64,
+    ) -> Result<i64> {
+        let Some(db) = &self.db else {
+            return Ok(now_unix());
+        };
+        db.record_playback(torrent_id, file_index, title, source_path, position, duration)
+    }
+
+    pub fn history(&self, limit: usize) -> Vec<HistoryEntry> {
+        self.db
+            .as_ref()
+            .and_then(|db| db.list_history(limit).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn history_for(&self, torrent_id: &str, file_index: usize) -> Option<HistoryEntry> {
+        self.db
+            .as_ref()
+            .and_then(|db| db.find_history_for_torrent_file(torrent_id, file_index).ok())
+            .flatten()
+    }
+}
+
+/// Statuses that indicate a download is eligible to run.
+pub fn should_resume(status: TorrentStatus) -> bool {
+    matches!(
+        status,
+        TorrentStatus::Queued | TorrentStatus::Downloading
+    )
+}
