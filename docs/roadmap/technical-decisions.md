@@ -98,7 +98,7 @@ Do not develop both media backends at the same time.
 
 ## 2.5 Important licensing decision
 
-The `libmpv2` Rust crate has an LGPL-2.1 licence, but this does not automatically determine the licensing of the native mpv build.
+The `libmpv2` Rust crate has an LGPL-2.1 licence, but this does not automatically determine the licensing of the native mpv build. Project decision (2026-12-17): release under GPL-2.0-or-later and link the system GPL mpv build; see `docs/LICENSE-AUDIT.md`.
 
 mpv is GPLv2+ by default. It provides an LGPL build configuration using `-Dgpl=false`, with certain features disabled. Other linked libraries also need to be checked.
 

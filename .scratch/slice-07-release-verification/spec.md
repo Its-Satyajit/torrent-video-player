@@ -17,6 +17,7 @@ surfaces.
 - Native Wayland (`TVP_FORCE_WAYLAND=1`): verify the issue, return an explicit
   backend error instead of a black video surface, and update docs.
 - Verify Library rendering/scrolling with a larger seeded list.
+- Record project licence decision and include LICENSE in the release archive.
 
 ## Acceptance criteria
 
@@ -27,3 +28,4 @@ surfaces.
 - [x] Wayland returns an explicit unsupported-embedding error, covered by a
       unit test and documented; slice checkboxes match verified reality.
 - [x] Larger Library list renders and scrolls without crash/stall.
+- [x] Project licence settled as GPL-2.0-or-later and shipped in archive.

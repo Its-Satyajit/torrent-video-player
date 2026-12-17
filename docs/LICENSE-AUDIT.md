@@ -4,8 +4,9 @@ Generated from `cargo metadata --format-version 1 --locked` on 2026-12-17.
 
 ## Project licence
 
-The application source itself has no chosen licence yet. Pick one before a
-public source release; until then, treat it as all-rights-reserved.
+The application source is licensed under **GPL-2.0-or-later** (see
+`LICENSE`). This is recorded in `Cargo.toml` (`license = "GPL-2.0-or-later"`)
+and was chosen on 2026-12-17 to satisfy option 2 below for the first release.
 
 ## Native media library (decision required before bundling)
 
@@ -15,12 +16,14 @@ public source release; until then, treat it as all-rights-reserved.
 | mpv binary/library | GPLv2+ by default | Upstream offers an LGPL build with `-Dgpl=false`, disabling some features; linked codec libraries must also be checked. |
 
 Decision for the first release: **link the system-installed mpv** and do not
-redistribute an mpv binary (the packaging script does not bundle it). Before
-shipping an installer that bundles mpv, either:
+redistribute an mpv binary (the packaging script does not bundle it), with the
+combined work released under GPL-2.0-or-later (option 2). Before shipping an
+installer that bundles mpv, either:
 
 1. build mpv with `-Dgpl=false` and audit codec/third-party libraries for LGPL
-   compatibility (preferred if the project is not GPL), or
-2. release the combined work under GPLv2+ compatible terms.
+   compatibility, or
+2. keep distributing under GPLv2+ compatible terms and include the relevant
+   source/notice obligations for the bundled mpv build.
 
 Reference: https://github.com/mpv-player/mpv/blob/master/Copyright
 

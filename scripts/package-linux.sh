@@ -20,6 +20,7 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/bin" "$STAGE/share/applications" "$STAGE/docs"
 install -m755 target/release/torrent-video-player "$STAGE/bin/torrent-video-player"
 cp README.md "$STAGE/README.md"
+cp LICENSE "$STAGE/LICENSE"
 cp docs/PACKAGING.md docs/LICENSE-AUDIT.md "$STAGE/docs/"
 
 cat > "$STAGE/share/applications/torrent-video-player.desktop" <<'EOF'

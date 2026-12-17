@@ -105,7 +105,7 @@ This is the journey that the roadmap should progressively implement.
 | [Slice 4 — Stream an incomplete torrent video](roadmap/slices/slice-04-torrent-streaming.md) | Stream + seek before download completes (**MVP**) | M4 | Implemented |
 | [Slice 5 — Library and multiple downloads](roadmap/slices/slice-05-library.md) | Library, queue priority, thumbnails | M5 | Implemented |
 | [Slice 6 — Persistence and recovery](roadmap/slices/slice-06-persistence.md) | Restart-safe downloads and playback | M6 | Implemented |
-| [Slice 7 — Reliability, security and distribution](roadmap/slices/slice-07-release.md) | Hardening, packaging, licence audit | M7 | Partial — licence decision / Wayland Render API / manual checks pending (Linux) |
+| [Slice 7 — Reliability, security and distribution](roadmap/slices/slice-07-release.md) | Hardening, packaging, licence audit | M7 | Partial — Wayland Render API / manual checks pending (Linux) |
 
 **Slice rules:** each slice must produce a working application increment. A
 slice is not complete when its backend functions compile — it is complete when
@@ -119,8 +119,9 @@ remediation landed (tickets 01–09, 11 resolved, 74 tests passing, clippy clean
 All audit tickets 01–11 are resolved. Release verification confirmed archive
 install/upgrade, X11 audio output, resizing/fullscreen and that native Wayland
 video embedding is unsupported by libmpv `wid` (now an explicit error).
-Remaining manual/future items (licence decision, true ENOSPC, lip-sync,
-Wayland Render API) are listed in [`roadmap/testing.md`](roadmap/testing.md).
+Project licence settled as GPL-2.0-or-later. Remaining manual/future items (true
+ENOSPC, lip-sync, Wayland Render API) are listed in
+[`roadmap/testing.md`](roadmap/testing.md).
 Windows/macOS packaging is future work.
 
 ## Milestones

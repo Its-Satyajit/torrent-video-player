@@ -17,8 +17,11 @@ GPLv2+ by default with an LGPL build option (`-Dgpl=false`), and the Rust
   archive or script.
 - Keep the dependency licence audit in `docs/LICENSE-AUDIT.md` and re-run it on
   dependency changes.
-- Before any installer that bundles mpv, make an explicit choice: LGPL mpv
-  build with a codec/dependency audit, or GPLv2+ compatible release terms.
+- Project licence resolved on 2026-12-17: **GPL-2.0-or-later** (`LICENSE`,
+  `Cargo.toml`). The archive includes `LICENSE`; linking the system mpv build
+  matches this licence.
+- Before any installer that bundles mpv, re-check obligations for the bundled
+  mpv build (or switch to an LGPL mpv build with a codec/dependency audit).
 
 ## Consequences
 

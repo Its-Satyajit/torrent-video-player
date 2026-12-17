@@ -2,7 +2,7 @@
 
 **Depends on:** slices 0–6 · **Next:** —
 
-**Implementation status:** Partial for Linux — hardening, failure tests, packaging script and licence audit (`docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`); coverage in `tests/failure_flows.rs`, `tests/local_playback.rs`, `tests/persistence_and_coordinator.rs`. Audit fixes landed: committed Cargo.lock and lazy storage/path validation before filesystem side effects; release verification covered archive install/upgrade, X11 audio output, resize/fullscreen, and native Wayland explicit error; remaining: licence decision, true disk-full and lip-sync manual checks, and future libmpv Render API Wayland support (see `docs/roadmap/testing.md` and [audit report](../audits/2026-12-17-codebase-audit.md)). Windows/macOS packaging remains future work.
+**Implementation status:** Partial for Linux — hardening, failure tests, packaging script and licence audit (`docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`); coverage in `tests/failure_flows.rs`, `tests/local_playback.rs`, `tests/persistence_and_coordinator.rs`. Audit fixes landed: committed Cargo.lock and lazy storage/path validation before filesystem side effects; release verification covered archive install/upgrade, X11 audio output, resize/fullscreen, and native Wayland explicit error; project licence settled as GPL-2.0-or-later; remaining: true disk-full and lip-sync manual checks, and future libmpv Render API Wayland support (see `docs/roadmap/testing.md` and [audit report](../audits/2026-12-17-codebase-audit.md)). Windows/macOS packaging remains future work.
 
 **User story**
 
@@ -107,7 +107,7 @@ Verify:
 - [x] Interrupted playback is recoverable.
 - [x] Native dependencies are correctly packaged.
 - [x] Installation and upgrades work.
-- [ ] Licence audit is completed.
+- [x] Licence audit is completed.
 
 **Deliverable:** An installable first release.
 

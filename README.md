@@ -71,6 +71,12 @@ loopback. Codec-specific tests (HEVC, AV1) skip with a message when the local
 - Default downloads: `~/Downloads/TorrentVideoPlayer`
   (`dirs::download_dir()`), overridable in Settings.
 
+## Licence
+
+Torrent Video Player is free software licensed under the GNU General Public
+License, version 2 or (at your option) any later version
+(`GPL-2.0-or-later`). See [`LICENSE`](LICENSE).
+
 ## Packaging and licensing
 
 See [`docs/PACKAGING.md`](docs/PACKAGING.md),

@@ -127,6 +127,8 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
 - Library with a larger seeded list (100 history entries + 50 torrents)
   rendered, navigated to Library and scrolled through seeded entries under
   X11 without crash or visible stall.
+- Project licence settled as GPL-2.0-or-later; `LICENSE` is included in the
+  release archive and `cargo metadata` reports the licence.
 
 Manual/fault-injection checks still required:
 
@@ -134,7 +136,8 @@ Manual/fault-injection checks still required:
   itself is confirmed active).
 - True mid-transfer `ENOSPC`/disk-full failure and recovery (the automated tests
   cover deterministic blocked-path and read-only-directory storage errors).
-- Project licence decision tracked in `docs/LICENSE-AUDIT.md`.
+- None for licensing: project licence is now GPL-2.0-or-later (`LICENSE`),
+  with the mpv decision recorded in `docs/LICENSE-AUDIT.md`.
 
 ---
 

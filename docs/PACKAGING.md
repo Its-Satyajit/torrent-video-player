@@ -37,7 +37,7 @@ Produces `dist/torrent-video-player-<version>-linux-<arch>.tar.gz` containing:
 
 - `bin/torrent-video-player`
 - `share/applications/torrent-video-player.desktop`
-- `README.md`, `docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`
+- `README.md`, `LICENSE`, `docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`
 
 `Cargo.lock` is committed so the locked release build is reproducible from a
 fresh clone. `dist/` is generated output and is gitignored. The script does not contact the network beyond Cargo's locked
