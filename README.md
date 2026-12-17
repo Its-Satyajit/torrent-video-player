@@ -51,9 +51,10 @@ loopback. Codec-specific tests (HEVC, AV1) skip with a message when the local
   open a local video path.
 - **Torrent details**: inspect the file tree, pick the video, choose a download
   directory, start or pause.
-- **Downloads**: progress, speeds, peers, pause/resume/remove, retry, and
-  Prioritize/Normal priority for the download queue.
-- **Library**: downloads and playback history with continue-watching.
+- **Downloads**: progress, speeds, peers, pause/resume/remove, retry,
+  Prioritize/Normal priority for the download queue, and video thumbnails.
+- **Library**: downloads and playback history with continue-watching, showing
+  thumbnails for completed torrent videos and local files.
 - **Player**: Space play/pause, Left/Right seek, Up/Down volume, `f` fullscreen,
   Escape leave fullscreen, `s` stop.
 - **Settings**: download directory, max concurrent downloads, upload/download
@@ -63,6 +64,7 @@ loopback. Codec-specific tests (HEVC, AV1) skip with a message when the local
 
 - Metadata database: `~/.local/share/torrent-video-player/library.sqlite3`
 - Torrent resume state: `~/.local/share/torrent-video-player/torrent-state/`
+- Thumbnails: `~/.local/share/torrent-video-player/thumbnails/`
 - Default downloads: `~/Downloads/TorrentVideoPlayer`
   (`dirs::download_dir()`), overridable in Settings.
 

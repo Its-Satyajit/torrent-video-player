@@ -57,6 +57,7 @@ System-wide: install the same files under `/usr/local/bin` and
 |---|---|
 | SQLite metadata (`library.sqlite3`) | `$XDG_DATA_HOME/torrent-video-player/` (default `~/.local/share/torrent-video-player/`) |
 | Torrent resume state | `<data dir>/torrent-state/` |
+| Video thumbnails | `<data dir>/thumbnails/` |
 | Downloads | `~/Downloads/TorrentVideoPlayer` by default, configurable in Settings |
 
 Migrations run automatically when the database is opened. A corrupt or

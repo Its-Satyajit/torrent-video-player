@@ -2,7 +2,7 @@ use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{format_bytes, TorrentStatus};
 use crate::ui::widgets::{button, card, danger_button, primary_button, progress_bar};
-use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
+use gpui::{AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb};
 
 impl AppView {
     pub(crate) fn render_downloads(
@@ -77,6 +77,9 @@ impl AppView {
                 .selected_file_entry()
                 .map(|f| f.relative_path.clone())
                 .unwrap_or_else(|| "No file selected".to_string());
+            let thumbnail = t
+                .selected_file
+                .and_then(|fi| self.coordinator.thumbnail_for_torrent(&t.info_hash, fi));
             let mut item = card()
                 .child(
                     div()
@@ -86,13 +89,29 @@ impl AppView {
                         .child(
                             div()
                                 .flex()
-                                .flex_col()
-                                .child(div().font_weight(FontWeight::MEDIUM).child(t.name.clone()))
+                                .items_center()
+                                .gap_3()
+                                .when(thumbnail.is_some(), |el| {
+                                    let thumb = thumbnail.clone().unwrap();
+                                    el.child(
+                                        img(thumb)
+                                            .w(px(120.0))
+                                            .h(px(68.0))
+                                            .rounded_md()
+                                            .object_fit(ObjectFit::Cover),
+                                    )
+                                })
                                 .child(
                                     div()
-                                        .text_sm()
-                                        .text_color(rgb(0x9ca3af))
-                                        .child(selected_name),
+                                        .flex()
+                                        .flex_col()
+                                        .child(div().font_weight(FontWeight::MEDIUM).child(t.name.clone()))
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .text_color(rgb(0x9ca3af))
+                                                .child(selected_name),
+                                        ),
                                 ),
                         )
                         .child(

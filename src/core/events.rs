@@ -58,6 +58,10 @@ pub enum AppEvent {
         position: f64,
         duration: f64,
     },
+    ThumbnailReady {
+        torrent_id: Option<String>,
+        file_index: Option<usize>,
+    },
     Notification {
         message: String,
         is_error: bool,

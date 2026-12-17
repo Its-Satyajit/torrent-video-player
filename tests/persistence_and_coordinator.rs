@@ -442,3 +442,67 @@ fn app_event_types_are_constructible() {
     // Compile-level sanity for event/state conversions used by the UI.
     let _ = PropertyValue::Flag(true);
 }
+
+#[test]
+fn upgrading_v2_database_to_v3_preserves_rows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db_path = tmp.path().join("state/library.sqlite3");
+    std::fs::create_dir_all(db_path.parent().unwrap()).unwrap();
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            r#"
+CREATE TABLE torrents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    info_hash TEXT NOT NULL UNIQUE,
+    source_reference TEXT NOT NULL,
+    torrent_name TEXT NOT NULL,
+    download_directory TEXT NOT NULL,
+    status TEXT NOT NULL,
+    selected_file INTEGER,
+    added_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE torrent_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    torrent_id INTEGER NOT NULL REFERENCES torrents(id) ON DELETE CASCADE,
+    file_index INTEGER NOT NULL,
+    relative_path TEXT NOT NULL,
+    file_size INTEGER NOT NULL,
+    selected INTEGER NOT NULL DEFAULT 0,
+    is_video INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE playback_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    torrent_id TEXT,
+    file_index INTEGER,
+    title TEXT NOT NULL,
+    source_path TEXT,
+    position REAL NOT NULL DEFAULT 0,
+    duration REAL NOT NULL DEFAULT 0,
+    last_played_at INTEGER NOT NULL
+);
+CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX idx_playback_history_source
+    ON playback_history(source_path);
+INSERT INTO torrents(info_hash, source_reference, torrent_name, download_directory, status, selected_file, added_at, updated_at)
+VALUES ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '/tmp/a.torrent', 'Old torrent', '/tmp/dl', 'paused', 0, 1000, 1000);
+PRAGMA user_version = 2;
+"#,
+        )
+        .unwrap();
+    }
+
+    let db = Database::open(&db_path).unwrap();
+    assert_eq!(db.schema_version().unwrap(), 3);
+    let torrents = db.list_torrents().unwrap();
+    assert_eq!(torrents.len(), 1);
+    assert_eq!(torrents[0].torrent_name, "Old torrent");
+    assert_eq!(torrents[0].priority, 0);
+    db.set_torrent_priority(&torrents[0].info_hash, 3, 2000).unwrap();
+    assert_eq!(db.list_torrents().unwrap()[0].priority, 3);
+}

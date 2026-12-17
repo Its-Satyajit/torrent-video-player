@@ -2,7 +2,7 @@ use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{format_bytes, format_time};
 use crate::ui::widgets::{button, card, primary_button, progress_bar};
-use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
+use gpui::{AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb};
 
 impl AppView {
     pub(crate) fn render_library(
@@ -94,6 +94,9 @@ impl AppView {
             let id_play = entry.id.clone();
             let file_index = entry.file_index;
             let playable = entry.can_play && file_index.is_some();
+            let thumbnail = entry
+                .file_index
+                .and_then(|fi| self.coordinator.thumbnail_for_torrent(&entry.id, fi));
             torrents_card = torrents_card.child(
                 div()
                     .flex()
@@ -106,21 +109,39 @@ impl AppView {
                     .child(
                         div()
                             .flex()
-                            .flex_col()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
                             .flex_1()
-                            .child(div().child(entry.name.clone()))
+                            .when(thumbnail.is_some(), |el| {
+                                let thumb = thumbnail.clone().unwrap();
+                                el.child(
+                                    img(thumb)
+                                        .w(px(96.0))
+                                        .h(px(54.0))
+                                        .rounded_md()
+                                        .object_fit(ObjectFit::Cover),
+                                )
+                            })
                             .child(
                                 div()
-                                    .text_sm()
-                                    .text_color(rgb(0x9ca3af))
-                                    .child(format!(
-                                        "{}  •  {}  •  {}",
-                                        entry.selected_filename.clone().unwrap_or_default(),
-                                        entry.status.label(),
-                                        format_bytes(entry.total_bytes)
-                                    )),
-                            )
-                            .child(progress_bar(entry.progress_fraction)),
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .child(div().child(entry.name.clone()))
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(rgb(0x9ca3af))
+                                            .child(format!(
+                                                "{}  •  {}  •  {}",
+                                                entry.selected_filename.clone().unwrap_or_default(),
+                                                entry.status.label(),
+                                                format_bytes(entry.total_bytes)
+                                            )),
+                                    )
+                                    .child(progress_bar(entry.progress_fraction)),
+                            ),
                     )
                     .child(
                         div()
@@ -164,6 +185,10 @@ impl AppView {
         for entry in local_entries {
             let path = entry.local_path.clone();
             let id = entry.id.clone();
+            let thumbnail = entry
+                .local_path
+                .as_ref()
+                .and_then(|p| self.coordinator.thumbnail_for_local(p));
             local_card = local_card.child(
                 div()
                     .flex()
@@ -176,13 +201,30 @@ impl AppView {
                     .child(
                         div()
                             .flex()
-                            .flex_col()
-                            .child(div().child(entry.name.clone()))
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .when(thumbnail.is_some(), |el| {
+                                let thumb = thumbnail.clone().unwrap();
+                                el.child(
+                                    img(thumb)
+                                        .w(px(96.0))
+                                        .h(px(54.0))
+                                        .rounded_md()
+                                        .object_fit(ObjectFit::Cover),
+                                )
+                            })
                             .child(
                                 div()
-                                    .text_sm()
-                                    .text_color(rgb(0x9ca3af))
-                                    .child(entry.selected_filename.clone().unwrap_or_default()),
+                                    .flex()
+                                    .flex_col()
+                                    .child(div().child(entry.name.clone()))
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(rgb(0x9ca3af))
+                                            .child(entry.selected_filename.clone().unwrap_or_default()),
+                                    ),
                             ),
                     )
                     .child(

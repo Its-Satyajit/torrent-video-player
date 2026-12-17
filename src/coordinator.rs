@@ -5,16 +5,16 @@ use crate::core::state::{
     default_download_dir, now_unix, AppSettings, AppState, DownloadStats, HistoryEntry,
     PlaybackStatus, Screen, TorrentFileEntry, TorrentStatus, TorrentView,
 };
-use crate::library::{LibraryManager, models::LibraryEntry};
+use crate::library::{thumbnails, LibraryManager, models::LibraryEntry};
 use crate::persistence::Database;
 use crate::playback::PlayerController;
 use crate::torrent::manager::TorrentManager;
 use crate::torrent::metadata::parse_torrent_input;
 use crate::torrent::session::{AddTorrentParams, SessionConfig};
 use librqbit::limits::LimitsConfig;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -87,10 +87,14 @@ pub struct AppCoordinator {
     last_saved_error: Option<String>,
     shutdown_done: bool,
     test_initial_peers: Option<Vec<std::net::SocketAddr>>,
+    thumbnail_dir: PathBuf,
+    thumbnail_attempts: HashSet<(String, usize)>,
+    local_thumbnail_attempts: HashSet<PathBuf>,
 }
 
 impl AppCoordinator {
     pub fn new(paths: AppPaths) -> Result<Self> {
+        let thumbnail_dir = paths.data_dir.join("thumbnails");
         let mut startup_error: Option<String> = None;
         let db = match Database::open(&paths.database_path) {
             Ok(db) => Some(Arc::new(db)),
@@ -135,6 +139,9 @@ impl AppCoordinator {
             last_saved_error: None,
             shutdown_done: false,
             test_initial_peers: None,
+            thumbnail_dir,
+            thumbnail_attempts: HashSet::new(),
+            local_thumbnail_attempts: HashSet::new(),
         };
         coordinator.restore_saved_torrents();
         Ok(coordinator)
@@ -143,6 +150,7 @@ impl AppCoordinator {
     /// Build a coordinator suitable for tests with a local-only torrent session.
     pub fn new_local_test(data_dir: PathBuf, download_dir: PathBuf) -> Result<Self> {
         let paths = AppPaths::custom(data_dir, download_dir.clone());
+        let thumbnail_dir = paths.data_dir.join("thumbnails");
         let db = Database::open(&paths.database_path).ok().map(Arc::new);
         let library = LibraryManager::new(db);
         let settings = library.load_settings();
@@ -168,6 +176,9 @@ impl AppCoordinator {
             last_saved_error: None,
             shutdown_done: false,
             test_initial_peers: None,
+            thumbnail_dir,
+            thumbnail_attempts: HashSet::new(),
+            local_thumbnail_attempts: HashSet::new(),
         };
         coordinator.restore_saved_torrents();
         Ok(coordinator)
@@ -184,6 +195,73 @@ impl AppCoordinator {
             self.player.ensure_headless_backend(self.state.settings.volume)?;
         }
         Ok(())
+    }
+
+    pub fn thumbnail_for_torrent(&self, info_hash: &str, file_index: usize) -> Option<PathBuf> {
+        let path = thumbnails::torrent_thumbnail_path(&self.thumbnail_dir, info_hash, file_index);
+        path.exists().then_some(path)
+    }
+
+    pub fn thumbnail_for_local(&self, source: &Path) -> Option<PathBuf> {
+        let path = thumbnails::local_thumbnail_path(&self.thumbnail_dir, source);
+        path.exists().then_some(path)
+    }
+
+    fn maybe_spawn_local_thumbnail(&mut self, path: &Path) {
+        let output = thumbnails::local_thumbnail_path(&self.thumbnail_dir, path);
+        if output.exists() || !path.is_file() {
+            return;
+        }
+        if !self.local_thumbnail_attempts.insert(path.to_path_buf()) {
+            return;
+        }
+        self.spawn_thumbnail(path.to_path_buf(), output, None);
+    }
+
+    fn maybe_spawn_torrent_thumbnail(&mut self, torrent_id: &str, file_index: usize) {
+        let Some(info_hash) = self.state.torrent(torrent_id).map(|t| t.info_hash.clone()) else {
+            return;
+        };
+        let output = thumbnails::torrent_thumbnail_path(&self.thumbnail_dir, &info_hash, file_index);
+        if output.exists() {
+            return;
+        }
+        let Some(source) = self.manager.output_path(torrent_id, file_index) else {
+            return;
+        };
+        if !source.is_file() || !self.manager.is_file_complete(torrent_id, file_index) {
+            return;
+        }
+        if !self.thumbnail_attempts.insert((info_hash, file_index)) {
+            return;
+        }
+        self.spawn_thumbnail(
+            source,
+            output,
+            Some((torrent_id.to_string(), file_index)),
+        );
+    }
+
+    fn spawn_thumbnail(
+        &self,
+        source: PathBuf,
+        output: PathBuf,
+        torrent: Option<(String, usize)>,
+    ) {
+        let events = self.event_tx.clone();
+        std::thread::spawn(move || match thumbnails::generate_thumbnail(&source, &output) {
+            Ok(()) => {
+                let (torrent_id, file_index) = match torrent {
+                    Some((id, fi)) => (Some(id), Some(fi)),
+                    None => (None, None),
+                };
+                let _ = events.send(AppEvent::ThumbnailReady {
+                    torrent_id,
+                    file_index,
+                });
+            }
+            Err(e) => tracing::debug!("thumbnail skipped: {e}"),
+        });
     }
 
     pub fn state(&self) -> &AppState {
@@ -503,6 +581,7 @@ impl AppCoordinator {
                 self.sync_player_state();
                 self.state.screen = Screen::Player;
                 self.save_playback_position(true);
+                self.maybe_spawn_local_thumbnail(&path);
             }
             Err(e) => {
                 self.state.error(e.to_string());
@@ -612,6 +691,16 @@ impl AppCoordinator {
         }
         match self.manager.remove_torrent(torrent_id, delete_files) {
             Ok(()) => {
+                if delete_files
+                    && let Some(fi) = view.selected_file
+                {
+                    let thumb = thumbnails::torrent_thumbnail_path(
+                        &self.thumbnail_dir,
+                        &view.info_hash,
+                        fi,
+                    );
+                    let _ = std::fs::remove_file(thumb);
+                }
                 self.state.torrents.retain(|t| t.id != torrent_id);
                 if self.state.selected_torrent.as_deref() == Some(torrent_id) {
                     self.state.selected_torrent = None;
@@ -1134,6 +1223,10 @@ impl AppCoordinator {
                 self.state.player.position = position;
                 self.state.player.duration = duration;
             }
+            AppEvent::ThumbnailReady {
+                torrent_id: _,
+                file_index: _,
+            } => {}
             AppEvent::Notification { message, is_error } => {
                 self.state.notification = Some(crate::core::state::Notification { message, is_error });
             }
@@ -1144,6 +1237,7 @@ impl AppCoordinator {
         let ids = self.manager.ids();
         let mut changed = false;
         let mut newly_completed = Vec::new();
+        let mut thumbnail_targets: Vec<(String, usize)> = Vec::new();
         for id in ids {
             let Some((engine_status, stats)) = self.manager.status_and_stats(&id) else {
                 continue;
@@ -1164,6 +1258,11 @@ impl AppCoordinator {
                 _ => engine_status,
             };
             view.status = new_status;
+            if new_status == TorrentStatus::Completed {
+                if let Some(fi) = view.selected_file {
+                    thumbnail_targets.push((id.clone(), fi));
+                }
+            }
             if old_status != new_status || old_progress != stats.progress_bytes || stats.error.is_some() {
                 changed = true;
                 view.updated_at = now_unix();
@@ -1190,6 +1289,9 @@ impl AppCoordinator {
             self.persist_torrent(&id);
             self.state.notify(format!("Download completed: {name}"));
             changed = true;
+        }
+        for (id, file_index) in thumbnail_targets {
+            self.maybe_spawn_torrent_thumbnail(&id, file_index);
         }
         self.enforce_queue();
         changed
