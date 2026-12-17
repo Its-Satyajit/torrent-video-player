@@ -9,7 +9,7 @@ gpui-ce = "0.3.0"
 gpui_ce_platform = "0.3.0"
 librqbit = "9.1.0"
 libmpv-sys = "3.1.0"
-image = { version = "0.25.10", default-features = false }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 raw-window-handle = "0.6"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
@@ -24,8 +24,12 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 dirs = "7"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13"
+
 [dev-dependencies]
 tempfile = "3"
+gpui-ce = { version = "0.3.0", features = ["test-support"] }
 
 [profile.dev]
 debug = 0

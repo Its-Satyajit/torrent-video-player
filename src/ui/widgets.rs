@@ -1,8 +1,8 @@
 use crate::ui::theme;
 use gpui::{
     AnyElement, App, Bounds, Context, Div, ElementInputHandler, EntityInputHandler, FocusHandle,
-    FontWeight, IntoElement, ObjectFit, Pixels, Point, Render, SharedString, Stateful, Styled,
-    UTF16Selection, Window, canvas, div, img, prelude::*, px, relative, rgb, svg,
+    FontWeight, IntoElement, ObjectFit, Pixels, Point, Render, Role, SharedString, Stateful,
+    Styled, UTF16Selection, Window, canvas, div, img, prelude::*, px, relative, rgb, svg,
     utf8_to_utf16_offset, utf16_to_utf8_offset,
 };
 use std::ops::Range;
@@ -165,6 +165,12 @@ impl Render for TextInput {
 
         div()
             .id(id)
+            .role(Role::TextInput)
+            .aria_label(self.placeholder)
+            .aria_placeholder(self.placeholder)
+            .aria_value(self.text.clone())
+            .accessibility_id(id)
+            .debug_selector(|| id.to_string())
             .track_focus(&self.focus_handle)
             .on_click(move |_ev, window, cx| {
                 window.focus(&focus_handle, cx);
@@ -211,8 +217,16 @@ pub fn button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let label = label.into();
+    let debug_id = id_string.clone();
     div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .accessibility_id(id_string)
+        .debug_selector(move || debug_id)
         .px_3()
         .py_1()
         .rounded_md()
@@ -223,15 +237,23 @@ pub fn button(
         .cursor_pointer()
         .hover(|s| s.bg(rgb(theme::SURFACE)))
         .active(|s| s.bg(rgb(theme::BORDER)))
-        .child(label.into())
+        .child(label)
 }
 
 pub fn primary_button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let label = label.into();
+    let debug_id = id_string.clone();
     div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .accessibility_id(id_string)
+        .debug_selector(move || debug_id)
         .px_3()
         .py_1()
         .rounded_md()
@@ -240,15 +262,23 @@ pub fn primary_button(
         .cursor_pointer()
         .hover(|s| s.bg(rgb(theme::ACCENT_HOVER)))
         .active(|s| s.bg(rgb(theme::ACCENT_ACTIVE)))
-        .child(label.into())
+        .child(label)
 }
 
 pub fn danger_button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let label = label.into();
+    let debug_id = id_string.clone();
     div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .accessibility_id(id_string)
+        .debug_selector(move || debug_id)
         .px_3()
         .py_1()
         .rounded_md()
@@ -256,7 +286,28 @@ pub fn danger_button(
         .text_color(rgb(theme::TEXT))
         .cursor_pointer()
         .hover(|s| s.bg(rgb(theme::DANGER_HOVER)))
-        .child(label.into())
+        .child(label)
+}
+
+/// Progress bar exposed as an accessibility node with a stable ID.
+pub fn accessible_progress_bar(
+    id: &'static str,
+    label: &'static str,
+    fraction: f32,
+    value: f64,
+    max: f64,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::ProgressIndicator)
+        .aria_label(label)
+        .aria_numeric_value(value)
+        .aria_min_numeric_value(0.0)
+        .aria_max_numeric_value(max.max(0.0))
+        .accessibility_id(id)
+        .debug_selector(|| id.to_string())
+        .w_full()
+        .child(progress_bar(fraction))
 }
 
 pub fn progress_bar(fraction: f32) -> impl IntoElement {
@@ -296,6 +347,11 @@ pub fn media_card(
     progress: Option<f32>,
     actions: AnyElement,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let debug_id = id_string.clone();
+    let title = title.into();
+    let card_label = title.to_string();
     let preview: AnyElement = match thumbnail {
         Some(path) => img(path)
             .size_full()
@@ -325,6 +381,10 @@ pub fn media_card(
 
     div()
         .id(id)
+        .role(Role::Group)
+        .aria_label(card_label)
+        .accessibility_id(id_string)
+        .debug_selector(move || debug_id)
         .w(px(236.0))
         .flex()
         .flex_col()
@@ -368,7 +428,7 @@ pub fn media_card(
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgb(theme::TEXT))
                         .truncate()
-                        .child(title.into()),
+                        .child(title),
                 )
                 .child(
                     div()

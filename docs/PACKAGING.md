@@ -63,6 +63,9 @@ System-wide: install the same files under `/usr/local/bin` and
 | Item | Path |
 |---|---|
 | SQLite metadata (`library.sqlite3`) | `$XDG_DATA_HOME/torrent-video-player/` (default `~/.local/share/torrent-video-player/`) |
+| Lifecycle log (`app.log`) | `<data dir>/app.log` (truncated every boot; structured timestamp/severity/component/correlation ID) |
+| Debug bridge (debug builds only) | `$XDG_RUNTIME_DIR/torrent-video-player/debug.sock` or `<data dir>/debug/debug.sock`; compiled out of release |
+| Debug screenshots (debug builds only) | `<data dir>/debug/screenshots/` |
 | Torrent resume state | `<data dir>/torrent-state/` |
 | Video thumbnails | `<data dir>/thumbnails/` |
 | Downloads | `~/Downloads/TorrentVideoPlayer` by default, configurable in Settings |

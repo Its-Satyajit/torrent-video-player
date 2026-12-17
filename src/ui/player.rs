@@ -1,7 +1,7 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{PlaybackStatus, format_time};
-use crate::ui::widgets::{button, primary_button, progress_bar};
+use crate::ui::widgets::{accessible_progress_bar, button, primary_button};
 use gpui::{AnyElement, Context, ObjectFit, Window, div, img, prelude::*, px, rgb};
 
 use crate::ui::layout;
@@ -45,7 +45,11 @@ impl AppView {
         let has_software_frame = software_frame.is_some();
 
         let mut root = div()
-            .id("player-screen")
+            .id("player.screen")
+            .role(gpui::Role::Group)
+            .aria_label("Player")
+            .accessibility_id("player.screen")
+            .debug_selector(|| "player.screen".to_string())
             .size_full()
             .flex()
             .flex_col()
@@ -94,6 +98,10 @@ impl AppView {
                             .child(div().text_color(rgb(theme::TEXT)).child(source))
                             .child(
                                 div()
+                                    .id("player.status")
+                                    .role(gpui::Role::Status)
+                                    .aria_label(status_text.clone())
+                                    .accessibility_id("player.status")
                                     .text_color(if player.status == PlaybackStatus::Failed {
                                         rgb(theme::DANGER_TEXT)
                                     } else {
@@ -102,7 +110,13 @@ impl AppView {
                                     .child(status_text),
                             ),
                     )
-                    .child(progress_bar(fraction))
+                    .child(accessible_progress_bar(
+                        "player.seek_bar",
+                        "Playback position",
+                        fraction,
+                        player.position,
+                        player.duration,
+                    ))
                     .child(
                         div()
                             .flex()
@@ -113,7 +127,7 @@ impl AppView {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .child(button("player-back-10", "-10s").on_click(cx.listener(
+                                    .child(button("player.back_10", "-10s").on_click(cx.listener(
                                         |view, _, _, cx| {
                                             view.handle_command(
                                                 Command::PlaybackSeekBy { delta: -10.0 },
@@ -123,7 +137,7 @@ impl AppView {
                                     )))
                                     .child(
                                         primary_button(
-                                            "player-play-pause",
+                                            "player.play_pause",
                                             if is_playing { "Pause" } else { "Play" },
                                         )
                                         .on_click(
@@ -132,7 +146,7 @@ impl AppView {
                                             }),
                                         ),
                                     )
-                                    .child(button("player-forward-10", "+10s").on_click(
+                                    .child(button("player.forward_10", "+10s").on_click(
                                         cx.listener(|view, _, _, cx| {
                                             view.handle_command(
                                                 Command::PlaybackSeekBy { delta: 10.0 },
@@ -140,7 +154,7 @@ impl AppView {
                                             );
                                         }),
                                     ))
-                                    .child(button("player-stop", "Stop").on_click(cx.listener(
+                                    .child(button("player.stop", "Stop").on_click(cx.listener(
                                         |view, _, _, cx| {
                                             view.handle_command(Command::StopPlayback, cx);
                                         },
@@ -164,30 +178,30 @@ impl AppView {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .child(button("player-mute", "Mute").on_click(cx.listener(
+                                    .child(button("player.mute", "Mute").on_click(cx.listener(
                                         |view, _, _, cx| {
                                             view.handle_command(Command::ToggleMute, cx);
                                         },
                                     )))
-                                    .child(button("player-vol-down", "Vol-").on_click(cx.listener(
-                                        |view, _, _, cx| {
+                                    .child(button("player.volume_down", "Vol-").on_click(
+                                        cx.listener(|view, _, _, cx| {
                                             view.handle_command(
                                                 Command::AdjustVolume { delta: -5.0 },
                                                 cx,
                                             );
-                                        },
-                                    )))
-                                    .child(button("player-vol-up", "Vol+").on_click(cx.listener(
-                                        |view, _, _, cx| {
+                                        }),
+                                    ))
+                                    .child(button("player.volume_up", "Vol+").on_click(
+                                        cx.listener(|view, _, _, cx| {
                                             view.handle_command(
                                                 Command::AdjustVolume { delta: 5.0 },
                                                 cx,
                                             );
-                                        },
-                                    )))
+                                        }),
+                                    ))
                                     .child(
                                         button(
-                                            "player-fullscreen",
+                                            "player.fullscreen",
                                             if is_fullscreen {
                                                 "Leave Fullscreen"
                                             } else {

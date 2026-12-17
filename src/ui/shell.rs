@@ -12,29 +12,33 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let nav_items = [
-            (Screen::Home, "Home", "icons/house.svg", "nav-home"),
+            (Screen::Home, "Home", "icons/house.svg", "nav.home"),
             (
                 Screen::Library,
                 "Library",
                 "icons/library.svg",
-                "nav-library",
+                "nav.library",
             ),
             (
                 Screen::Downloads,
                 "Downloads",
                 "icons/download.svg",
-                "nav-downloads",
+                "nav.downloads",
             ),
             (
                 Screen::History,
                 "History",
                 "icons/history.svg",
-                "nav-history",
+                "nav.history",
             ),
         ];
 
         let mut sidebar = div()
             .id("sidebar")
+            .role(gpui::Role::Navigation)
+            .aria_label("Primary navigation")
+            .accessibility_id("sidebar")
+            .debug_selector(|| "sidebar".to_string())
             .flex()
             .flex_col()
             .w(px(layout::SIDEBAR_WIDTH))
@@ -99,7 +103,7 @@ impl AppView {
                 Screen::Settings,
                 "Settings",
                 "icons/settings.svg",
-                "nav-settings",
+                "nav.settings",
                 current,
                 cx,
             ))
@@ -132,6 +136,11 @@ impl AppView {
         };
         let mut item = div()
             .id(id)
+            .role(gpui::Role::Button)
+            .aria_label(label)
+            .aria_selected(selected)
+            .accessibility_id(id)
+            .debug_selector(move || id.to_string())
             .flex()
             .items_center()
             .gap_3()

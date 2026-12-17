@@ -17,7 +17,7 @@ impl AppView {
                              field: fn(&mut crate::core::state::AppSettings) -> &mut bool,
                              cx: &mut Context<Self>| {
             let text = format!("{label}: {}", if value { "On" } else { "Off" });
-            let mut el = button(id, text);
+            let mut el = button(id, text).aria_toggled(gpui::Toggled::from(value));
             if value {
                 el = el
                     .bg(rgb(theme::SUCCESS_BG))
@@ -48,9 +48,9 @@ impl AppView {
                             .flex()
                             .gap_2()
                             .items_center()
-                            .child(div().flex_1().child(self.settings_download_dir.clone()))
+                            .child(div().flex_1().min_w_0().child(self.settings_download_dir.clone()))
                             .child(
-                                button("settings-choose-dir", "Choose...").on_click(
+                                button("settings.choose_dir", "Choose...").on_click(
                                     cx.listener(|view, _, _, cx| view.prompt_download_dir(cx)),
                                 ),
                             ),
@@ -94,21 +94,21 @@ impl AppView {
                     .flex_wrap()
                     .gap_2()
                     .child(toggle_button(
-                        "settings-resume",
+                        "settings.resume_toggle",
                         "Resume downloads on start",
                         draft.resume_downloads_on_start,
                         |s| &mut s.resume_downloads_on_start,
                         cx,
                     ))
                     .child(toggle_button(
-                        "settings-restore-pos",
+                        "settings.restore_pos_toggle",
                         "Restore playback position",
                         draft.restore_playback_position,
                         |s| &mut s.restore_playback_position,
                         cx,
                     ))
                     .child(toggle_button(
-                        "settings-autoplay",
+                        "settings.autoplay_toggle",
                         "Autoplay on open",
                         draft.autoplay_on_open,
                         |s| &mut s.autoplay_on_open,
@@ -124,13 +124,17 @@ impl AppView {
                     ),
             )
             .child(
-                primary_button("settings-save", "Save Settings").on_click(cx.listener(
+                primary_button("settings.save", "Save Settings").on_click(cx.listener(
                     |view, _, _, cx| view.apply_settings_from_inputs(cx),
                 )),
             );
 
         div()
-            .id("settings-screen")
+            .id("settings.screen")
+            .role(gpui::Role::Group)
+            .aria_label("Settings")
+            .accessibility_id("settings.screen")
+            .debug_selector(|| "settings.screen".to_string())
             .size_full()
             .overflow_y_scroll()
             .p_6()

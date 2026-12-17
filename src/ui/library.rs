@@ -16,7 +16,11 @@ impl AppView {
         let local_entries = self.coordinator.local_entries();
 
         let mut root = div()
-            .id("library-screen")
+            .id("library.screen")
+            .role(gpui::Role::Group)
+            .aria_label("Library")
+            .accessibility_id("library.screen")
+            .debug_selector(|| "library.screen".to_string())
             .size_full()
             .overflow_y_scroll()
             .p_6()
@@ -153,16 +157,16 @@ impl AppView {
             .flex_wrap()
             .gap_2()
             .child(
-                button(format!("library-details-{}", entry.id), "Details").on_click(cx.listener(
-                    move |view, _, _, cx| {
+                button(format!("library.torrent.{}.details", entry.id), "Details").on_click(
+                    cx.listener(move |view, _, _, cx| {
                         view.coordinator.select_torrent(id_details.clone());
                         cx.notify();
-                    },
-                )),
+                    }),
+                ),
             )
             .when(playable, |el| {
                 el.child(
-                    primary_button(format!("library-play-{}", entry.id), "Play").on_click(
+                    primary_button(format!("library.torrent.{}.play", entry.id), "Play").on_click(
                         cx.listener(move |view, _, _, cx| {
                             if let Some(fi) = file_index {
                                 view.handle_command(
@@ -179,35 +183,35 @@ impl AppView {
             })
             .when(can_pause, |el| {
                 el.child(
-                    button(format!("library-pause-{}", entry.id), "Pause").on_click(cx.listener(
-                        move |view, _, _, cx| {
+                    button(format!("library.torrent.{}.pause", entry.id), "Pause").on_click(
+                        cx.listener(move |view, _, _, cx| {
                             view.handle_command(
                                 Command::PauseDownload {
                                     torrent_id: id_pause.clone(),
                                 },
                                 cx,
                             );
-                        },
-                    )),
+                        }),
+                    ),
                 )
             })
             .when(can_resume, |el| {
                 el.child(
-                    button(format!("library-resume-{}", entry.id), "Resume").on_click(cx.listener(
-                        move |view, _, _, cx| {
+                    button(format!("library.torrent.{}.resume", entry.id), "Resume").on_click(
+                        cx.listener(move |view, _, _, cx| {
                             view.handle_command(
                                 Command::ResumeDownload {
                                     torrent_id: id_resume.clone(),
                                 },
                                 cx,
                             );
-                        },
-                    )),
+                        }),
+                    ),
                 )
             })
             .child(
-                button(format!("library-remove-{}", entry.id), "Remove").on_click(cx.listener(
-                    move |view, _, _, cx| {
+                button(format!("library.torrent.{}.remove", entry.id), "Remove").on_click(
+                    cx.listener(move |view, _, _, cx| {
                         view.handle_command(
                             Command::RemoveTorrent {
                                 torrent_id: id_remove.clone(),
@@ -215,13 +219,13 @@ impl AppView {
                             },
                             cx,
                         );
-                    },
-                )),
+                    }),
+                ),
             )
             .into_any_element();
 
         media_card(
-            format!("library-card-{}", entry.id),
+            format!("library.torrent.{}.card", entry.id),
             entry.name.clone(),
             if entry.selected_count > 1 {
                 format!(
@@ -262,7 +266,7 @@ impl AppView {
             .flex()
             .gap_2()
             .child(
-                primary_button(format!("library-local-play-{}", entry.id), "Play").on_click(
+                primary_button(format!("library.local.{}.play", entry.id), "Play").on_click(
                     cx.listener(move |view, _, _, cx| {
                         if let Some(path) = path.clone() {
                             view.handle_command(Command::OpenLocalFile { path }, cx);
@@ -273,7 +277,7 @@ impl AppView {
             .into_any_element();
 
         media_card(
-            format!("library-local-card-{}", entry.id),
+            format!("library.local.{}.card", entry.id),
             entry.name.clone(),
             subtitle,
             "Local",

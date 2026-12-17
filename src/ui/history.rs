@@ -13,7 +13,11 @@ impl AppView {
         let history = self.coordinator.state().history.clone();
 
         let mut root = div()
-            .id("history-screen")
+            .id("history.screen")
+            .role(gpui::Role::Group)
+            .aria_label("History")
+            .accessibility_id("history.screen")
+            .debug_selector(|| "history.screen".to_string())
             .size_full()
             .overflow_y_scroll()
             .p_6()
@@ -57,7 +61,7 @@ impl AppView {
                                 .child("Open a local video or play a torrent, and it will appear here with its saved position."),
                         )
                         .child(
-                            primary_button("history-browse-library", "Browse Library").on_click(
+                            primary_button("history.browse_library", "Browse Library").on_click(
                                 cx.listener(|view, _, _, cx| {
                                     view.coordinator.navigate(Screen::Library);
                                     cx.notify();
@@ -142,7 +146,7 @@ impl AppView {
                             .child(progress_bar(progress)),
                     )
                     .child(
-                        primary_button(format!("history-continue-{}", entry.id), "Continue")
+                        primary_button(format!("history.entry.{}.continue", entry.id), "Continue")
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 view.coordinator.continue_history(&entry_click);
                                 cx.notify();
@@ -154,7 +158,7 @@ impl AppView {
         root = root.child(list);
 
         root.child(div().flex().gap_2().child(
-            button("history-open-library", "Open Library").on_click(cx.listener(
+            button("history.open_library", "Open Library").on_click(cx.listener(
                 |view, _, _, cx| {
                     view.coordinator.navigate(Screen::Library);
                     cx.notify();

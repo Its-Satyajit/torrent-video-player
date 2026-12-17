@@ -1,3 +1,6 @@
+pub mod component_registry;
+#[cfg(debug_assertions)]
+pub mod debug_overlay;
 pub mod downloads;
 pub mod history;
 pub mod home;

@@ -1,0 +1,364 @@
+mod common;
+
+use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
+use serde_json::Value;
+use torrent_video_player::app::{AppView, register_keybindings};
+use torrent_video_player::coordinator::AppCoordinator;
+use torrent_video_player::core::state::Screen;
+use torrent_video_player::debug::{actions, snapshot};
+
+fn open_app(tmp: &tempfile::TempDir) -> (Entity<AppView>, VisualTestContext) {
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    let mut cx = TestAppContext::single();
+    cx.update(register_keybindings);
+    let (root, vcx) =
+        cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
+    let mut vcx = vcx.clone();
+    vcx.update(|window, _| window.set_a11y_forced(true));
+    refresh(&mut vcx);
+    (root, vcx)
+}
+
+fn refresh(vcx: &mut VisualTestContext) {
+    vcx.update(actions::ensure_frame);
+}
+
+fn ui_snapshot(root: &Entity<AppView>, vcx: &mut VisualTestContext) -> Value {
+    refresh(vcx);
+    vcx.update(|window, app| {
+        snapshot::ui_snapshot(window, root.read(app).coordinator().state().screen.as_str())
+    })
+}
+
+fn component<'a>(snap: &'a Value, id: &str) -> &'a Value {
+    snap["components"]
+        .as_array()
+        .expect("components array")
+        .iter()
+        .find(|component| component["id"].as_str() == Some(id))
+        .unwrap_or_else(|| panic!("component {id} not found in snapshot: {snap:#}"))
+}
+
+fn click(vcx: &mut VisualTestContext, id: &str) {
+    let result = vcx.update(|window, cx| actions::click_element(window, cx, id).unwrap());
+    assert_eq!(result["action"], "click");
+    refresh(vcx);
+}
+
+#[test]
+fn debug_snapshot_lists_stable_ids_bounds_focus_and_navigation_works() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["available"], true);
+    assert_eq!(snap["screen"], "home");
+    assert!(snap["window"]["width"].as_f64().unwrap() >= 800.0);
+    assert!(snap["window"]["height"].as_f64().unwrap() >= 600.0);
+    let add = component(&snap, "home.add_torrent");
+    assert_eq!(add["role"], "Button");
+    assert_eq!(add["label"], "Add Torrent");
+    assert_eq!(add["enabled"], true);
+    assert_eq!(add["registered"], true);
+    assert!(add["bounds"]["width"].as_f64().unwrap() > 1.0);
+    let input = component(&snap, "home.torrent_input");
+    assert_eq!(input["role"], "TextInput");
+    assert!(input["bounds"]["width"].as_f64().unwrap() > 1.0);
+    assert!(
+        component(&snap, "sidebar")["bounds"]["width"]
+            .as_f64()
+            .unwrap()
+            > 100.0
+    );
+    assert!(
+        component(&snap, "app.root")["bounds"]["width"]
+            .as_f64()
+            .unwrap()
+            >= 800.0
+    );
+    // Parent-child relationship: nav items live under the sidebar node.
+    assert!(
+        component(&snap, "sidebar")["child_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|id| id == "nav.home")
+    );
+
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "library");
+    assert!(component(&snap, "library.screen").is_object());
+    vcx.read_entity(&root, |view, _| {
+        assert_eq!(view.coordinator().state().screen, Screen::Library)
+    });
+}
+
+#[test]
+fn debug_actions_type_focus_toggle_and_overlay() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+
+    // Focus + type into the torrent input using GPUI input dispatch.
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("home.torrent_input"), "abc").unwrap()
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    let input = component(&snap, "home.torrent_input");
+    assert_eq!(input["value"], "abc");
+    assert_eq!(input["focused"], true);
+    assert_eq!(snap["focused"]["element_id"], "home.torrent_input");
+
+    // Settings toggle updates aria_toggled and label.
+    click(&mut vcx, "nav.settings");
+    click(&mut vcx, "settings.resume_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "settings");
+    let toggle = component(&snap, "settings.resume_toggle");
+    assert_eq!(toggle["label"], "Resume downloads on start: Off");
+    assert_eq!(toggle["toggled"], "False");
+
+    // Keyboard toggle for the debug overlay (Ctrl+Shift+D).
+    vcx.simulate_keystrokes("ctrl-shift-d");
+    vcx.update(actions::ensure_frame);
+    vcx.read_entity(&root, |view, _| assert!(view.debug_overlay_visible()));
+    // Overlay is hidden from the accessibility tree.
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        snap["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["id"].as_str() != Some("debug.overlay"))
+    );
+    // Overlay does not block clicks on controls underneath.
+    click(&mut vcx, "nav.home");
+    vcx.read_entity(&root, |view, _| {
+        assert_eq!(view.coordinator().state().screen, Screen::Home)
+    });
+    vcx.simulate_keystrokes("ctrl-shift-d");
+    vcx.update(actions::ensure_frame);
+    vcx.read_entity(&root, |view, _| assert!(!view.debug_overlay_visible()));
+}
+
+#[test]
+fn debug_actions_click_by_id_and_coordinates_trigger_handlers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("home.torrent_input"), "dummy").unwrap()
+    });
+    refresh(&mut vcx);
+    // Invalid torrent input triggers a user-visible error banner.
+    click(&mut vcx, "home.add_torrent");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "notification.banner").is_object());
+    vcx.read_entity(&root, |view, _| {
+        assert!(view.coordinator().state().notification.is_some());
+        assert!(
+            view.coordinator()
+                .state()
+                .notification
+                .as_ref()
+                .unwrap()
+                .is_error
+        );
+    });
+
+    // Coordinate click hits the Dismiss button's center.
+    let snap = ui_snapshot(&root, &mut vcx);
+    let bounds = component(&snap, "notification.dismiss")["bounds"].clone();
+    let x = bounds["x"].as_f64().unwrap() + bounds["width"].as_f64().unwrap() / 2.0;
+    let y = bounds["y"].as_f64().unwrap() + bounds["height"].as_f64().unwrap() / 2.0;
+    let result = vcx.update(|window, cx| actions::click_point(window, cx, x, y).unwrap());
+    assert_eq!(result["method"], "pointer_events");
+    refresh(&mut vcx);
+    vcx.read_entity(&root, |view, _| {
+        assert!(view.coordinator().state().notification.is_none())
+    });
+}
+
+#[test]
+fn debug_gpui_download_transitions_and_buttons() {
+    use common::create_torrent_fixture;
+    use std::time::{Duration, Instant};
+    use torrent_video_player::core::commands::Command;
+    use torrent_video_player::core::state::TorrentStatus;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    std::fs::create_dir_all(&source_dir).unwrap();
+    std::fs::write(source_dir.join("movie.bin"), vec![0x5Au8; 64 * 1024]).unwrap();
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("movie.torrent"),
+        Some(16 * 1024),
+    );
+    let (root, mut vcx) = open_app(&tmp);
+    let download_dir = tmp.path().join("dl");
+    let torrent_ref = fixture.torrent_path.to_string_lossy().to_string();
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::AddTorrent {
+            reference: torrent_ref,
+            download_dir: Some(download_dir.clone()),
+        });
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        root.update(&mut vcx, |view, cx| {
+            view.coordinator_mut().process_events();
+            cx.notify();
+        });
+        let ready = root.read_with(&vcx, |view, _| {
+            view.coordinator()
+                .state()
+                .torrents
+                .iter()
+                .any(|t| t.files.len() == 1 && t.status == TorrentStatus::AwaitingSelection)
+        });
+        if ready {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out resolving local .torrent metadata"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let (torrent_id, status) = root.read_with(&vcx, |view, _| {
+        let torrent = &view.coordinator().state().torrents[0];
+        (torrent.id.clone(), torrent.status)
+    });
+    assert_eq!(status, TorrentStatus::AwaitingSelection);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "torrent_details");
+    assert!(component(&snap, "details.file.0.select").is_object());
+    assert!(component(&snap, "details.file.0.row")["selected"] == false);
+
+    click(&mut vcx, "details.file.0.select");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "details.file.0.select")["label"],
+        "Deselect"
+    );
+    assert_eq!(component(&snap, "details.file.0.row")["selected"], true);
+
+    click(&mut vcx, "details.start");
+    vcx.read_entity(&root, |view, _| {
+        let torrent = view.coordinator().state().torrent(&torrent_id).unwrap();
+        assert!(matches!(
+            torrent.status,
+            TorrentStatus::Queued | TorrentStatus::Downloading
+        ));
+    });
+
+    // Pause and resume through the real UI buttons.
+    click(&mut vcx, "nav.downloads");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, &format!("downloads.torrent.{torrent_id}.pause")).is_object());
+    click(&mut vcx, &format!("downloads.torrent.{torrent_id}.pause"));
+    vcx.read_entity(&root, |view, _| {
+        let torrent = view.coordinator().state().torrent(&torrent_id).unwrap();
+        assert_eq!(torrent.status, TorrentStatus::Paused);
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, &format!("downloads.torrent.{torrent_id}.resume")).is_object());
+    click(&mut vcx, &format!("downloads.torrent.{torrent_id}.resume"));
+    vcx.read_entity(&root, |view, _| {
+        let torrent = view.coordinator().state().torrent(&torrent_id).unwrap();
+        assert!(matches!(
+            torrent.status,
+            TorrentStatus::Queued | TorrentStatus::Downloading
+        ));
+    });
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::Shutdown);
+    });
+}
+
+#[test]
+fn debug_gpui_player_controls_shortcut_and_seek_bar() {
+    use common::generate_video;
+    use std::time::{Duration, Instant};
+    use torrent_video_player::core::commands::Command;
+    use torrent_video_player::core::state::PlaybackStatus;
+
+    if !common::ffmpeg_available() {
+        eprintln!("skipping: ffmpeg unavailable");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let video = generate_video(tmp.path(), "clip.mp4", "mp4", 2.0, None);
+    let (root, mut vcx) = open_app(&tmp);
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .ensure_headless_player_for_test()
+            .unwrap();
+        view.coordinator_mut()
+            .execute(Command::OpenLocalFile { path: video });
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        root.update(&mut vcx, |view, cx| {
+            view.coordinator_mut().process_events();
+            cx.notify();
+        });
+        let status = root.read_with(&vcx, |view, _| view.coordinator().state().player.status);
+        if status == PlaybackStatus::Playing {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out starting local playback: {status:?}"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "player");
+    let seek = component(&snap, "player.seek_bar");
+    assert_eq!(seek["role"], "ProgressIndicator");
+    assert_eq!(seek["registered"], true);
+    assert!(seek["numeric_value"].as_f64().unwrap() >= 0.0);
+    assert_eq!(component(&snap, "player.play_pause")["label"], "Pause");
+    let status_label = component(&snap, "player.status")["label"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        status_label == "Playing" || status_label.starts_with("Buffering"),
+        "unexpected status label {status_label:?}"
+    );
+
+    // Space shortcut toggles play/pause through the Player key context.
+    vcx.simulate_keystrokes("space");
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().process_events();
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "player.play_pause")["label"], "Play");
+    let status_label = component(&snap, "player.status")["label"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        status_label == "Paused" || status_label.starts_with("Seeking"),
+        "unexpected paused status label {status_label:?}"
+    );
+
+    // Clicking the play/pause button resumes playback.
+    click(&mut vcx, "player.play_pause");
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().process_events();
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "player.play_pause")["label"], "Pause");
+    assert!(component(&snap, "player.back_10").is_object());
+    assert!(component(&snap, "player.forward_10").is_object());
+    assert!(component(&snap, "player.stop").is_object());
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::Shutdown);
+    });
+}

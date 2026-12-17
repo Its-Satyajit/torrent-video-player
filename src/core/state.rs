@@ -184,6 +184,20 @@ pub enum Screen {
     Settings,
 }
 
+impl Screen {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Screen::Home => "home",
+            Screen::TorrentDetails => "torrent_details",
+            Screen::Downloads => "downloads",
+            Screen::Library => "library",
+            Screen::History => "history",
+            Screen::Player => "player",
+            Screen::Settings => "settings",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notification {
     pub message: String,
@@ -291,14 +305,17 @@ impl AppState {
     }
 
     pub fn notify(&mut self, message: impl Into<String>) {
+        let message = message.into();
+        crate::logging::log("notice", &message);
         self.notification = Some(Notification {
-            message: message.into(),
+            message,
             is_error: false,
         });
     }
 
     pub fn error(&mut self, message: impl Into<String>) {
         let message = crate::core::errors::redact_sensitive(&message.into());
+        crate::logging::log("error", &message);
         tracing::error!("{message}");
         self.notification = Some(Notification {
             message,

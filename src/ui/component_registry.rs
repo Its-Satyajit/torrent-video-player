@@ -1,0 +1,526 @@
+//! Metadata registry for stable UI component IDs.
+//!
+//! IDs are hierarchical dot-separated paths (`screen.region.element`) and are
+//! the contract used by the debug bridge, the debug overlay and automated UI
+//! tests. Only components annotated with an ID and an accessibility role
+//! appear in the GPUI accessibility tree; arbitrary raw GPUI elements remain
+//! uninspectable by design.
+
+use serde::Serialize;
+
+/// A documented UI component.
+#[derive(Clone, Debug, Serialize)]
+pub struct ComponentMetadata {
+    pub id: String,
+    pub component_type: String,
+    pub screen: &'static str,
+    pub description: String,
+    pub shortcut: Option<&'static str>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ComponentSpec {
+    pub id: &'static str,
+    pub component_type: &'static str,
+    pub screen: &'static str,
+    pub description: &'static str,
+    pub shortcut: Option<&'static str>,
+}
+
+/// Every fixed component ID exposed by the UI. Dynamic list-item IDs are
+/// documented by pattern in [`lookup`] and in `docs/DEBUG_BRIDGE.md`.
+pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
+    ComponentSpec {
+        id: "app.root",
+        component_type: "container",
+        screen: "*",
+        description: "Application root and keyboard focus holder",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "sidebar",
+        component_type: "navigation",
+        screen: "*",
+        description: "Primary sidebar navigation",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "nav.home",
+        component_type: "nav_item",
+        screen: "*",
+        description: "Navigate to Home",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "nav.library",
+        component_type: "nav_item",
+        screen: "*",
+        description: "Navigate to Library",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "nav.downloads",
+        component_type: "nav_item",
+        screen: "*",
+        description: "Navigate to Downloads",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "nav.history",
+        component_type: "nav_item",
+        screen: "*",
+        description: "Navigate to History",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "nav.settings",
+        component_type: "nav_item",
+        screen: "*",
+        description: "Navigate to Settings",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "notification.banner",
+        component_type: "notification",
+        screen: "*",
+        description: "Current notice or error banner",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "notification.dismiss",
+        component_type: "button",
+        screen: "*",
+        description: "Dismiss the current notification",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.screen",
+        component_type: "screen",
+        screen: "home",
+        description: "Home screen root",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.torrent_input",
+        component_type: "text_input",
+        screen: "home",
+        description: "Magnet, .torrent path or URL input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.add_torrent",
+        component_type: "button",
+        screen: "home",
+        description: "Submit torrent input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.local_path_input",
+        component_type: "text_input",
+        screen: "home",
+        description: "Local video path input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.open_file_dialog",
+        component_type: "button",
+        screen: "home",
+        description: "Open local video via file picker",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.open_local_path",
+        component_type: "button",
+        screen: "home",
+        description: "Open the typed local video path",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.choose_dir",
+        component_type: "button",
+        screen: "home",
+        description: "Change download directory",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.go_downloads",
+        component_type: "button",
+        screen: "home",
+        description: "Open Downloads screen",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.go_library",
+        component_type: "button",
+        screen: "home",
+        description: "Open Library screen",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.screen",
+        component_type: "screen",
+        screen: "torrent_details",
+        description: "Torrent details screen root",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.home",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Go to Home when no torrent is selected",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.start",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Start downloading selected files",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.pause",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Pause active torrent",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.resume",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Resume paused or failed torrent",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.play",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Play primary selected video",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.retry",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Retry failed torrent",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.remove_keep",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Remove torrent and keep files",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.remove_delete",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Remove torrent and delete files",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.screen",
+        component_type: "screen",
+        screen: "downloads",
+        description: "Downloads screen root",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.screen",
+        component_type: "screen",
+        screen: "library",
+        description: "Library screen root",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "history.screen",
+        component_type: "screen",
+        screen: "history",
+        description: "History screen root",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "history.browse_library",
+        component_type: "button",
+        screen: "history",
+        description: "Browse Library when history is empty",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "history.open_library",
+        component_type: "button",
+        screen: "history",
+        description: "Open Library screen",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.screen",
+        component_type: "screen",
+        screen: "player",
+        description: "Player screen root",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.seek_bar",
+        component_type: "progress",
+        screen: "player",
+        description: "Playback position progress indicator",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.status",
+        component_type: "status",
+        screen: "player",
+        description: "Playback status text",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.back_10",
+        component_type: "button",
+        screen: "player",
+        description: "Seek backward 10 seconds",
+        shortcut: Some("left"),
+    },
+    ComponentSpec {
+        id: "player.play_pause",
+        component_type: "button",
+        screen: "player",
+        description: "Toggle play/pause",
+        shortcut: Some("space"),
+    },
+    ComponentSpec {
+        id: "player.forward_10",
+        component_type: "button",
+        screen: "player",
+        description: "Seek forward 10 seconds",
+        shortcut: Some("right"),
+    },
+    ComponentSpec {
+        id: "player.stop",
+        component_type: "button",
+        screen: "player",
+        description: "Stop playback",
+        shortcut: Some("s"),
+    },
+    ComponentSpec {
+        id: "player.mute",
+        component_type: "button",
+        screen: "player",
+        description: "Toggle mute",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.volume_down",
+        component_type: "button",
+        screen: "player",
+        description: "Decrease volume",
+        shortcut: Some("down"),
+    },
+    ComponentSpec {
+        id: "player.volume_up",
+        component_type: "button",
+        screen: "player",
+        description: "Increase volume",
+        shortcut: Some("up"),
+    },
+    ComponentSpec {
+        id: "player.fullscreen",
+        component_type: "button",
+        screen: "player",
+        description: "Toggle fullscreen",
+        shortcut: Some("f"),
+    },
+    ComponentSpec {
+        id: "settings.screen",
+        component_type: "screen",
+        screen: "settings",
+        description: "Settings screen root",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.download_dir_input",
+        component_type: "text_input",
+        screen: "settings",
+        description: "Download directory input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.choose_dir",
+        component_type: "button",
+        screen: "settings",
+        description: "Choose download directory",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.max_concurrent_input",
+        component_type: "text_input",
+        screen: "settings",
+        description: "Maximum concurrent downloads input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.dl_limit_input",
+        component_type: "text_input",
+        screen: "settings",
+        description: "Download speed limit input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.ul_limit_input",
+        component_type: "text_input",
+        screen: "settings",
+        description: "Upload speed limit input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.resume_toggle",
+        component_type: "toggle",
+        screen: "settings",
+        description: "Resume downloads on start toggle",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.restore_pos_toggle",
+        component_type: "toggle",
+        screen: "settings",
+        description: "Restore playback position toggle",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.autoplay_toggle",
+        component_type: "toggle",
+        screen: "settings",
+        description: "Autoplay on open toggle",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.save",
+        component_type: "button",
+        screen: "settings",
+        description: "Save settings",
+        shortcut: None,
+    },
+];
+
+fn dynamic(
+    id: &str,
+    component_type: &str,
+    screen: &'static str,
+    description: &str,
+) -> Option<ComponentMetadata> {
+    Some(ComponentMetadata {
+        id: id.to_string(),
+        component_type: component_type.to_string(),
+        screen,
+        description: description.to_string(),
+        shortcut: None,
+    })
+}
+
+fn suffix_after<'a>(id: &'a str, prefix: &str, suffix: &str) -> Option<&'a str> {
+    id.strip_prefix(prefix)?.strip_suffix(suffix)
+}
+
+/// Look up metadata for a stable component ID, including dynamic list rows.
+pub fn lookup(id: &str) -> Option<ComponentMetadata> {
+    if let Some(spec) = STATIC_COMPONENTS.iter().find(|spec| spec.id == id) {
+        return Some(ComponentMetadata {
+            id: spec.id.to_string(),
+            component_type: spec.component_type.to_string(),
+            screen: spec.screen,
+            description: spec.description.to_string(),
+            shortcut: spec.shortcut,
+        });
+    }
+    let id = id.to_string();
+    if suffix_after(&id, "home.torrent.", ".details").is_some() {
+        dynamic(&id, "button", "home", "Open torrent details")
+    } else if suffix_after(&id, "home.torrent.", ".pause").is_some() {
+        dynamic(&id, "button", "home", "Pause torrent")
+    } else if suffix_after(&id, "home.torrent.", ".resume").is_some() {
+        dynamic(&id, "button", "home", "Resume torrent")
+    } else if suffix_after(&id, "home.completed.", ".details").is_some() {
+        dynamic(&id, "button", "home", "Open completed torrent details")
+    } else if suffix_after(&id, "home.completed.", ".play").is_some() {
+        dynamic(&id, "button", "home", "Play completed torrent")
+    } else if suffix_after(&id, "home.history.", ".continue").is_some() {
+        dynamic(&id, "button", "home", "Continue recent playback")
+    } else if let Some(rest) = suffix_after(&id, "details.file.", ".select") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "torrent_details", "Toggle file selection")
+    } else if let Some(rest) = suffix_after(&id, "details.file.", ".play") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "torrent_details", "Play selected file")
+    } else if let Some(rest) = suffix_after(&id, "details.file.", ".row") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "list_item", "torrent_details", "Torrent file row")
+    } else if suffix_after(&id, "downloads.torrent.", ".details").is_some() {
+        dynamic(&id, "button", "downloads", "Open torrent details")
+    } else if suffix_after(&id, "downloads.torrent.", ".play").is_some() {
+        dynamic(&id, "button", "downloads", "Play torrent")
+    } else if suffix_after(&id, "downloads.torrent.", ".pause").is_some() {
+        dynamic(&id, "button", "downloads", "Pause torrent")
+    } else if suffix_after(&id, "downloads.torrent.", ".resume").is_some() {
+        dynamic(&id, "button", "downloads", "Resume torrent")
+    } else if suffix_after(&id, "downloads.torrent.", ".priority").is_some() {
+        dynamic(&id, "button", "downloads", "Toggle torrent queue priority")
+    } else if suffix_after(&id, "downloads.torrent.", ".remove").is_some() {
+        dynamic(&id, "button", "downloads", "Remove torrent keeping files")
+    } else if suffix_after(&id, "downloads.torrent.", ".delete").is_some() {
+        dynamic(
+            &id,
+            "button",
+            "downloads",
+            "Remove torrent and delete files",
+        )
+    } else if suffix_after(&id, "library.torrent.", ".card").is_some() {
+        dynamic(&id, "card", "library", "Torrent library card")
+    } else if suffix_after(&id, "library.torrent.", ".details").is_some() {
+        dynamic(&id, "button", "library", "Open torrent details")
+    } else if suffix_after(&id, "library.torrent.", ".play").is_some() {
+        dynamic(&id, "button", "library", "Play torrent")
+    } else if suffix_after(&id, "library.torrent.", ".pause").is_some() {
+        dynamic(&id, "button", "library", "Pause torrent")
+    } else if suffix_after(&id, "library.torrent.", ".resume").is_some() {
+        dynamic(&id, "button", "library", "Resume torrent")
+    } else if suffix_after(&id, "library.torrent.", ".remove").is_some() {
+        dynamic(&id, "button", "library", "Remove torrent")
+    } else if suffix_after(&id, "library.local.", ".card").is_some() {
+        dynamic(&id, "card", "library", "Local file library card")
+    } else if suffix_after(&id, "library.local.", ".play").is_some() {
+        dynamic(&id, "button", "library", "Play local file")
+    } else if suffix_after(&id, "history.entry.", ".continue").is_some() {
+        dynamic(&id, "button", "history", "Continue playback history entry")
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn static_registry_has_unique_ids_and_dynamic_patterns_resolve() {
+        let mut ids = HashSet::new();
+        for spec in STATIC_COMPONENTS {
+            assert!(ids.insert(spec.id), "duplicate component id {}", spec.id);
+            assert!(!spec.component_type.is_empty());
+            assert!(!spec.description.is_empty());
+        }
+        assert!(lookup("home.add_torrent").is_some());
+        assert_eq!(
+            lookup("details.file.3.select")
+                .expect("dynamic select")
+                .component_type,
+            "button"
+        );
+        assert!(lookup("details.file.notanumber.select").is_none());
+        assert!(lookup("unknown.component").is_none());
+        for id in ["nav.home", "player.seek_bar", "settings.resume_toggle"] {
+            assert!(lookup(id).is_some(), "missing {id}");
+        }
+    }
+}

@@ -37,17 +37,41 @@ Open a local file directly:
 ./target/release/torrent-video-player --open /path/to/video.mp4
 ```
 
-Debug logging: `RUST_LOG=debug cargo run`.
+Lifecycle log: every launch writes `<data dir>/app.log`
+(`~/.local/share/torrent-video-player/app.log` by default), truncating the
+previous file. Entries are structured with UTC timestamp (milliseconds),
+severity, component and correlation ID (`cmd-N`, `evt-N`, `ui-N`), recording
+boot/platform info, commands, backend events, torrent/download/playback
+transitions, restores, bridge/UI actions, errors and shutdown with magnet/URL
+secrets redacted. `RUST_LOG=debug cargo run` additionally streams tracing
+output to stderr.
+
+### Debug bridge and UI inspection (development builds only)
+
+Debug builds (`cargo build` / `cargo run`, where `debug_assertions` is on)
+expose a local JSON Lines debug bridge over a user-only Unix socket
+(`$XDG_RUNTIME_DIR/torrent-video-player/debug.sock`, or
+`<data dir>/debug/debug.sock`), force GPUI's accessibility tree, and add a
+`Ctrl+Shift+D` component-bounds overlay. An AI agent or developer can query
+`get_ui_tree`, `get_ui_state`, `get_logs`, `get_errors`, `get_screenshot`, then
+drive `click`, `type_text` and `press_key` by stable component IDs and verify
+the result with a follow-up snapshot. Set `TVP_DEBUG_BRIDGE=0` to disable it or
+`TVP_DEBUG_SOCKET` to override the path. Release builds compile the bridge out
+and never create a socket. See [`docs/DEBUG_BRIDGE.md`](docs/DEBUG_BRIDGE.md)
+for the protocol, command list, UI ID registry, architecture, limitations and
+test coverage.
 
 ## Tests
 
 ```sh
 cargo test
+cargo test --test debug_ui   # GPUI interaction tests (debug bridge/overlay)
 ```
 
 Tests generate small MP4/MKV/WebM fixtures with `ffmpeg` and seed torrents on
 loopback. Codec-specific tests (HEVC, AV1) skip with a message when the local
-`ffmpeg` lacks the encoder.
+`ffmpeg` lacks the encoder. `tests/debug_ui.rs` uses GPUI's `test-support`
+dev-dependency to drive the real layout/accessibility tree and input dispatch.
 
 ## Using the app
 
@@ -74,6 +98,10 @@ loopback. Codec-specific tests (HEVC, AV1) skip with a message when the local
 - Metadata database: `~/.local/share/torrent-video-player/library.sqlite3`
 - Torrent resume state: `~/.local/share/torrent-video-player/torrent-state/`
 - Thumbnails: `~/.local/share/torrent-video-player/thumbnails/`
+- Lifecycle log: `~/.local/share/torrent-video-player/app.log` (replaced on each boot)
+- Debug bridge socket (debug builds): `$XDG_RUNTIME_DIR/torrent-video-player/debug.sock`
+  or `~/.local/share/torrent-video-player/debug/debug.sock`
+- Debug screenshots (debug builds): `~/.local/share/torrent-video-player/debug/screenshots/`
 - Default downloads: `~/Downloads/TorrentVideoPlayer`
   (`dirs::download_dir()`), overridable in Settings.
 
@@ -98,5 +126,7 @@ release archive with:
 Modular monolith: `src/core` (commands/events/state), `src/torrent`
 (librqbit), `src/streaming` (mpv custom protocol + `VideoSource`),
 `src/playback` (player controller), `src/persistence` (SQLite), `src/library`,
-`src/ui`, coordinated by `src/coordinator.rs`. Feature specs and tickets live
-in `.scratch/`; see [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md).
+`src/ui` (including component registry and debug overlay), `src/debug`
+(development-only snapshot/bridge/actions/screenshot), coordinated by
+`src/coordinator.rs`. Feature specs and tickets live in `.scratch/`; see
+[`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md).

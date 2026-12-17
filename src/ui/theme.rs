@@ -44,6 +44,7 @@ pub fn load_fonts(cx: &App) -> bool {
     match cx.text_system().add_fonts(fonts) {
         Ok(()) => true,
         Err(error) => {
+            crate::logging::log("ui", format!("failed to load application fonts: {error:#}"));
             tracing::warn!("failed to load application fonts: {error:#}");
             false
         }

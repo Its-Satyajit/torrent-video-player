@@ -99,13 +99,19 @@ selection, active-transfer pause/resume (`active_download_pause_stops_progress_a
 corrupted-piece rejection, blocked/read-only storage errors, peer loss,
 moov-at-end streaming, cancellation, restart recovery, playback restore,
 history fallback, lazy storage/validation, queue priority, thumbnails and the
-fixed media corpus plus design-token WCAG contrast, embedded-surface bounds, multi-file selection persistence, player-controls visibility state, failed-download resume recovery and software-renderer frame output. `cargo test` currently runs 91 tests.
+fixed media corpus plus design-token WCAG contrast, embedded-surface bounds, multi-file selection persistence, player-controls visibility state, failed-download resume recovery, software-renderer frame output, structured lifecycle logging/redaction, debug-bridge protocol/snapshot/registry units and automated GPUI interaction tests (`tests/debug_ui.rs`: navigation, text input/focus, settings toggles, overlay toggle/click-through, ID and coordinate clicks, torrent AwaitingSelection→Queued/Downloading→Paused→Resume UI transitions, player controls/shortcut/seek bar). `cargo test` currently runs 103 tests.
 
-The GPUI application journey above is **not yet automated**. The live X11 smoke
-pass in `.scratch/gui-smoke-verification/` covers launching the window, local
-playback, embedded video and keyboard controls; the full
-add-magnet → select → play-before-complete → restart UI journey remains a
-manual checklist against `docs/roadmap/testing.md`.
+The full add-magnet → select → play-before-complete → restart UI journey above
+is **not yet fully automated end-to-end**. The live X11 smoke pass in
+`.scratch/gui-smoke-verification/` covers launching the window, local playback,
+embedded video and keyboard controls, and the GPUI debug bridge
+(`docs/DEBUG_BRIDGE.md`) provides scripted inspection/interactions/screenshots
+for further automation; the restart journey remains a manual checklist against
+this document. Live debug-bridge verification on 2026-12-17 (X11, 1100x760
+window) covered UI tree/state/logs/errors, ID and coordinate clicks, typing,
+keyboard toggle, redacted input values, 1100x760 PNG screenshot capture and a
+`Ctrl+Shift+D` overlay screenshot; the release binary contained no bridge
+strings and created no debug socket even with `TVP_DEBUG_SOCKET` set.
 
 Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
 

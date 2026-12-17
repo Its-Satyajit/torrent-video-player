@@ -1,6 +1,7 @@
 use crate::coordinator::AppCoordinator;
 use crate::core::commands::Command;
 use crate::core::state::{AppSettings, Screen};
+use crate::logging::log;
 use crate::ui::player_controls::PlayerControlsState;
 use crate::ui::widgets::{TextInput, button};
 use gpui::{
@@ -20,7 +21,8 @@ actions!(
         VolumeDown,
         ToggleFullscreen,
         LeaveFullscreen,
-        StopPlayback
+        StopPlayback,
+        ToggleDebugOverlay
     ]
 );
 
@@ -35,6 +37,8 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new("escape", LeaveFullscreen, Some("Player")),
         KeyBinding::new("s", StopPlayback, Some("Player")),
     ]);
+    #[cfg(debug_assertions)]
+    cx.bind_keys([KeyBinding::new("ctrl-shift-d", ToggleDebugOverlay, None)]);
 }
 
 pub struct AppView {
@@ -52,7 +56,11 @@ pub struct AppView {
     pub(crate) focus_handle: FocusHandle,
     pub(crate) backend_error: Option<String>,
     pub(crate) player_controls: PlayerControlsState,
+    #[cfg(debug_assertions)]
+    pub(crate) debug_overlay: bool,
     pub(crate) _tick_task: Task<()>,
+    #[cfg(debug_assertions)]
+    pub(crate) _debug_bridge_task: Option<Task<()>>,
     pub(crate) _subscriptions: Vec<Subscription>,
 }
 
@@ -62,41 +70,58 @@ impl AppView {
         cx: &mut Context<Self>,
         coordinator: AppCoordinator,
         auto_open: Option<PathBuf>,
+        start_debug_bridge: bool,
     ) -> Self {
+        #[cfg(not(debug_assertions))]
+        let _ = start_debug_bridge;
+        log(
+            "ui",
+            format!(
+                "AppView::new creating window auto_open={:?} restore_playback_position={} autoplay_on_open={}",
+                auto_open,
+                coordinator.state().settings.restore_playback_position,
+                coordinator.state().settings.autoplay_on_open
+            ),
+        );
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
         let settings = coordinator.state().settings.clone();
         let torrent_input = cx.new(|cx| {
             TextInput::new(
                 cx,
-                "torrent-input",
+                "home.torrent_input",
                 "magnet:?xt=..., /path/to/file.torrent, or https://...torrent",
             )
         });
         let local_path_input = cx.new(|cx| {
             TextInput::new(
                 cx,
-                "local-path-input",
+                "home.local_path_input",
                 "or type a local video path and click Open Local",
             )
         });
         let settings_download_dir =
-            cx.new(|cx| TextInput::new(cx, "settings-download-dir", "Download directory"));
+            cx.new(|cx| TextInput::new(cx, "settings.download_dir_input", "Download directory"));
         let settings_download_dir = {
             settings_download_dir.update(cx, |i, cx| {
                 i.set_text(settings.download_dir.to_string_lossy().to_string(), cx)
             });
             settings_download_dir
         };
-        let settings_max_concurrent =
-            cx.new(|cx| TextInput::new(cx, "settings-max-concurrent", "Max concurrent downloads"));
+        let settings_max_concurrent = cx.new(|cx| {
+            TextInput::new(
+                cx,
+                "settings.max_concurrent_input",
+                "Max concurrent downloads",
+            )
+        });
         settings_max_concurrent.update(cx, |i, cx| {
             i.set_text(settings.max_concurrent_downloads.to_string(), cx)
         });
         let settings_dl_limit = cx.new(|cx| {
             TextInput::new(
                 cx,
-                "settings-dl-limit",
+                "settings.dl_limit_input",
                 "Download limit KB/s (empty = unlimited)",
             )
         });
@@ -112,7 +137,7 @@ impl AppView {
         let settings_ul_limit = cx.new(|cx| {
             TextInput::new(
                 cx,
-                "settings-ul-limit",
+                "settings.ul_limit_input",
                 "Upload limit KB/s (empty = unlimited)",
             )
         });
@@ -171,15 +196,26 @@ impl AppView {
                 });
                 match updated {
                     Ok(next_interval) => interval = next_interval,
-                    Err(_) => break,
+                    Err(_) => {
+                        log("ui", "event tick task stopped");
+                        break;
+                    }
                 }
             }
         });
 
         let quit_subscription = cx.on_app_quit(|view, _cx| {
+            log("ui", "on_app_quit received; shutting down");
             view.coordinator.shutdown();
             async {}
         });
+
+        #[cfg(debug_assertions)]
+        let debug_bridge_task = if start_debug_bridge {
+            crate::debug::bridge::start_bridge(window, cx)
+        } else {
+            None
+        };
 
         Self {
             coordinator,
@@ -196,36 +232,71 @@ impl AppView {
             focus_handle,
             backend_error: None,
             player_controls: PlayerControlsState::default(),
+            #[cfg(debug_assertions)]
+            debug_overlay: false,
             _tick_task: tick_task,
+            #[cfg(debug_assertions)]
+            _debug_bridge_task: debug_bridge_task,
             _subscriptions: vec![quit_subscription],
+        }
+    }
+
+    /// Read-only coordinator access for tests and development tooling.
+    pub fn coordinator(&self) -> &AppCoordinator {
+        &self.coordinator
+    }
+
+    /// Mutable coordinator access for tests that need to drive backend state.
+    pub fn coordinator_mut(&mut self) -> &mut AppCoordinator {
+        &mut self.coordinator
+    }
+
+    /// Whether the developer debug overlay is currently visible.
+    pub fn debug_overlay_visible(&self) -> bool {
+        #[cfg(debug_assertions)]
+        {
+            self.debug_overlay
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            false
         }
     }
 
     pub(crate) fn ensure_backend(&mut self, window: &mut Window) {
         if !self.coordinator.player().has_backend() {
             let volume = self.coordinator.state().settings.volume;
-            if let Err(e) = self
+            match self
                 .coordinator
                 .player_mut()
                 .ensure_backend(&*window, volume)
-                && self.backend_error.is_none()
             {
-                self.backend_error = Some(e.to_string());
-                self.coordinator
-                    .report_error(format!("Video backend failed to initialize: {e}"));
+                Ok(()) => log("player", "mpv backend initialized"),
+                Err(e) => {
+                    log("player", format!("mpv backend initialization failed: {e}"));
+                    if self.backend_error.is_none() {
+                        self.backend_error = Some(e.to_string());
+                        self.coordinator
+                            .report_error(format!("Video backend failed to initialize: {e}"));
+                    }
+                }
             }
         }
         let mut handled_auto_open = false;
         if self.coordinator.player().has_backend()
             && let Some(path) = self.pending_auto_open.take()
         {
+            log("ui", format!("auto-open local path={}", path.display()));
             self.coordinator.execute(Command::OpenLocalFile { path });
             handled_auto_open = true;
         }
         if self.coordinator.player().has_backend() && !self.startup_restore_done {
             self.startup_restore_done = true;
             if !handled_auto_open {
+                log("ui", "startup restore check");
                 self.coordinator.restore_last_playback_on_start();
+            } else {
+                log("ui", "startup restore skipped due to --open path");
             }
         }
         self.update_surface_bounds(window);
@@ -287,6 +358,7 @@ impl AppView {
             cx.notify();
             return;
         }
+        log("ui", format!("submit torrent input reference={reference}"));
         self.torrent_input
             .update(cx, |input, cx| input.set_text("", cx));
         self.coordinator.execute(Command::AddTorrent {
@@ -303,6 +375,7 @@ impl AppView {
             cx.notify();
             return;
         }
+        log("ui", format!("submit local path input path={path}"));
         self.local_path_input
             .update(cx, |input, cx| input.set_text("", cx));
         self.coordinator.execute(Command::OpenLocalFile {
@@ -433,6 +506,22 @@ impl AppView {
         cx.notify();
     }
 
+    pub(crate) fn toggle_debug_overlay(&mut self, cx: &mut Context<Self>) {
+        #[cfg(debug_assertions)]
+        {
+            self.debug_overlay = !self.debug_overlay;
+            log(
+                "ui",
+                format!("debug overlay visible={}", self.debug_overlay),
+            );
+            cx.notify();
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            let _ = cx;
+        }
+    }
+
     fn render_notification(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let notification = self.coordinator.state().notification.clone()?;
         let bg = if notification.is_error {
@@ -442,6 +531,11 @@ impl AppView {
         };
         Some(
             div()
+                .id("notification.banner")
+                .role(gpui::Role::Status)
+                .aria_label(notification.message.clone())
+                .accessibility_id("notification.banner")
+                .debug_selector(|| "notification.banner".to_string())
                 .flex()
                 .items_center()
                 .justify_between()
@@ -457,7 +551,7 @@ impl AppView {
                         .child(notification.message),
                 )
                 .child(
-                    button("dismiss-notification", "Dismiss").on_click(cx.listener(
+                    button("notification.dismiss", "Dismiss").on_click(cx.listener(
                         |view, _, _, cx| {
                             view.coordinator.clear_notification();
                             cx.notify();
@@ -490,8 +584,13 @@ impl Render for AppView {
             Screen::Settings => self.render_settings(window, cx),
         };
 
-        div()
-            .id("app-root")
+        #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+        let mut root = div()
+            .id("app.root")
+            .role(gpui::Role::Group)
+            .aria_label("Torrent Video Player")
+            .accessibility_id("app.root")
+            .debug_selector(|| "app.root".to_string())
             .track_focus(&self.focus_handle)
             .when(current == Screen::Player, |el| el.key_context("Player"))
             .on_mouse_move(cx.listener(|view, _: &gpui::MouseMoveEvent, _window, cx| {
@@ -527,6 +626,9 @@ impl Render for AppView {
             .on_action(cx.listener(|view, _: &StopPlayback, _window, cx| {
                 view.handle_command(Command::StopPlayback, cx);
             }))
+            .on_action(cx.listener(|view, _: &ToggleDebugOverlay, _window, cx| {
+                view.toggle_debug_overlay(cx);
+            }))
             .size_full()
             .flex()
             .flex_row()
@@ -543,6 +645,14 @@ impl Render for AppView {
                     .h_full()
                     .when_some(notification, |root, notif| root.child(notif))
                     .child(div().flex_1().min_h_0().w_full().child(content)),
-            )
+            );
+        #[cfg(debug_assertions)]
+        if self.debug_overlay {
+            root = root.child(crate::ui::debug_overlay::render_debug_overlay(
+                window,
+                current.as_str(),
+            ));
+        }
+        root
     }
 }

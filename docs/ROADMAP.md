@@ -33,6 +33,7 @@ This file is the index. Each slice has its own file under
 |---|---|
 | [`roadmap/technical-decisions.md`](roadmap/technical-decisions.md) | Stack choices, verified API capability, WebTorrent evaluation, licensing decision |
 | [`UI_DESIGN.md`](UI_DESIGN.md) | Design tokens, bundled fonts/icons, shell layout, screens, UI gaps |
+| [`DEBUG_BRIDGE.md`](DEBUG_BRIDGE.md) | Development-only debug bridge, UI/state snapshots, stable IDs, screenshots, overlay, GPUI interaction tests |
 | [`roadmap/architecture.md`](roadmap/architecture.md) | Modular monolith, module boundaries, architectural rules |
 | [`roadmap/slices/`](roadmap/slices/) | One file per vertical slice, plus [`_template.md`](roadmap/slices/_template.md) |
 | [`roadmap/risks.md`](roadmap/risks.md) | Risk register and the three critical engineering rules |
@@ -128,8 +129,12 @@ fonts and Lucide icons (see [`UI_DESIGN.md`](UI_DESIGN.md) and
 WebTorrent WebRTC support is evaluated and deferred pending a real-peer
 prototype ([ADR 0005](adr/0005-webtorrent-interoperability.md)). True
 mid-transfer ENOSPC and Resume recovery were fault-injected and fixed with
-regression coverage. Remaining manual/future items (full GPUI E2E, optional
-GPU-accelerated Wayland Render API) are listed in
+regression coverage. A development-only GPUI debug bridge now provides
+structured UI/state snapshots, stable component IDs, structured logs,
+X11 screenshots, scripted UI interactions and a `Ctrl+Shift+D` overlay, backed
+by automated GPUI interaction tests ([`DEBUG_BRIDGE.md`](DEBUG_BRIDGE.md));
+release builds compile it out. Remaining manual/future items (full GPUI E2E,
+optional GPU-accelerated Wayland Render API) are listed in
 [`roadmap/testing.md`](roadmap/testing.md).
 Windows/macOS packaging is future work.
 

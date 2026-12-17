@@ -1,0 +1,596 @@
+//! Structured UI and application-state snapshots for the debug bridge.
+//!
+//! UI snapshots are built from GPUI's real `accesskit::TreeUpdate` plus
+//! `Window::a11y_node_bounds`, so they describe actual laid-out controls rather
+//! than a parallel model. Only elements annotated with a role and stable ID
+//! appear in the tree; everything else is reported as uninspectable.
+
+use crate::app::AppView;
+use crate::core::errors::redact_sensitive;
+use crate::core::state::{PlaybackStatus, TorrentStatus};
+use crate::debug::protocol::BridgeError;
+use crate::ui::component_registry;
+use gpui::accesskit::{Action, Node, NodeId, TreeUpdate};
+use gpui::{Bounds, Pixels, Window};
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+
+fn bounds_json(bounds: Option<Bounds<Pixels>>) -> Value {
+    match bounds {
+        Some(bounds) => json!({
+            "x": bounds.origin.x.as_f32(),
+            "y": bounds.origin.y.as_f32(),
+            "width": bounds.size.width.as_f32(),
+            "height": bounds.size.height.as_f32(),
+        }),
+        None => Value::Null,
+    }
+}
+
+fn is_overflowing(bounds: Option<Bounds<Pixels>>, viewport: (f32, f32)) -> bool {
+    let Some(bounds) = bounds else {
+        return false;
+    };
+    let x = bounds.origin.x.as_f32();
+    let y = bounds.origin.y.as_f32();
+    let right = x + bounds.size.width.as_f32();
+    let bottom = y + bounds.size.height.as_f32();
+    x < -0.5 || y < -0.5 || right > viewport.0 + 0.5 || bottom > viewport.1 + 0.5
+}
+
+fn action_names(node: &Node) -> Vec<String> {
+    let mut actions = Vec::new();
+    let mut index = 0u8;
+    while let Some(action) = Action::n(index) {
+        if node.supports_action(action) {
+            actions.push(format!("{action:?}"));
+        }
+        if index == u8::MAX {
+            break;
+        }
+        index += 1;
+    }
+    actions
+}
+
+fn node_provenance(node: &Node) -> (Option<String>, Value, bool, String) {
+    let id = node.author_id().map(str::to_string);
+    let role = format!("{:?}", node.role());
+    match id.as_deref().and_then(component_registry::lookup) {
+        Some(meta) => {
+            let metadata = json!({
+                "registered": true,
+                "component_type": meta.component_type,
+                "screen": meta.screen,
+                "description": meta.description,
+                "shortcut": meta.shortcut,
+            });
+            (id, metadata, true, meta.component_type)
+        }
+        None => {
+            let metadata = json!({
+                "registered": false,
+                "component_type": "unregistered",
+                "role": role,
+            });
+            (id, metadata, false, "unregistered".to_string())
+        }
+    }
+}
+
+fn node_bounds(window: &Window, id: NodeId) -> Option<Bounds<Pixels>> {
+    window.a11y_node_bounds(id)
+}
+
+fn build_node(
+    id: NodeId,
+    nodes: &HashMap<NodeId, Node>,
+    focus_id: NodeId,
+    window: &Window,
+    viewport: (f32, f32),
+    visited: &mut HashMap<NodeId, bool>,
+) -> Option<Value> {
+    if visited.contains_key(&id) {
+        return None;
+    }
+    visited.insert(id, true);
+    let node = nodes.get(&id)?;
+    let (stable_id, metadata, registered, component_type) = node_provenance(node);
+    let bounds = node_bounds(window, id);
+    let overflow = is_overflowing(bounds, viewport);
+    let children: Vec<Value> = node
+        .children()
+        .iter()
+        .filter_map(|child| build_node(*child, nodes, focus_id, window, viewport, visited))
+        .collect();
+    let mut map = Map::new();
+    map.insert("accesskit_id".into(), json!(id.0.to_string()));
+    map.insert("id".into(), json!(stable_id));
+    map.insert("stable_id".into(), json!(stable_id.is_some()));
+    map.insert("registered".into(), json!(registered));
+    map.insert("component_type".into(), json!(component_type));
+    map.insert("role".into(), json!(format!("{:?}", node.role())));
+    map.insert("label".into(), json!(node.label().map(redact_sensitive)));
+    if let Some(value) = node.value() {
+        map.insert("value".into(), json!(redact_sensitive(value)));
+    }
+    if let Some(description) = node.description() {
+        map.insert("description".into(), json!(redact_sensitive(description)));
+    }
+    if let Some(placeholder) = node.placeholder() {
+        map.insert("placeholder".into(), json!(redact_sensitive(placeholder)));
+    }
+    if let Some(shortcut) = node.keyboard_shortcut() {
+        map.insert("keyboard_shortcut".into(), json!(shortcut));
+    }
+    let disabled = node.is_disabled();
+    map.insert("enabled".into(), json!(!disabled));
+    map.insert("disabled".into(), json!(disabled));
+    map.insert("focused".into(), json!(id == focus_id));
+    map.insert("selected".into(), json!(node.is_selected()));
+    map.insert("expanded".into(), json!(node.is_expanded()));
+    map.insert(
+        "toggled".into(),
+        json!(node.toggled().map(|t| format!("{t:?}"))),
+    );
+    map.insert("numeric_value".into(), json!(node.numeric_value()));
+    map.insert("bounds".into(), bounds_json(bounds));
+    map.insert("overflow".into(), json!(overflow));
+    map.insert("actions".into(), json!(action_names(node)));
+    map.insert("metadata".into(), metadata);
+    map.insert("children".into(), Value::Array(children));
+    Some(Value::Object(map))
+}
+
+fn stable_children(node: &Value) -> Vec<String> {
+    node.get("children")
+        .and_then(Value::as_array)
+        .map(|children| {
+            children
+                .iter()
+                .filter_map(|child| child.get("id").and_then(Value::as_str).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn flatten_components(node: &Value, parent_id: Option<&str>, out: &mut Vec<Value>) {
+    let current_id = node.get("id").and_then(Value::as_str);
+    if let Some(id) = current_id {
+        let mut component = Map::new();
+        component.insert("id".into(), json!(id));
+        component.insert("parent_id".into(), json!(parent_id));
+        component.insert("child_ids".into(), json!(stable_children(node)));
+        for key in [
+            "accesskit_id",
+            "component_type",
+            "registered",
+            "role",
+            "label",
+            "value",
+            "description",
+            "placeholder",
+            "enabled",
+            "disabled",
+            "focused",
+            "selected",
+            "toggled",
+            "numeric_value",
+            "bounds",
+            "overflow",
+            "actions",
+            "metadata",
+        ] {
+            if let Some(value) = node.get(key) {
+                component.insert(key.into(), value.clone());
+            }
+        }
+        out.push(Value::Object(component));
+    }
+    let next_parent = current_id.or(parent_id);
+    if let Some(children) = node.get("children").and_then(Value::as_array) {
+        for child in children {
+            flatten_components(child, next_parent, out);
+        }
+    }
+}
+
+fn collect_overflows(node: &Value, out: &mut Vec<Value>) {
+    if node.get("overflow").and_then(Value::as_bool) == Some(true) {
+        out.push(json!({
+            "id": node.get("id").cloned().unwrap_or(Value::Null),
+            "accesskit_id": node.get("accesskit_id").cloned().unwrap_or(Value::Null),
+            "role": node.get("role").cloned().unwrap_or(Value::Null),
+            "label": node.get("label").cloned().unwrap_or(Value::Null),
+            "bounds": node.get("bounds").cloned().unwrap_or(Value::Null),
+        }));
+    }
+    if let Some(children) = node.get("children").and_then(Value::as_array) {
+        for child in children {
+            collect_overflows(child, out);
+        }
+    }
+}
+
+fn tree_node(update: &TreeUpdate, node_id: NodeId) -> Option<&Node> {
+    update
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == node_id)
+        .map(|(_, node)| node)
+}
+
+/// Focus summary from the last built accessibility tree.
+pub fn focus_snapshot(window: &Window) -> Value {
+    let Some(update) = window.a11y_tree() else {
+        return json!({
+            "available": false,
+            "error": "accessibility tree not built; run a debug build with forced accessibility",
+        });
+    };
+    let focus_id = update.focus;
+    match tree_node(update, focus_id) {
+        Some(node) => json!({
+            "available": true,
+            "accesskit_id": focus_id.0.to_string(),
+            "element_id": node.author_id(),
+            "role": format!("{:?}", node.role()),
+            "label": node.label().map(redact_sensitive),
+            "bounds": bounds_json(window.a11y_node_bounds(focus_id)),
+        }),
+        None => json!({
+            "available": true,
+            "accesskit_id": focus_id.0.to_string(),
+            "element_id": Value::Null,
+            "role": Value::Null,
+            "label": Value::Null,
+            "bounds": Value::Null,
+        }),
+    }
+}
+
+/// Build the structured UI tree snapshot from GPUI's accessibility tree.
+pub fn ui_snapshot(window: &Window, screen: &str) -> Value {
+    let viewport_size = window.viewport_size();
+    let viewport = (viewport_size.width.as_f32(), viewport_size.height.as_f32());
+    let window_bounds = window.bounds();
+    let window_info = json!({
+        "width": viewport.0,
+        "height": viewport.1,
+        "scale_factor": window.scale_factor(),
+        "fullscreen": window.is_fullscreen(),
+        "screen_bounds": {
+            "x": window_bounds.origin.x.as_f32(),
+            "y": window_bounds.origin.y.as_f32(),
+            "width": window_bounds.size.width.as_f32(),
+            "height": window_bounds.size.height.as_f32(),
+        },
+    });
+    let Some(update) = window.a11y_tree() else {
+        return json!({
+            "available": false,
+            "screen": screen,
+            "window": window_info,
+            "error": "accessibility tree is not built; window accessibility must be forced",
+        });
+    };
+    let nodes: HashMap<NodeId, Node> = update
+        .nodes
+        .iter()
+        .map(|(id, node)| (*id, node.clone()))
+        .collect();
+    let root_id = update
+        .tree
+        .as_ref()
+        .map(|tree| tree.root)
+        .or_else(|| update.nodes.first().map(|(id, _)| *id));
+    let mut visited = HashMap::new();
+    let tree = root_id
+        .and_then(|root| build_node(root, &nodes, update.focus, window, viewport, &mut visited));
+    let mut components = Vec::new();
+    let mut overflows = Vec::new();
+    if let Some(tree) = &tree {
+        flatten_components(tree, None, &mut components);
+        collect_overflows(tree, &mut overflows);
+    }
+    json!({
+        "available": true,
+        "screen": screen,
+        "window": window_info,
+        "frame_number": window.a11y_frame_number(),
+        "accesskit_node_count": update.nodes.len(),
+        "focused": focus_snapshot(window),
+        "overflow_warnings": overflows,
+        "components": components,
+        "tree": tree,
+    })
+}
+
+/// Find a stable component node in the last built tree.
+pub fn element_snapshot(
+    window: &Window,
+    screen: &str,
+    element_id: &str,
+) -> Result<Value, BridgeError> {
+    let snapshot = ui_snapshot(window, screen);
+    if snapshot.get("available").and_then(Value::as_bool) != Some(true) {
+        return Err(BridgeError::new(
+            "tree_unavailable",
+            "accessibility tree is not available",
+        ));
+    }
+    let component = snapshot
+        .get("components")
+        .and_then(Value::as_array)
+        .and_then(|components| {
+            components
+                .iter()
+                .find(|component| component.get("id").and_then(Value::as_str) == Some(element_id))
+        })
+        .cloned()
+        .ok_or_else(|| {
+            BridgeError::new(
+                "element_not_found",
+                format!("no visible component with id '{element_id}'"),
+            )
+        })?;
+    Ok(json!({
+        "screen": screen,
+        "element": component,
+    }))
+}
+
+/// Bounds + visibility for a stable component ID.
+pub fn bounds_snapshot(
+    window: &Window,
+    screen: &str,
+    element_id: &str,
+) -> Result<Value, BridgeError> {
+    let element = element_snapshot(window, screen, element_id)?;
+    let component = element.get("element").cloned().unwrap_or(Value::Null);
+    Ok(json!({
+        "id": element_id,
+        "bounds": component.get("bounds").cloned().unwrap_or(Value::Null),
+        "visible": component.get("bounds").map(|b| !b.is_null()).unwrap_or(false),
+        "overflow": component.get("overflow").cloned().unwrap_or(json!(false)),
+        "window": {
+            "width": window.viewport_size().width.as_f32(),
+            "height": window.viewport_size().height.as_f32(),
+            "scale_factor": window.scale_factor(),
+        },
+    }))
+}
+
+fn redact(value: &str) -> String {
+    redact_sensitive(value)
+}
+
+fn status_label(status: TorrentStatus) -> &'static str {
+    status.label()
+}
+
+fn torrent_snapshot(torrent: &crate::core::state::TorrentView) -> Value {
+    let files: Vec<Value> = torrent
+        .files
+        .iter()
+        .map(|file| {
+            json!({
+                "file_index": file.file_index,
+                "relative_path": redact(&file.relative_path),
+                "size": file.size,
+                "selected": file.selected,
+                "is_video": file.is_video,
+            })
+        })
+        .collect();
+    json!({
+        "id": torrent.id,
+        "info_hash": torrent.info_hash,
+        "name": redact(&torrent.name),
+        "status": torrent.status.as_str(),
+        "status_label": status_label(torrent.status),
+        "priority": torrent.priority,
+        "download_dir": torrent.download_dir.display().to_string(),
+        "source_reference": redact(&torrent.source_reference),
+        "selected_file": torrent.selected_file,
+        "selected_files": torrent.selected_file_indices(),
+        "files": files,
+        "stats": {
+            "progress_bytes": torrent.stats.progress_bytes,
+            "total_bytes": torrent.stats.total_bytes,
+            "progress_fraction": torrent.stats.progress_fraction(),
+            "download_bps": torrent.stats.download_bps,
+            "upload_bps": torrent.stats.upload_bps,
+            "peers": torrent.stats.peers,
+            "finished": torrent.stats.finished,
+            "engine_state": torrent.stats.engine_state,
+            "error": torrent.stats.error.as_deref().map(redact),
+        },
+        "error": torrent.error.as_deref().map(redact),
+        "added_at": torrent.added_at,
+        "updated_at": torrent.updated_at,
+    })
+}
+
+fn library_entry_snapshot(entry: &crate::library::models::LibraryEntry) -> Value {
+    json!({
+        "id": entry.id,
+        "name": redact(&entry.name),
+        "is_local": entry.is_local,
+        "status": entry.status.as_str(),
+        "status_label": status_label(entry.status),
+        "selected_filename": entry.selected_filename.as_deref().map(redact),
+        "selected_count": entry.selected_count,
+        "progress_fraction": entry.progress_fraction,
+        "progress_bytes": entry.progress_bytes,
+        "total_bytes": entry.total_bytes,
+        "download_bps": entry.download_bps,
+        "upload_bps": entry.upload_bps,
+        "download_dir": entry.download_dir.display().to_string(),
+        "file_index": entry.file_index,
+        "local_path": entry.local_path.as_ref().map(|p| redact(&p.display().to_string())),
+        "can_play": entry.can_play,
+    })
+}
+
+fn settings_snapshot(settings: &crate::core::state::AppSettings) -> Value {
+    json!({
+        "download_dir": settings.download_dir.display().to_string(),
+        "max_concurrent_downloads": settings.max_concurrent_downloads,
+        "download_speed_limit_kbps": settings.download_speed_limit_kbps,
+        "upload_speed_limit_kbps": settings.upload_speed_limit_kbps,
+        "resume_downloads_on_start": settings.resume_downloads_on_start,
+        "restore_playback_position": settings.restore_playback_position,
+        "autoplay_on_open": settings.autoplay_on_open,
+        "volume": settings.volume,
+    })
+}
+
+/// Read-only application state snapshot with secrets redacted.
+pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value {
+    let state = view.coordinator.state();
+    let player = &state.player;
+    let status = player.status;
+    let torrents: Vec<Value> = state.torrents.iter().map(torrent_snapshot).collect();
+    let library_entries: Vec<Value> = view
+        .coordinator
+        .library_entries()
+        .iter()
+        .map(library_entry_snapshot)
+        .collect();
+    let local_entries: Vec<Value> = view
+        .coordinator
+        .local_entries()
+        .iter()
+        .map(library_entry_snapshot)
+        .collect();
+    let history: Vec<Value> = state
+        .history
+        .iter()
+        .map(|entry| {
+            json!({
+                "id": entry.id,
+                "torrent_id": entry.torrent_id,
+                "file_index": entry.file_index,
+                "title": redact(&entry.title),
+                "source_path": entry.source_path.as_deref().map(redact),
+                "fallback_path": entry.fallback_path.as_deref().map(redact),
+                "position": entry.position,
+                "duration": entry.duration,
+                "last_played_at": entry.last_played_at,
+            })
+        })
+        .collect();
+    let count_status = |status: TorrentStatus| {
+        state
+            .torrents
+            .iter()
+            .filter(|torrent| torrent.status == status)
+            .count()
+    };
+    let active_count = state
+        .torrents
+        .iter()
+        .filter(|torrent| {
+            matches!(
+                torrent.status,
+                TorrentStatus::ResolvingMetadata
+                    | TorrentStatus::AwaitingSelection
+                    | TorrentStatus::Queued
+                    | TorrentStatus::Downloading
+            )
+        })
+        .count();
+    let viewport_size = window.viewport_size();
+    json!({
+        "screen": {
+            "id": state.screen.as_str(),
+            "label": format!("{:?}", state.screen),
+        },
+        "window": {
+            "width": viewport_size.width.as_f32(),
+            "height": viewport_size.height.as_f32(),
+            "scale_factor": window.scale_factor(),
+            "fullscreen": window.is_fullscreen(),
+        },
+        "focused": focus_snapshot(window),
+        "torrents": torrents,
+        "downloads": {
+            "active_count": active_count,
+            "downloading_count": count_status(TorrentStatus::Downloading),
+            "queued_count": count_status(TorrentStatus::Queued),
+            "paused_count": count_status(TorrentStatus::Paused),
+            "completed_count": count_status(TorrentStatus::Completed),
+            "failed_count": count_status(TorrentStatus::Failed),
+            "awaiting_selection_count": count_status(TorrentStatus::AwaitingSelection),
+            "resolving_count": count_status(TorrentStatus::ResolvingMetadata),
+        },
+        "selected_torrent": state.selected_torrent,
+        "player": {
+            "status": status.label(),
+            "playing": status == PlaybackStatus::Playing,
+            "buffering": status == PlaybackStatus::Buffering,
+            "seeking": status == PlaybackStatus::Seeking,
+            "paused": status == PlaybackStatus::Paused,
+            "opening": status == PlaybackStatus::Opening,
+            "ended": status == PlaybackStatus::Ended,
+            "failed": status == PlaybackStatus::Failed,
+            "source_label": player.source_label.as_deref().map(redact),
+            "position": player.position,
+            "duration": player.duration,
+            "volume": player.volume,
+            "muted": player.muted,
+            "error": player.error.as_deref().map(redact),
+            "torrent_id": player.torrent_id,
+            "file_index": player.file_index,
+            "local_path": player.local_path.as_ref().map(|p| redact(&p.display().to_string())),
+            "has_backend": view.coordinator.player().has_backend(),
+            "has_software_renderer": view.coordinator.player().has_software_renderer(),
+        },
+        "library": {
+            "torrent_entries": library_entries,
+            "local_entries": local_entries,
+        },
+        "history": history,
+        "dialogs": {
+            "notification": state.notification.as_ref().map(|notification| json!({
+                "message": redact(&notification.message),
+                "is_error": notification.is_error,
+            })),
+            "backend_error": view.backend_error.as_deref().map(redact),
+            "pending_auto_open": view.pending_auto_open.is_some(),
+            "startup_restore_done": view.startup_restore_done,
+        },
+        "settings": settings_snapshot(&state.settings),
+        "settings_draft": settings_snapshot(&view.settings_draft),
+        "debug_overlay_visible": view.debug_overlay,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overflow_detection_flags_partial_and_out_of_window_bounds() {
+        let bounds = |x: f32, y: f32, w: f32, h: f32| {
+            Some(Bounds {
+                origin: gpui::point(gpui::px(x), gpui::px(y)),
+                size: gpui::size(gpui::px(w), gpui::px(h)),
+            })
+        };
+        assert!(!is_overflowing(
+            bounds(10.0, 10.0, 100.0, 50.0),
+            (1100.0, 760.0)
+        ));
+        assert!(is_overflowing(
+            bounds(1050.0, 10.0, 100.0, 50.0),
+            (1100.0, 760.0)
+        ));
+        assert!(is_overflowing(
+            bounds(-1.0, 0.0, 10.0, 10.0),
+            (1100.0, 760.0)
+        ));
+        assert!(!is_overflowing(None, (1100.0, 760.0)));
+    }
+}

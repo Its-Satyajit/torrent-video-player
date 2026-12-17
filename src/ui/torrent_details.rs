@@ -15,13 +15,18 @@ impl AppView {
         let state = self.coordinator.state().clone();
         let Some(view) = state.selected_torrent_view().cloned() else {
             return div()
+                .id("details.screen")
+                .role(gpui::Role::Group)
+                .aria_label("Torrent details")
+                .accessibility_id("details.screen")
+                .debug_selector(|| "details.screen".to_string())
                 .size_full()
                 .p_6()
                 .flex()
                 .flex_col()
                 .gap_3()
                 .child(div().text_xl().child("No torrent selected"))
-                .child(button("details-home", "Go to Home").on_click(cx.listener(
+                .child(button("details.home", "Go to Home").on_click(cx.listener(
                     |view, _, _, cx| {
                         view.coordinator.navigate(crate::core::state::Screen::Home);
                         cx.notify();
@@ -31,7 +36,11 @@ impl AppView {
         };
 
         let mut root = div()
-            .id("torrent-details")
+            .id("details.screen")
+            .role(gpui::Role::Group)
+            .aria_label("Torrent details")
+            .accessibility_id("details.screen")
+            .debug_selector(|| "details.screen".to_string())
             .size_full()
             .overflow_y_scroll()
             .p_6()
@@ -183,30 +192,28 @@ impl AppView {
             );
         let can_retry = view.status == TorrentStatus::Failed;
 
-        root = root.child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_2()
-                .when(can_start, |el| {
-                    el.child(
-                        primary_button(
-                            format!("details-start-{}", id_start.clone()),
-                            "Start Download",
+        root =
+            root.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .when(can_start, |el| {
+                        el.child(
+                            primary_button("details.start".to_string(), "Start Download").on_click(
+                                cx.listener(move |view, _, _, cx| {
+                                    view.handle_command(
+                                        Command::StartDownload {
+                                            torrent_id: id_start.clone(),
+                                        },
+                                        cx,
+                                    );
+                                }),
+                            ),
                         )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.handle_command(
-                                Command::StartDownload {
-                                    torrent_id: id_start.clone(),
-                                },
-                                cx,
-                            );
-                        })),
-                    )
-                })
-                .when(can_pause, |el| {
-                    el.child(
-                        button(format!("details-pause-{}", id_pause.clone()), "Pause").on_click(
+                    })
+                    .when(can_pause, |el| {
+                        el.child(button("details.pause".to_string(), "Pause").on_click(
                             cx.listener(move |view, _, _, cx| {
                                 view.handle_command(
                                     Command::PauseDownload {
@@ -215,12 +222,10 @@ impl AppView {
                                     cx,
                                 );
                             }),
-                        ),
-                    )
-                })
-                .when(can_resume, |el| {
-                    el.child(
-                        button(format!("details-resume-{}", id_resume.clone()), "Resume").on_click(
+                        ))
+                    })
+                    .when(can_resume, |el| {
+                        el.child(button("details.resume".to_string(), "Resume").on_click(
                             cx.listener(move |view, _, _, cx| {
                                 view.handle_command(
                                     Command::ResumeDownload {
@@ -229,14 +234,12 @@ impl AppView {
                                     cx,
                                 );
                             }),
-                        ),
-                    )
-                })
-                .when(can_play, |el| {
-                    let file_index = view.selected_file.unwrap_or(0);
-                    el.child(
-                        primary_button(format!("details-play-{}", id_play.clone()), "Play")
-                            .on_click(cx.listener(move |view, _, _, cx| {
+                        ))
+                    })
+                    .when(can_play, |el| {
+                        let file_index = view.selected_file.unwrap_or(0);
+                        el.child(primary_button("details.play".to_string(), "Play").on_click(
+                            cx.listener(move |view, _, _, cx| {
                                 view.handle_command(
                                     Command::PlayTorrent {
                                         torrent_id: id_play.clone(),
@@ -244,12 +247,11 @@ impl AppView {
                                     },
                                     cx,
                                 );
-                            })),
-                    )
-                })
-                .when(can_retry, |el| {
-                    el.child(
-                        button(format!("details-retry-{}", id_retry.clone()), "Retry").on_click(
+                            }),
+                        ))
+                    })
+                    .when(can_retry, |el| {
+                        el.child(button("details.retry".to_string(), "Retry").on_click(
                             cx.listener(move |view, _, _, cx| {
                                 view.handle_command(
                                     Command::RetryTorrent {
@@ -258,40 +260,34 @@ impl AppView {
                                     cx,
                                 );
                             }),
+                        ))
+                    })
+                    .child(
+                        button("details.remove_keep".to_string(), "Remove (keep files)").on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                view.handle_command(
+                                    Command::RemoveTorrent {
+                                        torrent_id: id_rm_keep.clone(),
+                                        delete_files: false,
+                                    },
+                                    cx,
+                                );
+                            }),
                         ),
                     )
-                })
-                .child(
-                    button(
-                        format!("details-remove-keep-{}", id_rm_keep.clone()),
-                        "Remove (keep files)",
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::RemoveTorrent {
-                                torrent_id: id_rm_keep.clone(),
-                                delete_files: false,
-                            },
-                            cx,
-                        );
-                    })),
-                )
-                .child(
-                    danger_button(
-                        format!("details-remove-delete-{}", id_rm_delete.clone()),
-                        "Remove + Delete files",
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::RemoveTorrent {
-                                torrent_id: id_rm_delete.clone(),
-                                delete_files: true,
-                            },
-                            cx,
-                        );
-                    })),
-                ),
-        );
+                    .child(
+                        danger_button("details.remove_delete".to_string(), "Remove + Delete files")
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.handle_command(
+                                    Command::RemoveTorrent {
+                                        torrent_id: id_rm_delete.clone(),
+                                        delete_files: true,
+                                    },
+                                    cx,
+                                );
+                            })),
+                    ),
+            );
 
         // File listing
         let mut files_card =
@@ -347,7 +343,13 @@ impl AppView {
                 );
             let torrent_id = id.clone();
             let torrent_id_play = id.clone();
+            let row_id = format!("details.file.{file_index}.row");
             let mut item = div()
+                .id(row_id.clone())
+                .role(gpui::Role::ListItem)
+                .aria_label(row.label.clone())
+                .aria_selected(selected)
+                .accessibility_id(row_id)
                 .flex()
                 .items_center()
                 .justify_between()
@@ -418,7 +420,7 @@ impl AppView {
                         .gap_2()
                         .when(can_play_file, |el| {
                             el.child(
-                                primary_button(format!("details-play-file-{}", file_index), "Play")
+                                primary_button(format!("details.file.{}.play", file_index), "Play")
                                     .on_click(cx.listener(move |view, _, _, cx| {
                                         view.handle_command(
                                             Command::PlayTorrent {
@@ -432,7 +434,7 @@ impl AppView {
                         })
                         .child(
                             button(
-                                format!("select-file-{}", file_index),
+                                format!("details.file.{}.select", file_index),
                                 if selected { "Deselect" } else { "Select" },
                             )
                             .on_click(cx.listener(

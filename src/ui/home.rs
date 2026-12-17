@@ -28,7 +28,11 @@ impl AppView {
         let download_dir = state.settings.download_dir.clone();
 
         let mut root = div()
-            .id("home-screen")
+            .id("home.screen")
+            .role(gpui::Role::Group)
+            .aria_label("Home")
+            .accessibility_id("home.screen")
+            .debug_selector(|| "home.screen".to_string())
             .size_full()
             .overflow_y_scroll()
             .p_6()
@@ -54,8 +58,8 @@ impl AppView {
                             .flex()
                             .gap_2()
                             .items_center()
-                            .child(div().flex_1().child(self.torrent_input.clone()))
-                            .child(primary_button("add-torrent", "Add Torrent").on_click(
+                            .child(div().flex_1().min_w_0().child(self.torrent_input.clone()))
+                            .child(primary_button("home.add_torrent", "Add Torrent").on_click(
                                 cx.listener(|view, _, _, cx| view.submit_torrent_input(cx)),
                             )),
                     ),
@@ -71,12 +75,17 @@ impl AppView {
                         .gap_2()
                         .items_center()
                         .child(
-                            primary_button("open-file-dialog", "Open File...")
+                            primary_button("home.open_file_dialog", "Open File...")
                                 .on_click(cx.listener(|view, _, _, cx| view.prompt_open_file(cx))),
                         )
-                        .child(div().flex_1().child(self.local_path_input.clone()))
                         .child(
-                            button("open-local-path", "Open Local")
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(self.local_path_input.clone()),
+                        )
+                        .child(
+                            button("home.open_local_path", "Open Local")
                                 .on_click(cx.listener(|view, _, _, cx| view.submit_local_path(cx))),
                         ),
                 ),
@@ -97,7 +106,7 @@ impl AppView {
                         .child(format!("Download directory: {}", download_dir.display())),
                 )
                 .child(
-                    button("home-choose-dir", "Change...")
+                    button("home.choose_dir", "Change...")
                         .on_click(cx.listener(|view, _, _, cx| view.prompt_download_dir(cx))),
                 ),
         );
@@ -167,36 +176,51 @@ impl AppView {
                                 .flex()
                                 .gap_2()
                                 .child(
-                                    button(format!("home-details-{}", t.id.clone()), "Details")
-                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                    button(
+                                        format!("home.torrent.{}.details", t.id.clone()),
+                                        "Details",
+                                    )
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
                                             view.coordinator.select_torrent(id_for_click.clone());
                                             cx.notify();
-                                        })),
+                                        },
+                                    )),
                                 )
                                 .when(can_pause, |el| {
                                     el.child(
-                                        button(format!("home-pause-{}", t.id.clone()), "Pause")
-                                            .on_click(cx.listener(move |view, _, _, cx| {
+                                        button(
+                                            format!("home.torrent.{}.pause", t.id.clone()),
+                                            "Pause",
+                                        )
+                                        .on_click(
+                                            cx.listener(move |view, _, _, cx| {
                                                 view.handle_command(
                                                     Command::PauseDownload {
                                                         torrent_id: id_for_pause.clone(),
                                                     },
                                                     cx,
                                                 );
-                                            })),
+                                            }),
+                                        ),
                                     )
                                 })
                                 .when(can_resume, |el| {
                                     el.child(
-                                        button(format!("home-resume-{}", t.id.clone()), "Resume")
-                                            .on_click(cx.listener(move |view, _, _, cx| {
+                                        button(
+                                            format!("home.torrent.{}.resume", t.id.clone()),
+                                            "Resume",
+                                        )
+                                        .on_click(
+                                            cx.listener(move |view, _, _, cx| {
                                                 view.handle_command(
                                                     Command::ResumeDownload {
                                                         torrent_id: id_for_resume.clone(),
                                                     },
                                                     cx,
                                                 );
-                                            })),
+                                            }),
+                                        ),
                                     )
                                 }),
                         ),
@@ -264,16 +288,25 @@ impl AppView {
                         .flex()
                         .gap_2()
                         .child(
-                            button(format!("completed-details-{}", t.id.clone()), "Details")
-                                .on_click(cx.listener(move |view, _, _, cx| {
+                            button(
+                                format!("home.completed.{}.details", t.id.clone()),
+                                "Details",
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
                                     view.coordinator.select_torrent(id_for_details.clone());
                                     cx.notify();
-                                })),
+                                },
+                            )),
                         )
                         .when(play_file.is_some(), |el| {
                             el.child(
-                                primary_button(format!("completed-play-{}", t.id.clone()), "Play")
-                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                primary_button(
+                                    format!("home.completed.{}.play", t.id.clone()),
+                                    "Play",
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
                                         if let Some(fi) = play_file {
                                             view.handle_command(
                                                 Command::PlayTorrent {
@@ -283,7 +316,8 @@ impl AppView {
                                                 cx,
                                             );
                                         }
-                                    })),
+                                    },
+                                )),
                             )
                         }),
                 );
@@ -330,12 +364,11 @@ impl AppView {
                         ),
                 )
                 .child(
-                    primary_button(format!("history-continue-{}", entry.id), "Continue").on_click(
-                        cx.listener(move |view, _, _, cx| {
+                    primary_button(format!("home.history.{}.continue", entry.id), "Continue")
+                        .on_click(cx.listener(move |view, _, _, cx| {
                             view.coordinator.continue_history(&entry_for_click);
                             cx.notify();
-                        }),
-                    ),
+                        })),
                 );
             recent = recent.child(row);
         }
@@ -346,7 +379,7 @@ impl AppView {
                 .flex()
                 .gap_2()
                 .child(
-                    button("home-go-downloads", "Open Downloads").on_click(cx.listener(
+                    button("home.go_downloads", "Open Downloads").on_click(cx.listener(
                         |view, _, _, cx| {
                             view.coordinator.navigate(Screen::Downloads);
                             cx.notify();
@@ -354,7 +387,7 @@ impl AppView {
                     )),
                 )
                 .child(
-                    button("home-go-library", "Open Library").on_click(cx.listener(
+                    button("home.go_library", "Open Library").on_click(cx.listener(
                         |view, _, _, cx| {
                             view.coordinator.navigate(Screen::Library);
                             cx.notify();
