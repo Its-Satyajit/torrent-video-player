@@ -2,7 +2,7 @@
 
 **Depends on:** [Slice 2](slice-02-torrent-inspection.md) · **Next:** [Slice 4 — Stream an incomplete torrent video →](slice-04-torrent-streaming.md)
 
-**Implementation status:** Implemented — `src/coordinator.rs`, `src/ui/downloads.rs`; coverage in `tests/torrent_flow.rs`, `tests/queue_and_playback.rs`. Audit P1 fixes landed: lazy selected-file storage, validation before filesystem side effects, Failed-torrent Resume; remaining test gap tracked in audit ticket 10 (see [audit report](../audits/2026-12-17-codebase-audit.md)).
+**Implementation status:** Implemented — `src/coordinator.rs`, `src/ui/downloads.rs`; coverage in `tests/torrent_flow.rs`, `tests/queue_and_playback.rs`. Audit fixes landed: lazy selected-file storage, validation before filesystem side effects, Failed-torrent Resume, active pause/resume and storage-error tests (see [audit report](../audits/2026-12-17-codebase-audit.md)).
 
 **User story**
 
@@ -72,14 +72,14 @@ Throttle UI refreshes so frequent torrent events do not cause unnecessary render
 
 ## Acceptance criteria
 
-- [ ] Selected video downloads.
-- [ ] Download directory is respected.
-- [ ] Progress is accurate.
-- [ ] Download and upload rates are displayed.
-- [ ] Pause and resume work.
-- [ ] Download errors are visible.
-- [ ] Removing a torrent preserves data unless deletion is explicitly requested.
-- [ ] Completion is based on actual engine completion.
+- [x] Selected video downloads.
+- [x] Download directory is respected.
+- [x] Progress is accurate.
+- [x] Download and upload rates are displayed.
+- [x] Pause and resume work.
+- [x] Download errors are visible.
+- [x] Removing a torrent preserves data unless deletion is explicitly requested.
+- [x] Completion is based on actual engine completion.
 - [ ] UI remains responsive.
 
 **Deliverable:** A functioning torrent download manager inside the application.

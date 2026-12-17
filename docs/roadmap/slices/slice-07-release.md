@@ -2,7 +2,7 @@
 
 **Depends on:** slices 0–6 · **Next:** —
 
-**Implementation status:** Partial for Linux — hardening, failure tests, packaging script and licence audit (`docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`); coverage in `tests/failure_flows.rs`, `tests/local_playback.rs`, `tests/persistence_and_coordinator.rs`. Audit fixes landed: committed Cargo.lock and lazy storage/path validation before filesystem side effects; remaining: licence decision, GPUI end-to-end/disk-full/Wayland coverage (ticket 10) (see [audit report](../audits/2026-12-17-codebase-audit.md)). Windows/macOS packaging remains future work.
+**Implementation status:** Partial for Linux — hardening, failure tests, packaging script and licence audit (`docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`); coverage in `tests/failure_flows.rs`, `tests/local_playback.rs`, `tests/persistence_and_coordinator.rs`. Audit fixes landed: committed Cargo.lock and lazy storage/path validation before filesystem side effects; remaining manual checks: GPUI E2E, true disk-full, Wayland, archive install and licence decision (see `docs/roadmap/testing.md` and [audit report](../audits/2026-12-17-codebase-audit.md)). Windows/macOS packaging remains future work.
 
 **User story**
 
@@ -100,11 +100,11 @@ Verify:
 
 ## Acceptance criteria
 
-- [ ] No known critical crash in the tested workflows.
-- [ ] Torrent paths are safe.
-- [ ] Local streaming endpoint is not exposed to the LAN.
-- [ ] Disk errors are handled.
-- [ ] Interrupted playback is recoverable.
+- [x] No known critical crash in the tested workflows.
+- [x] Torrent paths are safe.
+- [x] Local streaming endpoint is not exposed to the LAN.
+- [x] Disk errors are handled.
+- [x] Interrupted playback is recoverable.
 - [ ] Native dependencies are correctly packaged.
 - [ ] Installation and upgrades work.
 - [ ] Licence audit is completed.

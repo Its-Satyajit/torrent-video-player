@@ -86,15 +86,15 @@ The torrent's metadata-resolution state should not be confused with its download
 
 ## Acceptance criteria
 
-- [ ] Magnet links are accepted.
-- [ ] Local torrent files are accepted.
-- [ ] Remote torrent URLs are accepted.
-- [ ] Metadata resolves.
-- [ ] File listings are correct.
-- [ ] Directory structure is preserved.
-- [ ] Video candidates are identified.
-- [ ] The user can select a video.
-- [ ] Invalid input and metadata failures are displayed correctly.
+- [x] Magnet links are accepted.
+- [x] Local torrent files are accepted.
+- [x] Remote torrent URLs are accepted.
+- [x] Metadata resolves.
+- [x] File listings are correct.
+- [x] Directory structure is preserved.
+- [x] Video candidates are identified.
+- [x] The user can select a video.
+- [x] Invalid input and metadata failures are displayed correctly.
 
 **Deliverable:** A user can add a torrent and inspect its files in GPUI.
 

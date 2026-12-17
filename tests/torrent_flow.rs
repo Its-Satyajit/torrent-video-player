@@ -20,6 +20,96 @@ fn wait_until(mut condition: impl FnMut() -> bool, timeout: Duration, what: &str
 }
 
 #[test]
+fn active_download_pause_stops_progress_and_resume_completes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("src");
+    let video = generate_video(&source_dir, "pause.mp4", "mp4", 2.0, Some(800));
+    let original = std::fs::read(&video).unwrap();
+    assert!(
+        original.len() > 100 * 1024,
+        "fixture must be large enough to observe partial progress"
+    );
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("pause.torrent"),
+        Some(16 * 1024),
+    );
+    let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+    let download_dir = tmp.path().join("dl");
+    let manager = TorrentManager::new(SessionConfig::local_test(
+        download_dir.clone(),
+        Some(([127, 0, 0, 1], 0).into()),
+    ))
+    .unwrap();
+    let added = manager
+        .add_torrent_blocking(
+            &TorrentInput::TorrentFile(fixture.torrent_path.clone()),
+            &download_dir,
+            AddTorrentParams {
+                initial_peers: Some(vec![seeder.addr]),
+                disable_trackers: true,
+                ratelimits: librqbit::limits::LimitsConfig {
+                    download_bps: std::num::NonZeroU32::new(32 * 1024),
+                    upload_bps: None,
+                },
+                metadata_timeout: Duration::from_secs(5),
+            },
+        )
+        .unwrap();
+    let id = added.info_hash.clone();
+    let file_idx = added.files[0].file_index;
+    manager.select_file(&id, file_idx).unwrap();
+    manager.start_download(&id).unwrap();
+
+    wait_until(
+        || {
+            manager
+                .stats(&id)
+                .map(|s| s.progress_bytes > 0 && s.progress_bytes < s.total_bytes)
+                .unwrap_or(false)
+        },
+        Duration::from_secs(10),
+        "partial progress before active pause",
+    );
+
+    manager.pause_download(&id).unwrap();
+    wait_until(
+        || {
+            manager
+                .status_and_stats(&id)
+                .map(|(status, stats)| status == TorrentStatus::Paused && !stats.finished)
+                .unwrap_or(false)
+        },
+        Duration::from_secs(5),
+        "paused status while incomplete",
+    );
+    std::thread::sleep(Duration::from_millis(150));
+    let paused_progress = manager.stats(&id).unwrap().progress_bytes;
+    assert!(paused_progress > 0);
+    assert!(paused_progress < original.len() as u64);
+    std::thread::sleep(Duration::from_millis(600));
+    let after_wait = manager.stats(&id).unwrap().progress_bytes;
+    assert_eq!(
+        after_wait, paused_progress,
+        "paused download must not continue receiving pieces"
+    );
+
+    manager.start_download(&id).unwrap();
+    wait_until(
+        || manager.stats(&id).map(|s| s.finished).unwrap_or(false),
+        Duration::from_secs(20),
+        "download completion after resume",
+    );
+    let (status, stats) = manager.status_and_stats(&id).unwrap();
+    assert_eq!(status, TorrentStatus::Completed);
+    assert!(stats.finished);
+    let output = manager.output_path(&id, file_idx).unwrap();
+    assert_eq!(std::fs::read(output).unwrap(), original);
+    manager.remove_torrent(&id, false).unwrap();
+    seeder.stop();
+}
+
+#[test]
 fn metadata_inspection_file_selection_and_download() {
     let tmp = tempfile::tempdir().unwrap();
     let fixture_dir = tmp.path().join("source");

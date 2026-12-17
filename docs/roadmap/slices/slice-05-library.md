@@ -68,13 +68,13 @@ Do not make thumbnail generation a dependency of video playback.
 
 ## Acceptance criteria
 
-- [ ] Multiple torrents can be added.
-- [ ] Downloads are displayed in a single library.
-- [ ] Each download has independent controls.
-- [ ] A video can be opened from the library.
-- [ ] Recently played videos are visible.
-- [ ] A second download does not interfere with existing playback.
-- [ ] Removing a torrent does not accidentally remove unrelated files.
+- [x] Multiple torrents can be added.
+- [x] Downloads are displayed in a single library.
+- [x] Each download has independent controls.
+- [x] A video can be opened from the library.
+- [x] Recently played videos are visible.
+- [x] A second download does not interfere with existing playback.
+- [x] Removing a torrent does not accidentally remove unrelated files.
 - [ ] The UI remains responsive with a larger list.
 
 **Deliverable:** A practical download and video library application.

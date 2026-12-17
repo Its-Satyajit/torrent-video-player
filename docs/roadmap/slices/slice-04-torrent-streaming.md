@@ -172,16 +172,16 @@ Ensure:
 
 ## Acceptance criteria
 
-- [ ] A video begins playing before full download completion.
-- [ ] Initial buffering is handled correctly.
-- [ ] Playback works while downloading continues.
-- [ ] Seeking to downloaded data works.
-- [ ] Seeking to missing data waits for the pieces.
-- [ ] Playback resumes when data becomes available.
-- [ ] Disconnecting peers does not crash the application.
-- [ ] Stopping playback releases the stream.
-- [ ] Torrent downloading continues independently when appropriate.
-- [ ] No external player process is launched.
+- [x] A video begins playing before full download completion.
+- [x] Initial buffering is handled correctly.
+- [x] Playback works while downloading continues.
+- [x] Seeking to downloaded data works.
+- [x] Seeking to missing data waits for the pieces.
+- [x] Playback resumes when data becomes available.
+- [x] Disconnecting peers does not crash the application.
+- [x] Stopping playback releases the stream.
+- [x] Torrent downloading continues independently when appropriate.
+- [x] No external player process is launched.
 
 **Deliverable:** The defining feature of the project: torrent streaming inside GPUI.
 

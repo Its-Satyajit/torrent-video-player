@@ -81,15 +81,15 @@ Check:
 
 ## Acceptance criteria
 
-- [ ] A local video renders inside GPUI.
-- [ ] The application does not launch mpv as another process.
-- [ ] Playback and seek controls work.
-- [ ] Audio works.
-- [ ] An incomplete torrent stream can be read.
-- [ ] Missing data does not appear as valid video data.
-- [ ] Seeking to missing data waits for the required pieces.
-- [ ] Cancellation releases blocked stream operations.
-- [ ] A viable native dependency and distribution plan exists.
+- [x] A local video renders inside GPUI.
+- [x] The application does not launch mpv as another process.
+- [x] Playback and seek controls work.
+- [x] Audio works.
+- [x] An incomplete torrent stream can be read.
+- [x] Missing data does not appear as valid video data.
+- [x] Seeking to missing data waits for the required pieces.
+- [x] Cancellation releases blocked stream operations.
+- [x] A viable native dependency and distribution plan exists.
 
 **Deliverable:** A technical prototype and architecture decision records in
 [`docs/adr/`](../../adr/).

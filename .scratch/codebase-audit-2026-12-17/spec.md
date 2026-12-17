@@ -35,4 +35,4 @@ remaining UX, testing, lint and documentation debt for follow-up.
 
 ## Comments
 
-P1 tickets 01–06, cancellation 07 and UX/clippy tickets 08, 09, 11 resolved with tests; full `cargo test` (74 tests) and `cargo build` pass, clippy clean. Ticket 10 remains open for E2E/coverage/documentation follow-up.
+P1 tickets 01–06, cancellation 07, UX/clippy tickets 08, 09, 11 and test/docs ticket 10 are resolved. Full `cargo test` (75 tests), `cargo build` and clippy pass; full GPUI E2E, disk-full, packaging-install and licence decision remain explicitly documented manual items.

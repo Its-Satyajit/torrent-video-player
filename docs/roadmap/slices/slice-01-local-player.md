@@ -76,15 +76,15 @@ Shortcuts must not interfere with focused text inputs.
 
 ## Acceptance criteria
 
-- [ ] User can open a local video.
-- [ ] Video renders inside GPUI.
-- [ ] Playback controls work.
+- [x] User can open a local video.
+- [x] Video renders inside GPUI.
+- [x] Playback controls work.
 - [ ] Audio is synchronized.
-- [ ] Seeking works.
+- [x] Seeking works.
 - [ ] Window resizing works.
 - [ ] Fullscreen works.
-- [ ] Closing the player releases native resources.
-- [ ] Unsupported files display an error rather than crashing.
+- [x] Closing the player releases native resources.
+- [x] Unsupported files display an error rather than crashing.
 
 **Deliverable:** A functioning native video player with an actual video surface.
 

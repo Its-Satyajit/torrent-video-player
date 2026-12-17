@@ -107,14 +107,14 @@ Implement orderly shutdown:
 
 ## Acceptance criteria
 
-- [ ] Library survives restart.
-- [ ] Incomplete downloads can recover.
-- [ ] Completed downloads remain accessible.
-- [ ] Playback positions restore correctly.
-- [ ] Missing files are handled.
-- [ ] Database failures do not crash the application.
-- [ ] Abrupt termination does not corrupt application metadata.
-- [ ] Shutdown does not leave uncontrolled background workers running.
+- [x] Library survives restart.
+- [x] Incomplete downloads can recover.
+- [x] Completed downloads remain accessible.
+- [x] Playback positions restore correctly.
+- [x] Missing files are handled.
+- [x] Database failures do not crash the application.
+- [x] Abrupt termination does not corrupt application metadata.
+- [x] Shutdown does not leave uncontrolled background workers running.
 
 **Deliverable:** A restart-safe application.
 

@@ -27,22 +27,22 @@ Remediation tracker: [.scratch/codebase-audit-2026-12-17/](../../../.scratch/cod
 
 ## P3 — tests, docs and quality
 
-- End-to-end GPUI torrent scenario in `docs/roadmap/testing.md` is not automated.
-- Pause/resume test pauses a Completed torrent rather than an active transfer.
-- Blocked-output-path test accepts an `Ok` branch without asserting an error.
-- Mid-download disk-full failure and Wayland embedding are unverified.
+- End-to-end GPUI torrent scenario in `docs/roadmap/testing.md` is explicitly documented as manual in its Current automation status section.
+- Active-transfer pause/resume is covered by `active_download_pause_stops_progress_and_resume_completes` (pauses without growth, resumes, exact bytes).
+- Blocked-output-path test now requires a surfaced storage error or Failed state.
+- True mid-transfer disk-full failure, Wayland embedding, audio sync/resize/fullscreen, larger-list responsiveness and archive installation remain documented manual checks.
 - Project licence decision is still open and no `LICENSE` file exists.
 - Clippy is clean and dead `AppEvent` variants were removed (ticket 11 resolved).
-- All 72 slice acceptance checkboxes remain unchecked despite "Implemented" status.
+- Slice acceptance checkboxes reconciled: verified criteria are checked; manual/unverified criteria remain unchecked and are listed in `docs/roadmap/testing.md`.
 
-Tickets: 10 (test/docs cleanup, open), 11 (clippy/dead events, resolved).
+Tickets: 10 (test/docs cleanup, resolved), 11 (clippy/dead events, resolved).
 
 ## Remediation outcome
 
-Tickets 01–09 and 11 are resolved and covered by tests (full suite: 74 passing,
-clippy clean). Remaining open work is tracked by ticket 10: active-transfer
-pause/resume test, automated/manual GPUI E2E decision, mid-download storage
-failure coverage, and acceptance-checkbox reconciliation.
+Tickets 01–11 are resolved and covered by tests (full suite: 75 passing,
+clippy clean). Remaining manual/fault-injection checks (full GPUI UI journey,
+true ENOSPC, Wayland, audio/resize/fullscreen, archive install and licence
+decision) are documented in `docs/roadmap/testing.md` and slice 7 status.
 
 ## What remains solid
 

@@ -286,9 +286,11 @@ fn blocked_output_path_reports_storage_error_cleanly() {
             manager.select_file(&id, 0).unwrap();
             manager.start_download(&id).unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
+            let mut surfaced_error = false;
             loop {
                 let (status, view) = manager.status_and_stats(&id).unwrap();
                 if view.error.is_some() || status == TorrentStatus::Failed {
+                    surfaced_error = true;
                     break;
                 }
                 assert!(
@@ -300,6 +302,10 @@ fn blocked_output_path_reports_storage_error_cleanly() {
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
+            assert!(
+                surfaced_error,
+                "blocked output path must surface a storage error instead of stalling silently"
+            );
             let _ = manager.remove_torrent(&id, false);
         }
     }

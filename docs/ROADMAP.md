@@ -116,8 +116,10 @@ smoke pass verified the window, embedded video surface and keyboard shortcuts
 (see `.scratch/gui-smoke-verification/`), while a broader visual review remains
 manual. A 2026-12-17 whole-codebase audit found P1/P2/P3 gaps; P1 and main P2
 remediation landed (tickets 01–09, 11 resolved, 74 tests passing, clippy clean).
-Remaining coverage/docs debt is ticket 10 in `.scratch/codebase-audit-2026-12-17/`
-and [`roadmap/audits/2026-12-17-codebase-audit.md`](roadmap/audits/2026-12-17-codebase-audit.md).
+All audit tickets 01–11 are resolved; remaining manual verification (GPUI E2E
+journey, ENOSPC, Wayland, audio/resize/fullscreen, archive install/licence
+decision) is listed in [`roadmap/testing.md`](roadmap/testing.md) and the
+[audit report](roadmap/audits/2026-12-17-codebase-audit.md).
 Windows/macOS packaging is future work.
 
 ## Milestones
