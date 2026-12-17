@@ -47,6 +47,7 @@ pub struct AppView {
     pub(crate) settings_draft: AppSettings,
     pub(crate) is_fullscreen: bool,
     pub(crate) pending_auto_open: Option<PathBuf>,
+    pub(crate) startup_restore_done: bool,
     pub(crate) backend_error: Option<String>,
     pub(crate) _tick_task: Task<()>,
     pub(crate) _subscriptions: Vec<Subscription>,
@@ -131,6 +132,7 @@ impl AppView {
             settings_draft: settings,
             is_fullscreen: false,
             pending_auto_open: auto_open,
+            startup_restore_done: false,
             backend_error: None,
             _tick_task: tick_task,
             _subscriptions: Vec::new(),
@@ -148,10 +150,18 @@ impl AppView {
                 }
             }
         }
+        let mut handled_auto_open = false;
         if self.coordinator.player().has_backend()
             && let Some(path) = self.pending_auto_open.take()
         {
             self.coordinator.execute(Command::OpenLocalFile { path });
+            handled_auto_open = true;
+        }
+        if self.coordinator.player().has_backend() && !self.startup_restore_done {
+            self.startup_restore_done = true;
+            if !handled_auto_open {
+                self.coordinator.restore_last_playback_on_start();
+            }
         }
         self.update_surface_bounds(window);
     }

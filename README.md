@@ -56,7 +56,8 @@ loopback. Codec-specific tests (HEVC, AV1) skip with a message when the local
 - **Library**: downloads and playback history with continue-watching, showing
   thumbnails for completed torrent videos and local files.
 - **Player**: Space play/pause, Left/Right seek, Up/Down volume, `f` fullscreen,
-  Escape leave fullscreen, `s` stop.
+  Escape leave fullscreen, `s` stop. On startup the most recent playback is
+  restored (position and autoplay follow Settings).
 - **Settings**: download directory, max concurrent downloads, upload/download
   rate limits, resume/restore/autoplay toggles.
 

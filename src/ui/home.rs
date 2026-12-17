@@ -1,7 +1,7 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{
-    format_bytes, format_time, Screen, TorrentStatus,
+    format_bytes, format_date, format_time, Screen, TorrentStatus,
 };
 use crate::ui::widgets::{button, card, primary_button, progress_bar};
 use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
@@ -157,10 +157,11 @@ impl AppView {
                         .text_sm()
                         .text_color(rgb(0x9ca3af))
                         .child(format!(
-                            "{} / {}  •  {}  •  {} peers",
+                            "{} / {}  •  ↓ {}/s  ↑ {}/s  •  {} peers",
                             format_bytes(t.stats.progress_bytes),
                             format_bytes(t.stats.total_bytes.max(t.stats.progress_bytes)),
-                            format!("{}/s down", format_bytes(t.stats.download_bps)),
+                            format_bytes(t.stats.download_bps),
+                            format_bytes(t.stats.upload_bps),
                             t.stats.peers
                         ))
                         .child(
@@ -314,9 +315,10 @@ impl AppView {
                                 .text_sm()
                                 .text_color(rgb(0x9ca3af))
                                 .child(format!(
-                                    "{} / {}",
+                                    "{} / {}  •  Last played {}",
                                     format_time(entry.position),
-                                    format_time(entry.duration)
+                                    format_time(entry.duration),
+                                    format_date(entry.last_played_at)
                                 )),
                         ),
                 )

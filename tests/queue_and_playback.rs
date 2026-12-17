@@ -215,3 +215,85 @@ fn second_download_does_not_interfere_with_playback() {
     assert_ne!(st.status, PlaybackStatus::Failed);
     assert_ne!(st.status, PlaybackStatus::Idle);
 }
+
+#[test]
+fn torrent_playback_restores_on_start_after_metadata_ready() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("src");
+    generate_large_video(&source_dir, "restore.mp4", 8.0);
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("restore.torrent"),
+        Some(32 * 1024),
+    );
+    let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("dl");
+
+    let (info_hash, saved_position) = {
+        let mut coord =
+            AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+        coord.set_initial_peers_for_test(vec![seeder.addr]);
+        coord.ensure_headless_player_for_test().unwrap();
+        coord.execute(Command::AddTorrent {
+            reference: fixture.torrent_path.to_string_lossy().to_string(),
+            download_dir: Some(download_dir.clone()),
+        });
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let info_hash = loop {
+            coord.process_events();
+            if let Some(view) = coord
+                .state()
+                .torrents
+                .iter()
+                .find(|t| !t.files.is_empty())
+            {
+                break view.info_hash.clone();
+            }
+            if Instant::now() > deadline {
+                panic!("torrent never resolved");
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        coord.execute(Command::PlayTorrent {
+            torrent_id: info_hash.clone(),
+            file_index: 0,
+        });
+        wait_until(
+            || {
+                coord.process_events();
+                let p = &coord.state().player;
+                matches!(p.status, PlaybackStatus::Playing | PlaybackStatus::Buffering)
+                    && p.duration > 0.0
+                    && p.position > 0.4
+            },
+            Duration::from_secs(25),
+            "torrent playback before restart",
+        );
+        coord.execute(Command::PlaybackPause);
+        coord.process_events();
+        let saved = coord.state().player.position;
+        coord.execute(Command::Shutdown);
+        (info_hash, saved)
+    };
+
+    let mut coord = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    coord.set_initial_peers_for_test(vec![seeder.addr]);
+    coord.ensure_headless_player_for_test().unwrap();
+    // Metadata resolution is async; restoration becomes pending then fires.
+    let _ = coord.restore_last_playback_on_start();
+    wait_until(
+        || {
+            coord.process_events();
+            let p = &coord.state().player;
+            matches!(p.status, PlaybackStatus::Playing | PlaybackStatus::Buffering)
+                && p.torrent_id.as_deref() == Some(info_hash.as_str())
+                && p.duration > 0.0
+                && p.position >= saved_position - 1.0
+        },
+        Duration::from_secs(30),
+        "restored torrent playback after restart",
+    );
+    coord.execute(Command::Shutdown);
+    seeder.stop();
+}

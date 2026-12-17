@@ -135,6 +135,14 @@ impl AppView {
                     .child(format!("Peers: {}", view.stats.peers)),
             );
         root = root.child(stats_card);
+        root = root.child(
+            div()
+                .text_sm()
+                .text_color(rgb(0x9ca3af))
+                .child(
+                    "Peer connections are direct: your IP address is visible to peers you connect to.",
+                ),
+        );
 
         // Actions
         let id = view.id.clone();

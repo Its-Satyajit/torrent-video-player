@@ -2,7 +2,7 @@
 
 **Depends on:** [Slice 3](slice-03-download-manager.md) · **Next:** [Slice 6 — Persistence and recovery →](slice-06-persistence.md)
 
-**Implementation status:** Implemented — library, history, queue priority and thumbnails; coverage in `tests/queue_and_playback.rs`, `tests/thumbnails.rs`, `tests/persistence_and_coordinator.rs`. Specs: `.scratch/slice-05-queue-priority/`, `.scratch/slice-05-thumbnails/`, `.scratch/slice-ui-completeness/`.
+**Implementation status:** Implemented — library, history, queue priority and thumbnails; coverage in `tests/queue_and_playback.rs`, `tests/thumbnails.rs`, `tests/persistence_and_coordinator.rs`; history shows last-played dates. Specs: `.scratch/slice-05-queue-priority/`, `.scratch/slice-05-thumbnails/`, `.scratch/slice-ui-completeness/`.
 
 **User story**
 

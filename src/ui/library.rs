@@ -1,6 +1,6 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
-use crate::core::state::{format_bytes, format_time, TorrentStatus};
+use crate::core::state::{format_bytes, format_date, format_time, TorrentStatus};
 use crate::ui::widgets::{button, card, primary_button, progress_bar};
 use gpui::{AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb};
 
@@ -64,9 +64,10 @@ impl AppView {
                                     .text_sm()
                                     .text_color(rgb(0x9ca3af))
                                     .child(format!(
-                                        "{} / {}",
+                                        "{} / {}  •  Last played {}",
                                         format_time(entry.position),
-                                        format_time(entry.duration)
+                                        format_time(entry.duration),
+                                        format_date(entry.last_played_at)
                                     )),
                             )
                             .child(progress_bar(progress)),
