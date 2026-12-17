@@ -10,6 +10,7 @@ This section separates documented capabilities from assumptions that still requi
 | libmpv supports custom stream protocols | libmpv2 protocol API | Documented |
 | libmpv supports custom video rendering | Render API | Documented |
 | libmpv software Render API outputs BGRA frames into GPUI on native Wayland | `tests/software_render.rs`; live forced-Wayland playback (animated frames, controls auto-hide, pointer reveal, PipeWire `mpv` sink input, no backend error) | Verified (Linux/Wayland; CPU software path capped at 960 px) |
+| Audio stays synchronized with video during playback | 60 s frame-barcode + 2 kHz beep fixture; screenshot/overlay wallclock + PipeWire monitor capture: X11 ~+36 ms, native Wayland software ~−14 ms (resolution ~±20–30 ms) | Verified (Linux/X11 + native Wayland, 2026-12-17) |
 | GPUI supports custom GPU drawing | GPUI-CE feature documentation | Documented |
 | GPUI and libmpv can share GPU resources reliably | Combined API integration | Unproven |
 | rqbit streams can be adapted directly into libmpv callbacks | Combined stream/protocol implementation | Plausible, must prototype |

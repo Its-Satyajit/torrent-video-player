@@ -66,8 +66,9 @@ most of slice 7 are already implemented and tested.
 4. Drag-and-drop and grouped Settings sections remain product enhancements
    rather than broken core flows. Multi-file selection, the Library media-card
    grid and player control auto-hide are now implemented.
-5. The full GPUI end-to-end torrent journey, lip-sync, and true mid-transfer
-   ENOSPC remain manual (documented in `docs/roadmap/testing.md`).
+5. The full GPUI end-to-end torrent journey and true mid-transfer ENOSPC
+   remain manual; A/V lip-sync was measured with a frame-barcode + 2 kHz beep
+   fixture (~+36 ms X11, ~−14 ms native Wayland software rendering).
 
 ## Work completed this session
 

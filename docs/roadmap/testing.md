@@ -128,6 +128,12 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
   an active PipeWire sink input (`application.name = mpv`, non-corked, unmuted,
   100% volume, `media.name = "tvp_wl_audio.mp4 - mpv"`). X11/XWayland remains
   preferred when `DISPLAY` is set.
+- A/V lip-sync measured with a 60 s fixture embedding a per-frame barcode,
+  white border flashes and 2 kHz beeps every second (screenshots decoded the
+  frame timecode against an X11 wallclock overlay; audio capture used PipeWire
+  monitor + `framecrc` PTS). Offset: **~+36 ms** (audio after video) under X11
+  and **~−14 ms** (audio before video) under native Wayland software rendering,
+  within the ~±20–30 ms measurement resolution and lip-sync tolerance.
 - Library with a larger seeded list (100 history entries + 50 torrents)
   rendered, navigated to Library and scrolled through seeded entries under
   X11 without crash or visible stall.
@@ -154,8 +160,6 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
 
 Manual/fault-injection checks still required:
 
-- Audio/video lip-synchronization on a visual/audio sync fixture (audio output
-  itself is confirmed active).
 - True mid-transfer `ENOSPC`/disk-full failure and recovery (the automated tests
   cover deterministic blocked-path and read-only-directory storage errors).
 - None for licensing: project licence is now GPL-2.0-or-later (`LICENSE`),

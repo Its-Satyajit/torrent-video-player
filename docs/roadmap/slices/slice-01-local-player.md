@@ -4,7 +4,7 @@
 
 **Depends on:** [Slice 0](slice-00-feasibility.md) · **Next:** [Slice 2 — Add torrent and inspect contents →](slice-02-torrent-inspection.md)
 
-**Implementation status:** Implemented — `src/playback/`, `src/ui/player.rs`; coverage in `tests/local_playback.rs` (MP4, MKV, HEVC, VP9, AV1, broken containers, init failure); live X11 smoke pass verified embedded video, Space/Right-arrow shortcuts, audio output, resizing and fullscreen (`.scratch/gui-smoke-verification/`).
+**Implementation status:** Implemented — `src/playback/`, `src/ui/player.rs`; coverage in `tests/local_playback.rs` (MP4, MKV, HEVC, VP9, AV1, broken containers, init failure); live X11 smoke pass verified embedded video, Space/Right-arrow shortcuts, audio output, resizing and fullscreen (`.scratch/gui-smoke-verification/`). A/V sync measured with a frame-barcode + 2 kHz beep fixture: ~+36 ms audio offset under X11 and ~−14 ms under native Wayland software rendering (resolution ~±20–30 ms; `.scratch/av-sync-verification/`).
 
 
 **User story**
@@ -79,7 +79,7 @@ Shortcuts must not interfere with focused text inputs.
 - [x] User can open a local video.
 - [x] Video renders inside GPUI.
 - [x] Playback controls work.
-- [ ] Audio is synchronized.
+- [x] Audio is synchronized.
 - [x] Seeking works.
 - [x] Window resizing works.
 - [x] Fullscreen works.
