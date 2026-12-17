@@ -127,19 +127,25 @@ impl AppView {
         });
 
         let tick_task = cx.spawn(async move |view, cx| {
+            let mut interval = Duration::from_millis(100);
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
+                cx.background_executor().timer(interval).await;
                 let updated = view.update(cx, |view, cx| {
                     let mut changed = view.coordinator.process_events();
-                    if view.coordinator.state().screen == Screen::Player {
+                    let is_player = view.coordinator.state().screen == Screen::Player;
+                    if is_player {
                         let now = Instant::now();
                         if view.coordinator.player_mut().poll_surface_pointer_moved()
                             && view.player_controls.record_activity(now)
                         {
                             changed = true;
                         }
+                        if view.coordinator.player_mut().update_software_frame() {
+                            changed = true;
+                        }
+                    }
+                    while let Some(frame) = view.coordinator.player_mut().take_stale_frame() {
+                        cx.drop_image(frame, None);
                     }
                     let status = view.coordinator.state().player.status;
                     if view.player_controls.sync(status, Instant::now()) {
@@ -148,9 +154,24 @@ impl AppView {
                     if changed {
                         cx.notify();
                     }
+                    let fast_frames = is_player
+                        && view.coordinator.player().has_software_renderer()
+                        && matches!(
+                            status,
+                            crate::core::state::PlaybackStatus::Opening
+                                | crate::core::state::PlaybackStatus::Buffering
+                                | crate::core::state::PlaybackStatus::Playing
+                                | crate::core::state::PlaybackStatus::Seeking
+                        );
+                    if fast_frames {
+                        Duration::from_millis(33)
+                    } else {
+                        Duration::from_millis(100)
+                    }
                 });
-                if updated.is_err() {
-                    break;
+                match updated {
+                    Ok(next_interval) => interval = next_interval,
+                    Err(_) => break,
                 }
             }
         });
@@ -235,6 +256,9 @@ impl AppView {
             bounds.width,
             bounds.height,
         );
+        self.coordinator
+            .player_mut()
+            .set_software_surface_size(bounds.width, bounds.height);
         self.coordinator.player_mut().set_surface_visible(true);
     }
 

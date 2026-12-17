@@ -28,7 +28,31 @@ when not on the Player screen.
 
 Live verification of `TVP_FORCE_WAYLAND=1` on KDE Plasma Wayland confirmed that
 libmpv's `--wid` is an X11/Win32 option: passing a `wl_surface` pointer leaves
-the embedded video area black while playback advances. The app now rejects
-native Wayland video embedding with an explicit backend error and continues to
-prefer X11/XWayland whenever `DISPLAY` is set. Proper Wayland rendering requires
-the libmpv Render API path noted above and remains future work.
+the embedded video area black while playback advances. At that point the app
+rejected native Wayland video embedding with an explicit backend error and
+continued to prefer X11/XWayland whenever `DISPLAY` is set. Proper Wayland
+rendering requires the libmpv Render API path noted above.
+
+## Amendment 2026-12-17 — native Wayland software rendering
+
+Native Wayland is now supported through libmpv's software render API
+(`MPV_RENDER_API_TYPE_SW`), without changing the X11 native `wid` path:
+
+- When the GPUI window handle is `RawWindowHandle::Wayland`,
+  `PlayerController::ensure_backend` starts mpv with `vo=libmpv`, `hwdec=no`,
+  `force-window=no` and `video-timing-offset=0`, then creates a
+  `SoftwareRenderSurface`.
+- `SoftwareRenderSurface` renders `bgr0` frames into an aligned CPU buffer
+  (64-byte stride, 8-byte aligned storage) and converts them to BGRA with
+  opaque alpha for a GPUI `RenderImage`; an mpv update callback marks new frames
+  pending and the player tick (about 33 ms while playing) repaints them. The
+  target frame is capped at 960 px on the longest side to bound CPU cost;
+  superseded images are dropped from the GPUI atlas.
+- The X11 path remains preferred whenever `DISPLAY` is set and still embeds
+  via `wid` + `gpu-context=x11egl`. Display-server detection happens before any
+  X11 child-window call.
+
+Consequences: native Wayland playback is CPU-rendered (not GPU context
+sharing) and capped at 960 px; X11 keeps hardware-accelerated mpv output. A
+GPU-accelerated libmpv Render API path for Wayland remains an optional future
+upgrade. Controls auto-hide remains display-server agnostic.

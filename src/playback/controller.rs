@@ -3,14 +3,20 @@ use crate::core::state::{PlaybackStatus, PlayerState};
 use crate::playback::backend::Mpv;
 use crate::playback::events::{EndFileReason, PlayerEvent, PropertyValue};
 use crate::playback::render_surface::EmbeddedSurface;
+use crate::playback::software_surface::{SoftwareRenderSurface, software_render_size};
 use crate::streaming::buffering::derive_playback_status;
 use crate::streaming::mpv_protocol::{PROTOCOL_NAME, StreamRegistry};
-use raw_window_handle::HasWindowHandle;
+use gpui::RenderImage;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::path::Path;
 use std::sync::Arc;
 
 /// Owns the media backend and derives explicit player state from backend events.
 pub struct PlayerController {
+    software: Option<SoftwareRenderSurface>,
+    software_frame: Option<Arc<RenderImage>>,
+    stale_frames: Vec<Arc<RenderImage>>,
+    software_target_size: Option<(u32, u32)>,
     mpv: Option<Mpv>,
     surface: Option<EmbeddedSurface>,
     state: PlayerState,
@@ -36,6 +42,10 @@ impl Default for PlayerController {
 impl PlayerController {
     pub fn new() -> Self {
         Self {
+            software: None,
+            software_frame: None,
+            stale_frames: Vec::new(),
+            software_target_size: None,
             mpv: None,
             surface: None,
             state: PlayerState {
@@ -77,10 +87,28 @@ impl PlayerController {
         self.attached_window
     }
 
-    /// Create the mpv backend embedded into a dedicated child surface of the
-    /// given GPUI window.
+    /// Create the mpv backend. On X11 it embeds into a dedicated child
+    /// surface; on native Wayland it renders frames into a GPUI `RenderImage`
+    /// through libmpv's software render API.
     pub fn ensure_backend(&mut self, window: &dyn HasWindowHandle, volume: f64) -> Result<()> {
         if self.mpv.is_some() {
+            return Ok(());
+        }
+        if window_is_wayland(window) {
+            let options: Vec<(&str, &str)> = vec![
+                ("hwdec", "no"),
+                ("vo", "libmpv"),
+                ("force-window", "no"),
+                ("video-timing-offset", "0"),
+            ];
+            let mpv = Mpv::new_with_wid(None, Some(self.stream_registry.clone()), &options)?;
+            mpv.set_volume(volume)?;
+            let software = SoftwareRenderSurface::new(&mpv)?;
+            self.mpv = Some(mpv);
+            self.software = Some(software);
+            self.surface = None;
+            self.attached_window = false;
+            self.state.volume = volume;
             return Ok(());
         }
         let surface = EmbeddedSurface::create(window)?;
@@ -102,6 +130,64 @@ impl PlayerController {
         self.attached_window = true;
         self.state.volume = volume;
         Ok(())
+    }
+
+    pub fn has_software_renderer(&self) -> bool {
+        self.software.is_some()
+    }
+
+    pub fn software_frame(&self) -> Option<Arc<RenderImage>> {
+        self.software_frame.clone()
+    }
+
+    pub fn set_software_surface_size(&mut self, width: u32, height: u32) {
+        let target = software_render_size(width, height);
+        if self.software_target_size != Some(target) {
+            self.software_target_size = Some(target);
+            if let Some(software) = &self.software {
+                software.request_redraw();
+            }
+        }
+    }
+
+    /// Render a pending mpv software frame. Returns true when a new frame is
+    /// available for painting; superseded frames are queued for atlas cleanup.
+    pub fn update_software_frame(&mut self) -> bool {
+        let Some(software) = self.software.as_mut() else {
+            return false;
+        };
+        let Some((width, height)) = self.software_target_size else {
+            return false;
+        };
+        match software.render(width, height) {
+            Ok(Some(frame)) => match frame.into_render_image() {
+                Ok(image) => {
+                    if let Some(old) = self.software_frame.replace(image) {
+                        self.stale_frames.push(old);
+                    }
+                    true
+                }
+                Err(e) => {
+                    tracing::warn!("failed to wrap software video frame: {e}");
+                    false
+                }
+            },
+            Ok(None) => false,
+            Err(e) => {
+                tracing::warn!("software video frame render failed: {e}");
+                false
+            }
+        }
+    }
+
+    pub fn take_stale_frame(&mut self) -> Option<Arc<RenderImage>> {
+        self.stale_frames.pop()
+    }
+
+    fn clear_software_frame(&mut self) {
+        if let Some(old) = self.software_frame.take() {
+            self.stale_frames.push(old);
+        }
     }
 
     pub fn set_surface_bounds(&mut self, x: i32, y: i32, width: u32, height: u32) {
@@ -210,6 +296,7 @@ impl PlayerController {
     }
 
     fn reset_for_open(&mut self) {
+        self.clear_software_frame();
         self.state.error = None;
         self.state.position = 0.0;
         self.state.duration = 0.0;
@@ -321,6 +408,7 @@ impl PlayerController {
         if let Some(token) = self.tvs_token.take() {
             self.stream_registry.unregister(&token);
         }
+        self.clear_software_frame();
         self.file_loaded = false;
         self.seeking = false;
         self.paused_for_cache = false;
@@ -486,7 +574,18 @@ impl PlayerController {
 
     pub fn shutdown(&mut self) {
         let _ = self.stop();
+        // The render context must be freed before the mpv core is destroyed.
+        self.software = None;
+        self.software_frame = None;
+        self.stale_frames.clear();
         self.mpv = None;
         self.surface = None;
     }
+}
+
+fn window_is_wayland(window: &dyn HasWindowHandle) -> bool {
+    window
+        .window_handle()
+        .map(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)))
+        .unwrap_or(false)
 }

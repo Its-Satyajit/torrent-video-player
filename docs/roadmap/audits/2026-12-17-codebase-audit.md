@@ -30,7 +30,7 @@ Remediation tracker: [.scratch/codebase-audit-2026-12-17/](../../../.scratch/cod
 - End-to-end GPUI torrent scenario in `docs/roadmap/testing.md` is explicitly documented as manual in its Current automation status section.
 - Active-transfer pause/resume is covered by `active_download_pause_stops_progress_and_resume_completes` (pauses without growth, resumes, exact bytes).
 - Blocked-output-path test now requires a surfaced storage error or Failed state.
-- True mid-transfer disk-full failure and lip-sync remain manual checks. Release verification (2026-12-17) confirmed archive install/upgrade, X11 audio output, resize/fullscreen, larger-list rendering/scrolling, project licence GPL-2.0-or-later, and that native Wayland embedding via mpv `wid` is unsupported; the app now reports an explicit backend error and docs/ADR 0002 were amended.
+- True mid-transfer disk-full failure and lip-sync remain manual checks. Release verification (2026-12-17) confirmed archive install/upgrade, X11 audio output, resize/fullscreen, larger-list rendering/scrolling and project licence GPL-2.0-or-later; native Wayland `wid` embedding is unsupported, and a same-day follow-up implemented libmpv software Render API frames into GPUI with live forced-Wayland playback (docs/ADR 0002 amended).
 - Clippy is clean and dead `AppEvent` variants were removed (ticket 11 resolved).
 - Slice acceptance checkboxes reconciled: verified criteria are checked; manual/unverified criteria remain unchecked and are listed in `docs/roadmap/testing.md`.
 
@@ -41,9 +41,12 @@ Tickets: 10 (test/docs cleanup, resolved), 11 (clippy/dead events, resolved).
 Tickets 01–11 are resolved and covered by tests (full suite: 76 passing,
 clippy clean). Release verification (`.scratch/slice-07-release-verification/`)
 confirmed archive install/upgrade, X11 audio output, resize/fullscreen, and
-native Wayland's explicit unsupported-embedding error. Remaining manual/future
-items (full GPUI E2E, true ENOSPC, lip-sync and future libmpv Render API Wayland
-support) are documented in `docs/roadmap/testing.md` and slice 7 status.
+native Wayland's explicit unsupported-embedding error. A follow-up landed
+native Wayland software rendering through libmpv's `MPV_RENDER_API_TYPE_SW`
+into GPUI `RenderImage`s (live forced-Wayland playback verified). Remaining
+manual/future items (full GPUI E2E, true ENOSPC, lip-sync, Wayland audio/pointer
+checks, GPU-accelerated Wayland Render API) are documented in
+`docs/roadmap/testing.md` and slice 7 status.
 
 ## What remains solid
 

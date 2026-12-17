@@ -7560,6 +7560,7 @@ dependencies = [
  "futures",
  "gpui-ce",
  "gpui_ce_platform",
+ "image",
  "libmpv-sys",
  "librqbit",
  "raw-window-handle",

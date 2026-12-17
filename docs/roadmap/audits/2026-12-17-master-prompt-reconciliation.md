@@ -18,7 +18,9 @@ most of slice 7 are already implemented and tested.
 ## Existing implementation
 
 - Native GPUI-CE 0.3.0 desktop window; libmpv embedded through X11 `wid`
-  (`libmpv-sys 3.1.0`); explicit error for native Wayland `wid`.
+  (`libmpv-sys 3.1.0`); at baseline native Wayland `wid` had an explicit error
+  (follow-up same day: native Wayland now uses libmpv software-rendered frames
+  into GPUI, see ADR 0002 amendments).
 - librqbit 9.1.0 session/manager with magnets, `.torrent` files, HTTP(S)
   torrent fetch, metadata resolution, file tree, multi-file selection with a
   primary playback video, pause/resume/retry/remove, queue priority, custom

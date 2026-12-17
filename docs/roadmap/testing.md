@@ -99,7 +99,7 @@ selection, active-transfer pause/resume (`active_download_pause_stops_progress_a
 corrupted-piece rejection, blocked/read-only storage errors, peer loss,
 moov-at-end streaming, cancellation, restart recovery, playback restore,
 history fallback, lazy storage/validation, queue priority, thumbnails and the
-fixed media corpus plus design-token WCAG contrast, embedded-surface bounds, multi-file selection persistence and player-controls visibility state. `cargo test` currently runs 88 tests.
+fixed media corpus plus design-token WCAG contrast, embedded-surface bounds, multi-file selection persistence, player-controls visibility state and software-renderer frame output. `cargo test` currently runs 90 tests.
 
 The GPUI application journey above is **not yet automated**. The live X11 smoke
 pass in `.scratch/gui-smoke-verification/` covers launching the window, local
@@ -119,11 +119,11 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
   "mpv"`), window resize updated the embedded surface (1100x760 → 900x650),
   and `f`/Escape toggled fullscreen (1920x1080) and restored the window while
   playback continued.
-- Native Wayland (`TVP_FORCE_WAYLAND=1`) opens the GPUI window, but libmpv's
-  `wid` does not support Wayland surfaces; the app now shows an explicit
-  `native video embedding requires X11/XWayland` backend error instead of a
-  black video area. Native Wayland rendering via the libmpv Render API remains
-  unimplemented future work.
+- Native Wayland (`TVP_FORCE_WAYLAND=1`, KDE Plasma Wayland) now plays video
+  through libmpv's software render API into GPUI images: a local MP4 opened
+  with no backend error, animated test-pattern frames painted inside the GPUI
+  window with no X11 child surface, and player controls auto-hid after 3 s of
+  playback. X11/XWayland remains preferred when `DISPLAY` is set.
 - Library with a larger seeded list (100 history entries + 50 torrents)
   rendered, navigated to Library and scrolled through seeded entries under
   X11 without crash or visible stall.
@@ -143,14 +143,17 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
 - Player controls auto-hide verified under X11: playing collapses controls and
   expands the video child surface (656 -> 760 high), pointer movement over the
   embedded video or GPUI sidebar reveals them (760 -> 656), pause keeps them
-  visible, and resume hides them after 3 s. Forced Wayland launch renders the
-  Home window without invoking X11 pointer code; native Wayland video embedding
-  remains the documented limitation.
+  visible, and resume hides them after 3 s. Under forced native Wayland the
+  X11 pointer poll is skipped and controls auto-hide after 3 s of software-
+  rendered playback; pointer-move reveal there relies on the same GPUI
+  mouse-move handler and was not separately live-checked.
 
 Manual/fault-injection checks still required:
 
 - Audio/video lip-synchronization on a visual/audio sync fixture (audio output
   itself is confirmed active).
+- Native Wayland audio sink output and pointer-move controls reveal were not
+  separately live-checked (software video frames and auto-hide were).
 - True mid-transfer `ENOSPC`/disk-full failure and recovery (the automated tests
   cover deterministic blocked-path and read-only-directory storage errors).
 - None for licensing: project licence is now GPL-2.0-or-later (`LICENSE`),

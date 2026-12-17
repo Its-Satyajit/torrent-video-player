@@ -45,6 +45,7 @@ the release archive under `share/licenses/`.
 |---|---|---|
 | gpui-ce | 0.3.0 | Apache-2.0 |
 | gpui_ce_platform | 0.3.0 | Apache-2.0 |
+| image | 0.25.10 | MIT OR Apache-2.0 |
 | librqbit | 9.1.0 | Apache-2.0 |
 | libmpv-sys | 3.1.0 | LGPL-2.1 |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib |

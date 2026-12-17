@@ -2,7 +2,7 @@ use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{PlaybackStatus, format_time};
 use crate::ui::widgets::{button, primary_button, progress_bar};
-use gpui::{AnyElement, Context, Window, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, ObjectFit, Window, div, img, prelude::*, px, rgb};
 
 use crate::ui::layout;
 use crate::ui::theme;
@@ -41,6 +41,8 @@ impl AppView {
             .unwrap_or_else(|| "No media loaded".to_string());
         let can_controls = player.status != PlaybackStatus::Idle;
         let is_fullscreen = window.is_fullscreen();
+        let software_frame = self.coordinator.player().software_frame();
+        let has_software_frame = software_frame.is_some();
 
         let mut root = div()
             .id("player-screen")
@@ -58,13 +60,18 @@ impl AppView {
                     .items_center()
                     .justify_center()
                     .bg(rgb(0x000000))
-                    .child(div().text_color(rgb(theme::TEXT_MUTED)).child(
-                        if player.status == PlaybackStatus::Idle {
-                            "No video loaded — open a local file or play a torrent".to_string()
-                        } else {
-                            String::new()
-                        },
-                    )),
+                    .when_some(software_frame, |el, frame| {
+                        el.child(img(frame).size_full().object_fit(ObjectFit::Contain))
+                    })
+                    .when(!has_software_frame, |el| {
+                        el.child(div().text_color(rgb(theme::TEXT_MUTED)).child(
+                            if player.status == PlaybackStatus::Idle {
+                                "No video loaded — open a local file or play a torrent".to_string()
+                            } else {
+                                String::new()
+                            },
+                        ))
+                    }),
             );
         if self.player_controls.is_visible() {
             root = root.child(

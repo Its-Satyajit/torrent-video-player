@@ -102,7 +102,7 @@ No icon-font dependency is used; GPUI renders the SVGs through its asset source.
 | Downloads | Per-torrent progress, speeds, peers, priority, pause/resume/play/remove | Compact/expanded density options |
 | Library | Torrent and local-file cards with thumbnails and actions | Poster-grid layout and filters |
 | History | Dedicated playback-history list with progress, saved position/date and Continue | Clear/remove history actions |
-| Player | Embedded video surface, status, seek/play/stop/volume/fullscreen controls, keyboard shortcuts | Auto-hiding controls and separate torrent vs buffer indicators |
+| Player | Video surface (X11 native child or Wayland software-rendered frames), auto-hiding status/seek/play/stop/volume/fullscreen controls, keyboard shortcuts | Separate torrent vs buffer indicators |
 | Settings | Download directory, concurrency/speed limits, resume/restore/autoplay toggles | Grouped General/Downloads/Playback/Network/Appearance/About sections |
 
 ## Components
@@ -115,9 +115,10 @@ Reusable primitives live in [`src/ui/widgets.rs`](../src/ui/widgets.rs):
 
 ## Known gaps
 
-- Native Wayland libmpv video embedding is still unsupported (explicit backend
-  error); the auto-hide/activity feature itself is display-server agnostic and
-  uses GPUI events whenever no X11 child surface exists.
+- Native Wayland video is software-rendered on the CPU through libmpv into
+  GPUI images and capped at 960 px longest side; GPU-accelerated libmpv Render
+  API embedding on Wayland remains future work. Auto-hide is display-server
+  agnostic and uses GPUI events whenever no X11 child surface exists.
 - No modal dialog system, toast stack, dropdown component, or unified
   focus-visible ring yet.
 - Library grid has no filters/sorting yet.

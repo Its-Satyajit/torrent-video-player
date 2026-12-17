@@ -6,7 +6,7 @@ Research checked: **16 December 2026**; WebTorrent and font/asset additions re-c
 |---|---|---|
 | UI | GPUI-CE 0.3.0 | Native GPU-rendered UI and background task support |
 | Torrent | librqbit 9.1.0 | Session management, file selection, streaming |
-| Media | libmpv-sys 3.1.0 | Raw FFI to system libmpv; playback, custom protocol callbacks and X11 `wid` embedding (libmpv2 7.0.1 was evaluated but is not a dependency) |
+| Media | libmpv-sys 3.1.0 | Raw FFI to system libmpv; playback, custom protocol callbacks, X11 `wid` embedding and native Wayland software-frame rendering (`MPV_RENDER_API_TYPE_SW` into GPUI `RenderImage`; libmpv2 7.0.1 was evaluated but is not a dependency) |
 | Async | Tokio | Used by librqbit |
 | Persistence | SQLite | Application metadata and history |
 | Serialization | Serde | Configuration and data models |
@@ -43,8 +43,10 @@ custom stream protocols, and native surface embedding.
 The custom stream protocol callbacks (`open`, `read`, `seek`, `get_size`,
 `close`) are used by `src/streaming/` through a custom `tvs://` scheme over a
 `VideoSource` adapter. This is implemented and covered by streaming/torrent
-tests (see ADR 0003); native Wayland `wid` embedding is explicitly rejected
-because libmpv supports `wid` only on X11/Win32 (see ADR 0002 amendment).
+tests (see ADR 0003). On X11 (preferred whenever `DISPLAY` is set) video embeds
+via `wid`; on native Wayland libmpv's software render API outputs BGRA frames
+into a GPUI `RenderImage` (tested with mpv 0.42, capped at 960 px longest
+side). See ADR 0002 amendments.
 
 Evidence strength: **Implemented and tested on Linux/X11.**
 

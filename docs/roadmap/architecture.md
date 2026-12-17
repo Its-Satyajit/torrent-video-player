@@ -55,7 +55,8 @@ src/
 │   ├── controller.rs
 │   ├── backend.rs
 │   ├── events.rs
-│   └── render_surface.rs
+│   ├── render_surface.rs
+│   └── software_surface.rs
 │
 ├── persistence/
 │   ├── database.rs

@@ -107,7 +107,7 @@ This is the journey that the roadmap should progressively implement.
 | [Slice 4 — Stream an incomplete torrent video](roadmap/slices/slice-04-torrent-streaming.md) | Stream + seek before download completes (**MVP**) | M4 | Implemented |
 | [Slice 5 — Library and multiple downloads](roadmap/slices/slice-05-library.md) | Library, queue priority, thumbnails | M5 | Implemented |
 | [Slice 6 — Persistence and recovery](roadmap/slices/slice-06-persistence.md) | Restart-safe downloads and playback | M6 | Implemented |
-| [Slice 7 — Reliability, security and distribution](roadmap/slices/slice-07-release.md) | Hardening, packaging, licence audit | M7 | Partial — Wayland Render API / manual checks pending (Linux) |
+| [Slice 7 — Reliability, security and distribution](roadmap/slices/slice-07-release.md) | Hardening, packaging, licence audit | M7 | Partial — manual checks pending (Linux) |
 
 **Slice rules:** each slice must produce a working application increment. A
 slice is not complete when its backend functions compile — it is complete when
@@ -119,15 +119,16 @@ smoke pass verified the window, embedded video surface and keyboard shortcuts
 manual. A 2026-12-17 whole-codebase audit found P1/P2/P3 gaps; P1 and main P2
 remediation landed (tickets 01–09, 11 resolved, 74 tests passing, clippy clean).
 All audit tickets 01–11 are resolved. Release verification confirmed archive
-install/upgrade, X11 audio output, resizing/fullscreen and that native Wayland
-video embedding is unsupported by libmpv `wid` (now an explicit error).
-Project licence settled as GPL-2.0-or-later. The UI shell refresh adds the
+install/upgrade, X11 audio output and resizing/fullscreen; native Wayland now
+renders libmpv software frames into GPUI images (X11/XWayland remains preferred
+when `DISPLAY` is set). Project licence settled as GPL-2.0-or-later. The UI shell refresh adds the
 permanent sidebar, History screen, design tokens, bundled Inter/IBM Plex Mono
 fonts and Lucide icons (see [`UI_DESIGN.md`](UI_DESIGN.md) and
 [`roadmap/audits/2026-12-17-master-prompt-reconciliation.md`](roadmap/audits/2026-12-17-master-prompt-reconciliation.md)).
 WebTorrent WebRTC support is evaluated and deferred pending a real-peer
 prototype ([ADR 0005](adr/0005-webtorrent-interoperability.md)). Remaining
-manual/future items (true ENOSPC, lip-sync, Wayland Render API) are listed in
+manual/future items (true ENOSPC, lip-sync, Wayland audio/pointer manual
+checks) are listed in
 [`roadmap/testing.md`](roadmap/testing.md).
 Windows/macOS packaging is future work.
 

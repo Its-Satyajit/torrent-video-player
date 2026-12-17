@@ -7,15 +7,17 @@ future work.
 
 | Dependency | Purpose | Notes |
 |---|---|---|
-| `libmpv.so.2` (mpv) | Media decoding, playback, audio | Linked at runtime via `libmpv-sys`; installed system-wide, not bundled. |
-| X11/XWayland display | GPUI window + mpv video surface | Required for video embedding (`wid` works on X11 only). Native Wayland sessions normally provide XWayland (`DISPLAY` set), which the app prefers; forced native Wayland (`TVP_FORCE_WAYLAND=1`) runs the UI but reports an explicit backend error when opening video. |
+| `libmpv.so.2` (mpv) | Media decoding, playback, audio, video rendering | Linked at runtime via `libmpv-sys`; installed system-wide, not bundled. Native Wayland needs libmpv's software render API (`MPV_RENDER_API_TYPE_SW`; tested with mpv 0.42). |
+| X11/XWayland or native Wayland display | GPUI window + video output | X11/XWayland is preferred when `DISPLAY` is set (mpv `wid` embedding). Native Wayland (or `TVP_FORCE_WAYLAND=1`) renders software frames into GPUI images instead; CPU-bound and capped at 960 px longest side. |
 | Audio server (PipeWire/PulseAudio/ALSA) | Audio output | Provided through mpv. |
 | glibc / GPU drivers | OpenGL/Vulkan for GPUI | Provided by the distribution. |
 
 `ffmpeg` is a test-only dependency for generating fixtures.
 
-Native Wayland video embedding via libmpv's Render API is future work; the
-current Linux build requires X11/XWayland for playback.
+Native Wayland video playback is supported through libmpv's software render
+API while X11/XWayland remains the preferred Linux path when available. A
+GPU-accelerated Wayland path via libmpv's OpenGL Render API remains future
+work.
 
 The app does not bundle codecs or libmpv. Codec support is whatever the
 installed mpv build supports; the app reports unsupported/corrupt media as a
