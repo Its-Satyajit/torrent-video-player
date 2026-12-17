@@ -2,18 +2,42 @@ use crate::ui::theme;
 use gpui::{
     AnyElement, App, Bounds, Context, Div, ElementInputHandler, EntityInputHandler, FocusHandle,
     FontWeight, IntoElement, ObjectFit, Pixels, Point, Render, Role, SharedString, Stateful,
-    Styled, UTF16Selection, Window, canvas, div, img, prelude::*, px, relative, rgb, svg,
+    Styled, UTF16Selection, Window, actions, canvas, div, img, prelude::*, px, relative, rgb, svg,
     utf8_to_utf16_offset, utf16_to_utf8_offset,
 };
 use std::ops::Range;
 use std::path::PathBuf;
 
-/// Single-line editable text field with IME/paste support.
+actions!(
+    tvp_text_input,
+    [
+        Backspace,
+        Delete,
+        Left,
+        Right,
+        Home,
+        End,
+        SelectAll,
+        SelectLeft,
+        SelectRight,
+        Paste
+    ]
+);
+
+/// Single-line editable text field with caret, selection, IME and clipboard paste support.
 pub struct TextInput {
     id: &'static str,
     focus_handle: FocusHandle,
     text: String,
     placeholder: &'static str,
+    /// UTF-8 byte offset into `text`, always on a char boundary.
+    cursor: usize,
+    /// Selection anchor (UTF-8 byte offset); `None` when there is no selection.
+    selection_anchor: Option<usize>,
+}
+
+fn sanitize_single_line(text: &str) -> String {
+    text.chars().filter(|ch| !ch.is_control()).collect()
 }
 
 impl TextInput {
@@ -23,6 +47,8 @@ impl TextInput {
             focus_handle: cx.focus_handle(),
             text: String::new(),
             placeholder,
+            cursor: 0,
+            selection_anchor: None,
         }
     }
 
@@ -31,7 +57,9 @@ impl TextInput {
     }
 
     pub fn set_text(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
-        self.text = text.into();
+        self.text = sanitize_single_line(&text.into());
+        self.cursor = self.text.len();
+        self.selection_anchor = None;
         cx.notify();
     }
 
@@ -47,10 +75,192 @@ impl TextInput {
         utf8_to_utf16_offset(&self.text, self.text.len())
     }
 
+    fn selection_range(&self) -> Option<Range<usize>> {
+        let anchor = self.selection_anchor?;
+        if anchor == self.cursor {
+            None
+        } else {
+            Some(anchor.min(self.cursor)..anchor.max(self.cursor))
+        }
+    }
+
+    fn selected_range_utf16(&self) -> Range<usize> {
+        let range = self.selection_range().unwrap_or(self.cursor..self.cursor);
+        utf8_to_utf16_offset(&self.text, range.start)..utf8_to_utf16_offset(&self.text, range.end)
+    }
+
+    fn previous_boundary(&self, offset: usize) -> usize {
+        self.text[..offset]
+            .char_indices()
+            .next_back()
+            .map(|(index, _)| index)
+            .unwrap_or(0)
+    }
+
+    fn next_boundary(&self, offset: usize) -> usize {
+        self.text[offset..]
+            .char_indices()
+            .nth(1)
+            .map(|(index, _)| offset + index)
+            .unwrap_or(self.text.len())
+    }
+
+    fn replace_utf8_range(&mut self, range: Range<usize>, text: &str) {
+        let text = sanitize_single_line(text);
+        let start = range.start.min(self.text.len());
+        let end = range.end.min(self.text.len()).max(start);
+        self.text.replace_range(start..end, &text);
+        self.cursor = start + text.len();
+        self.selection_anchor = None;
+    }
+
     fn replace_utf16_range(&mut self, range: Range<usize>, text: &str) {
         let start = utf16_to_utf8_offset(&self.text, range.start);
         let end = utf16_to_utf8_offset(&self.text, range.end);
-        self.text.replace_range(start..end, text);
+        let start = start.min(self.text.len());
+        let end = end.min(self.text.len()).max(start);
+        self.replace_utf8_range(start..end, text);
+    }
+
+    fn insert_text(&mut self, text: &str) -> bool {
+        let text = sanitize_single_line(text);
+        if text.is_empty() {
+            return false;
+        }
+        let range = self.selection_range().unwrap_or(self.cursor..self.cursor);
+        self.replace_utf8_range(range, &text);
+        true
+    }
+
+    fn delete_selection(&mut self) -> bool {
+        let Some(range) = self.selection_range() else {
+            return false;
+        };
+        self.replace_utf8_range(range, "");
+        true
+    }
+
+    fn collapse_selection_to(&mut self, offset: usize) {
+        self.cursor = offset;
+        self.selection_anchor = None;
+    }
+
+    fn move_cursor(&mut self, target: usize, extend_selection: bool) {
+        if extend_selection {
+            if self.selection_anchor.is_none() {
+                self.selection_anchor = Some(self.cursor);
+            }
+            self.cursor = target;
+            if self.selection_anchor == Some(self.cursor) {
+                self.selection_anchor = None;
+            }
+        } else {
+            self.collapse_selection_to(target);
+        }
+    }
+
+    fn handle_backspace(&mut self, _: &Backspace, _window: &mut Window, cx: &mut Context<Self>) {
+        let changed = if self.delete_selection() {
+            true
+        } else if self.cursor > 0 {
+            let previous = self.previous_boundary(self.cursor);
+            self.replace_utf8_range(previous..self.cursor, "");
+            true
+        } else {
+            false
+        };
+        if changed {
+            cx.notify();
+        }
+    }
+
+    fn handle_delete(&mut self, _: &Delete, _window: &mut Window, cx: &mut Context<Self>) {
+        let changed = if self.delete_selection() {
+            true
+        } else if self.cursor < self.text.len() {
+            let next = self.next_boundary(self.cursor);
+            self.replace_utf8_range(self.cursor..next, "");
+            true
+        } else {
+            false
+        };
+        if changed {
+            cx.notify();
+        }
+    }
+
+    fn handle_left(&mut self, _: &Left, _window: &mut Window, cx: &mut Context<Self>) {
+        let target = if let Some(range) = self.selection_range() {
+            range.start
+        } else if self.cursor > 0 {
+            self.previous_boundary(self.cursor)
+        } else {
+            0
+        };
+        self.collapse_selection_to(target);
+        cx.notify();
+    }
+
+    fn handle_right(&mut self, _: &Right, _window: &mut Window, cx: &mut Context<Self>) {
+        let target = if let Some(range) = self.selection_range() {
+            range.end
+        } else if self.cursor < self.text.len() {
+            self.next_boundary(self.cursor)
+        } else {
+            self.text.len()
+        };
+        self.collapse_selection_to(target);
+        cx.notify();
+    }
+
+    fn handle_home(&mut self, _: &Home, _window: &mut Window, cx: &mut Context<Self>) {
+        self.collapse_selection_to(0);
+        cx.notify();
+    }
+
+    fn handle_end(&mut self, _: &End, _window: &mut Window, cx: &mut Context<Self>) {
+        self.collapse_selection_to(self.text.len());
+        cx.notify();
+    }
+
+    fn handle_select_all(&mut self, _: &SelectAll, _window: &mut Window, cx: &mut Context<Self>) {
+        self.selection_anchor = Some(0);
+        self.cursor = self.text.len();
+        cx.notify();
+    }
+
+    fn handle_select_left(&mut self, _: &SelectLeft, _window: &mut Window, cx: &mut Context<Self>) {
+        let target = if self.cursor > 0 {
+            self.previous_boundary(self.cursor)
+        } else {
+            0
+        };
+        self.move_cursor(target, true);
+        cx.notify();
+    }
+
+    fn handle_select_right(
+        &mut self,
+        _: &SelectRight,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = if self.cursor < self.text.len() {
+            self.next_boundary(self.cursor)
+        } else {
+            self.text.len()
+        };
+        self.move_cursor(target, true);
+        cx.notify();
+    }
+
+    fn handle_paste(&mut self, _: &Paste, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return;
+        };
+        if self.insert_text(&text) {
+            cx.notify();
+        }
     }
 }
 
@@ -62,12 +272,12 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<String> {
-        let start = utf16_to_utf8_offset(&self.text, range.start);
-        let end = utf16_to_utf8_offset(&self.text, range.end);
-        let clamped = start.min(self.text.len())..end.min(self.text.len());
-        let result = self.text.get(clamped).unwrap_or("").to_string();
+        let start = utf16_to_utf8_offset(&self.text, range.start).min(self.text.len());
+        let end = utf16_to_utf8_offset(&self.text, range.end)
+            .min(self.text.len())
+            .max(start);
         *adjusted_range = Some(range);
-        Some(result)
+        Some(self.text[start..end].to_string())
     }
 
     fn selected_text_range(
@@ -76,10 +286,11 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
-        let end = self.text_len_utf16();
         Some(UTF16Selection {
-            range: end..end,
-            reversed: false,
+            range: self.selected_range_utf16(),
+            reversed: self
+                .selection_anchor
+                .is_some_and(|anchor| anchor > self.cursor),
         })
     }
 
@@ -100,8 +311,7 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let len = self.text_len_utf16();
-        let range = range.unwrap_or(len..len);
+        let range = range.unwrap_or_else(|| self.selected_range_utf16());
         self.replace_utf16_range(range, text);
         cx.notify();
     }
@@ -171,10 +381,21 @@ impl Render for TextInput {
             .aria_value(self.text.clone())
             .accessibility_id(id)
             .debug_selector(|| id.to_string())
+            .key_context("TextInput")
             .track_focus(&self.focus_handle)
             .on_click(move |_ev, window, cx| {
                 window.focus(&focus_handle, cx);
             })
+            .on_action(cx.listener(Self::handle_backspace))
+            .on_action(cx.listener(Self::handle_delete))
+            .on_action(cx.listener(Self::handle_left))
+            .on_action(cx.listener(Self::handle_right))
+            .on_action(cx.listener(Self::handle_home))
+            .on_action(cx.listener(Self::handle_end))
+            .on_action(cx.listener(Self::handle_select_all))
+            .on_action(cx.listener(Self::handle_select_left))
+            .on_action(cx.listener(Self::handle_select_right))
+            .on_action(cx.listener(Self::handle_paste))
             .relative()
             .flex()
             .items_center()

@@ -75,8 +75,9 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
 
 ## Using the app
 
-- **Home**: paste a magnet link, `.torrent` path, or HTTP(S) `.torrent` URL, or
-  open a local video path.
+- **Home**: paste (`Ctrl/Cmd+V`) a magnet link, `.torrent` path, or HTTP(S)
+  `.torrent` URL, or open a local video path; text fields support caret
+  editing, selection, Backspace/Delete and navigation keys.
 - **Torrent details**: inspect the file tree, select one or more files with
   Select/Deselect, choose the primary video and play any selected video, choose
   a download directory, start or pause.

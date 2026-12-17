@@ -3,7 +3,7 @@ use crate::core::commands::Command;
 use crate::core::state::{AppSettings, Screen};
 use crate::logging::log;
 use crate::ui::player_controls::PlayerControlsState;
-use crate::ui::widgets::{TextInput, button};
+use crate::ui::widgets::{self, TextInput, button};
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, KeyBinding, PathPromptOptions, Render,
     SharedString, Subscription, Task, Window, actions, div, prelude::*, px, rgb,
@@ -36,6 +36,16 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new("f", ToggleFullscreen, Some("Player")),
         KeyBinding::new("escape", LeaveFullscreen, Some("Player")),
         KeyBinding::new("s", StopPlayback, Some("Player")),
+        KeyBinding::new("backspace", widgets::Backspace, Some("TextInput")),
+        KeyBinding::new("delete", widgets::Delete, Some("TextInput")),
+        KeyBinding::new("left", widgets::Left, Some("TextInput")),
+        KeyBinding::new("right", widgets::Right, Some("TextInput")),
+        KeyBinding::new("home", widgets::Home, Some("TextInput")),
+        KeyBinding::new("end", widgets::End, Some("TextInput")),
+        KeyBinding::new("shift-left", widgets::SelectLeft, Some("TextInput")),
+        KeyBinding::new("shift-right", widgets::SelectRight, Some("TextInput")),
+        KeyBinding::new("secondary-a", widgets::SelectAll, Some("TextInput")),
+        KeyBinding::new("secondary-v", widgets::Paste, Some("TextInput")),
     ]);
     #[cfg(debug_assertions)]
     cx.bind_keys([KeyBinding::new("ctrl-shift-d", ToggleDebugOverlay, None)]);

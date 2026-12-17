@@ -362,3 +362,56 @@ fn debug_gpui_player_controls_shortcut_and_seek_bar() {
         view.coordinator_mut().execute(Command::Shutdown);
     });
 }
+
+#[test]
+fn text_input_editing_navigation_and_clipboard_paste() {
+    use gpui::ClipboardItem;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+
+    // Type text, backspace, and verify caret-aware insertion.
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("home.torrent_input"), "abc").unwrap()
+    });
+    vcx.simulate_keystrokes("backspace");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "home.torrent_input")["value"], "ab");
+
+    // Multi-byte backspace removes a whole character, not a byte.
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("home.torrent_input"), "é😀").unwrap()
+    });
+    vcx.simulate_keystrokes("backspace");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "home.torrent_input")["value"], "abé");
+
+    // Left/Home/End and Delete operate at the caret.
+    vcx.simulate_keystrokes("left left delete");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "home.torrent_input")["value"], "aé");
+    vcx.simulate_keystrokes("home");
+    vcx.update(|window, cx| actions::type_text(window, cx, None, "X").unwrap());
+    vcx.simulate_keystrokes("end delete");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "home.torrent_input")["value"], "Xaé");
+
+    // Paste replaces the active selection and strips line breaks/control chars.
+    vcx.write_to_clipboard(ClipboardItem::new_string("Paste\nTest\r\n".to_string()));
+    vcx.simulate_keystrokes("ctrl-a ctrl-v");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "home.torrent_input")["value"], "PasteTest");
+
+    // Shift-selection replaces only the selected range.
+    vcx.simulate_keystrokes("end shift-left shift-left shift-left shift-left");
+    vcx.write_to_clipboard(ClipboardItem::new_string("XYZ".to_string()));
+    vcx.simulate_keystrokes("ctrl-v");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "home.torrent_input")["value"], "PasteXYZ");
+}
