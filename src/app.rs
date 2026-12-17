@@ -220,6 +220,20 @@ impl AppView {
             async {}
         });
 
+        // The window-close path tears down the view/window before the app-wide
+        // quit observer runs, so shut the coordinator down while the window is
+        // still alive (especially before libmpv/X11 child surfaces are torn down).
+        let view_for_close = cx.weak_entity();
+        window.on_window_should_close(cx, move |_window, cx| {
+            if let Some(view) = view_for_close.upgrade() {
+                log("ui", "window close requested; shutting down");
+                view.update(cx, |view, _cx| {
+                    view.coordinator.shutdown();
+                });
+            }
+            true
+        });
+
         #[cfg(debug_assertions)]
         let debug_bridge_task = if start_debug_bridge {
             crate::debug::bridge::start_bridge(window, cx)

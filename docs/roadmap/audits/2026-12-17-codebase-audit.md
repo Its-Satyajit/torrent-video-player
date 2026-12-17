@@ -45,9 +45,10 @@ native Wayland's explicit unsupported-embedding error. A follow-up landed
 native Wayland software rendering through libmpv's `MPV_RENDER_API_TYPE_SW`
 into GPUI `RenderImage`s, live-verified with animated playback, PipeWire audio
 output and pointer-reveal controls, and A/V sync was measured (~+36 ms X11,
-~−14 ms native Wayland software). Remaining manual/future items (full GPUI
-E2E, optional GPU-accelerated Wayland Render API) are documented
-in `docs/roadmap/testing.md` and slice 7 status.
+~−14 ms native Wayland software). The full GPUI E2E torrent journey was verified live on 2026-12-17
+(`.scratch/gpui-torrent-journey/`); remaining future items (optional
+GPU-accelerated Wayland Render API, Windows/macOS packaging, WebTorrent
+prototype) are documented in `docs/roadmap/testing.md` and slice 7 status.
 
 ## What remains solid
 

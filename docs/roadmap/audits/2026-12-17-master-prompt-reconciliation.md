@@ -47,7 +47,7 @@ most of slice 7 are already implemented and tested.
 | Streaming design | `docs/adr/0003`, `src/streaming/` | Implemented; direct protocol documented |
 | Persistence design | `docs/roadmap/architecture.md`, `src/persistence/` | Implemented; schema v4 |
 | Security | `docs/roadmap/slices/slice-07-release.md`, audit, redaction/path tests | Implemented items documented; no standalone SECURITY.md |
-| Testing | `docs/roadmap/testing.md`, `tests/` | Present; manual/future items listed |
+| Testing | `docs/roadmap/testing.md`, `tests/` | Present; live E2E journey verified 2026-12-17 |
 | Build/run/package | `README.md`, `docs/PACKAGING.md` | Present |
 | Licence audit | `docs/LICENSE-AUDIT.md`, `LICENSE` | Present; fonts/icons added this session |
 | WebTorrent WebRTC peer support | ADR 0005, `.scratch/webtorrent-feasibility/` | Evaluated and deferred pending prototype |
@@ -66,10 +66,12 @@ most of slice 7 are already implemented and tested.
 4. Drag-and-drop and grouped Settings sections remain product enhancements
    rather than broken core flows. Multi-file selection, the Library media-card
    grid and player control auto-hide are now implemented.
-5. The full GPUI end-to-end torrent journey remains manual; true mid-transfer
-   ENOSPC and recovery were fault-injected and fixed with regression coverage;
-   A/V lip-sync was measured with a frame-barcode + 2 kHz beep fixture
-   (~+36 ms X11, ~−14 ms native Wayland software rendering).
+5. The full GPUI end-to-end torrent journey was verified live on 2026-12-17
+   (`.scratch/gpui-torrent-journey/`), closing the last manual journey
+   checklist item; true mid-transfer ENOSPC and recovery were fault-injected
+   and fixed with regression coverage; A/V lip-sync was measured with a
+   frame-barcode + 2 kHz beep fixture (~+36 ms X11, ~−14 ms native Wayland
+   software rendering).
 
 ## Work completed this session
 

@@ -293,7 +293,9 @@ cargo test --test debug_ui
 
 - structured UI tree: stable IDs, roles, labels, bounds, parent-child links,
   focus and navigation clicks;
-- text input focus/value, settings toggle `aria_toggled` state;
+- text input focus/value, caret/selection editing, Backspace/Delete,
+  navigation, shift-selection and clipboard paste, settings toggle
+  `aria_toggled` state;
 - `Ctrl+Shift+D` overlay toggling, a11y-tree exclusion and click-through;
 - click by stable ID and coordinate click (notification dismiss);
 - real torrent metadata resolution → file select → Start → Pause → Resume
@@ -301,7 +303,7 @@ cargo test --test debug_ui
 - local playback in a headless mpv backend → player controls/seek bar
   `ProgressIndicator`, `space` shortcut pause, Play/Pause click resume.
 
-Other tests: `cargo test` (103 tests), protocol unit tests, logging
+Other tests: `cargo test` (106 tests), protocol unit tests, logging
 truncation/redaction/scoping tests, component registry tests and overlay
 overflow detection.
 

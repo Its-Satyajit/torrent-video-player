@@ -108,7 +108,7 @@ This is the journey that the roadmap should progressively implement.
 | [Slice 4 — Stream an incomplete torrent video](roadmap/slices/slice-04-torrent-streaming.md) | Stream + seek before download completes (**MVP**) | M4 | Implemented |
 | [Slice 5 — Library and multiple downloads](roadmap/slices/slice-05-library.md) | Library, queue priority, thumbnails | M5 | Implemented |
 | [Slice 6 — Persistence and recovery](roadmap/slices/slice-06-persistence.md) | Restart-safe downloads and playback | M6 | Implemented |
-| [Slice 7 — Reliability, security and distribution](roadmap/slices/slice-07-release.md) | Hardening, packaging, licence audit | M7 | Partial — manual checks pending (Linux) |
+| [Slice 7 — Reliability, security and distribution](roadmap/slices/slice-07-release.md) | Hardening, packaging, licence audit | M7 | Implemented for Linux; Windows/macOS future |
 
 **Slice rules:** each slice must produce a working application increment. A
 slice is not complete when its backend functions compile — it is complete when
@@ -133,10 +133,13 @@ regression coverage. A development-only GPUI debug bridge now provides
 structured UI/state snapshots, stable component IDs, structured logs,
 X11 screenshots, scripted UI interactions and a `Ctrl+Shift+D` overlay, backed
 by automated GPUI interaction tests ([`DEBUG_BRIDGE.md`](DEBUG_BRIDGE.md));
-release builds compile it out. Remaining manual/future items (full GPUI E2E,
-optional GPU-accelerated Wayland Render API) are listed in
-[`roadmap/testing.md`](roadmap/testing.md).
-Windows/macOS packaging is future work.
+release builds compile it out. The full GPUI end-to-end torrent journey
+(magnet clipboard paste → select → throttled download → play before complete →
+seek/buffering → resume → clean close → restart recovery → byte-identical
+completion) was verified live on X11 on 2026-12-17 (`.scratch/gpui-torrent-journey/`,
+details in [`roadmap/testing.md`](roadmap/testing.md)). Remaining future items
+are the optional GPU-accelerated Wayland Render API, Windows/macOS packaging
+and the WebTorrent prototype.
 
 ## Milestones
 

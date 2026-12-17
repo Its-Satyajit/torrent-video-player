@@ -99,19 +99,29 @@ selection, active-transfer pause/resume (`active_download_pause_stops_progress_a
 corrupted-piece rejection, blocked/read-only storage errors, peer loss,
 moov-at-end streaming, cancellation, restart recovery, playback restore,
 history fallback, lazy storage/validation, queue priority, thumbnails and the
-fixed media corpus plus design-token WCAG contrast, embedded-surface bounds, multi-file selection persistence, player-controls visibility state, failed-download resume recovery, software-renderer frame output, structured lifecycle logging/redaction, debug-bridge protocol/snapshot/registry units and automated GPUI interaction tests (`tests/debug_ui.rs`: navigation, text input/focus plus caret/selection/backspace/delete/navigation/clipboard-paste editing, settings toggles, overlay toggle/click-through, ID and coordinate clicks, torrent AwaitingSelection→Queued/Downloading→Paused→Resume UI transitions, player controls/shortcut/seek bar). `cargo test` currently runs 104 tests.
+fixed media corpus plus design-token WCAG contrast, embedded-surface bounds, multi-file selection persistence, player-controls visibility state, failed-download resume recovery, software-renderer frame output, structured lifecycle logging/redaction, debug-bridge protocol/snapshot/registry units and automated GPUI interaction tests (`tests/debug_ui.rs`: navigation, text input/focus plus caret/selection/backspace/delete/navigation/clipboard-paste editing, settings toggles, overlay toggle/click-through, ID and coordinate clicks, torrent AwaitingSelection→Queued/Downloading→Paused→Resume UI transitions, player controls/shortcut/seek bar). `cargo test` currently runs 106 tests.
 
-The full add-magnet → select → play-before-complete → restart UI journey above
-is **not yet fully automated end-to-end**. The live X11 smoke pass in
-`.scratch/gui-smoke-verification/` covers launching the window, local playback,
-embedded video and keyboard controls, and the GPUI debug bridge
-(`docs/DEBUG_BRIDGE.md`) provides scripted inspection/interactions/screenshots
-for further automation; the restart journey remains a manual checklist against
-this document. Live debug-bridge verification on 2026-12-17 (X11, 1100x760
-window) covered UI tree/state/logs/errors, ID and coordinate clicks, typing,
-keyboard toggle, redacted input values, 1100x760 PNG screenshot capture and a
-`Ctrl+Shift+D` overlay screenshot; the release binary contained no bridge
-strings and created no debug socket even with `TVP_DEBUG_SOCKET` set.
+The full add-magnet → select → play-before-complete → seek/buffer → close →
+restart UI journey was verified live on X11 on 2026-12-17 using the GPUI debug
+bridge (`docs/DEBUG_BRIDGE.md`) in the debug build against a local tracker and
+throttled seeded torrent (120,000 B/s, 45 s H.264/AAC fixture). Evidence in
+`.scratch/gpui-torrent-journey/` and `/tmp/tvp_journey3/`: clipboard-pasted
+magnet resolved metadata; selection and throttled download started; playback
+began with 205,592 / 2,925,336 bytes downloaded and animated composited frames
+(frame diff 9.40, 98.9% non-black); seeking +20 s into a missing region showed
+`Seeking` → `Playing` → `Buffering — waiting for torrent pieces...` → `Playing`
+and resumed animated frames; partial disk data was present; Alt+F4 performed
+explicit orderly shutdown; restart restored torrent/selection/playback at
+27.08 s, resumed the download and completed 2,925,336 bytes with SHA-256
+matching the source (`a3cdf3ae…`); a follow-up launch autoplayed from the
+restored position to `Ended`. The live X11 smoke pass in
+`.scratch/gui-smoke-verification/` additionally covers the window, local
+playback, embedded video and keyboard controls. Live debug-bridge verification
+on 2026-12-17 (X11, 1100x760 window) also covered UI tree/state/logs/errors, ID
+and coordinate clicks, typing, keyboard toggle, redacted input values,
+1100x760 PNG screenshot capture and a `Ctrl+Shift+D` overlay screenshot; the
+release binary contained no bridge strings and created no debug socket even
+with `TVP_DEBUG_SOCKET` set.
 
 Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
 
@@ -171,12 +181,23 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
   action re-added the errored torrent and completed all 2,508,269 bytes
   identically. Resume previously left the torrent Failed; fixed in coordinator
   recovery and covered by `resume_recovers_failed_torrent_with_errored_handle`.
+- Full GPUI end-to-end torrent journey verified live on 2026-12-17 under X11
+  (debug build via debug bridge, local tracker + throttled seeder): magnet
+  clipboard paste → metadata resolve → select video → throttled download →
+  play before completion with animated frames → seek into missing region
+  showing `Seeking`/`Buffering` → resume → clean Alt+F4 shutdown → restart
+  restoring torrent/selection/playback at 27.08 s → byte-identical completion
+  (SHA-256 `a3cdf3aec130171bcbe020a7fcdff88b9aa10e0f938c9a819561d0c9a833f99d`)
+  and clean exit. Defects found and fixed: window close now runs explicit
+  coordinator shutdown via `Window::on_window_should_close`; non-fatal mpv
+  error logs (such as an unavailable audio device while video plays) no longer
+  set `player.error`, with unit tests.
 
 Manual/fault-injection checks still required:
 
-- Full GPUI end-to-end torrent journey (add magnet -> select -> play before
-  completion -> restart) remains a manual checklist against this document; the
-  live X11 pass covers local playback and keyboard controls.
+- None for the Linux release path. Optional future work: GPU-accelerated
+  Wayland Render API, Windows/macOS packaging and WebTorrent prototyping are
+  tracked in `docs/ROADMAP.md`.
 - None for storage: true mid-transfer `ENOSPC` and recovery were fault-injected
   (above), and the automated tests cover deterministic blocked-path and
   read-only-directory storage errors.

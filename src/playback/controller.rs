@@ -541,16 +541,11 @@ impl PlayerController {
                 }
                 _ => {}
             },
-            PlayerEvent::Log { level, text } => {
-                if level == "error" || level == "fatal" {
-                    let msg = text.trim().to_string();
-                    if !msg.is_empty() && !self.failed {
-                        // Keep first meaningful error; mpv may log several.
-                        if self.state.error.is_none() {
-                            self.state.error = Some(msg);
-                        }
-                    }
-                }
+            PlayerEvent::Log { .. } => {
+                // mpv emits error-level logs for non-fatal conditions too
+                // (for example an unavailable audio device while video keeps
+                // playing). Playback failures are recorded from end-file/open
+                // errors instead so state.error only reflects actual failure.
             }
         }
     }
@@ -588,4 +583,36 @@ fn window_is_wayland(window: &dyn HasWindowHandle) -> bool {
         .window_handle()
         .map(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)))
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn non_fatal_mpv_log_errors_do_not_fail_playback_state() {
+        let mut controller = PlayerController::new();
+        controller.apply_event(PlayerEvent::FileLoaded);
+        controller.apply_event(PlayerEvent::Log {
+            level: "error".into(),
+            text: "Playback open error: Host is down".into(),
+        });
+        controller.refresh_status();
+        assert_eq!(controller.state().status, PlaybackStatus::Playing);
+        assert_eq!(controller.state().error, None);
+    }
+
+    #[test]
+    fn end_file_error_records_playback_failure() {
+        let mut controller = PlayerController::new();
+        controller.apply_event(PlayerEvent::EndFile {
+            reason: EndFileReason::Error,
+            error: Some("audio output initialization failed".into()),
+        });
+        assert_eq!(controller.state().status, PlaybackStatus::Failed);
+        assert_eq!(
+            controller.state().error.as_deref(),
+            Some("audio output initialization failed")
+        );
+    }
 }
