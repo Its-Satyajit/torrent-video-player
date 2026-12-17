@@ -76,7 +76,7 @@ playback, peer disconnect, moov-at-end torrent stream.
 ## Evidence
 
 - mpv licensing: https://github.com/mpv-player/mpv/blob/master/Copyright
-- librqbit 9.1.0 docs and GPUI-CE 0.3.0 docs (see ROADMAP §2).
+- librqbit 9.1.0 docs and GPUI-CE 0.3.0 docs (see `docs/roadmap/technical-decisions.md`).
 
 ## Out of scope
 

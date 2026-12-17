@@ -1,0 +1,116 @@
+# Slice 7 — Reliability, security and distribution
+
+**Depends on:** slices 0–6 · **Next:** —
+
+**Implementation status:** Implemented for Linux — hardening, failure tests, packaging script and licence audit (`docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`); coverage in `tests/failure_flows.rs`, `tests/local_playback.rs`, `tests/persistence_and_coordinator.rs`. Windows/macOS packaging remains future work.
+
+**User story**
+
+As a user, I can install and use the application reliably without worrying about ordinary network, disk, and media failures.
+
+## 1. Torrent security
+
+Treat torrent metadata as untrusted input.
+
+Protect against:
+
+- Path traversal.
+- Invalid filesystem paths.
+- Excessively large metadata.
+- Excessive file counts.
+- Unexpected symbolic links.
+- Invalid filenames.
+- Disk exhaustion.
+- File permission errors.
+
+Never allow a torrent-provided filename to escape the configured download directory.
+
+## 2. Network security
+
+- Keep local streaming services bound to loopback.
+- Use unpredictable session access tokens.
+- Do not expose the stream API to the LAN.
+- Avoid logging full magnet URIs and sensitive tracker credentials.
+- Make network and peer behaviour understandable to users.
+
+Remember that BitTorrent peer connections expose the user's IP address to connected peers.
+
+## 3. Failure handling
+
+Test:
+
+- No peers.
+- Tracker errors.
+- Internet disconnect.
+- Peer disconnect while playing.
+- Disk full.
+- Corrupt torrent data.
+- Invalid video.
+- Unsupported codec.
+- Player initialization failure.
+- Player crash.
+- Torrent removal during playback.
+- Application termination during downloading.
+
+A failed torrent should not crash the application.
+
+## 4. Media compatibility
+
+Use a fixed test corpus.
+
+| Format | Example test |
+|---|---|
+| MP4 | H.264 / AAC |
+| MKV | H.264 / AAC |
+| MKV | HEVC |
+| WebM | VP9 |
+| WebM | AV1 |
+
+Also test:
+
+- Different resolutions.
+- High-bitrate videos.
+- Large files.
+- Metadata located near the end of a file.
+- Broken containers.
+
+Do not claim support for a codec merely because the extension is recognized.
+
+## 5. Packaging
+
+Start with one supported platform during development.
+
+After it works, extend to:
+
+- Windows.
+- Linux.
+- macOS.
+
+Verify:
+
+- Native libmpv dependencies.
+- GPUI graphics backend.
+- Hardware decoding.
+- Audio output.
+- Required codecs.
+- Database directories.
+- Application configuration.
+- Installation and upgrades.
+- Licensing requirements.
+
+## Acceptance criteria
+
+- [ ] No known critical crash in the tested workflows.
+- [ ] Torrent paths are safe.
+- [ ] Local streaming endpoint is not exposed to the LAN.
+- [ ] Disk errors are handled.
+- [ ] Interrupted playback is recoverable.
+- [ ] Native dependencies are correctly packaged.
+- [ ] Installation and upgrades work.
+- [ ] Licence audit is completed.
+
+**Deliverable:** An installable first release.
+
+---
+
+[← Roadmap index](../../ROADMAP.md) · [← Slice 6 — Persistence and recovery](slice-06-persistence.md)

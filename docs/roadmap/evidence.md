@@ -1,0 +1,35 @@
+# Evidence and validation matrix
+
+This section separates documented capabilities from assumptions that still require engineering proof.
+
+| Claim | Evidence | Status |
+|---|---|---|
+| librqbit supports torrent sessions | Official crate documentation | Documented |
+| librqbit can stream torrent files | `ManagedTorrent::stream` API and project documentation | Documented |
+| rqbit supports stream seeking | HTTP streaming and Range support | Documented |
+| libmpv supports custom stream protocols | libmpv2 protocol API | Documented |
+| libmpv supports custom video rendering | Render API | Documented |
+| GPUI supports custom GPU drawing | GPUI-CE feature documentation | Documented |
+| GPUI and libmpv can share GPU resources reliably | Combined API integration | Unproven |
+| rqbit streams can be adapted directly into libmpv callbacks | Combined stream/protocol implementation | Plausible, must prototype |
+| GStreamer can accept random-access app-provided data | AppSrc documentation | Documented |
+| Incomplete video seeking is reliable in the complete application | End-to-end integration | Unproven |
+| Downloads recover correctly after abrupt shutdown | Engine-specific recovery tests | Must verify |
+| Native media dependencies can be distributed under the intended terms | Full build and dependency audit | Must verify |
+
+## Primary references
+
+1. [librqbit 9.1.0 documentation](https://docs.rs/librqbit/9.1.0/librqbit/)
+2. [librqbit ManagedTorrent API](https://docs.rs/librqbit/9.1.0/librqbit/struct.ManagedTorrent.html)
+3. [librqbit Session API](https://docs.rs/librqbit/9.1.0/librqbit/struct.Session.html)
+4. [rqbit streaming documentation](https://github.com/ikatson/rqbit)
+5. [GPUI-CE 0.3.0 documentation](https://docs.rs/gpui-ce/0.3.0/gpui/)
+6. [libmpv2 7.0.1 documentation](https://docs.rs/libmpv2/7.0.1/libmpv2/)
+7. [libmpv2 custom protocol implementation](https://docs.rs/crate/libmpv2/latest/source/bindings.md)
+8. [mpv Render API examples](https://github.com/mpv-player/mpv-examples/tree/master/libmpv)
+9. [GStreamer AppSrc documentation](https://gstreamer.freedesktop.org/documentation/rust/stable/latest/docs/gstreamer_app/struct.AppSrc.html)
+10. [mpv licensing](https://github.com/mpv-player/mpv/blob/master/Copyright)
+
+---
+
+[← Back to roadmap index](../ROADMAP.md)

@@ -1,0 +1,95 @@
+# Slice 1 — Local video playback
+
+*First user-facing increment*
+
+**Depends on:** [Slice 0](slice-00-feasibility.md) · **Next:** [Slice 2 — Add torrent and inspect contents →](slice-02-torrent-inspection.md)
+
+**Implementation status:** Implemented — `src/playback/`, `src/ui/player.rs`; coverage in `tests/local_playback.rs` (MP4, MKV, HEVC, VP9, AV1, broken containers, init failure).
+
+
+**User story**
+
+As a user, I can open a video file and watch it inside the application.
+
+This slice deliberately uses local files instead of torrents.
+
+Why? It isolates media playback and GPUI rendering from all networking concerns.
+
+## Features
+
+### 1. Application shell
+
+- Initialize GPUI.
+- Open a main window.
+- Provide a basic toolbar.
+- Provide a video display area.
+- Add an Open File action.
+- Add a basic error notification area.
+
+### 2. Video playback
+
+Integrate the proven libmpv backend.
+
+Implement:
+
+- Open file.
+- Play.
+- Pause.
+- Seek.
+- Volume.
+- Mute.
+- Stop.
+- Position.
+- Duration.
+- Playback status.
+
+### 3. Player events
+
+Subscribe to actual player events.
+
+Represent playback state explicitly:
+
+```rust
+enum PlaybackStatus {
+    Idle,
+    Opening,
+    Buffering,
+    Playing,
+    Paused,
+    Seeking,
+    Ended,
+    Failed,
+}
+```
+
+Do not make the UI assume that clicking Play means the video is already playing.
+
+### 4. Basic controls
+
+- Space: play/pause.
+- Left/right: seek.
+- Up/down: volume.
+- F: fullscreen.
+- Escape: leave fullscreen.
+
+Shortcuts must not interfere with focused text inputs.
+
+## Acceptance criteria
+
+- [ ] User can open a local video.
+- [ ] Video renders inside GPUI.
+- [ ] Playback controls work.
+- [ ] Audio is synchronized.
+- [ ] Seeking works.
+- [ ] Window resizing works.
+- [ ] Fullscreen works.
+- [ ] Closing the player releases native resources.
+- [ ] Unsupported files display an error rather than crashing.
+
+**Deliverable:** A functioning native video player with an actual video surface.
+
+**Tests:** Playback tests using locally generated MP4 and MKV fixtures.
+
+---
+
+[← Roadmap index](../../ROADMAP.md) · [← Slice 0 — Technical feasibility spike](slice-00-feasibility.md) · [Slice 2 — Add torrent and inspect contents →](slice-02-torrent-inspection.md)
