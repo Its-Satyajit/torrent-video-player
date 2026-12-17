@@ -92,7 +92,7 @@ No icon-font dependency is used; GPUI renders the SVGs through its asset source.
 | Screen | Implemented state | Remaining design work |
 |---|---|---|
 | Home | Add magnet/path/URL input, local file open, download directory, active/completed downloads, recently played | Clipboard paste button, drag-and-drop overlay, richer empty states |
-| Torrent details | Metadata info, file tree, selection, progress/stats, play/pause/resume/retry, remove keep/delete | Multi-select video flows |
+| Torrent details | Metadata info, file tree, multi-file Select/Deselect toggles, SELECTED/PRIMARY badges, per-selected-video Play, multi-file summary, progress/stats, play/pause/resume/retry, remove keep/delete | Bulk select-all video-only shortcut |
 | Downloads | Per-torrent progress, speeds, peers, priority, pause/resume/play/remove | Compact/expanded density options |
 | Library | Torrent and local-file cards with thumbnails and actions | Poster-grid layout and filters |
 | History | Dedicated playback-history list with progress, saved position/date and Continue | Clear/remove history actions |
@@ -116,5 +116,7 @@ Reusable primitives live in [`src/ui/widgets.rs`](../src/ui/widgets.rs):
   focus-visible ring yet.
 - Library grid has no filters/sorting yet.
 - Drag-and-drop torrent/video input is not implemented.
+- Torrent file selection supports multiple files, but there is no bulk
+  select-all-videos action yet; playback remains a single stream at a time.
 - Accessibility is keyboard-driven for playback shortcuts, but screen-reader
   support through GPUI has not been verified.

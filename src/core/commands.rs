@@ -15,6 +15,10 @@ pub enum Command {
         torrent_id: String,
         file_index: usize,
     },
+    ToggleFileSelection {
+        torrent_id: String,
+        file_index: usize,
+    },
     StartDownload {
         torrent_id: String,
     },

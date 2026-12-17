@@ -1,7 +1,7 @@
 # Torrent Video Player
 
 Native desktop player for BitTorrent video: add a magnet link or `.torrent`,
-inspect files, download only the video you selected, and watch it inside the
+inspect files, select one or more videos to download, and watch them inside the
 app before the download finishes — including seeking into pieces that have not
 arrived yet. Playback runs in-process via libmpv; no external player is
 launched.
@@ -51,12 +51,14 @@ loopback. Codec-specific tests (HEVC, AV1) skip with a message when the local
 
 - **Home**: paste a magnet link, `.torrent` path, or HTTP(S) `.torrent` URL, or
   open a local video path.
-- **Torrent details**: inspect the file tree, pick the video, choose a download
-  directory, start or pause.
+- **Torrent details**: inspect the file tree, select one or more files with
+  Select/Deselect, choose the primary video and play any selected video, choose
+  a download directory, start or pause.
 - **Downloads**: progress, speeds, peers, pause/resume/remove, retry,
   Prioritize/Normal priority for the download queue, and video thumbnails.
-- **Library**: downloads and playback history with continue-watching, showing
-  thumbnails for completed torrent videos and local files.
+- **Library**: wrapping media-card grid for torrents and local files with
+  thumbnails, status badges, progress and actions.
+- **History**: recent playback with saved positions and Continue actions.
 - **Player**: Space play/pause, Left/Right seek, Up/Down volume, `f` fullscreen,
   Escape leave fullscreen, `s` stop. On startup the most recent playback is
   restored (position and autoplay follow Settings).

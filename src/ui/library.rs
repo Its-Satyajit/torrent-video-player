@@ -223,14 +223,22 @@ impl AppView {
         media_card(
             format!("library-card-{}", entry.id),
             entry.name.clone(),
-            format!(
-                "{}  •  {}",
-                entry
-                    .selected_filename
-                    .clone()
-                    .unwrap_or_else(|| "No file selected".to_string()),
-                format_bytes(entry.total_bytes)
-            ),
+            if entry.selected_count > 1 {
+                format!(
+                    "{} files selected  •  {}",
+                    entry.selected_count,
+                    format_bytes(entry.total_bytes)
+                )
+            } else {
+                format!(
+                    "{}  •  {}",
+                    entry
+                        .selected_filename
+                        .clone()
+                        .unwrap_or_else(|| "No file selected".to_string()),
+                    format_bytes(entry.total_bytes)
+                )
+            },
             entry.status.label(),
             thumbnail,
             Some(entry.progress_fraction),

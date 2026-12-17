@@ -133,6 +133,30 @@ impl TorrentView {
         self.selected_file
             .and_then(|index| self.files.iter().find(|f| f.file_index == index))
     }
+
+    /// All files selected for download, sorted by index. Falls back to the
+    /// legacy primary `selected_file` when no per-file flags were persisted.
+    pub fn selected_file_indices(&self) -> Vec<usize> {
+        let mut indices: Vec<usize> = self
+            .files
+            .iter()
+            .filter(|f| f.selected)
+            .map(|f| f.file_index)
+            .collect();
+        if let Some(primary) = self.selected_file
+            && self.files.iter().any(|f| f.file_index == primary)
+            && !indices.contains(&primary)
+        {
+            indices.push(primary);
+        }
+        indices.sort_unstable();
+        indices.dedup();
+        indices
+    }
+
+    pub fn has_selected_files(&self) -> bool {
+        !self.selected_file_indices().is_empty()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

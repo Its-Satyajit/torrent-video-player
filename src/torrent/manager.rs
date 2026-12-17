@@ -140,12 +140,16 @@ impl TorrentManager {
     }
 
     pub fn select_file(&self, id: &str, file_index: usize) -> Result<()> {
+        self.select_files(id, &[file_index])
+    }
+
+    pub fn select_files(&self, id: &str, file_indices: &[usize]) -> Result<()> {
         let handle = self
             .handle(id)
             .ok_or_else(|| AppError::TorrentNotFound(id.to_string()))?;
         self.inner
             .session
-            .block_on(self.inner.session.update_only_files(&handle, file_index))
+            .block_on(self.inner.session.update_only_files(&handle, file_indices))
     }
 
     pub fn start_download(&self, id: &str) -> Result<()> {
@@ -312,9 +316,13 @@ impl TorrentManager {
             .name()
             .filter(|n| !n.trim().is_empty())
             .unwrap_or_else(|| "Unnamed torrent".to_string());
-        let files = self.file_entries(id).unwrap_or_default();
+        let mut files = self.file_entries(id).unwrap_or_default();
         let (mut status, stats) = self.status_and_stats(id)?;
-        let selected_file = handle.only_files().and_then(|f| f.first().copied());
+        let only_files = handle.only_files().unwrap_or_default();
+        for file in &mut files {
+            file.selected = only_files.contains(&file.file_index);
+        }
+        let selected_file = only_files.first().copied();
         if status == TorrentStatus::Paused && selected_file.is_none() {
             status = TorrentStatus::AwaitingSelection;
         }

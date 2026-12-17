@@ -6,6 +6,7 @@ pub struct LibraryEntry {
     pub id: String,
     pub name: String,
     pub selected_filename: Option<String>,
+    pub selected_count: usize,
     pub status: TorrentStatus,
     pub progress_fraction: f32,
     pub progress_bytes: u64,
@@ -22,6 +23,7 @@ pub struct LibraryEntry {
 impl LibraryEntry {
     pub fn from_torrent(view: &TorrentView) -> Self {
         let selected = view.selected_file_entry();
+        let selected_count = view.selected_file_indices().len();
         let can_play = selected.is_some()
             && matches!(
                 view.status,
@@ -35,6 +37,7 @@ impl LibraryEntry {
             id: view.id.clone(),
             name: view.name.clone(),
             selected_filename: selected.map(|f| f.relative_path.clone()),
+            selected_count,
             status: view.status,
             progress_fraction: view.stats.progress_fraction(),
             progress_bytes: view.stats.progress_bytes,

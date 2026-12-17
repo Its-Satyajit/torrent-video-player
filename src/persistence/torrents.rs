@@ -117,6 +117,40 @@ impl Database {
         Ok(())
     }
 
+    /// Persist the full selected-file set without clobbering multi-selection.
+    pub fn update_torrent_selection(
+        &self,
+        info_hash: &str,
+        status: &str,
+        selected_file: Option<usize>,
+        selected_files: &[usize],
+        updated_at: i64,
+    ) -> Result<()> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE torrents SET status = ?1, selected_file = ?2, updated_at = ?3 WHERE info_hash = ?4",
+            params![status, selected_file.map(|v| v as i64), updated_at, info_hash],
+        )?;
+        let torrent_id: i64 = tx.query_row(
+            "SELECT id FROM torrents WHERE info_hash = ?1",
+            params![info_hash],
+            |row| row.get(0),
+        )?;
+        tx.execute(
+            "UPDATE torrent_files SET selected = 0 WHERE torrent_id = ?1",
+            params![torrent_id],
+        )?;
+        for file_index in selected_files {
+            tx.execute(
+                "UPDATE torrent_files SET selected = 1 WHERE torrent_id = ?1 AND file_index = ?2",
+                params![torrent_id, *file_index as i64],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn set_torrent_priority(
         &self,
         info_hash: &str,

@@ -123,10 +123,12 @@ impl LibraryManager {
         let Some(db) = &self.db else {
             return Ok(());
         };
-        db.update_torrent_status(
+        let selected_files = view.selected_file_indices();
+        db.update_torrent_selection(
             &view.info_hash,
             view.status.as_str(),
             view.selected_file,
+            &selected_files,
             now_unix(),
         )
     }

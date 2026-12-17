@@ -167,7 +167,7 @@ impl AppView {
         let id_rm_keep = view.id.clone();
         let id_rm_delete = view.id.clone();
         let can_start =
-            view.selected_file.is_some() && matches!(view.status, TorrentStatus::AwaitingSelection);
+            view.has_selected_files() && matches!(view.status, TorrentStatus::AwaitingSelection);
         let can_pause = matches!(
             view.status,
             TorrentStatus::Downloading | TorrentStatus::Queued
@@ -175,7 +175,7 @@ impl AppView {
         let can_resume = matches!(
             view.status,
             TorrentStatus::Paused | TorrentStatus::Failed | TorrentStatus::AwaitingSelection
-        ) && view.selected_file.is_some();
+        ) && view.has_selected_files();
         let can_play = view.selected_file.is_some()
             && !matches!(
                 view.status,
@@ -294,19 +294,17 @@ impl AppView {
         );
 
         // File listing
-        let mut files_card = card().child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(div().text_lg().child("Files"))
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child("Select the video to download and play"),
-                ),
-        );
+        let mut files_card =
+            card().child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().text_lg().child("Files"))
+                    .child(div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
+                        "Select one or more video files to download; Play any selected video",
+                    )),
+            );
         if view.files.is_empty() {
             files_card = files_card.child(
                 div()
@@ -315,6 +313,7 @@ impl AppView {
                     .child("No files available yet."),
             );
         }
+        let selected_indices = view.selected_file_indices();
         for row in flatten_file_tree(&view.files) {
             let indent = px(16.0 * row.depth as f32);
             if row.is_folder {
@@ -338,8 +337,16 @@ impl AppView {
             let Some(file_index) = row.file_index else {
                 continue;
             };
-            let selected = view.selected_file == Some(file_index);
+            let selected = selected_indices.contains(&file_index);
+            let is_primary = view.selected_file == Some(file_index);
+            let can_play_file = selected
+                && row.is_video
+                && !matches!(
+                    view.status,
+                    TorrentStatus::ResolvingMetadata | TorrentStatus::Failed
+                );
             let torrent_id = id.clone();
+            let torrent_id_play = id.clone();
             let mut item = div()
                 .flex()
                 .items_center()
@@ -384,6 +391,17 @@ impl AppView {
                                             .text_sm()
                                             .child("SELECTED"),
                                     )
+                                })
+                                .when(is_primary, |el| {
+                                    el.child(
+                                        div()
+                                            .px_2()
+                                            .rounded_sm()
+                                            .bg(rgb(theme::ACCENT))
+                                            .text_color(rgb(theme::INK))
+                                            .text_sm()
+                                            .child("PRIMARY"),
+                                    )
                                 }),
                         )
                         .child(
@@ -394,21 +412,41 @@ impl AppView {
                         ),
                 )
                 .child(
-                    div().flex().gap_2().child(
-                        button(
-                            format!("select-file-{}", file_index),
-                            if selected { "Selected" } else { "Select" },
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.handle_command(
-                                Command::SelectFile {
-                                    torrent_id: torrent_id.clone(),
-                                    file_index,
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .when(can_play_file, |el| {
+                            el.child(
+                                primary_button(format!("details-play-file-{}", file_index), "Play")
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.handle_command(
+                                            Command::PlayTorrent {
+                                                torrent_id: torrent_id_play.clone(),
+                                                file_index,
+                                            },
+                                            cx,
+                                        );
+                                    })),
+                            )
+                        })
+                        .child(
+                            button(
+                                format!("select-file-{}", file_index),
+                                if selected { "Deselect" } else { "Select" },
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.handle_command(
+                                        Command::ToggleFileSelection {
+                                            torrent_id: torrent_id.clone(),
+                                            file_index,
+                                        },
+                                        cx,
+                                    );
                                 },
-                                cx,
-                            );
-                        })),
-                    ),
+                            )),
+                        ),
                 );
             if selected {
                 item = item.border_1().border_color(rgb(theme::ACCENT));
@@ -417,31 +455,68 @@ impl AppView {
         }
         root = root.child(files_card);
 
-        // Selected file summary
-        if let Some(selected) = view.selected_file_entry() {
-            root = root.child(
-                card()
-                    .child(div().text_lg().child("Selected video"))
-                    .child(div().child(selected.relative_path.clone()))
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_family(theme::FONT_MONO)
-                            .text_color(rgb(theme::TEXT_MUTED))
-                            .child(format!("Size: {}", format_bytes(selected.size))),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_family(theme::FONT_MONO)
-                            .text_color(rgb(theme::TEXT_MUTED))
-                            .child(format!(
-                                "Playback: {} / {}",
-                                format_time(state.player.position),
-                                format_time(state.player.duration)
-                            )),
-                    ),
+        // Selected files summary
+        let selected_files: Vec<&_> = view
+            .files
+            .iter()
+            .filter(|f| selected_indices.contains(&f.file_index))
+            .collect();
+        if !selected_files.is_empty() {
+            let total_selected: u64 = selected_files.iter().map(|f| f.size).sum();
+            let mut summary = card()
+                .child(
+                    div()
+                        .text_lg()
+                        .child(format!("Selected videos ({})", selected_files.len())),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .font_family(theme::FONT_MONO)
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child(format!("Total size: {}", format_bytes(total_selected))),
+                );
+            for file in selected_files.iter().take(5) {
+                summary = summary.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(div().text_sm().child(file.relative_path.clone()))
+                        .when(view.selected_file == Some(file.file_index), |el| {
+                            el.child(
+                                div()
+                                    .px_2()
+                                    .rounded_sm()
+                                    .bg(rgb(theme::ACCENT))
+                                    .text_color(rgb(theme::INK))
+                                    .text_xs()
+                                    .child("PRIMARY"),
+                            )
+                        }),
+                );
+            }
+            if selected_files.len() > 5 {
+                summary = summary.child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child(format!("+{} more selected", selected_files.len() - 5)),
+                );
+            }
+            summary = summary.child(
+                div()
+                    .text_sm()
+                    .font_family(theme::FONT_MONO)
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child(format!(
+                        "Playback: {} / {}",
+                        format_time(state.player.position),
+                        format_time(state.player.duration)
+                    )),
             );
+            root = root.child(summary);
         }
 
         root.into_any_element()

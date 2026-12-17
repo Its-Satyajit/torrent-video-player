@@ -311,23 +311,25 @@ impl TorrentSession {
     pub async fn update_only_files(
         &self,
         handle: &std::sync::Arc<librqbit::ManagedTorrent>,
-        file_index: usize,
+        file_indices: &[usize],
     ) -> Result<()> {
         handle
             .with_metadata(|metadata| {
-                if file_index >= metadata.file_infos.len() {
-                    return Err(AppError::InvalidInput(format!(
-                        "file index {file_index} out of range"
-                    )));
+                for &file_index in file_indices {
+                    if file_index >= metadata.file_infos.len() {
+                        return Err(AppError::InvalidInput(format!(
+                            "file index {file_index} out of range"
+                        )));
+                    }
                 }
                 Ok(())
             })
             .map_err(|e| AppError::Torrent(format!("metadata unavailable: {e:#}")))??;
-        let set = HashSet::from([file_index]);
+        let set: HashSet<usize> = file_indices.iter().copied().collect();
         self.session
             .update_only_files(handle, &set)
             .await
-            .map_err(|e| AppError::Torrent(format!("failed to select file: {e:#}")))
+            .map_err(|e| AppError::Torrent(format!("failed to select files: {e:#}")))
     }
 }
 

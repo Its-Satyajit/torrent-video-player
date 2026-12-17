@@ -64,20 +64,25 @@ impl AppView {
             let id_priority = t.id.clone();
             let priority = t.priority;
             let play_file = t.selected_file;
+            let selected_indices = t.selected_file_indices();
+            let selected_count = selected_indices.len();
             let can_pause = matches!(t.status, TorrentStatus::Downloading | TorrentStatus::Queued);
             let can_resume = matches!(
                 t.status,
                 TorrentStatus::Paused | TorrentStatus::Failed | TorrentStatus::AwaitingSelection
-            ) && t.selected_file.is_some();
+            ) && selected_count > 0;
             let can_play = t.selected_file.is_some()
                 && !matches!(
                     t.status,
                     TorrentStatus::ResolvingMetadata | TorrentStatus::Failed
                 );
-            let selected_name = t
-                .selected_file_entry()
-                .map(|f| f.relative_path.clone())
-                .unwrap_or_else(|| "No file selected".to_string());
+            let selected_name = if selected_count > 1 {
+                format!("{selected_count} files selected")
+            } else {
+                t.selected_file_entry()
+                    .map(|f| f.relative_path.clone())
+                    .unwrap_or_else(|| "No file selected".to_string())
+            };
             let thumbnail = t
                 .selected_file
                 .and_then(|fi| self.coordinator.thumbnail_for_torrent(&t.info_hash, fi));

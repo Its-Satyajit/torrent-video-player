@@ -20,9 +20,9 @@ most of slice 7 are already implemented and tested.
 - Native GPUI-CE 0.3.0 desktop window; libmpv embedded through X11 `wid`
   (`libmpv-sys 3.1.0`); explicit error for native Wayland `wid`.
 - librqbit 9.1.0 session/manager with magnets, `.torrent` files, HTTP(S)
-  torrent fetch, metadata resolution, file tree, selective single-video
-  selection, pause/resume/retry/remove, queue priority, custom lazy storage,
-  and restart recovery.
+  torrent fetch, metadata resolution, file tree, multi-file selection with a
+  primary playback video, pause/resume/retry/remove, queue priority, custom
+  lazy storage, and restart recovery.
 - Direct custom libmpv protocol (`tvs://`) over a `VideoSource` adapter backed
   by librqbit's stream; arbitrary random reads wait for missing pieces;
   cancellation; pause/seek before completion covered by integration tests.
@@ -61,9 +61,9 @@ most of slice 7 are already implemented and tested.
    the brief.
 3. **Documentation was fragmented**: no single UI design document and no
    prompt-reconciliation audit.
-4. Multi-file video selection, drag-and-drop, player control auto-hide, poster
-   grid, and grouped Settings sections remain product enhancements rather than
-   broken core flows.
+4. Drag-and-drop, player control auto-hide and grouped Settings sections remain
+   product enhancements rather than broken core flows. Multi-file selection and
+   the Library media-card grid are now implemented.
 5. The full GPUI end-to-end torrent journey, lip-sync, and true mid-transfer
    ENOSPC remain manual (documented in `docs/roadmap/testing.md`).
 
@@ -91,7 +91,8 @@ most of slice 7 are already implemented and tested.
   browser WebRTC peer; not attempted this session).
 - UI follow-ups listed in `docs/UI_DESIGN.md`: auto-hiding player controls,
   modal/toast/dropdown components, drag-and-drop, grouped Settings,
-  Library filters/sorting, accessibility verification. The poster-grid Library
-  and sidebar-aware/fullscreen-aware video surface bounds are now implemented
-  (`.scratch/ui-layout-refinement/`).
+  Library filters/sorting, bulk select-all-videos, accessibility verification.
+  The poster-grid Library, sidebar/fullscreen-aware surface bounds and
+  multi-file selection are now implemented (`.scratch/ui-layout-refinement/`,
+  `.scratch/multi-file-selection/`).
 - Manual verification items in `docs/roadmap/testing.md`.

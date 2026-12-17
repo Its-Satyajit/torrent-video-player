@@ -60,6 +60,7 @@ struct PendingRequest {
 #[derive(Clone, Debug)]
 struct RestoreTarget {
     selected_file: Option<usize>,
+    selected_files: Vec<usize>,
     saved_status: TorrentStatus,
     added_at: i64,
     priority: i64,
@@ -336,13 +337,29 @@ impl AppCoordinator {
         let saved = self.library.saved_torrents();
         for item in saved {
             let saved_files = self.library.saved_torrent_files(&item.info_hash);
+            let mut selected_files: Vec<usize> = saved_files
+                .iter()
+                .filter(|f| f.selected)
+                .map(|f| f.file_index)
+                .collect();
+            let selected_file = item
+                .selected_file
+                .filter(|sel| saved_files.iter().any(|f| f.file_index == *sel))
+                .or_else(|| selected_files.first().copied());
+            if let Some(sel) = selected_file
+                && !selected_files.contains(&sel)
+            {
+                selected_files.push(sel);
+            }
+            selected_files.sort_unstable();
+            selected_files.dedup();
             let files: Vec<TorrentFileEntry> = saved_files
                 .into_iter()
                 .map(|f| TorrentFileEntry {
                     file_index: f.file_index,
                     relative_path: f.relative_path,
                     size: f.file_size,
-                    selected: f.selected,
+                    selected: selected_files.contains(&f.file_index),
                     is_video: f.is_video,
                 })
                 .collect();
@@ -356,7 +373,7 @@ impl AppCoordinator {
                 status: saved_status,
                 priority: item.priority,
                 files,
-                selected_file: item.selected_file,
+                selected_file,
                 stats: DownloadStats::default(),
                 error: None,
                 added_at: item.added_at,
@@ -382,7 +399,8 @@ impl AppCoordinator {
                 PendingRequest {
                     provisional_id: item.info_hash.clone(),
                     restore: Some(RestoreTarget {
-                        selected_file: item.selected_file,
+                        selected_file,
+                        selected_files: selected_files.clone(),
                         saved_status,
                         added_at: item.added_at,
                         priority: item.priority,
@@ -492,6 +510,10 @@ impl AppCoordinator {
                 torrent_id,
                 file_index,
             } => self.select_file(&torrent_id, file_index),
+            Command::ToggleFileSelection {
+                torrent_id,
+                file_index,
+            } => self.toggle_file_selection(&torrent_id, file_index),
             Command::StartDownload { torrent_id } => self.start_download(&torrent_id),
             Command::PauseDownload { torrent_id } => self.pause_download(&torrent_id),
             Command::ResumeDownload { torrent_id } => self.resume_download(&torrent_id),
@@ -614,7 +636,7 @@ impl AppCoordinator {
     }
 
     fn select_file(&mut self, torrent_id: &str, file_index: usize) {
-        let Some(view) = self.state.torrent(torrent_id) else {
+        let Some(view) = self.state.torrent(torrent_id).cloned() else {
             self.state.error("Torrent not found");
             return;
         };
@@ -626,41 +648,99 @@ impl AppCoordinator {
             self.state.error(e.to_string());
             return;
         }
-        let mut save_needed = false;
         if let Some(view) = self.state.torrent_mut(torrent_id) {
             view.selected_file = Some(file_index);
             for file in &mut view.files {
                 file.selected = file.file_index == file_index;
             }
-            if view.status == TorrentStatus::AwaitingSelection {
-                // Selection is confirmed before download starts by the user.
-            }
             view.updated_at = now_unix();
-            save_needed = true;
         }
-        if save_needed
-            && let Some(view) = self.state.torrent(torrent_id)
-            && let Err(e) = self.library.update_torrent_status(view)
+        self.persist_torrent(torrent_id);
+    }
+
+    fn toggle_file_selection(&mut self, torrent_id: &str, file_index: usize) {
+        let Some(view) = self.state.torrent(torrent_id).cloned() else {
+            self.state.error("Torrent not found");
+            return;
+        };
+        if !view.files.iter().any(|f| f.file_index == file_index) {
+            self.state.error("Selected file does not exist in torrent");
+            return;
+        }
+        let mut selected = view.selected_file_indices();
+        let was_selected = selected.contains(&file_index);
+        if was_selected {
+            selected.retain(|idx| *idx != file_index);
+        } else {
+            selected.push(file_index);
+        }
+        selected.sort_unstable();
+        selected.dedup();
+        if let Err(e) = self.manager.select_files(torrent_id, &selected) {
+            self.state.error(e.to_string());
+            return;
+        }
+        let mut primary = view.selected_file;
+        if !was_selected {
+            primary = Some(file_index);
+        } else if primary == Some(file_index) {
+            primary = selected.first().copied();
+        }
+        if let Some(p) = primary
+            && !selected.contains(&p)
         {
-            self.state.error(format!("Failed to save selection: {e}"));
+            primary = selected.first().copied();
+        }
+        let mut status = view.status;
+        if selected.is_empty()
+            && matches!(
+                status,
+                TorrentStatus::Downloading
+                    | TorrentStatus::Queued
+                    | TorrentStatus::Paused
+                    | TorrentStatus::Completed
+            )
+        {
+            if matches!(status, TorrentStatus::Downloading | TorrentStatus::Queued) {
+                let _ = self.manager.pause_download(torrent_id);
+            }
+            status = TorrentStatus::AwaitingSelection;
+        }
+        if let Some(v) = self.state.torrent_mut(torrent_id) {
+            for file in &mut v.files {
+                file.selected = selected.contains(&file.file_index);
+            }
+            v.selected_file = primary;
+            v.status = status;
+            v.updated_at = now_unix();
+        }
+        self.persist_torrent(torrent_id);
+        if selected.is_empty() {
+            self.enforce_queue();
         }
     }
 
     fn start_download(&mut self, torrent_id: &str) {
-        let Some(view) = self.state.torrent(torrent_id) else {
+        let Some(view) = self.state.torrent(torrent_id).cloned() else {
             self.state.error("Torrent not found");
             return;
         };
-        let Some(file_index) = view.selected_file else {
+        let selected = view.selected_file_indices();
+        if selected.is_empty() {
             self.state
-                .error("Select a video file before starting the download");
+                .error("Select at least one video file before starting the download");
             return;
-        };
-        if let Err(e) = self.manager.select_file(torrent_id, file_index) {
+        }
+        if let Err(e) = self.manager.select_files(torrent_id, &selected) {
             self.state.error(e.to_string());
             return;
         }
+        let primary = view
+            .selected_file
+            .filter(|p| selected.contains(p))
+            .or_else(|| selected.first().copied());
         if let Some(view) = self.state.torrent_mut(torrent_id) {
+            view.selected_file = primary;
             view.status = TorrentStatus::Queued;
             view.error = None;
             view.updated_at = now_unix();
@@ -684,12 +764,13 @@ impl AppCoordinator {
     }
 
     fn resume_download(&mut self, torrent_id: &str) {
-        let Some(view) = self.state.torrent(torrent_id) else {
+        let Some(view) = self.state.torrent(torrent_id).cloned() else {
             self.state.error("Torrent not found");
             return;
         };
-        if view.selected_file.is_none() {
-            self.state.error("Select a video file before resuming");
+        if view.selected_file_indices().is_empty() {
+            self.state
+                .error("Select at least one video file before resuming");
             return;
         }
         if self.manager.handle(torrent_id).is_none() {
@@ -742,13 +823,15 @@ impl AppCoordinator {
         }
         match self.manager.remove_torrent(torrent_id, delete_files) {
             Ok(()) => {
-                if delete_files && let Some(fi) = view.selected_file {
-                    let thumb = thumbnails::torrent_thumbnail_path(
-                        &self.thumbnail_dir,
-                        &view.info_hash,
-                        fi,
-                    );
-                    let _ = std::fs::remove_file(thumb);
+                if delete_files {
+                    for fi in view.selected_file_indices() {
+                        let thumb = thumbnails::torrent_thumbnail_path(
+                            &self.thumbnail_dir,
+                            &view.info_hash,
+                            fi,
+                        );
+                        let _ = std::fs::remove_file(thumb);
+                    }
                 }
                 self.state.torrents.retain(|t| t.id != torrent_id);
                 if self.state.selected_torrent.as_deref() == Some(torrent_id) {
@@ -802,6 +885,7 @@ impl AppCoordinator {
                 provisional_id: torrent_id.to_string(),
                 restore: Some(RestoreTarget {
                     selected_file: view.selected_file,
+                    selected_files: view.selected_file_indices(),
                     saved_status: TorrentStatus::Queued,
                     added_at: view.added_at,
                     priority: view.priority,
@@ -863,14 +947,26 @@ impl AppCoordinator {
             return;
         }
         // Playing a torrent should make progress even if the download was
-        // waiting for selection or paused.
+        // waiting for selection or paused. Playing an already-selected file
+        // keeps the rest of the multi-selection intact.
+        let file_selected = view
+            .files
+            .iter()
+            .find(|f| f.file_index == file_index)
+            .is_some_and(|f| f.selected);
+        if !file_selected {
+            self.select_file(torrent_id, file_index);
+        } else if view.selected_file != Some(file_index) {
+            if let Some(v) = self.state.torrent_mut(torrent_id) {
+                v.selected_file = Some(file_index);
+                v.updated_at = now_unix();
+            }
+            self.persist_torrent(torrent_id);
+        }
         if matches!(
             view.status,
             TorrentStatus::AwaitingSelection | TorrentStatus::Queued | TorrentStatus::Paused
         ) {
-            if view.selected_file != Some(file_index) {
-                self.select_file(torrent_id, file_index);
-            }
             if let Some(v) = self.state.torrent_mut(torrent_id)
                 && matches!(
                     v.status,
@@ -1085,18 +1181,19 @@ impl AppCoordinator {
             let Some(view) = self.state.torrent(&id).cloned() else {
                 continue;
             };
-            let Some(file_index) = view.selected_file else {
+            let selected = view.selected_file_indices();
+            if selected.is_empty() {
                 if let Some(v) = self.state.torrent_mut(&id) {
                     v.status = TorrentStatus::AwaitingSelection;
                 }
                 continue;
-            };
+            }
             if self.manager.handle(&id).is_none() {
                 continue;
             }
             match self
                 .manager
-                .select_file(&id, file_index)
+                .select_files(&id, &selected)
                 .and_then(|_| self.manager.start_download(&id))
             {
                 Ok(()) => {
@@ -1199,18 +1296,34 @@ impl AppCoordinator {
                     }
                     return;
                 };
-                let selected = pending.restore.as_ref().and_then(|r| {
-                    if let Some(sel) = r.selected_file
-                        && files.iter().any(|f| f.file_index == sel)
-                    {
-                        Some(sel)
-                    } else {
-                        None
-                    }
-                });
+                let available = |idx: usize| files.iter().any(|f| f.file_index == idx);
+                let saved_primary = pending
+                    .restore
+                    .as_ref()
+                    .and_then(|r| r.selected_file)
+                    .filter(|sel| available(*sel));
+                let mut selected_files: Vec<usize> = pending
+                    .restore
+                    .as_ref()
+                    .map(|r| {
+                        r.selected_files
+                            .iter()
+                            .copied()
+                            .filter(|idx| available(*idx))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if let Some(sel) = saved_primary
+                    && !selected_files.contains(&sel)
+                {
+                    selected_files.push(sel);
+                }
+                selected_files.sort_unstable();
+                selected_files.dedup();
+                let selected = saved_primary.or_else(|| selected_files.first().copied());
                 let mut files = files;
                 for f in &mut files {
-                    f.selected = selected == Some(f.file_index);
+                    f.selected = selected_files.contains(&f.file_index);
                 }
                 let added = pending
                     .restore
@@ -1219,7 +1332,7 @@ impl AppCoordinator {
                     .unwrap_or(added_at);
                 let priority = pending.restore.as_ref().map(|r| r.priority).unwrap_or(0);
                 let status = if let Some(restore) = &pending.restore {
-                    if selected.is_some() {
+                    if !selected_files.is_empty() {
                         let should_resume =
                             crate::library::manager::should_resume(restore.saved_status);
                         if restore.resume
@@ -1265,12 +1378,12 @@ impl AppCoordinator {
                 if was_selected || pending.restore.is_some() {
                     self.state.selected_torrent = Some(id.clone());
                 }
-                if let Some(sel) = selected
-                    && let Err(e) = self.manager.select_file(&id, sel)
+                if !selected_files.is_empty()
+                    && let Err(e) = self.manager.select_files(&id, &selected_files)
                     && let Some(v) = self.state.torrent_mut(&id)
                 {
                     v.error = Some(crate::core::errors::redact_sensitive(&format!(
-                        "Failed to restore selected file: {e}"
+                        "Failed to restore selected files: {e}"
                     )));
                 }
                 // Inspect actual engine state after selection/verification.
@@ -1412,10 +1525,10 @@ impl AppCoordinator {
                 _ => engine_status,
             };
             view.status = new_status;
-            if new_status == TorrentStatus::Completed
-                && let Some(fi) = view.selected_file
-            {
-                thumbnail_targets.push((id.clone(), fi));
+            if new_status == TorrentStatus::Completed {
+                for fi in view.selected_file_indices() {
+                    thumbnail_targets.push((id.clone(), fi));
+                }
             }
             if old_status != new_status
                 || old_progress != stats.progress_bytes
@@ -1541,6 +1654,7 @@ impl AppCoordinator {
                     id: format!("local:{}", path.display()),
                     name: h.title.clone(),
                     selected_filename: Some(path.to_string_lossy().to_string()),
+                    selected_count: 1,
                     status: TorrentStatus::Completed,
                     progress_fraction: 1.0,
                     progress_bytes: 0,

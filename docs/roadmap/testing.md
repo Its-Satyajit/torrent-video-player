@@ -99,7 +99,7 @@ selection, active-transfer pause/resume (`active_download_pause_stops_progress_a
 corrupted-piece rejection, blocked/read-only storage errors, peer loss,
 moov-at-end streaming, cancellation, restart recovery, playback restore,
 history fallback, lazy storage/validation, queue priority, thumbnails and the
-fixed media corpus plus design-token WCAG contrast and embedded-surface bounds. `cargo test` currently runs 82 tests.
+fixed media corpus plus design-token WCAG contrast, embedded-surface bounds and multi-file selection persistence. `cargo test` currently runs 84 tests.
 
 The GPUI application journey above is **not yet automated**. The live X11 smoke
 pass in `.scratch/gui-smoke-verification/` covers launching the window, local
@@ -136,6 +136,10 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
 - Layout refinement verified under X11: embedded surface geometry 216,0 884x656
   windowed and 0,0 1920x976 fullscreen (controls remain visible), and Library
   renders seeded torrent/local entries as a wrapping media-card grid.
+- Multi-file selection verified by manager and coordinator integration tests
+  (two selected files downloaded with verified bytes, unselected file absent,
+  restart restore, SQLite flags) and a live X11 Torrent Details check
+  (two videos toggled to SELECTED/Deselect with updated totals).
 
 Manual/fault-injection checks still required:
 

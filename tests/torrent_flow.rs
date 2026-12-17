@@ -664,3 +664,107 @@ fn nix_is_root() -> bool {
         .map(|s| s.trim() == "0")
         .unwrap_or(false)
 }
+
+#[test]
+fn multiple_selected_files_download_and_unselected_stay_absent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    let video_a = generate_video(
+        &source_dir.join("Season1"),
+        "episode1.mp4",
+        "mp4",
+        1.0,
+        Some(400),
+    );
+    let video_b = generate_video(
+        &source_dir.join("Season1"),
+        "episode2.mp4",
+        "mp4",
+        1.0,
+        Some(400),
+    );
+    let extras = source_dir.join("Season1/extras.bin");
+    std::fs::write(&extras, vec![0x5Au8; 128 * 1024]).unwrap();
+    let original_a = std::fs::read(&video_a).unwrap();
+    let original_b = std::fs::read(&video_b).unwrap();
+
+    let torrent_path = tmp.path().join("multi.torrent");
+    let fixture = create_torrent_fixture(&source_dir, &torrent_path, Some(4 * 1024));
+    let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+    let download_dir = tmp.path().join("downloads");
+    let manager = TorrentManager::new(SessionConfig::local_test(
+        download_dir.clone(),
+        Some(([127, 0, 0, 1], 0).into()),
+    ))
+    .unwrap();
+    let added = manager
+        .add_torrent_blocking(
+            &TorrentInput::TorrentFile(torrent_path),
+            &download_dir,
+            AddTorrentParams {
+                initial_peers: Some(vec![seeder.addr]),
+                disable_trackers: true,
+                metadata_timeout: Duration::from_secs(5),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let id = added.info_hash.clone();
+    let idx_a = added
+        .files
+        .iter()
+        .find(|f| f.relative_path.ends_with("episode1.mp4"))
+        .unwrap()
+        .file_index;
+    let idx_b = added
+        .files
+        .iter()
+        .find(|f| f.relative_path.ends_with("episode2.mp4"))
+        .unwrap()
+        .file_index;
+    let idx_extras = added
+        .files
+        .iter()
+        .find(|f| f.relative_path.ends_with("extras.bin"))
+        .unwrap()
+        .file_index;
+    assert!(added.files.iter().all(|f| !f.selected));
+
+    manager.select_files(&id, &[idx_a, idx_b]).unwrap();
+    let mut only = manager.handle(&id).unwrap().only_files().unwrap();
+    only.sort_unstable();
+    let mut expected = vec![idx_a, idx_b];
+    expected.sort_unstable();
+    assert_eq!(only, expected);
+    manager.start_download(&id).unwrap();
+
+    wait_until(
+        || manager.stats(&id).map(|s| s.finished).unwrap_or(false),
+        Duration::from_secs(20),
+        "multi-file download completion",
+    );
+    let (status, stats) = manager.status_and_stats(&id).unwrap();
+    assert_eq!(status, TorrentStatus::Completed);
+    assert!(stats.finished);
+    let stats_raw = manager.stats(&id).unwrap();
+    assert!(stats_raw.file_progress[idx_a] > 0);
+    assert!(stats_raw.file_progress[idx_b] > 0);
+    assert_eq!(
+        stats_raw.file_progress[idx_extras], 0,
+        "unselected file must have no downloaded pieces"
+    );
+    assert_eq!(
+        std::fs::read(download_dir.join("Season1/episode1.mp4")).unwrap(),
+        original_a
+    );
+    assert_eq!(
+        std::fs::read(download_dir.join("Season1/episode2.mp4")).unwrap(),
+        original_b
+    );
+    assert!(
+        !download_dir.join("Season1/extras.bin").exists(),
+        "unselected file must not be created on disk"
+    );
+    manager.remove_torrent(&id, false).unwrap();
+    seeder.stop();
+}
