@@ -21,6 +21,10 @@ support; do not maintain two engines; keep the backend abstraction; require a
 real WebRTC peer piece-exchange demonstration before adding any dependency or
 switching engines.
 
-## Open work
+## Resolved work
 
-Ticket 01 tracks the prototype that would resolve the open question.
+Ticket 01 is resolved: the controlled prototype established a real WebRTC
+peer connection and hash-verified piece exchange from libtorrent to a browser
+WebTorrent peer, and documented the build/link and packaging blockers. Results
+are recorded in `docs/adr/0005-webtorrent-interoperability.md`; the decision
+remains to keep librqbit and defer production WebTorrent support.

@@ -50,7 +50,7 @@ most of slice 7 are already implemented and tested.
 | Testing | `docs/roadmap/testing.md`, `tests/` | Present; live E2E journey verified 2026-12-17 |
 | Build/run/package | `README.md`, `docs/PACKAGING.md` | Present |
 | Licence audit | `docs/LICENSE-AUDIT.md`, `LICENSE` | Present; fonts/icons added this session |
-| WebTorrent WebRTC peer support | ADR 0005, `.scratch/webtorrent-feasibility/` | Evaluated and deferred pending prototype |
+| WebTorrent WebRTC peer support | ADR 0005, `.scratch/webtorrent-feasibility/` | Prototype completed (seeder → browser WebRTC, 55/55 pieces verified); production support deferred pending native build/link/packaging work |
 | Backlog in `.scratch/` | Existing resolved specs plus new `ui-shell-refresh` and `webtorrent-feasibility` | Present |
 
 ## Gaps found
@@ -79,8 +79,10 @@ most of slice 7 are already implemented and tested.
   with WCAG contrast test, bundled Inter/IBM Plex Mono fonts with OFL notices,
   embedded Lucide icons, permanent sidebar, dedicated History screen, palette
   application, live X11 check, `docs/UI_DESIGN.md`, packaging licence copies.
-- `.scratch/webtorrent-feasibility/` (spec + open ticket 01): ADR 0005 and a
-  future controlled WebRTC prototype ticket; no production dependency change.
+- `.scratch/webtorrent-feasibility/` (spec + ticket 01 resolved): ADR 0005 and
+  a throwaway controlled prototype (outside repo deps) proved libtorrent →
+  browser WebTorrent WebRTC piece exchange and recorded build/link/packaging
+  blockers; no production dependency change.
 - `.scratch/disk-full-recovery/` (spec + tickets 01–02 resolved):
   fault-injected mid-transfer ENOSPC; fixed Resume recovery for errored torrent
   handles and added regression test `resume_recovers_failed_torrent_with_errored_handle`.
@@ -96,8 +98,10 @@ most of slice 7 are already implemented and tested.
 
 ## Remaining backlog
 
-- WebTorrent prototype (requires native libtorrent toolchain and a real
-  browser WebRTC peer; not attempted this session).
+- WebTorrent production support remains deferred after the controlled prototype
+  completed on 2026-12-17 (see ADR 0005 and `.scratch/webtorrent-feasibility/`):
+  published crate link directives, vendored libdatachannel build/packaging,
+  reverse-direction and NAT validation remain.
 - UI follow-ups listed in `docs/UI_DESIGN.md`: modal/toast/dropdown
   components, drag-and-drop, grouped Settings, Library filters/sorting, bulk
   select-all-videos, accessibility verification. The poster-grid Library,

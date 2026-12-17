@@ -126,8 +126,11 @@ when `DISPLAY` is set). Project licence settled as GPL-2.0-or-later. The UI shel
 permanent sidebar, History screen, design tokens, bundled Inter/IBM Plex Mono
 fonts and Lucide icons (see [`UI_DESIGN.md`](UI_DESIGN.md) and
 [`roadmap/audits/2026-12-17-master-prompt-reconciliation.md`](roadmap/audits/2026-12-17-master-prompt-reconciliation.md)).
-WebTorrent WebRTC support is evaluated and deferred pending a real-peer
-prototype ([ADR 0005](adr/0005-webtorrent-interoperability.md)). True
+WebTorrent WebRTC support was evaluated with a controlled prototype: libtorrent
+with the `webtorrent` feature seeded a local video to a browser WebTorrent
+peer over WebRTC, all pieces hash-verified and range/stream reads matched;
+production support remains deferred due to native build/link and packaging
+cost ([ADR 0005](adr/0005-webtorrent-interoperability.md)). True
 mid-transfer ENOSPC and Resume recovery were fault-injected and fixed with
 regression coverage. A development-only GPUI debug bridge now provides
 structured UI/state snapshots, stable component IDs, structured logs,
@@ -138,8 +141,9 @@ release builds compile it out. The full GPUI end-to-end torrent journey
 seek/buffering → resume → clean close → restart recovery → byte-identical
 completion) was verified live on X11 on 2026-12-17 (`.scratch/gpui-torrent-journey/`,
 details in [`roadmap/testing.md`](roadmap/testing.md)). Remaining future items
-are the optional GPU-accelerated Wayland Render API, Windows/macOS packaging
-and the WebTorrent prototype.
+are the optional GPU-accelerated Wayland Render API and Windows/macOS
+packaging; WebTorrent support remains deferred after prototype evaluation
+(ADR 0005).
 
 ## Milestones
 

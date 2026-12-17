@@ -196,8 +196,9 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
 Manual/fault-injection checks still required:
 
 - None for the Linux release path. Optional future work: GPU-accelerated
-  Wayland Render API, Windows/macOS packaging and WebTorrent prototyping are
-  tracked in `docs/ROADMAP.md`.
+  Wayland Render API and Windows/macOS packaging are tracked in
+  `docs/ROADMAP.md`; WebTorrent support remains deferred after the prototype
+  recorded in ADR 0005.
 - None for storage: true mid-transfer `ENOSPC` and recovery were fault-injected
   (above), and the automated tests cover deterministic blocked-path and
   read-only-directory storage errors.

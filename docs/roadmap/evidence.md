@@ -18,6 +18,7 @@ This section separates documented capabilities from assumptions that still requi
 | Incomplete video seeking is reliable in the complete application | Automated integration tests (`tests/streaming.rs`, `tests/torrent_flow.rs`) plus live X11 playback checks | Verified (Linux/X11; full GUI journey manual) |
 | Downloads recover correctly after abrupt shutdown | Persistence/recovery tests, lazy storage and resume-restore tests | Verified by automated tests |
 | Native media dependencies can be distributed under the intended terms | `docs/LICENSE-AUDIT.md`, GPL-2.0-or-later decision, system libmpv packaging | Decision recorded; revisit before bundling mpv |
+| libtorrent WebTorrent feature interoperates with a browser WebTorrent peer | Controlled prototype: 55/55 pieces verified over WebRTC, full SHA-256 and range/stream range hashes matched; seeder→browser only, Linux x86_64; published crate link incomplete | Verified (narrow prototype, 2026-12-17; see ADR 0005) |
 
 ## Primary references
 

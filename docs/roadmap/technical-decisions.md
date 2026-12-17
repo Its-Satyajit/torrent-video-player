@@ -1,6 +1,6 @@
 # Technical decisions and evidence
 
-Research checked: **16 December 2026**; WebTorrent and font/asset additions re-checked **17 December 2026**.
+Research checked: **16 December 2026**; WebTorrent prototype, WebTorrent and font/asset additions re-checked **17 December 2026**.
 
 | Component | Candidate | Verified information |
 |---|---|---|
@@ -86,7 +86,7 @@ Do not develop both media backends at the same time.
 
 ## 2.5 WebTorrent interoperability
 
-Checked 2026-12-17:
+Checked 2026-12-17, including a controlled prototype:
 
 - `librqbit 9.1.0` handles conventional TCP/uTP peers, DHT and HTTP/UDP
   trackers but has no WebRTC peer transport.
@@ -96,10 +96,24 @@ Checked 2026-12-17:
   expose `has_webtorrent_support()` and `PeerClassSocket::Rtc`.
 - WebTorrent browser peers use WebRTC data channels over WebSocket trackers and
   cannot connect to TCP/UDP-only clients.
+- Controlled prototype (see [ADR 0005](../adr/0005-webtorrent-interoperability.md)):
+  libtorrent with feature `webtorrent` created and seeded a 1,793,092-byte
+  H.264/AAC video (55 pieces) over a loopback WebSocket tracker; a headless
+  Chromium WebTorrent 3.0.21 peer joined from the magnet only. Browser wire was
+  `webrtc`, libtorrent logged `RTC data channel open` and peer connect/disconnect
+  as `(RTC)`, all 55 pieces passed hash verification, the full SHA-256 matched,
+  and start/middle/end range and stream reads matched. Scope: seeding direction
+  only, Linux x86_64, post-download reads, loopback STUN stub (no NAT test).
+- Build caveats: the crates.io sys package does not bundle libdatachannel, and
+  its published 0.1.0/0.2.x `build.rs` omits link directives for
+  libdatachannel/libjuice/usrsctp (the prototype linked them manually).
+  Packaging would need C++17/CMake/Boost/OpenSSL plus vendored submodules and a
+  licence review (libdatachannel/libjuice are MPL-2.0).
 
-Decision: keep librqbit as the single production engine and defer WebTorrent
-support until a controlled prototype proves hash-verified piece exchange with
-a real browser WebRTC peer. See
+Decision: keep librqbit 9.1.0 as the single production engine and keep
+WebTorrent production support deferred. The prototype cleared the runtime-proof
+gate for one direction, but the published crate is not a drop-in dependency
+and native packaging cost/risk remains high. See
 [ADR 0005](../adr/0005-webtorrent-interoperability.md).
 
 ## 2.6 Important licensing decision

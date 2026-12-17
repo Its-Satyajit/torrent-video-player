@@ -39,6 +39,16 @@ The fonts are embedded into the binary with `include_bytes!` and the icons
 through `src/assets.rs`. The packaging script copies the licence notices into
 the release archive under `share/licenses/`.
 
+## Evaluated native backend (not adopted)
+
+The WebTorrent feasibility prototype (`docs/adr/0005-webtorrent-interoperability.md`)
+was not added to the dependency graph, but a future adoption would bring these
+licences into the combined work: `frostwire-rlibtorrent` MIT, libtorrent
+BSD-3-Clause, libdatachannel and libjuice MPL-2.0 (file-level copyleft;
+source/notice obligations), usrsctp BSD-3-Clause, plog and nlohmann/json MIT,
+libsrtp BSD-3-Clause, Boost BSL-1.0 and OpenSSL Apache-2.0/OpenSSL terms.
+Review before any production adoption or binary distribution.
+
 ## Direct Rust dependencies
 
 | Crate | Version | Licence |
