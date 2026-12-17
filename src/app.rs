@@ -3,8 +3,8 @@ use crate::core::commands::Command;
 use crate::core::state::{AppSettings, Screen};
 use crate::ui::widgets::{TextInput, button};
 use gpui::{
-    AnyElement, App, Context, Entity, KeyBinding, PathPromptOptions, Render, SharedString,
-    Subscription, Task, Window, actions, div, prelude::*, rgb,
+    AnyElement, App, Context, Entity, FocusHandle, KeyBinding, PathPromptOptions, Render,
+    SharedString, Subscription, Task, Window, actions, div, prelude::*, rgb,
 };
 use std::path::PathBuf;
 use std::time::Duration;
@@ -48,6 +48,7 @@ pub struct AppView {
     pub(crate) is_fullscreen: bool,
     pub(crate) pending_auto_open: Option<PathBuf>,
     pub(crate) startup_restore_done: bool,
+    pub(crate) focus_handle: FocusHandle,
     pub(crate) backend_error: Option<String>,
     pub(crate) _tick_task: Task<()>,
     pub(crate) _subscriptions: Vec<Subscription>,
@@ -55,10 +56,13 @@ pub struct AppView {
 
 impl AppView {
     pub fn new(
+        window: &mut Window,
         cx: &mut Context<Self>,
         coordinator: AppCoordinator,
         auto_open: Option<PathBuf>,
     ) -> Self {
+        let focus_handle = cx.focus_handle();
+        window.focus(&focus_handle, cx);
         let settings = coordinator.state().settings.clone();
         let torrent_input = cx.new(|cx| {
             TextInput::new(cx, "torrent-input", "magnet:?xt=..., /path/to/file.torrent, or https://...torrent")
@@ -133,6 +137,7 @@ impl AppView {
             is_fullscreen: false,
             pending_auto_open: auto_open,
             startup_restore_done: false,
+            focus_handle,
             backend_error: None,
             _tick_task: tick_task,
             _subscriptions: Vec::new(),
@@ -451,6 +456,38 @@ impl Render for AppView {
 
         div()
             .id("app-root")
+            .track_focus(&self.focus_handle)
+            .when(current == Screen::Player, |el| el.key_context("Player"))
+            .on_action(cx.listener(|view, _: &TogglePlay, _window, cx| {
+                view.handle_command(Command::PlaybackToggle, cx);
+            }))
+            .on_action(cx.listener(|view, _: &SeekBackward, _window, cx| {
+                view.handle_command(Command::PlaybackSeekBy { delta: -10.0 }, cx);
+            }))
+            .on_action(cx.listener(|view, _: &SeekForward, _window, cx| {
+                view.handle_command(Command::PlaybackSeekBy { delta: 10.0 }, cx);
+            }))
+            .on_action(cx.listener(|view, _: &VolumeUp, _window, cx| {
+                view.handle_command(Command::AdjustVolume { delta: 5.0 }, cx);
+            }))
+            .on_action(cx.listener(|view, _: &VolumeDown, _window, cx| {
+                view.handle_command(Command::AdjustVolume { delta: -5.0 }, cx);
+            }))
+            .on_action(cx.listener(|view, _: &ToggleFullscreen, window, cx| {
+                window.toggle_fullscreen();
+                view.is_fullscreen = window.is_fullscreen();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|view, _: &LeaveFullscreen, window, cx| {
+                if window.is_fullscreen() {
+                    window.toggle_fullscreen();
+                }
+                view.is_fullscreen = window.is_fullscreen();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|view, _: &StopPlayback, _window, cx| {
+                view.handle_command(Command::StopPlayback, cx);
+            }))
             .size_full()
             .flex()
             .flex_col()

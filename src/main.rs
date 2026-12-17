@@ -44,8 +44,8 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(1100.0), px(760.0)), cx);
         cx.open_window(
             WindowOptions::default().window_bounds(Some(WindowBounds::Windowed(bounds))),
-            move |_window, cx| {
-                cx.new(|cx| AppView::new(cx, coordinator, auto_open))
+            move |window, cx| {
+                cx.new(|cx| AppView::new(window, cx, coordinator, auto_open))
             },
         )
         .expect("failed to open main window");

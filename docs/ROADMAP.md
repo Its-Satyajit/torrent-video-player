@@ -110,9 +110,10 @@ This is the journey that the roadmap should progressively implement.
 slice is not complete when its backend functions compile — it is complete when
 the user can perform its described journey through the actual application.
 
-State reflects this repository: automated tests cover each slice; a live GUI
-visual pass remains a manual verification step. Windows/macOS packaging is
-future work.
+State reflects this repository: automated tests cover each slice; a live X11
+smoke pass verified the window, embedded video surface and keyboard shortcuts
+(see `.scratch/gui-smoke-verification/`), while a broader visual review remains
+manual. Windows/macOS packaging is future work.
 
 ## Milestones
 

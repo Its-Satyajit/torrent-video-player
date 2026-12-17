@@ -1,7 +1,4 @@
-use crate::app::{
-    AppView, LeaveFullscreen, SeekBackward, SeekForward, StopPlayback, ToggleFullscreen, TogglePlay,
-    VolumeDown, VolumeUp,
-};
+use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{format_time, PlaybackStatus};
 use crate::ui::widgets::{button, primary_button, progress_bar};
@@ -13,6 +10,9 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if !self.focus_handle.is_focused(window) {
+            self.focus_handle.focus(window, cx);
+        }
         let player = self.coordinator.state().player.clone();
         let fraction = if player.duration > 0.0 {
             (player.position / player.duration).clamp(0.0, 1.0) as f32
@@ -39,37 +39,6 @@ impl AppView {
 
         div()
             .id("player-screen")
-            .key_context("Player")
-            .on_action(cx.listener(|view, _: &TogglePlay, _window, cx| {
-                view.handle_command(Command::PlaybackToggle, cx);
-            }))
-            .on_action(cx.listener(|view, _: &SeekBackward, _window, cx| {
-                view.handle_command(Command::PlaybackSeekBy { delta: -10.0 }, cx);
-            }))
-            .on_action(cx.listener(|view, _: &SeekForward, _window, cx| {
-                view.handle_command(Command::PlaybackSeekBy { delta: 10.0 }, cx);
-            }))
-            .on_action(cx.listener(|view, _: &VolumeUp, _window, cx| {
-                view.handle_command(Command::AdjustVolume { delta: 5.0 }, cx);
-            }))
-            .on_action(cx.listener(|view, _: &VolumeDown, _window, cx| {
-                view.handle_command(Command::AdjustVolume { delta: -5.0 }, cx);
-            }))
-            .on_action(cx.listener(|view, _: &ToggleFullscreen, window, cx| {
-                window.toggle_fullscreen();
-                view.is_fullscreen = window.is_fullscreen();
-                cx.notify();
-            }))
-            .on_action(cx.listener(|view, _: &LeaveFullscreen, window, cx| {
-                if window.is_fullscreen() {
-                    window.toggle_fullscreen();
-                }
-                view.is_fullscreen = window.is_fullscreen();
-                cx.notify();
-            }))
-            .on_action(cx.listener(|view, _: &StopPlayback, _window, cx| {
-                view.handle_command(Command::StopPlayback, cx);
-            }))
             .size_full()
             .flex()
             .flex_col()
