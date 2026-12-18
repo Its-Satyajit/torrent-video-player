@@ -98,8 +98,9 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
 
 ## Using the app
 
-- **Add Video** (always in the sidebar, and on Home): paste a magnet link,
-  a `.torrent` path or HTTP(S) `.torrent` URL and press Enter or **Add**, or use
+- **Add Video** (always in the sidebar, and on Home): paste clipboard text with
+  **Paste** or type a magnet link, a `.torrent` path or HTTP(S) `.torrent` URL
+  and press Enter or **Add**, or use
   **Open video file…** / **Open .torrent file…**, or drop a file anywhere on the
   window. Escape closes the dialog. Press `Ctrl/Cmd+V` to paste into fields;
   text fields support caret editing, selection, Backspace/Delete and navigation.
@@ -112,16 +113,17 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
   details**. Single-video torrents skip this screen: the video is selected and
   played automatically.
 - **Downloads**: progress, pause/resume, play as soon as enough data is
-  available, retry after failure, and remove. Queue priority, delete-files and
-  raw stats live behind the row's **More** disclosure.
+  available, retry after failure, and remove, with **Comfortable / Compact**
+  density chips. Queue priority, delete-files and raw stats live behind the
+  row's **More** disclosure.
 - **Library**: media items organized as Movies & Videos, TV Shows & Anime
   (grouped by season with episode rows) and Other videos, with portrait poster
   artwork, subtitles detected per item and Details for correcting the category,
   choosing or resetting the poster, attaching/detaching subtitles and setting a
   preferred subtitle. Below that, the raw torrent and local-file sections keep
   their filter (all/torrents/local) and sort (recent/name/size) chips.
-- **History**: full recently-watched list with saved positions, reached from
-  Home (**See all**).
+- **History**: full "Recently watched" list with saved positions, reached from
+  Home (**See all**), with per-entry **Remove** and **Clear history**.
 - **Player**: Space play/pause (replay at the end), Left/Right seek, Up/Down
   volume, `f` fullscreen, Escape leave fullscreen, `s` stop. Speed, audio-track
   and subtitle pickers, volume level, mute, and a technical **Info** panel with
@@ -129,8 +131,11 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
   are listed separately; external files are fetched from the torrent only when
   selected (with VobSub `.idx/.sub` companions), and subtitle delay (±0.5 s)
   and font size are adjustable. The Info panel also shows the media poster and
-  classification when available. Controls auto-hide after 3 s while playing and stay
-  visible when paused or not playing; move the pointer over the video or window,
+  classification when available. While streaming a torrent, a **Torrent N%**
+  download-progress chip is shown next to the playback status so torrent
+  transfer and player buffering are distinguishable. Controls auto-hide after
+  3 s while playing and stay visible when paused or not playing; move the
+  pointer over the video or window,
   or press a playback key, to show them. On startup the most recent playback is
   restored (position and autoplay follow Settings).
 - **Discover (Search)**: qBittorrent-compatible search plugins shown as a

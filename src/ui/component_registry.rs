@@ -94,6 +94,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "add_video.paste",
+        component_type: "button",
+        screen: "home",
+        description: "Paste the clipboard text into the Add Video input",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "add_video.submit",
         component_type: "button",
         screen: "*",
@@ -353,6 +360,20 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "downloads.density.comfortable",
+        component_type: "chip",
+        screen: "downloads",
+        description: "Show comfortable download rows with thumbnails and details",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.density.compact",
+        component_type: "chip",
+        screen: "downloads",
+        description: "Show compact download rows without thumbnails",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "downloads.screen",
         component_type: "screen",
         screen: "downloads",
@@ -437,6 +458,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "history.clear",
+        component_type: "button",
+        screen: "history",
+        description: "Clear all playback history entries",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "history.open_library",
         component_type: "button",
         screen: "history",
@@ -462,6 +490,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "status",
         screen: "player",
         description: "Playback status text",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.torrent_progress",
+        component_type: "status",
+        screen: "player",
+        description: "Torrent download progress while streaming in the player",
         shortcut: None,
     },
     ComponentSpec {
@@ -1153,6 +1188,8 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "button", "library", "Play local file")
     } else if suffix_after(&id, "history.entry.", ".continue").is_some() {
         dynamic(&id, "button", "history", "Continue playback history entry")
+    } else if suffix_after(&id, "history.entry.", ".remove").is_some() {
+        dynamic(&id, "button", "history", "Remove playback history entry")
     } else if let Some(rest) = suffix_after(&id, "settings.search_category.", "") {
         if crate::search::is_known_category(rest) {
             dynamic(&id, "chip", "settings", "Default search category")
@@ -1311,7 +1348,15 @@ mod tests {
         );
         assert!(lookup("details.file.notanumber.select").is_none());
         assert!(lookup("unknown.component").is_none());
-        for id in ["nav.home", "player.seek_bar", "settings.resume_toggle"] {
+        for id in [
+            "nav.home",
+            "player.seek_bar",
+            "player.torrent_progress",
+            "settings.resume_toggle",
+            "add_video.paste",
+            "history.clear",
+            "downloads.density.compact",
+        ] {
             assert!(lookup(id).is_some(), "missing {id}");
         }
     }

@@ -127,4 +127,10 @@ impl Database {
         conn.execute("DELETE FROM playback_history WHERE id = ?1", params![id])?;
         Ok(())
     }
+
+    pub fn clear_history(&self) -> Result<()> {
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM playback_history", [])?;
+        Ok(())
+    }
 }

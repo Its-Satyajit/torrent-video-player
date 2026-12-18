@@ -157,6 +157,11 @@ pub enum Command {
     MediaDeleteItem {
         item_id: String,
     },
+    // --- Playback history ---------------------------------------------------
+    RemoveHistoryEntry {
+        id: i64,
+    },
+    ClearHistory,
     // --- Subtitles in the player --------------------------------------------
     /// Fetch (when needed) and select an external subtitle asset.
     PlaySubtitleAsset {

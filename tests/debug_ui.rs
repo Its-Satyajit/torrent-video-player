@@ -633,6 +633,27 @@ fn drag_and_drop_overlay_and_torrent_drop_work() {
                 .is_error
         );
     });
+    // Downloads density chips work with a real torrent present.
+    click(&mut vcx, "nav.downloads");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "downloads.density.comfortable")["toggled"],
+        "True"
+    );
+    assert_eq!(
+        component(&snap, "downloads.density.compact")["toggled"],
+        "False"
+    );
+    click(&mut vcx, "downloads.density.compact");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "downloads.density.compact")["toggled"],
+        "True"
+    );
+    assert_eq!(
+        component(&snap, "downloads.density.comfortable")["toggled"],
+        "False"
+    );
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut().execute(Command::Shutdown);
     });
@@ -718,4 +739,87 @@ fn discover_filters_media_library_and_content_settings_ui() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "search.content.adult").is_object());
     assert_eq!(component(&snap, "search.sort.size")["toggled"], "True");
+}
+
+#[test]
+fn add_video_paste_history_remove_and_clear() {
+    use gpui::ClipboardItem;
+    use torrent_video_player::core::commands::Command;
+    use torrent_video_player::persistence::Database;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        db.record_playback(
+            None,
+            None,
+            "First local clip",
+            Some("/tmp/first.mp4"),
+            5.0,
+            30.0,
+        )
+        .unwrap();
+        db.record_playback(
+            None,
+            None,
+            "Second local clip",
+            Some("/tmp/second.mp4"),
+            10.0,
+            60.0,
+        )
+        .unwrap();
+    }
+    let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    let mut cx = TestAppContext::single();
+    cx.update(register_keybindings);
+    let (root, vcx) =
+        cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
+    let mut vcx = vcx.clone();
+    vcx.update(|window, _| window.set_a11y_forced(true));
+    refresh(&mut vcx);
+
+    // Add Video has an explicit clipboard paste button.
+    click(&mut vcx, "shell.add_video");
+    vcx.write_to_clipboard(ClipboardItem::new_string(
+        "  https://example.org/movie.torrent  ".to_string(),
+    ));
+    click(&mut vcx, "add_video.paste");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "add_video.input")["value"],
+        "https://example.org/movie.torrent"
+    );
+    click(&mut vcx, "add_video.close");
+
+    // Open History from Home's "See all".
+    click(&mut vcx, "home.history_see_all");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "history");
+    assert!(component(&snap, "history.clear").is_object());
+    let entries = root.read_with(&vcx, |view, _| view.coordinator().state().history.clone());
+    assert_eq!(entries.len(), 2);
+    let target = entries
+        .iter()
+        .find(|entry| entry.title == "First local clip")
+        .expect("history entry");
+    click(&mut vcx, &format!("history.entry.{}.remove", target.id));
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(
+        &snap,
+        &format!("history.entry.{}.remove", target.id)
+    ));
+    let remaining = root.read_with(&vcx, |view, _| view.coordinator().state().history.len());
+    assert_eq!(remaining, 1);
+
+    click(&mut vcx, "history.clear");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "history.browse_library").is_object());
+    assert!(!has_component(&snap, "history.clear"));
+    let remaining = root.read_with(&vcx, |view, _| view.coordinator().state().history.len());
+    assert_eq!(remaining, 0);
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::Shutdown);
+    });
 }
