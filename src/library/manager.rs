@@ -52,6 +52,11 @@ impl LibraryManager {
         if let Some(v) = get("volume").and_then(|v| v.parse().ok()) {
             settings.volume = v;
         }
+        if let Some(v) = get("search_default_category")
+            && crate::search::is_known_category(&v)
+        {
+            settings.search_default_category = v;
+        }
         settings
     }
 
@@ -84,6 +89,7 @@ impl LibraryManager {
         )?;
         db.set_setting("autoplay_on_open", &settings.autoplay_on_open.to_string())?;
         db.set_setting("volume", &settings.volume.to_string())?;
+        db.set_setting("search_default_category", &settings.search_default_category)?;
         Ok(())
     }
 

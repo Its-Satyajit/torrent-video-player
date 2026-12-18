@@ -1,5 +1,5 @@
 use crate::app::AppView;
-use crate::ui::widgets::{button, card, primary_button};
+use crate::ui::widgets::{button, card, chip, primary_button};
 use gpui::{AnyElement, Context, FontWeight, Stateful, Window, div, prelude::*, px, rgb};
 
 use crate::ui::theme;
@@ -177,6 +177,59 @@ impl AppView {
                 )),
         );
 
+        // Search: default category for the Search screen and a shortcut to
+        // plugin management (plugins themselves live on their own screen).
+        let mut category_chips = div().flex().flex_wrap().items_center().gap_2();
+        for category in crate::search::CATEGORIES {
+            let active = draft.search_default_category == category;
+            let label = match category {
+                "all" => "All",
+                "anime" => "Anime",
+                "books" => "Books",
+                "games" => "Games",
+                "movies" => "Movies",
+                "music" => "Music",
+                "pictures" => "Pictures",
+                "software" => "Software",
+                "tv" => "TV",
+                other => other,
+            };
+            category_chips = category_chips.child(
+                chip(
+                    format!("settings.search_category.{category}"),
+                    label,
+                    active,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.settings_draft.search_default_category = category.to_string();
+                    cx.notify();
+                })),
+            );
+        }
+        let search_section = settings_section("settings.section.search", "Search").child(
+            card()
+                .child(setting_row(
+                    "Default search category",
+                    "Pre-selected category on the Search screen.",
+                    category_chips.into_any_element(),
+                ))
+                .child(setting_row(
+                    "Search plugins",
+                    "Install, enable and remove qBittorrent-compatible search plugins.",
+                    div()
+                        .child(
+                            button("settings.manage_plugins", "Manage plugins…").on_click(
+                                cx.listener(|view, _, _, cx| {
+                                    view.coordinator
+                                        .navigate(crate::core::state::Screen::SearchPlugins);
+                                    cx.notify();
+                                }),
+                            ),
+                        )
+                        .into_any_element(),
+                )),
+        );
+
         let about_section = settings_section("settings.section.about", "About").child(
             card()
                 .child(
@@ -248,6 +301,7 @@ impl AppView {
             .child(playback_section)
             .child(downloads_section)
             .child(network_section)
+            .child(search_section)
             .child(about_section);
 
         div()

@@ -8,6 +8,8 @@ pub mod layout;
 pub mod library;
 pub mod player;
 pub mod player_controls;
+pub mod search;
+pub mod search_plugins;
 pub mod settings;
 pub mod shell;
 pub mod theme;

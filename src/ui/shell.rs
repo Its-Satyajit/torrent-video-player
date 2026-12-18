@@ -13,6 +13,7 @@ impl AppView {
     ) -> AnyElement {
         let nav_items = [
             (Screen::Home, "Home", "icons/house.svg", "nav.home"),
+            (Screen::Search, "Search", "icons/search.svg", "nav.search"),
             (
                 Screen::Library,
                 "Library",
@@ -148,7 +149,9 @@ impl AppView {
         current: Screen,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let selected = current == screen || (screen == Screen::Home && current == Screen::History);
+        let selected = current == screen
+            || (screen == Screen::Home && current == Screen::History)
+            || (screen == Screen::Search && current == Screen::SearchPlugins);
         let fg = if selected {
             theme::ACCENT
         } else {

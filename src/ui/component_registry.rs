@@ -633,10 +633,185 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "settings.section.search",
+        component_type: "group",
+        screen: "settings",
+        description: "Search settings group",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.manage_plugins",
+        component_type: "button",
+        screen: "settings",
+        description: "Open the search plugin manager",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "settings.save",
         component_type: "button",
         screen: "settings",
         description: "Save settings",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "nav.search",
+        component_type: "nav_item",
+        screen: "*",
+        description: "Navigate to Search",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.screen",
+        component_type: "container",
+        screen: "search",
+        description: "Search screen for qBittorrent-compatible search plugins",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.manage_plugins",
+        component_type: "button",
+        screen: "search",
+        description: "Open the search plugin manager",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.query_input",
+        component_type: "input",
+        screen: "search",
+        description: "Search query input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.submit",
+        component_type: "button",
+        screen: "search",
+        description: "Run the search across enabled plugins",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.cancel",
+        component_type: "button",
+        screen: "search",
+        description: "Cancel the running search",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.engine.all",
+        component_type: "chip",
+        screen: "search",
+        description: "Search every enabled plugin",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.empty_plugins",
+        component_type: "empty_state",
+        screen: "search",
+        description: "No search plugins installed yet",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.empty_manage_plugins",
+        component_type: "button",
+        screen: "search",
+        description: "Open plugin management from the empty search screen",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.no_results",
+        component_type: "empty_state",
+        screen: "search",
+        description: "Search returned no results",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.screen",
+        component_type: "container",
+        screen: "search_plugins",
+        description: "Search plugin management screen",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.back",
+        component_type: "button",
+        screen: "search_plugins",
+        description: "Back to the search screen",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.open_search",
+        component_type: "button",
+        screen: "search_plugins",
+        description: "Open the search screen",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.refresh",
+        component_type: "button",
+        screen: "search_plugins",
+        description: "Re-check installed plugins with the search runtime",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.trust_warning",
+        component_type: "status",
+        screen: "search_plugins",
+        description: "Third-party code warning for search plugins",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.url_input",
+        component_type: "input",
+        screen: "search_plugins",
+        description: "Direct plugin source URL input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.install_url",
+        component_type: "button",
+        screen: "search_plugins",
+        description: "Install a plugin from the URL (asks for trust confirmation)",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.install_file",
+        component_type: "button",
+        screen: "search_plugins",
+        description: "Pick a local plugin .py file to install",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.empty",
+        component_type: "empty_state",
+        screen: "search_plugins",
+        description: "No plugins installed",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.message",
+        component_type: "status",
+        screen: "search_plugins",
+        description: "Result of the last plugin management action",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugin_trust.dialog",
+        component_type: "dialog",
+        screen: "*",
+        description: "Trust confirmation before installing a search plugin",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugin_trust.cancel",
+        component_type: "button",
+        screen: "*",
+        description: "Cancel the plugin install",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugin_trust.confirm",
+        component_type: "button",
+        screen: "*",
+        description: "Confirm trust and install the plugin",
         shortcut: None,
     },
 ];
@@ -754,6 +929,57 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "button", "library", "Play local file")
     } else if suffix_after(&id, "history.entry.", ".continue").is_some() {
         dynamic(&id, "button", "history", "Continue playback history entry")
+    } else if let Some(rest) = suffix_after(&id, "settings.search_category.", "") {
+        if crate::search::is_known_category(rest) {
+            dynamic(&id, "chip", "settings", "Default search category")
+        } else {
+            None
+        }
+    } else if let Some(rest) = suffix_after(&id, "search.category.", "") {
+        if crate::search::is_known_category(rest) {
+            dynamic(&id, "chip", "search", "Search category filter")
+        } else {
+            None
+        }
+    } else if let Some(rest) = suffix_after(&id, "search.engine.", "") {
+        if rest == "all" || crate::search::plugin::validate_engine_name(rest).is_ok() {
+            dynamic(&id, "chip", "search", "Search source filter")
+        } else {
+            None
+        }
+    } else if let Some(rest) = suffix_after(&id, "search.result.", ".play") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "search", "Play or stream this result")
+    } else if let Some(rest) = suffix_after(&id, "search.result.", ".library") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "search", "Add this result to the library")
+    } else if let Some(rest) = suffix_after(&id, "search.result.", ".desc") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "search", "Open the result description page")
+    } else if let Some(rest) = suffix_after(&id, "search.result.", "") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "card", "search", "Search result row")
+    } else if let Some(rest) = suffix_after(&id, "search.error.", "") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(&id, "status", "search", "Search engine error")
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".toggle") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(
+            &id,
+            "toggle",
+            "search_plugins",
+            "Enable or disable the plugin",
+        )
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".remove") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(&id, "button", "search_plugins", "Remove the plugin")
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".category.") {
+        let (engine, category) = rest.split_once('.').unwrap_or((rest, ""));
+        crate::search::plugin::validate_engine_name(engine).ok()?;
+        if !crate::search::is_known_category(category) {
+            return None;
+        }
+        dynamic(&id, "chip", "search_plugins", "Plugin category")
     } else {
         None
     }

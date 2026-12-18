@@ -9,6 +9,7 @@ use crate::library::{LibraryManager, models::LibraryEntry, thumbnails};
 use crate::logging::log;
 use crate::persistence::Database;
 use crate::playback::PlayerController;
+use crate::search::{SearchPluginManager, SearchRequest};
 use crate::torrent::manager::TorrentManager;
 use crate::torrent::metadata::parse_torrent_input;
 use crate::torrent::session::{AddTorrentParams, SessionConfig};
@@ -17,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -56,6 +58,10 @@ impl AppPaths {
 struct PendingRequest {
     provisional_id: String,
     restore: Option<RestoreTarget>,
+    /// `Some(true)` forces playback when the torrent resolves (explicit Play
+    /// from a search result), `Some(false)` suppresses it (Add to Library),
+    /// `None` follows the autoplay setting.
+    autoplay: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -104,6 +110,12 @@ pub struct AppCoordinator {
     thumbnail_attempts: HashSet<(String, usize)>,
     local_thumbnail_attempts: HashSet<PathBuf>,
     pending_startup_restore: Option<HistoryEntry>,
+    /// qBittorrent Nova plugin manager (installed plugins, search, handoff).
+    search: SearchPluginManager,
+    search_data_dir: PathBuf,
+    search_db: Option<Arc<Database>>,
+    search_cancel: Option<Arc<AtomicBool>>,
+    search_next_id: u64,
 }
 
 impl AppCoordinator {
@@ -129,6 +141,7 @@ impl AppCoordinator {
             }
         };
         let library = LibraryManager::new(db.clone());
+        let search_db = db.clone();
         let mut settings = library.load_settings();
         if settings.download_dir.as_os_str().is_empty() {
             settings.download_dir = paths.default_download_dir.clone();
@@ -195,7 +208,13 @@ impl AppCoordinator {
             thumbnail_attempts: HashSet::new(),
             local_thumbnail_attempts: HashSet::new(),
             pending_startup_restore: None,
+            search: SearchPluginManager::new(&paths.data_dir, db.clone()),
+            search_data_dir: paths.data_dir.clone(),
+            search_db,
+            search_cancel: None,
+            search_next_id: 1,
         };
+        coordinator.spawn_search_plugin_refresh();
         coordinator.restore_saved_torrents();
         log("coordinator", "AppCoordinator ready");
         Ok(coordinator)
@@ -206,6 +225,7 @@ impl AppCoordinator {
         let paths = AppPaths::custom(data_dir, download_dir.clone());
         let thumbnail_dir = paths.data_dir.join("thumbnails");
         let db = Database::open(&paths.database_path).ok().map(Arc::new);
+        let search_db = db.clone();
         let library = LibraryManager::new(db);
         let settings = library.load_settings();
         let session_config =
@@ -236,7 +256,13 @@ impl AppCoordinator {
             thumbnail_attempts: HashSet::new(),
             local_thumbnail_attempts: HashSet::new(),
             pending_startup_restore: None,
+            search: SearchPluginManager::new(&paths.data_dir, search_db.clone()),
+            search_data_dir: paths.data_dir.clone(),
+            search_db,
+            search_cancel: None,
+            search_next_id: 1,
         };
+        coordinator.spawn_search_plugin_refresh();
         coordinator.restore_saved_torrents();
         Ok(coordinator)
     }
@@ -492,6 +518,7 @@ impl AppCoordinator {
                         priority: item.priority,
                         resume: false,
                     }),
+                    autoplay: None,
                 },
             );
             log(
@@ -536,6 +563,19 @@ impl AppCoordinator {
     }
 
     pub fn submit_torrent(&mut self, reference: String, download_dir: Option<PathBuf>) {
+        self.submit_torrent_with(reference, download_dir, None);
+    }
+
+    /// Submit a torrent with an explicit autoplay decision: `Some(true)` plays
+    /// the main video as soon as metadata resolves (Play from a search
+    /// result), `Some(false)` only adds it (Add to Library), `None` follows the
+    /// `autoplay_on_open` setting (the normal Add Video flow).
+    pub fn submit_torrent_with(
+        &mut self,
+        reference: String,
+        download_dir: Option<PathBuf>,
+        autoplay: Option<bool>,
+    ) {
         log(
             "torrent",
             format!(
@@ -588,6 +628,7 @@ impl AppCoordinator {
             PendingRequest {
                 provisional_id: request_id.clone(),
                 restore: None,
+                autoplay,
             },
         );
         let params = self.add_params();
@@ -728,6 +769,67 @@ impl AppCoordinator {
                     log("ui", "screen -> Home (playback stopped)");
                 }
                 Command::SaveSettings { settings } => self.save_settings(settings),
+                Command::SearchSetQuery { query } => {
+                    self.state.search.query = query;
+                }
+                Command::SearchSetCategory { category } => {
+                    if crate::search::is_known_category(&category) {
+                        self.state.search.category = category;
+                    }
+                }
+                Command::SearchSetEngine { engine } => {
+                    self.state.search.engine = engine;
+                }
+                Command::SearchRun => self.start_search(),
+                Command::SearchCancel => {
+                    if let Some(flag) = &self.search_cancel {
+                        flag.store(true, Ordering::Relaxed);
+                        log("search", "cancel requested");
+                    }
+                }
+                Command::SearchOpenResult {
+                    link,
+                    engine,
+                    autoplay,
+                } => self.open_search_result(link, engine, autoplay),
+                Command::SearchInstallPluginFromUrl { url } => {
+                    self.spawn_plugin_install(move |manager| manager.install_url(&url));
+                }
+                Command::SearchInstallPluginFromFile { path } => {
+                    self.spawn_plugin_install(move |manager| manager.install_file(&path, None));
+                }
+                Command::SearchRemovePlugin { engine } => {
+                    let message = match self.search.remove(&engine) {
+                        Ok(()) => {
+                            self.search.reload_from_disk();
+                            self.state.search.plugin_message =
+                                Some((format!("Removed plugin '{engine}'"), false));
+                            format!("Removed plugin '{engine}'")
+                        }
+                        Err(error) => {
+                            self.state.search.plugin_message = Some((error.clone(), true));
+                            self.state.error(error.clone());
+                            error
+                        }
+                    };
+                    log("search", message);
+                }
+                Command::SearchSetPluginEnabled { engine, enabled } => {
+                    match self.search.set_enabled(&engine, enabled) {
+                        Ok(()) => {
+                            self.search.reload_from_disk();
+                            self.state.search.plugin_message = Some((
+                                format!(
+                                    "{} plugin '{engine}'",
+                                    if enabled { "Enabled" } else { "Disabled" }
+                                ),
+                                false,
+                            ));
+                        }
+                        Err(error) => self.state.error(error),
+                    }
+                }
+                Command::SearchRefreshPlugins => self.spawn_search_plugin_refresh_notifying(),
                 Command::Shutdown => self.shutdown(),
             }
         });
@@ -1183,6 +1285,7 @@ impl AppCoordinator {
                     priority: view.priority,
                     resume: true,
                 }),
+                autoplay: None,
             },
         );
         let params = self.add_params();
@@ -1194,6 +1297,194 @@ impl AppCoordinator {
             params,
             self.event_tx.clone(),
         );
+    }
+
+    /// Installed search plugins (from the manager; cheap to call from UI).
+    pub fn search_plugins(&self) -> &[crate::search::InstalledPlugin] {
+        self.search.plugins()
+    }
+
+    /// Human-readable search runtime status, e.g. `Python 3.14.10`.
+    pub fn search_runtime_status(&self) -> std::result::Result<String, String> {
+        match self.search.python() {
+            Ok(runtime) => Ok(format!("Python {}", runtime.version)),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    /// Ask Nova for capabilities/import status in the background at startup
+    /// (silent: no notification on success).
+    fn spawn_search_plugin_refresh(&self) {
+        let data_dir = self.search_data_dir.clone();
+        let db = self.search_db.clone();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let mut manager = SearchPluginManager::new(&data_dir, db);
+            manager.refresh();
+            let _ = tx.send(AppEvent::SearchPluginsChanged {
+                ok: true,
+                message: String::new(),
+            });
+        });
+    }
+
+    /// Explicit refresh from the plugin screen; reports the result.
+    fn spawn_search_plugin_refresh_notifying(&self) {
+        let data_dir = self.search_data_dir.clone();
+        let db = self.search_db.clone();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let mut manager = SearchPluginManager::new(&data_dir, db);
+            manager.refresh();
+            let count = manager
+                .plugins()
+                .iter()
+                .filter(|p| p.last_error.is_none())
+                .count();
+            let _ = tx.send(AppEvent::SearchPluginsChanged {
+                ok: true,
+                message: format!("Checked {count} plugin(s)"),
+            });
+        });
+    }
+
+    /// Install a plugin in a background thread (the install runs Nova's
+    /// capabilities check, which imports the plugin). The user has already
+    /// confirmed the trust warning in the UI.
+    fn spawn_plugin_install<F>(&self, install: F)
+    where
+        F: FnOnce(
+                &mut SearchPluginManager,
+            ) -> std::result::Result<crate::search::InstalledPlugin, String>
+            + Send
+            + 'static,
+    {
+        let data_dir = self.search_data_dir.clone();
+        let db = self.search_db.clone();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let mut manager = SearchPluginManager::new(&data_dir, db);
+            let (ok, message) = match install(&mut manager) {
+                Ok(plugin) => (
+                    true,
+                    if plugin.categories.is_empty() {
+                        format!("Installed {}", plugin.name)
+                    } else {
+                        format!(
+                            "Installed {} ({})",
+                            plugin.name,
+                            plugin.categories.join(", ")
+                        )
+                    },
+                ),
+                Err(error) => (false, error),
+            };
+            let _ = tx.send(AppEvent::SearchPluginsChanged { ok, message });
+        });
+    }
+
+    fn start_search(&mut self) {
+        let query = self.state.search.query.trim().to_string();
+        if query.is_empty() {
+            self.state.error("Enter something to search for");
+            return;
+        }
+        if let Some(flag) = self.search_cancel.take() {
+            flag.store(true, Ordering::Relaxed);
+        }
+        let request_id = self.search_next_id;
+        self.search_next_id += 1;
+        self.state.search.request_id = request_id;
+        self.state.search.results.clear();
+        self.state.search.reports.clear();
+        self.state.search.cancelled = false;
+        self.state.search.elapsed_ms = 0;
+        self.state.search.last_query = Some(query.clone());
+        let category = self.state.search.category.clone();
+        let request = SearchRequest {
+            query,
+            category: category.clone(),
+            engines: self.state.search.engine.clone().into_iter().collect(),
+        };
+        let targets = self.search.resolve_engines(&request);
+        if targets.is_empty() {
+            self.state.search.running = false;
+            let message = if self.search.plugins().is_empty() {
+                "No search plugins installed yet".to_string()
+            } else if let Some(runtime_error) = self.search.runtime_error() {
+                runtime_error.to_string()
+            } else if let Err(runtime_error) = self.search.python() {
+                runtime_error.to_string()
+            } else {
+                format!("No enabled plugin supports the category '{category}'")
+            };
+            self.state.search.reports = vec![crate::search::EngineReport {
+                engine: String::new(),
+                engine_name: "Search".into(),
+                error: Some(message),
+                ..Default::default()
+            }];
+            return;
+        }
+        self.state.search.running = true;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.search_cancel = Some(cancel.clone());
+        log(
+            "search",
+            format!(
+                "run request_id={request_id} category={category} engines={:?}",
+                targets.iter().map(|(engine, _)| engine).collect::<Vec<_>>()
+            ),
+        );
+        self.search
+            .search(request, request_id, cancel, self.event_tx.clone());
+    }
+
+    fn open_search_result(&mut self, link: String, engine: String, autoplay: bool) {
+        if crate::search::is_magnet(&link) {
+            log(
+                "search",
+                format!("handoff magnet engine={engine} autoplay={autoplay}"),
+            );
+            self.submit_torrent_with(link, None, Some(autoplay));
+            return;
+        }
+        let engine_name = self
+            .search
+            .plugins()
+            .iter()
+            .find(|plugin| plugin.engine == engine)
+            .map(|plugin| plugin.name.clone())
+            .unwrap_or_else(|| engine.clone());
+        self.state.search.handoff_pending = Some(engine_name.clone());
+        log(
+            "search",
+            format!("handoff torrent link engine={engine} autoplay={autoplay}"),
+        );
+        let data_dir = self.search_data_dir.clone();
+        let db = self.search_db.clone();
+        let tx = self.event_tx.clone();
+        let engine_for_thread = engine.clone();
+        std::thread::spawn(move || {
+            let manager = SearchPluginManager::new(&data_dir, db);
+            match manager.download_torrent(&engine_for_thread, &link) {
+                Ok(torrent_path) => {
+                    let _ = tx.send(AppEvent::SearchHandoffReady {
+                        engine: engine_for_thread,
+                        engine_name,
+                        torrent_path,
+                        autoplay,
+                    });
+                }
+                Err(message) => {
+                    let _ = tx.send(AppEvent::SearchHandoffFailed {
+                        engine: engine_for_thread,
+                        engine_name,
+                        message,
+                    });
+                }
+            }
+        });
     }
 
     fn set_torrent_priority(&mut self, torrent_id: &str, priority: i64) {
@@ -1880,9 +2171,12 @@ impl AppCoordinator {
                         | crate::core::state::PlaybackStatus::Ended
                         | crate::core::state::PlaybackStatus::Failed
                 );
+                let want_autoplay = pending
+                    .autoplay
+                    .unwrap_or(self.state.settings.autoplay_on_open);
                 if let Some(file_index) = auto_video
                     && self.player.has_backend()
-                    && self.state.settings.autoplay_on_open
+                    && want_autoplay
                     && playback_idle
                 {
                     log(
@@ -2019,6 +2313,75 @@ impl AppCoordinator {
                     "event",
                     format!("ThumbnailReady torrent_id={torrent_id:?} file_index={file_index:?}"),
                 );
+            }
+            AppEvent::SearchFinished {
+                request_id,
+                results,
+                reports,
+                elapsed_ms,
+                cancelled,
+            } => {
+                if request_id == self.state.search.request_id {
+                    self.state.search.running = false;
+                    self.state.search.results = results;
+                    self.state.search.reports = reports;
+                    self.state.search.elapsed_ms = elapsed_ms;
+                    self.state.search.cancelled = cancelled;
+                    log(
+                        "search",
+                        format!(
+                            "finished request_id={request_id} results={} cancelled={cancelled} elapsed_ms={elapsed_ms}",
+                            self.state.search.results.len()
+                        ),
+                    );
+                }
+            }
+            AppEvent::SearchPluginsChanged { ok, message } => {
+                self.search.reload_from_disk();
+                if !message.is_empty() {
+                    self.state.search.plugin_message = Some((message.clone(), !ok));
+                    if ok {
+                        self.state.notify(message);
+                    } else {
+                        self.state.error(message);
+                    }
+                }
+            }
+            AppEvent::SearchHandoffReady {
+                engine,
+                engine_name,
+                torrent_path,
+                autoplay,
+            } => {
+                self.state.search.handoff_pending = None;
+                log(
+                    "search",
+                    format!(
+                        "handoff ready engine={engine} autoplay={autoplay} path={}",
+                        torrent_path.display()
+                    ),
+                );
+                self.submit_torrent_with(
+                    torrent_path.to_string_lossy().to_string(),
+                    None,
+                    Some(autoplay),
+                );
+                self.state
+                    .notify(format!("Added torrent from {engine_name}"));
+            }
+            AppEvent::SearchHandoffFailed {
+                engine,
+                engine_name,
+                message,
+            } => {
+                self.state.search.handoff_pending = None;
+                log(
+                    "search",
+                    format!("handoff failed engine={engine} error={message}"),
+                );
+                self.state.error(format!(
+                    "Could not download torrent from {engine_name}: {message}"
+                ));
             }
             AppEvent::Notification { message, is_error } => {
                 log(

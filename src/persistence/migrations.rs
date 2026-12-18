@@ -65,6 +65,21 @@ ALTER TABLE torrents ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;
     r#"
 ALTER TABLE playback_history ADD COLUMN fallback_path TEXT;
 "#,
+    // v5: installed qBittorrent search plugins
+    r#"
+CREATE TABLE IF NOT EXISTS search_plugins (
+    engine TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    site_url TEXT NOT NULL DEFAULT '',
+    categories TEXT NOT NULL DEFAULT '',
+    version TEXT,
+    author TEXT,
+    source_url TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    installed_at INTEGER NOT NULL,
+    last_error TEXT
+);
+"#,
 ];
 
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;

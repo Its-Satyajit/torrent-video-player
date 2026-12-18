@@ -7,7 +7,7 @@ arrived yet. Playback runs in-process via libmpv; no external player is
 launched.
 
 Stack: Rust · [GPUI-CE](https://docs.rs/gpui-ce/0.3.0/gpui/) · [librqbit](https://docs.rs/librqbit/9.1.0/librqbit/) · libmpv.
-The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md). The premium streaming UX redesign (audit, design system, implemented screens) is documented in [`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md).
+The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md). The premium streaming UX redesign (audit, design system, implemented screens) is documented in [`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md). qBittorrent Nova 3 search plugin support is documented in [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md).
 
 ## Prerequisites (Linux, current supported platform)
 
@@ -25,6 +25,10 @@ The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs
   - X11/XWayland: native mpv `wid` embedding into a dedicated child window.
   - `TVP_WINDOWING=wayland|x11` (or `TVP_FORCE_WAYLAND=1` / `TVP_FORCE_X11=1`)
     forces one backend.
+- Python **3.13+** (CPython) for qBittorrent search plugins. Upstream Nova 3
+  declares `requires-python = ">=3.13"`; the app detects `TVP_PYTHON`, then
+  `python3`, `python3.14`, `python3.13`. Without a suitable Python the rest of
+  the app works and the Search screen explains what to install.
 - `ffmpeg` is only needed to generate media fixtures for tests, not at runtime.
 
 ## Build and run
@@ -68,7 +72,16 @@ test coverage.
 
 ```sh
 cargo test
-cargo test --test debug_ui   # GPUI interaction tests (debug bridge/overlay)
+cargo test --test debug_ui        # GPUI interaction tests (debug bridge/overlay)
+cargo test --test search_plugins  # qBittorrent Nova plugin compatibility
+cargo test --test search_handoff  # search result -> torrent engine -> playback
+```
+
+Community plugin smoke test (needs network and downloaded plugin `.py` files):
+
+```sh
+TVP_REAL_PLUGIN_DIR=/path/to/plugins TVP_REAL_PLUGIN_QUERY=ubuntu \
+  cargo test --test search_plugins real_community_plugins -- --ignored --nocapture
 ```
 
 Tests generate small MP4/MKV/WebM fixtures with `ffmpeg` and seed torrents on
@@ -105,13 +118,30 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
   visible when paused or not playing; move the pointer over the video or window,
   or press a playback key, to show them. On startup the most recent playback is
   restored (position and autoplay follow Settings).
-- **Settings**: Playback, Downloads, Network and About groups — download
-  directory, max concurrent downloads, rate limits, resume/restore/autoplay
-  toggles. Unsaved edits are called out next to **Save changes**.
+- **Search**: qBittorrent-compatible search plugins. Query field, category
+  chips (Nova's nine categories), source chips, progress and per-source
+  errors, and a unified, de-duplicated result list with source badge, size,
+  seeds/leechers, date, **Play / Stream**, **Add to Library** and **Description**
+  (opens the default browser). Magnet results go straight to the torrent
+  engine; other links are fetched through the plugin's own download handler
+  (`nova2dl.py`: `download_torrent()` or `helpers.download_file()`) and
+  validated before the engine sees them. **Manage plugins** opens the plugin
+  screen: runtime status, third-party-code warning, install from URL or local
+  `.py` file (with a trust confirmation before anything runs), installed list
+  with name/engine/version/author/source/categories/status, enable-disable and
+  remove. See [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md).
+- **Settings**: Playback, Downloads, Network, Search and About groups —
+  download directory, max concurrent downloads, rate limits,
+  resume/restore/autoplay toggles, default search category and a shortcut to
+  plugin management. Unsaved edits are called out next to **Save changes**.
 
 ## Data locations
 
 - Metadata database: `~/.local/share/torrent-video-player/library.sqlite3`
+- Search plugins: `~/.local/share/torrent-video-player/search/` (`nova3/` =
+  vendored Nova runtime + `engines/`, `plugin-home/` = the `$HOME` plugin
+  processes see, `work/` = per-run scratch directories, `torrents/` =
+  torrents downloaded through plugin handlers)
 - Torrent resume state: `~/.local/share/torrent-video-player/torrent-state/`
 - Thumbnails: `~/.local/share/torrent-video-player/thumbnails/`
 - Lifecycle log: `~/.local/share/torrent-video-player/app.log` (replaced on each boot)
@@ -142,7 +172,8 @@ release archive with:
 Modular monolith: `src/core` (commands/events/state), `src/torrent`
 (librqbit), `src/streaming` (mpv custom protocol + `VideoSource`),
 `src/playback` (player controller), `src/persistence` (SQLite), `src/library`,
-`src/ui` (including component registry and debug overlay), `src/debug`
-(development-only snapshot/bridge/actions/screenshot), coordinated by
-`src/coordinator.rs`. Feature specs and tickets live in `.scratch/`; see
+`src/search` (qBittorrent Nova 3 plugin manager, result parser, isolated
+Python worker runner; vendored runtime in `assets/nova3/`), `src/ui` (including
+component registry and debug overlay), `src/debug` (development-only
+snapshot/bridge/actions/screenshot), coordinated by `src/coordinator.rs`. Feature specs and tickets live in `.scratch/`; see
 [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md).

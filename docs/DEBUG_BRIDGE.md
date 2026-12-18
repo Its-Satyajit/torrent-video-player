@@ -174,8 +174,15 @@ description and shortcut metadata. Dynamic list items use patterns:
 | `library.torrent.{id}.{card,details,play,pause,resume,remove}` | Library torrent cards |
 | `library.local.{id}.{card,play}` | Library local cards |
 | `history.entry.{id}.continue` | History rows |
+| `search.category.{category}`, `search.engine.{engine}` | Search filter chips |
+| `search.result.{index}` + `.play` `.library` `.desc` | Search result rows and actions |
+| `search.error.{engine}` | Per-engine search error |
+| `plugins.{engine}.toggle` `.remove` `.category.{category}` | Search plugin rows |
 
-Key static IDs include `app.root`, `dropped.overlay`, `sidebar`, `nav.{home,library,downloads,history,settings}`,
+Key static IDs include `app.root`, `dropped.overlay`, `sidebar`, `nav.{home,search,library,downloads,history,settings}`,
+`search.{screen,manage_plugins,query_input,submit,cancel,engine.all,empty_plugins,empty_manage_plugins,no_results}`,
+`plugins.{screen,back,open_search,refresh,trust_warning,url_input,install_url,install_file,empty,message}`,
+`plugin_trust.{dialog,cancel,confirm}`,
 `notification.{banner,dismiss}`, `{home,details,downloads,library,history,player,settings}.screen`,
 `home.{torrent_input,add_torrent,local_path_input,open_file_dialog,open_local_path,choose_dir,go_downloads,go_library}`,
 `details.{home,start,pause,resume,play,retry,remove_keep,remove_delete,select_all_videos,deselect_all_videos}`,
@@ -218,6 +225,12 @@ than a hand-maintained widget tree.
   buffering/seeking flags, position, duration, volume, muted, redacted source
   label/error, torrent/file/local identity, backend/software-renderer flags
 - `library` torrent and local entries
+- `search` with query/category/engine, `running`, `cancelled`, `elapsed_ms`,
+  `last_query`, `handoff_pending`, `plugin_message`, the last results (engine,
+  name, magnet flag, size, seeds, leech, desc/pub-date presence), per-engine
+  `reports` (error, counts, timing), installed `plugins` (name, url, version,
+  author, source_url, categories, enabled, last_error) and the detected
+  `runtime` (for example `"Python 3.14.10"`)
 - `history` entries with redacted paths/titles and positions
 - `dialogs` current notification, backend error, pending auto-open and startup
   restore flags
@@ -305,7 +318,7 @@ cargo test --test debug_ui
 - local playback in a headless mpv backend → player controls/seek bar
   `ProgressIndicator`, `space` shortcut pause, Play/Pause click resume.
 
-Other tests: `cargo test` (117 tests), protocol unit tests, logging
+Other tests: `cargo test` (search plugin compatibility suites included), protocol unit tests, logging
 truncation/redaction/scoping tests, component registry tests and overlay
 overflow detection.
 

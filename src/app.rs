@@ -84,10 +84,20 @@ pub fn register_keybindings(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("ctrl-shift-d", ToggleDebugOverlay, None)]);
 }
 
+/// A plugin install waiting for the user's explicit trust confirmation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PluginInstallTarget {
+    Url(String),
+    File(PathBuf),
+}
+
 pub struct AppView {
     pub(crate) coordinator: AppCoordinator,
     pub(crate) torrent_input: Entity<TextInput>,
     pub(crate) add_video_open: bool,
+    pub(crate) search_input: Entity<TextInput>,
+    pub(crate) plugin_url_input: Entity<TextInput>,
+    pub(crate) pending_plugin_install: Option<PluginInstallTarget>,
     pub(crate) settings_download_dir: Entity<TextInput>,
     pub(crate) settings_max_concurrent: Entity<TextInput>,
     pub(crate) settings_dl_limit: Entity<TextInput>,
@@ -145,6 +155,10 @@ impl AppView {
                 "Paste a magnet link, .torrent path, or HTTP(S) URL",
             )
         });
+        let search_input =
+            cx.new(|cx| TextInput::new(cx, "search.query_input", "Search torrents…"));
+        let plugin_url_input =
+            cx.new(|cx| TextInput::new(cx, "plugins.url_input", "https://example.org/plugin.py"));
         let settings_download_dir =
             cx.new(|cx| TextInput::new(cx, "settings.download_dir_input", "Download directory"));
         let settings_download_dir = {
@@ -301,6 +315,9 @@ impl AppView {
             coordinator,
             torrent_input,
             add_video_open: false,
+            search_input,
+            plugin_url_input,
+            pending_plugin_install: None,
             settings_download_dir,
             settings_max_concurrent,
             settings_dl_limit,
@@ -681,6 +698,165 @@ impl AppView {
             .into_any_element()
     }
 
+    /// Show the trust confirmation for a plugin URL. Nothing is downloaded or
+    /// executed until the user confirms.
+    pub(crate) fn request_plugin_install_url(&mut self, url: String, cx: &mut Context<Self>) {
+        let url = url.trim().to_string();
+        if url.is_empty() {
+            self.coordinator
+                .report_error("Enter a plugin URL or choose a plugin file");
+            cx.notify();
+            return;
+        }
+        self.pending_plugin_install = Some(PluginInstallTarget::Url(url));
+        cx.notify();
+    }
+
+    /// Pick a local plugin file, then show the trust confirmation.
+    pub(crate) fn prompt_install_plugin_file(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(SharedString::from("Choose a search plugin (.py)")),
+        });
+        cx.spawn(async move |view, cx| match receiver.await {
+            Ok(Ok(Some(paths))) => {
+                if let Some(path) = paths.into_iter().next() {
+                    let _ = view.update(cx, |view, cx| {
+                        view.pending_plugin_install = Some(PluginInstallTarget::File(path));
+                        cx.notify();
+                    });
+                }
+            }
+            Ok(Ok(None)) => {}
+            Ok(Err(e)) => {
+                let _ = view.update(cx, |view, cx| {
+                    view.coordinator.report_error(format!(
+                        "File dialog unavailable: {e}. Download the plugin and copy it into the engines folder."
+                    ));
+                    cx.notify();
+                });
+            }
+            Err(_) => {}
+        })
+        .detach();
+    }
+
+    fn confirm_plugin_install(&mut self, cx: &mut Context<Self>) {
+        let Some(target) = self.pending_plugin_install.take() else {
+            return;
+        };
+        match target {
+            PluginInstallTarget::Url(url) => {
+                self.coordinator
+                    .execute(Command::SearchInstallPluginFromUrl { url });
+            }
+            PluginInstallTarget::File(path) => {
+                self.coordinator
+                    .execute(Command::SearchInstallPluginFromFile { path });
+            }
+        }
+        cx.notify();
+    }
+
+    fn render_plugin_trust_dialog(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        use crate::ui::theme;
+        let target_text = match &self.pending_plugin_install {
+            Some(PluginInstallTarget::Url(url)) => url.clone(),
+            Some(PluginInstallTarget::File(path)) => path.display().to_string(),
+            None => String::new(),
+        };
+        div()
+            .id("plugin_trust.overlay")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p_6()
+            .bg(gpui::rgba(0x0B0E14E6))
+            .occlude()
+            .child(
+                div()
+                    .id("plugin_trust.dialog")
+                    .key_context("Dialog")
+                    .role(gpui::Role::Dialog)
+                    .aria_label("Install search plugin")
+                    .aria_modal(true)
+                    .accessibility_id("plugin_trust.dialog")
+                    .debug_selector(|| "plugin_trust.dialog".to_string())
+                    .occlude()
+                    .w_full()
+                    .max_w(px(560.0))
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .p_6()
+                    .rounded(px(theme::RADIUS_XL))
+                    .bg(rgb(theme::SURFACE))
+                    .border_1()
+                    .border_color(rgb(theme::ELEVATED))
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::TEXT))
+                            .child("Install this plugin?"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(theme::TEXT))
+                            .child("Search plugins are third-party Python code. Once installed, a plugin runs with your user permissions: it can read files you can read and make network requests."),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Plugins run in a separate process with a timeout, a private working directory and a minimal environment, but that is process isolation, not a sandbox. Only continue if you trust the source."),
+                    )
+                    .child(
+                        div()
+                            .px_3()
+                            .py_2()
+                            .rounded(px(theme::RADIUS_MD))
+                            .bg(rgb(theme::BG))
+                            .text_xs()
+                            .font_family(theme::FONT_MONO)
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(target_text),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                widgets::button("plugin_trust.cancel", "Cancel").on_click(
+                                    cx.listener(|view, _, _, cx| {
+                                        view.pending_plugin_install = None;
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::primary_button(
+                                    "plugin_trust.confirm",
+                                    "I trust this plugin — Install",
+                                )
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.confirm_plugin_install(cx);
+                                })),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn render_drop_overlay(&self) -> AnyElement {
         div()
             .id("dropped.overlay")
@@ -936,6 +1112,8 @@ impl Render for AppView {
         let notification = self.render_notification(cx);
         let content: AnyElement = match current {
             Screen::Home => self.render_home(window, cx),
+            Screen::Search => self.render_search(window, cx),
+            Screen::SearchPlugins => self.render_search_plugins(window, cx),
             Screen::TorrentDetails => self.render_torrent_details(window, cx),
             Screen::Downloads => self.render_downloads(window, cx),
             Screen::Library => self.render_library(window, cx),
@@ -987,6 +1165,10 @@ impl Render for AppView {
                 view.handle_command(Command::StopPlayback, cx);
             }))
             .on_action(cx.listener(|view, _: &CloseDialog, _window, cx| {
+                if view.pending_plugin_install.take().is_some() {
+                    cx.notify();
+                    return;
+                }
                 if view.add_video_open {
                     view.close_add_video(cx);
                 }
@@ -1035,6 +1217,9 @@ impl Render for AppView {
             .when_some(notification, |root, notif| root.child(notif));
         if self.add_video_open {
             root = root.child(self.render_add_video_dialog(cx));
+        }
+        if self.pending_plugin_install.is_some() {
+            root = root.child(self.render_plugin_trust_dialog(cx));
         }
         if self.drag_overlay {
             root = root.child(self.render_drop_overlay());

@@ -208,6 +208,8 @@ impl Default for PlayerState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
     Home,
+    Search,
+    SearchPlugins,
     TorrentDetails,
     Downloads,
     Library,
@@ -220,6 +222,8 @@ impl Screen {
     pub fn as_str(self) -> &'static str {
         match self {
             Screen::Home => "home",
+            Screen::Search => "search",
+            Screen::SearchPlugins => "search_plugins",
             Screen::TorrentDetails => "torrent_details",
             Screen::Downloads => "downloads",
             Screen::Library => "library",
@@ -261,6 +265,8 @@ pub struct AppSettings {
     pub restore_playback_position: bool,
     pub autoplay_on_open: bool,
     pub volume: f64,
+    /// Default category for plugin searches (`all`, `movies`, `tv`, ...).
+    pub search_default_category: String,
 }
 
 impl Default for AppSettings {
@@ -274,6 +280,7 @@ impl Default for AppSettings {
             restore_playback_position: true,
             autoplay_on_open: true,
             volume: 100.0,
+            search_default_category: "all".to_string(),
         }
     }
 }
@@ -283,6 +290,47 @@ pub fn default_download_dir() -> PathBuf {
         .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
         .unwrap_or_else(|| PathBuf::from("."))
         .join("TorrentVideoPlayer")
+}
+
+/// State of the qBittorrent-compatible plugin search screen.
+#[derive(Clone, Debug)]
+pub struct SearchState {
+    pub query: String,
+    pub category: String,
+    /// `None` searches every enabled plugin; `Some(engine)` searches one.
+    pub engine: Option<String>,
+    pub running: bool,
+    pub request_id: u64,
+    pub results: Vec<crate::search::SearchResult>,
+    /// One report per engine of the last search (errors, counts, timing).
+    pub reports: Vec<crate::search::EngineReport>,
+    pub elapsed_ms: u64,
+    pub cancelled: bool,
+    /// Query of the last completed search; `None` before the first search.
+    pub last_query: Option<String>,
+    /// Set while a torrent link is being fetched through a plugin handler.
+    pub handoff_pending: Option<String>,
+    /// Result of the last plugin management action, shown on the plugin screen.
+    pub plugin_message: Option<(String, bool)>,
+}
+
+impl Default for SearchState {
+    fn default() -> Self {
+        Self {
+            query: String::new(),
+            category: "all".to_string(),
+            engine: None,
+            running: false,
+            request_id: 0,
+            results: Vec::new(),
+            reports: Vec::new(),
+            elapsed_ms: 0,
+            cancelled: false,
+            last_query: None,
+            handoff_pending: None,
+            plugin_message: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -295,10 +343,15 @@ pub struct AppState {
     pub settings: AppSettings,
     pub notification: Option<Notification>,
     pub resolve_started_at: Option<i64>,
+    pub search: SearchState,
 }
 
 impl AppState {
     pub fn new(settings: AppSettings) -> Self {
+        let search = SearchState {
+            category: settings.search_default_category.clone(),
+            ..Default::default()
+        };
         Self {
             screen: Screen::Home,
             torrents: Vec::new(),
@@ -311,6 +364,7 @@ impl AppState {
             settings,
             notification: None,
             resolve_started_at: None,
+            search,
         }
     }
 

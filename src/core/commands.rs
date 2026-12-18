@@ -78,5 +78,39 @@ pub enum Command {
     SaveSettings {
         settings: crate::core::state::AppSettings,
     },
+    // --- qBittorrent search plugins -----------------------------------------
+    SearchSetQuery {
+        query: String,
+    },
+    SearchSetCategory {
+        category: String,
+    },
+    /// `None` searches every enabled plugin.
+    SearchSetEngine {
+        engine: Option<String>,
+    },
+    SearchRun,
+    SearchCancel,
+    /// Open a result: magnet results go straight to the torrent engine, other
+    /// links go through the plugin's download handler first.
+    SearchOpenResult {
+        link: String,
+        engine: String,
+        autoplay: bool,
+    },
+    SearchInstallPluginFromUrl {
+        url: String,
+    },
+    SearchInstallPluginFromFile {
+        path: PathBuf,
+    },
+    SearchRemovePlugin {
+        engine: String,
+    },
+    SearchSetPluginEnabled {
+        engine: String,
+        enabled: bool,
+    },
+    SearchRefreshPlugins,
     Shutdown,
 }

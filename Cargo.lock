@@ -7734,6 +7734,7 @@ dependencies = [
  "gpui-ce",
  "gpui_ce_platform",
  "image",
+ "libc",
  "libmpv-sys",
  "librqbit",
  "raw-window-handle",

@@ -1,4 +1,5 @@
 use crate::core::state::TorrentFileEntry;
+use crate::search::{EngineReport, SearchResult};
 
 /// Events sent from background workers (Tokio runtime, mpv event thread) to
 /// the UI coordinator. The UI never assumes state from button clicks.
@@ -44,5 +45,34 @@ pub enum AppEvent {
     Notification {
         message: String,
         is_error: bool,
+    },
+    /// A plugin search finished (or was cancelled): merged, deduplicated
+    /// results plus one report per engine.
+    SearchFinished {
+        request_id: u64,
+        results: Vec<SearchResult>,
+        reports: Vec<EngineReport>,
+        elapsed_ms: u64,
+        cancelled: bool,
+    },
+    /// A plugin management operation finished (install, remove, toggle,
+    /// refresh). `ok == false` carries the reason.
+    SearchPluginsChanged {
+        ok: bool,
+        message: String,
+    },
+    /// A torrent link was resolved through a plugin's download handler and a
+    /// validated `.torrent` file is ready for the torrent engine.
+    SearchHandoffReady {
+        engine: String,
+        engine_name: String,
+        torrent_path: std::path::PathBuf,
+        autoplay: bool,
+    },
+    /// A plugin download handler failed or produced an unusable file.
+    SearchHandoffFailed {
+        engine: String,
+        engine_name: String,
+        message: String,
     },
 }
