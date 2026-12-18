@@ -65,6 +65,27 @@ fn debug_snapshot_lists_stable_ids_bounds_focus_and_navigation_works() {
     // A new user sees the guided empty state and the global Add Video action.
     assert!(component(&snap, "home.empty").is_object());
     assert_eq!(component(&snap, "shell.add_video")["label"], "Add Video");
+    // Sidebar is gone; the horizontal top navigation spans the full window.
+    assert!(!has_component(&snap, "sidebar"));
+    let topnav = component(&snap, "topnav");
+    let root_bounds = &component(&snap, "app.root")["bounds"];
+    assert_eq!(topnav["bounds"]["width"], root_bounds["width"]);
+    assert_eq!(topnav["bounds"]["x"], 0.0);
+    assert!(topnav["bounds"]["height"].as_f64().unwrap() <= 64.0);
+    for id in ["nav.home", "nav.search", "nav.library", "nav.downloads"] {
+        assert!(has_component(&snap, id), "missing top navigation link {id}");
+    }
+    for id in [
+        "topnav.search",
+        "nav.settings",
+        "topnav.profile",
+        "shell.add_video",
+    ] {
+        assert!(
+            has_component(&snap, id),
+            "missing top navigation action {id}"
+        );
+    }
 
     // The Add Video dialog hosts the link input and file pickers.
     click(&mut vcx, "shell.add_video");
@@ -80,30 +101,20 @@ fn debug_snapshot_lists_stable_ids_bounds_focus_and_navigation_works() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(!has_component(&snap, "add_video.dialog"));
     assert!(
-        component(&snap, "sidebar")["bounds"]["width"]
-            .as_f64()
-            .unwrap()
-            > 100.0
-    );
-    assert!(
         component(&snap, "app.root")["bounds"]["width"]
             .as_f64()
             .unwrap()
             >= 800.0
     );
-    // Parent-child relationship: nav items live under the sidebar node.
-    assert!(
-        component(&snap, "sidebar")["child_ids"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|id| id == "nav.home")
-    );
-
     click(&mut vcx, "nav.library");
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(snap["screen"], "library");
     assert!(component(&snap, "library.screen").is_object());
+    // Content is centered below the top navigation bar rather than offset by
+    // a left sidebar.
+    let library_bounds = &component(&snap, "library.screen")["bounds"];
+    assert!(library_bounds["y"].as_f64().unwrap() >= 56.0);
+    assert!(library_bounds["x"].as_f64().unwrap() >= 0.0);
     vcx.read_entity(&root, |view, _| {
         assert_eq!(view.coordinator().state().screen, Screen::Library)
     });
@@ -821,5 +832,97 @@ fn add_video_paste_history_remove_and_clear() {
     assert_eq!(remaining, 0);
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut().execute(Command::Shutdown);
+    });
+}
+
+#[test]
+fn top_navigation_profile_and_compact_menus_work() {
+    use gpui::{px, size};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    let snap = ui_snapshot(&root, &mut vcx);
+    // Desktop top navigation: centered links, brand on the left, actions right.
+    assert_eq!(component(&snap, "nav.home")["label"], "Home");
+    assert_eq!(component(&snap, "nav.search")["label"], "Discover");
+    assert_eq!(component(&snap, "nav.library")["label"], "Library");
+    assert_eq!(component(&snap, "nav.downloads")["label"], "Downloads");
+    assert_eq!(component(&snap, "nav.home")["toggled"], "True");
+    // Content is centered at the max width on a wide window, full width below.
+    let window_width = snap["window"]["width"].as_f64().unwrap() as f32;
+    let app_bounds = &component(&snap, "app.root")["bounds"];
+    assert_eq!(app_bounds["width"].as_f64().unwrap() as f32, window_width);
+    let home_bounds = &component(&snap, "home.screen")["bounds"];
+    let home_width = home_bounds["width"].as_f64().unwrap() as f32;
+    let home_x = home_bounds["x"].as_f64().unwrap() as f32;
+    assert!(home_width <= 1400.0);
+    assert!((home_width - window_width.min(1400.0)).abs() < 2.0);
+    assert!((home_x - (window_width - home_width) / 2.0).abs() < 2.0);
+
+    // Profile menu exposes History, Search plugins and Settings.
+    click(&mut vcx, "topnav.profile");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "topnav.profile_menu").is_object());
+    assert!(component(&snap, "topnav.profile.history").is_object());
+    assert!(component(&snap, "topnav.profile.plugins").is_object());
+    assert!(component(&snap, "topnav.profile.settings").is_object());
+    click(&mut vcx, "topnav.profile.history");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "history");
+    assert!(!has_component(&snap, "topnav.profile_menu"));
+
+    // Right-side search and settings actions navigate without a sidebar.
+    click(&mut vcx, "topnav.search");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "search");
+    assert_eq!(component(&snap, "nav.search")["toggled"], "True");
+    click(&mut vcx, "nav.settings");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "settings");
+    assert_eq!(component(&snap, "nav.settings")["toggled"], "True");
+
+    // Narrow window switches to the compact menu.
+    vcx.update(|window, cx| {
+        window.resize(size(px(600.0), px(720.0)));
+        window.bounds_changed(cx);
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "settings");
+    assert!(!has_component(&snap, "nav.library"));
+    assert!(!has_component(&snap, "nav.settings"));
+    assert!(component(&snap, "topnav.menu").is_object());
+    click(&mut vcx, "topnav.menu");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "topnav.menu_panel").is_object());
+    for id in [
+        "nav.home",
+        "nav.search",
+        "nav.library",
+        "nav.downloads",
+        "topnav.menu.history",
+        "topnav.menu.settings",
+        "topnav.menu.plugins",
+    ] {
+        assert!(has_component(&snap, id), "missing compact menu item {id}");
+    }
+    click(&mut vcx, "nav.home");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "home");
+    assert!(!has_component(&snap, "topnav.menu_panel"));
+    click(&mut vcx, "topnav.menu");
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "library");
+    assert!(!has_component(&snap, "topnav.menu_panel"));
+    assert_eq!(
+        component(&snap, "app.root")["bounds"]["width"]
+            .as_f64()
+            .unwrap(),
+        600.0
+    );
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
     });
 }

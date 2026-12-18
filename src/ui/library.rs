@@ -3,6 +3,7 @@ use crate::core::commands::Command;
 use crate::core::state::{TorrentStatus, format_bytes};
 use crate::library::models::LibraryEntry;
 use crate::media::model::{MediaItem, MediaLibraryView, SeriesGroup};
+use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{button, card, media_card, poster_card, primary_button};
 use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
@@ -69,9 +70,13 @@ pub fn filter_and_sort(
 impl AppView {
     pub(crate) fn render_library(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let viewport_width = window.viewport_size().width.as_f32();
+        let compact = viewport_width < 720.0;
+        let poster_cols = layout::responsive_columns(viewport_width, 176.0, 16.0, 8);
+        let wide_cols = layout::responsive_columns(viewport_width, 236.0, 16.0, 6);
         let filter = self.library_filter;
         let sort = self.library_sort;
         let entries = filter_and_sort(self.coordinator.library_entries(), filter, sort);
@@ -85,10 +90,10 @@ impl AppView {
             .debug_selector(|| "library.screen".to_string())
             .size_full()
             .overflow_y_scroll()
-            .p_6()
+            .when(compact, |el| el.p_4().gap_3())
+            .when(!compact, |el| el.px_8().py_8().gap_6())
             .flex()
             .flex_col()
-            .gap_4()
             .child(
                 div()
                     .flex()
@@ -115,41 +120,46 @@ impl AppView {
 
         // --- Media library (movies, series grouped by season) -----------------
         let media_view = self.coordinator.media_library_view();
-        root = root.child(self.render_media_library(&media_view, cx));
+        root = root.child(self.render_media_library(&media_view, poster_cols, cx));
 
         // Filter and sort controls
-        let mut controls = div().flex().items_center().gap_4().child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child("Show"),
-                )
-                .children(
-                    [
-                        (LibraryFilter::All, "library.filter.all", "All"),
-                        (
-                            LibraryFilter::Torrents,
-                            "library.filter.torrents",
-                            "Torrents",
-                        ),
-                        (LibraryFilter::Local, "library.filter.local", "Local"),
-                    ]
-                    .into_iter()
-                    .map(|(option, id, label)| {
-                        crate::ui::widgets::chip(id, label, filter == option).on_click(cx.listener(
-                            move |view, _, _, cx| {
-                                view.library_filter = option;
-                                cx.notify();
-                            },
-                        ))
-                    }),
-                ),
-        );
+        let mut controls = div()
+            .flex()
+            .items_center()
+            .when(compact, |el| el.flex_wrap().gap_2())
+            .when(!compact, |el| el.gap_4())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Show"),
+                    )
+                    .children(
+                        [
+                            (LibraryFilter::All, "library.filter.all", "All"),
+                            (
+                                LibraryFilter::Torrents,
+                                "library.filter.torrents",
+                                "Torrents",
+                            ),
+                            (LibraryFilter::Local, "library.filter.local", "Local"),
+                        ]
+                        .into_iter()
+                        .map(|(option, id, label)| {
+                            crate::ui::widgets::chip(id, label, filter == option).on_click(
+                                cx.listener(move |view, _, _, cx| {
+                                    view.library_filter = option;
+                                    cx.notify();
+                                }),
+                            )
+                        }),
+                    ),
+            );
         controls = controls.child(
             div()
                 .flex()
@@ -220,9 +230,8 @@ impl AppView {
             } else {
                 torrent_section = torrent_section.child(
                     div()
-                        .flex()
-                        .flex_wrap()
-                        .items_start()
+                        .grid()
+                        .grid_cols(wide_cols)
                         .gap_4()
                         .children(torrent_cards),
                 );
@@ -270,9 +279,8 @@ impl AppView {
             } else {
                 local_section = local_section.child(
                     div()
-                        .flex()
-                        .flex_wrap()
-                        .items_start()
+                        .grid()
+                        .grid_cols(wide_cols)
                         .gap_4()
                         .children(local_cards),
                 );
@@ -299,7 +307,12 @@ impl AppView {
             .any(|torrent| torrent.info_hash == item.info_hash && !torrent.files.is_empty())
     }
 
-    fn render_media_library(&self, view: &MediaLibraryView, cx: &mut Context<Self>) -> AnyElement {
+    fn render_media_library(
+        &self,
+        view: &MediaLibraryView,
+        poster_cols: u16,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut section = div()
             .id("library.section.media")
             .role(gpui::Role::Group)
@@ -343,7 +356,7 @@ impl AppView {
                         .child("Movies & Videos"),
                 )
                 .child(
-                    div().flex().flex_wrap().items_start().gap_4().children(
+                    div().grid().grid_cols(poster_cols).gap_4().children(
                         view.movies
                             .iter()
                             .map(|item| self.render_media_card(item, cx)),
@@ -372,7 +385,7 @@ impl AppView {
                             .child("TV Shows & Anime"),
                     )
                     .child(
-                        div().flex().flex_wrap().items_start().gap_4().children(
+                        div().grid().grid_cols(poster_cols).gap_4().children(
                             view.series
                                 .iter()
                                 .enumerate()
@@ -402,7 +415,7 @@ impl AppView {
                             .child("Other videos"),
                     )
                     .child(
-                        div().flex().flex_wrap().items_start().gap_4().children(
+                        div().grid().grid_cols(poster_cols).gap_4().children(
                             view.other
                                 .iter()
                                 .map(|item| self.render_media_card(item, cx)),

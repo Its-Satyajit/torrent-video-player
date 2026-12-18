@@ -1,11 +1,11 @@
 //! Shared logical layout measurements used by both GPUI panels and the native
 //! embedded video surface geometry calculation.
 
-/// Width of the permanent left sidebar in logical pixels.
-pub const SIDEBAR_WIDTH: f32 = 216.0;
+/// Height of the horizontal top navigation bar in logical pixels.
+pub const TOP_NAV_HEIGHT: f32 = 56.0;
 
-/// Height of the notification banner above the screen content.
-pub const NOTIFICATION_HEIGHT: f32 = 44.0;
+/// Maximum width of centered content screens below the top navigation bar.
+pub const MAX_CONTENT_WIDTH: f32 = 1400.0;
 
 /// Base height of the player controls panel below the video surface (status
 /// row, seek bar and transport row, including padding and gaps).
@@ -56,9 +56,32 @@ pub fn player_panel_height(rows: PlayerPanelRows) -> f32 {
         + if rows.info { PLAYER_INFO_HEIGHT } else { 0.0 }
 }
 
+/// Number of grid columns that fit `viewport_width` (capped at
+/// `MAX_CONTENT_WIDTH` minus 64 px content padding) for items at least
+/// `min_item_width` wide with `gap` spacing.
+pub fn responsive_columns(
+    viewport_width: f32,
+    min_item_width: f32,
+    gap: f32,
+    max_columns: u16,
+) -> u16 {
+    let available = (viewport_width.min(MAX_CONTENT_WIDTH) - 64.0).max(min_item_width);
+    let columns = ((available + gap) / (min_item_width + gap)).floor() as u16;
+    columns.clamp(1, max_columns.max(1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn responsive_columns_fits_available_width() {
+        assert_eq!(responsive_columns(1400.0, 236.0, 16.0, 6), 5);
+        assert_eq!(responsive_columns(1100.0, 236.0, 16.0, 6), 4);
+        assert_eq!(responsive_columns(800.0, 236.0, 16.0, 6), 2);
+        assert_eq!(responsive_columns(2400.0, 176.0, 16.0, 8), 7);
+        assert_eq!(responsive_columns(320.0, 236.0, 16.0, 6), 1);
+    }
 
     #[test]
     fn player_panel_height_adds_optional_rows() {

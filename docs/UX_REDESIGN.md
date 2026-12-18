@@ -4,6 +4,11 @@ Status as of 2026-12-18. This document holds the redesign brief, the UX audit,
 the design-system rules and the slice plan. Implementation tickets live in
 `.scratch/ux-redesign/`.
 
+> Top navigation follow-up (2026-12-18): the left sidebar was removed and
+> replaced by a responsive horizontal top navigation bar with centered content,
+> horizontal Home shelves and responsive Library grids; see
+> `.scratch/nav-redesign/spec.md` and `docs/UI_DESIGN.md`.
+
 ## Brief
 
 Redesign the Rust + GPUI desktop torrent-streaming application into a polished,

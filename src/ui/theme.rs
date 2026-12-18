@@ -8,7 +8,6 @@ use gpui::App;
 use std::borrow::Cow;
 
 pub const BG: u32 = 0x101319;
-pub const SIDEBAR: u32 = 0x171C25;
 pub const SURFACE: u32 = 0x1D2430;
 pub const ELEVATED: u32 = 0x293343;
 pub const ACCENT: u32 = 0x8998FF;
@@ -86,7 +85,7 @@ mod tests {
 
     #[test]
     fn palette_meets_wcag_aa_contrast() {
-        for background in [BG, SIDEBAR, SURFACE] {
+        for background in [BG, SURFACE] {
             assert!(
                 contrast(TEXT, background) >= 7.0,
                 "primary text on {background:#x} should exceed AAA"
