@@ -305,3 +305,150 @@ fn multi_selection_downloads_persists_restores_and_keeps_selection_on_play() {
     coord.execute(Command::Shutdown);
     seeder.stop();
 }
+
+#[test]
+fn select_all_videos_and_deselect_all_persist_and_restore() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    std::fs::create_dir_all(&source_dir).unwrap();
+    std::fs::write(source_dir.join("episode1.mp4"), vec![0x11u8; 32 * 1024]).unwrap();
+    std::fs::write(source_dir.join("episode2.mkv"), vec![0x22u8; 48 * 1024]).unwrap();
+    std::fs::write(source_dir.join("notes.txt"), b"not a video").unwrap();
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("all-videos.torrent"),
+        Some(16 * 1024),
+    );
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("dl");
+
+    let (info_hash, idx_a, idx_b, idx_non_video);
+    {
+        let mut coord =
+            AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+        coord.execute(Command::AddTorrent {
+            reference: fixture.torrent_path.to_string_lossy().to_string(),
+            download_dir: Some(download_dir.clone()),
+        });
+        wait_until(
+            || {
+                coord.process_events();
+                coord.state().torrents.iter().any(|t| t.files.len() == 3)
+            },
+            Duration::from_secs(20),
+            "metadata resolution",
+        );
+        let view = coord
+            .state()
+            .torrents
+            .iter()
+            .find(|t| t.files.len() == 3)
+            .unwrap()
+            .clone();
+        info_hash = view.info_hash.clone();
+        idx_a = view
+            .files
+            .iter()
+            .find(|f| f.relative_path.ends_with("episode1.mp4"))
+            .unwrap()
+            .file_index;
+        idx_b = view
+            .files
+            .iter()
+            .find(|f| f.relative_path.ends_with("episode2.mkv"))
+            .unwrap()
+            .file_index;
+        idx_non_video = view
+            .files
+            .iter()
+            .find(|f| f.relative_path.ends_with("notes.txt"))
+            .unwrap()
+            .file_index;
+        assert!(view.selected_file_indices().is_empty());
+
+        // Select every video: only the two videos are selected and the first
+        // becomes the primary file.
+        coord.execute(Command::SelectAllVideos {
+            torrent_id: info_hash.clone(),
+        });
+        {
+            let v = coord.state().torrent(&info_hash).unwrap();
+            let mut expected = vec![idx_a, idx_b];
+            expected.sort_unstable();
+            assert_eq!(v.selected_file_indices(), expected);
+            assert!(!v.selected_file_indices().contains(&idx_non_video));
+            assert_eq!(v.selected_file, expected.first().copied());
+            assert_eq!(v.status, TorrentStatus::AwaitingSelection);
+        }
+        let mut expected = vec![idx_a, idx_b];
+        expected.sort_unstable();
+        assert_eq!(
+            sorted_only_files(&coord, &info_hash),
+            Some(expected.clone())
+        );
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        assert_eq!(
+            db.list_torrent_files(&info_hash)
+                .unwrap()
+                .iter()
+                .filter(|f| f.selected)
+                .map(|f| f.file_index)
+                .collect::<Vec<_>>(),
+            expected
+        );
+
+        // Starting a download and then deselecting all pauses it and returns
+        // to AwaitingSelection with an empty engine selection.
+        coord.execute(Command::StartDownload {
+            torrent_id: info_hash.clone(),
+        });
+        wait_until(
+            || {
+                coord.process_events();
+                coord.state().torrent(&info_hash).is_some_and(|t| {
+                    matches!(t.status, TorrentStatus::Queued | TorrentStatus::Downloading)
+                })
+            },
+            Duration::from_secs(10),
+            "download start",
+        );
+        coord.execute(Command::DeselectAllVideos {
+            torrent_id: info_hash.clone(),
+        });
+        {
+            let v = coord.state().torrent(&info_hash).unwrap();
+            assert!(v.selected_file_indices().is_empty());
+            assert_eq!(v.selected_file, None);
+            assert_eq!(v.status, TorrentStatus::AwaitingSelection);
+        }
+        assert_eq!(sorted_only_files(&coord, &info_hash), Some(vec![]));
+
+        // Select all again so the restart checks the persisted flags.
+        coord.execute(Command::SelectAllVideos {
+            torrent_id: info_hash.clone(),
+        });
+        coord.execute(Command::Shutdown);
+    }
+
+    let mut coord = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    {
+        let v = coord.state().torrent(&info_hash).unwrap();
+        let mut expected = vec![idx_a, idx_b];
+        expected.sort_unstable();
+        assert_eq!(v.selected_file_indices(), expected);
+        assert_eq!(v.selected_file, expected.first().copied());
+    }
+    wait_until(
+        || {
+            coord.process_events();
+            sorted_only_files(&coord, &info_hash) == {
+                let mut e = vec![idx_a, idx_b];
+                e.sort_unstable();
+                Some(e)
+            }
+        },
+        Duration::from_secs(20),
+        "restored all-videos selection",
+    );
+    coord.execute(Command::Shutdown);
+}

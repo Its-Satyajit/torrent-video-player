@@ -103,10 +103,13 @@ most of slice 7 are already implemented and tested.
   published crate link directives, vendored libdatachannel build/packaging,
   reverse-direction and NAT validation remain.
 - UI follow-ups listed in `docs/UI_DESIGN.md`: modal/toast/dropdown
-  components, drag-and-drop, grouped Settings, Library filters/sorting, bulk
-  select-all-videos, accessibility verification. The poster-grid Library,
-  sidebar/fullscreen-aware surface bounds, multi-file selection and
-  player-controls auto-hide are now implemented
-  (`.scratch/ui-layout-refinement/`, `.scratch/multi-file-selection/`,
-  `.scratch/player-controls-auto-hide/`).
+  components and unified focus ring, Home clipboard-paste button and richer
+  empty states, Downloads density options, History clear/remove, Player
+  torrent-vs-buffer indicator, accessibility (screen-reader) verification.
+  Drag-and-drop input with overlay, bulk select-all-videos, Library
+  filters/sorting and grouped Settings sections are now implemented
+  (`.scratch/ui-gap-followups/`); the poster-grid Library, sidebar/fullscreen
+  surface bounds, multi-file selection and player-controls auto-hide are
+  implemented in `.scratch/ui-layout-refinement/`,
+  `.scratch/multi-file-selection/` and `.scratch/player-controls-auto-hide/`.
 - Manual verification items in `docs/roadmap/testing.md`.

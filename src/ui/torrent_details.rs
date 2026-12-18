@@ -290,8 +290,12 @@ impl AppView {
             );
 
         // File listing
-        let mut files_card =
-            card().child(
+        let selected_indices = view.selected_file_indices();
+        let has_videos = view.files.iter().any(|f| f.is_video);
+        let id_select_all = id.clone();
+        let id_deselect_all = id.clone();
+        let mut files_card = card()
+            .child(
                 div()
                     .flex()
                     .items_center()
@@ -300,7 +304,38 @@ impl AppView {
                     .child(div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
                         "Select one or more video files to download; Play any selected video",
                     )),
-            );
+            )
+            .when(has_videos, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(
+                            button("details.select_all_videos", "Select all videos").on_click(
+                                cx.listener(move |view, _, _, cx| {
+                                    view.handle_command(
+                                        Command::SelectAllVideos {
+                                            torrent_id: id_select_all.clone(),
+                                        },
+                                        cx,
+                                    );
+                                }),
+                            ),
+                        )
+                        .child(
+                            button("details.deselect_all_videos", "Deselect all").on_click(
+                                cx.listener(move |view, _, _, cx| {
+                                    view.handle_command(
+                                        Command::DeselectAllVideos {
+                                            torrent_id: id_deselect_all.clone(),
+                                        },
+                                        cx,
+                                    );
+                                }),
+                            ),
+                        ),
+                )
+            });
         if view.files.is_empty() {
             files_card = files_card.child(
                 div()
@@ -309,7 +344,6 @@ impl AppView {
                     .child("No files available yet."),
             );
         }
-        let selected_indices = view.selected_file_indices();
         for row in flatten_file_tree(&view.files) {
             let indent = px(16.0 * row.depth as f32);
             if row.is_folder {

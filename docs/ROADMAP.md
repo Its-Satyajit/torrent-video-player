@@ -140,10 +140,16 @@ release builds compile it out. The full GPUI end-to-end torrent journey
 (magnet clipboard paste → select → throttled download → play before complete →
 seek/buffering → resume → clean close → restart recovery → byte-identical
 completion) was verified live on X11 on 2026-12-17 (`.scratch/gpui-torrent-journey/`,
-details in [`roadmap/testing.md`](roadmap/testing.md)). Remaining future items
-are the optional GPU-accelerated Wayland Render API and Windows/macOS
-packaging; WebTorrent support remains deferred after prototype evaluation
-(ADR 0005).
+details in [`roadmap/testing.md`](roadmap/testing.md)). The UI gap follow-ups
+landed (`.scratch/ui-gap-followups/`): drag-and-drop `.torrent`/video input
+with overlay, bulk select-all-videos, Library filter/sort chips, and grouped
+Settings sections. Remaining future items are the optional GPU-accelerated
+Wayland Render API and Windows/macOS packaging, the remaining UI gaps listed in
+[`UI_DESIGN.md`](UI_DESIGN.md) (modal/toast/dropdown components, clipboard
+paste button, downloads density, history clear, player buffer indicator,
+screen-reader verification) and the manual verification items in
+[`roadmap/testing.md`](roadmap/testing.md); WebTorrent support remains deferred
+after prototype evaluation (ADR 0005).
 
 ## Milestones
 

@@ -5,11 +5,40 @@ use crate::logging::log;
 use crate::ui::player_controls::PlayerControlsState;
 use crate::ui::widgets::{self, TextInput, button};
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, KeyBinding, PathPromptOptions, Render,
-    SharedString, Subscription, Task, Window, actions, div, prelude::*, px, rgb,
+    AnyElement, App, Context, DragMoveEvent, Entity, ExternalPaths, FileDropEvent, FocusHandle,
+    KeyBinding, PathPromptOptions, Render, SharedString, Subscription, Task, Window, actions, div,
+    prelude::*, px, rgb,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+
+/// Dropped paths grouped by how the app handles them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DroppedPaths {
+    pub torrents: Vec<PathBuf>,
+    pub videos: Vec<PathBuf>,
+    pub unsupported: Vec<PathBuf>,
+}
+
+/// Classify external file-drop paths: `.torrent` files are added as torrents,
+/// video files open in the player, everything else is reported unsupported.
+pub fn classify_dropped_paths(paths: &[PathBuf]) -> DroppedPaths {
+    let mut dropped = DroppedPaths::default();
+    for path in paths {
+        let is_torrent = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("torrent"));
+        if is_torrent {
+            dropped.torrents.push(path.clone());
+        } else if crate::torrent::files::is_video_file(path) {
+            dropped.videos.push(path.clone());
+        } else {
+            dropped.unsupported.push(path.clone());
+        }
+    }
+    dropped
+}
 
 actions!(
     tvp_player,
@@ -66,6 +95,9 @@ pub struct AppView {
     pub(crate) focus_handle: FocusHandle,
     pub(crate) backend_error: Option<String>,
     pub(crate) player_controls: PlayerControlsState,
+    pub(crate) library_filter: crate::ui::library::LibraryFilter,
+    pub(crate) library_sort: crate::ui::library::LibrarySort,
+    pub(crate) drag_overlay: bool,
     #[cfg(debug_assertions)]
     pub(crate) debug_overlay: bool,
     pub(crate) _tick_task: Task<()>,
@@ -256,6 +288,9 @@ impl AppView {
             focus_handle,
             backend_error: None,
             player_controls: PlayerControlsState::default(),
+            library_filter: crate::ui::library::LibraryFilter::All,
+            library_sort: crate::ui::library::LibrarySort::Recent,
+            drag_overlay: false,
             #[cfg(debug_assertions)]
             debug_overlay: false,
             _tick_task: tick_task,
@@ -390,6 +425,109 @@ impl AppView {
             download_dir: None,
         });
         cx.notify();
+    }
+
+    /// Whether the drag-and-drop overlay is currently shown.
+    pub fn drag_overlay_visible(&self) -> bool {
+        self.drag_overlay
+    }
+
+    /// Handle files dropped onto the window: add torrents, open the first
+    /// video locally, and report unsupported files.
+    pub fn handle_dropped_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        self.drag_overlay = false;
+        let dropped = classify_dropped_paths(paths);
+        log(
+            "ui",
+            format!(
+                "drop paths total={} torrents={} videos={} unsupported={}",
+                paths.len(),
+                dropped.torrents.len(),
+                dropped.videos.len(),
+                dropped.unsupported.len()
+            ),
+        );
+        let mut notices: Vec<String> = Vec::new();
+        if !dropped.unsupported.is_empty() {
+            let names: Vec<String> = dropped
+                .unsupported
+                .iter()
+                .take(3)
+                .map(|p| {
+                    p.file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| p.display().to_string())
+                })
+                .collect();
+            let extra = dropped.unsupported.len().saturating_sub(3);
+            let suffix = if extra > 0 {
+                format!(" (+{extra} more)")
+            } else {
+                String::new()
+            };
+            notices.push(format!(
+                "Unsupported dropped file(s): {}{}. Drop a .torrent file or a video file.",
+                names.join(", "),
+                suffix
+            ));
+        }
+        for torrent in &dropped.torrents {
+            self.coordinator.execute(Command::AddTorrent {
+                reference: torrent.to_string_lossy().to_string(),
+                download_dir: None,
+            });
+        }
+        if let Some(first) = dropped.videos.first() {
+            if dropped.videos.len() > 1 {
+                notices.push(format!(
+                    "Opened {}; {} other dropped video(s) were ignored.",
+                    first
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| first.display().to_string()),
+                    dropped.videos.len() - 1
+                ));
+            }
+            self.coordinator.execute(Command::OpenLocalFile {
+                path: first.clone(),
+            });
+        }
+        if let Some(message) = notices.first() {
+            let has_supported = !dropped.torrents.is_empty() || !dropped.videos.is_empty();
+            if !has_supported {
+                self.coordinator.report_error(message.clone());
+            } else if self.coordinator.state().notification.is_none() {
+                self.coordinator.report_notice(message.clone());
+            }
+        }
+        cx.notify();
+    }
+
+    fn render_drop_overlay(&self) -> AnyElement {
+        div()
+            .id("dropped.overlay")
+            .role(gpui::Role::Status)
+            .aria_label("Drop .torrent or video to add")
+            .accessibility_id("dropped.overlay")
+            .debug_selector(|| "dropped.overlay".to_string())
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgb(crate::ui::theme::SELECTED_BG))
+            .border_2()
+            .border_color(rgb(crate::ui::theme::ACCENT))
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(rgb(crate::ui::theme::TEXT))
+                    .child("Drop .torrent or video to add"),
+            )
+            .into_any_element()
     }
 
     pub(crate) fn submit_local_path(&mut self, cx: &mut Context<Self>) {
@@ -653,6 +791,23 @@ impl Render for AppView {
             .on_action(cx.listener(|view, _: &ToggleDebugOverlay, _window, cx| {
                 view.toggle_debug_overlay(cx);
             }))
+            .on_drag_move::<ExternalPaths>(cx.listener(
+                |view, _: &DragMoveEvent<ExternalPaths>, _window, cx| {
+                    if !view.drag_overlay {
+                        view.drag_overlay = true;
+                        cx.notify();
+                    }
+                },
+            ))
+            .on_file_drop_exit(cx.listener(|view, _: &FileDropEvent, _window, cx| {
+                if view.drag_overlay {
+                    view.drag_overlay = false;
+                    cx.notify();
+                }
+            }))
+            .on_drop(cx.listener(|view, paths: &ExternalPaths, _window, cx| {
+                view.handle_dropped_paths(paths.paths(), cx);
+            }))
             .size_full()
             .flex()
             .flex_row()
@@ -670,6 +825,9 @@ impl Render for AppView {
                     .when_some(notification, |root, notif| root.child(notif))
                     .child(div().flex_1().min_h_0().w_full().child(content)),
             );
+        if self.drag_overlay {
+            root = root.child(self.render_drop_overlay());
+        }
         #[cfg(debug_assertions)]
         if self.debug_overlay {
             root = root.child(crate::ui::debug_overlay::render_debug_overlay(

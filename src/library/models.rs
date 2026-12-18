@@ -18,6 +18,8 @@ pub struct LibraryEntry {
     pub local_path: Option<PathBuf>,
     pub is_local: bool,
     pub can_play: bool,
+    /// Unix timestamp used for the Library "recently added" sort.
+    pub added_at: i64,
 }
 
 impl LibraryEntry {
@@ -49,6 +51,7 @@ impl LibraryEntry {
             local_path: None,
             is_local: false,
             can_play,
+            added_at: view.added_at,
         }
     }
 }

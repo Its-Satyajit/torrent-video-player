@@ -175,11 +175,13 @@ description and shortcut metadata. Dynamic list items use patterns:
 | `library.local.{id}.{card,play}` | Library local cards |
 | `history.entry.{id}.continue` | History rows |
 
-Key static IDs include `app.root`, `sidebar`, `nav.{home,library,downloads,history,settings}`,
+Key static IDs include `app.root`, `dropped.overlay`, `sidebar`, `nav.{home,library,downloads,history,settings}`,
 `notification.{banner,dismiss}`, `{home,details,downloads,library,history,player,settings}.screen`,
 `home.{torrent_input,add_torrent,local_path_input,open_file_dialog,open_local_path,choose_dir,go_downloads,go_library}`,
-`details.{home,start,pause,resume,play,retry,remove_keep,remove_delete}`,
+`details.{home,start,pause,resume,play,retry,remove_keep,remove_delete,select_all_videos,deselect_all_videos}`,
+`library.{section.torrents,section.local,filter.all,filter.torrents,filter.local,sort.recent,sort.name,sort.size}`,
 `player.{seek_bar,status,back_10,play_pause,forward_10,stop,mute,volume_down,volume_up,fullscreen}`,
+`settings.{section.general,section.downloads,section.network,section.playback,section.about}`,
 `settings.{download_dir_input,choose_dir,max_concurrent_input,dl_limit_input,ul_limit_input,resume_toggle,restore_pos_toggle,autoplay_toggle,save}`.
 
 Components expose their ID as `accessibility_id` and their role/label/state via

@@ -415,3 +415,179 @@ fn text_input_editing_navigation_and_clipboard_paste() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "home.torrent_input")["value"], "PasteXYZ");
 }
+
+fn has_component(snap: &Value, id: &str) -> bool {
+    snap["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["id"].as_str() == Some(id))
+}
+
+#[test]
+fn library_filter_chips_and_grouped_settings_sections() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "library.section.torrents").is_object());
+    assert!(component(&snap, "library.section.local").is_object());
+    assert_eq!(component(&snap, "library.filter.all")["toggled"], "True");
+    assert_eq!(
+        component(&snap, "library.filter.torrents")["toggled"],
+        "False"
+    );
+    assert_eq!(component(&snap, "library.sort.recent")["toggled"], "True");
+
+    click(&mut vcx, "library.filter.torrents");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(has_component(&snap, "library.section.torrents"));
+    assert!(!has_component(&snap, "library.section.local"));
+    assert_eq!(
+        component(&snap, "library.filter.torrents")["toggled"],
+        "True"
+    );
+    assert_eq!(component(&snap, "library.filter.all")["toggled"], "False");
+
+    click(&mut vcx, "library.filter.local");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "library.section.torrents"));
+    assert!(has_component(&snap, "library.section.local"));
+
+    click(&mut vcx, "library.sort.name");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "library.sort.name")["toggled"], "True");
+    assert_eq!(component(&snap, "library.sort.recent")["toggled"], "False");
+
+    click(&mut vcx, "library.sort.size");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "library.sort.size")["toggled"], "True");
+
+    click(&mut vcx, "nav.settings");
+    let snap = ui_snapshot(&root, &mut vcx);
+    for id in [
+        "settings.section.general",
+        "settings.section.downloads",
+        "settings.section.network",
+        "settings.section.playback",
+        "settings.section.about",
+    ] {
+        assert!(
+            component(&snap, id)["registered"] == true,
+            "missing settings section {id}"
+        );
+    }
+    click(&mut vcx, "settings.resume_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.resume_toggle")["label"],
+        "Resume downloads on start: Off"
+    );
+}
+
+#[test]
+fn drag_and_drop_overlay_and_torrent_drop_work() {
+    use common::create_torrent_fixture;
+    use gpui::{ExternalPaths, FileDropEvent, PlatformInput, point, px};
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+    use torrent_video_player::app::classify_dropped_paths;
+    use torrent_video_player::core::commands::Command;
+    use torrent_video_player::core::state::TorrentStatus;
+
+    let dropped = classify_dropped_paths(&[
+        PathBuf::from("/tmp/a.torrent"),
+        PathBuf::from("/tmp/movie.MKV"),
+        PathBuf::from("/tmp/readme.txt"),
+    ]);
+    assert_eq!(dropped.torrents, vec![PathBuf::from("/tmp/a.torrent")]);
+    assert_eq!(dropped.videos, vec![PathBuf::from("/tmp/movie.MKV")]);
+    assert_eq!(dropped.unsupported, vec![PathBuf::from("/tmp/readme.txt")]);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    std::fs::create_dir_all(&source_dir).unwrap();
+    std::fs::write(source_dir.join("clip.mp4"), vec![0x44u8; 64 * 1024]).unwrap();
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("clip.torrent"),
+        Some(16 * 1024),
+    );
+    let (root, mut vcx) = open_app(&tmp);
+
+    // Dragging files over the window shows the overlay.
+    let mut dragged = ExternalPaths::default();
+    dragged.0.push(fixture.torrent_path.clone());
+    vcx.update(|window, cx| {
+        window.dispatch_event(
+            PlatformInput::FileDrop(FileDropEvent::Entered {
+                position: point(px(600.), px(300.)),
+                paths: dragged,
+            }),
+            cx,
+        );
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(has_component(&snap, "dropped.overlay"));
+    vcx.read_entity(&root, |view, _| assert!(view.drag_overlay_visible()));
+
+    // Dropping the .torrent clears the overlay and resolves the torrent.
+    vcx.update(|window, cx| {
+        window.dispatch_event(
+            PlatformInput::FileDrop(FileDropEvent::Submit {
+                position: point(px(600.), px(300.)),
+            }),
+            cx,
+        );
+    });
+    refresh(&mut vcx);
+    vcx.read_entity(&root, |view, _| assert!(!view.drag_overlay_visible()));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        root.update(&mut vcx, |view, cx| {
+            view.coordinator_mut().process_events();
+            cx.notify();
+        });
+        let ready = root.read_with(&vcx, |view, _| {
+            view.coordinator()
+                .state()
+                .torrents
+                .iter()
+                .any(|t| t.files.len() == 1 && t.status == TorrentStatus::AwaitingSelection)
+        });
+        if ready {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out resolving dropped .torrent"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "torrent_details");
+    assert!(!has_component(&snap, "dropped.overlay"));
+
+    // Dropping an unsupported file reports an error notification.
+    let unsupported = tmp.path().join("notes.txt");
+    std::fs::write(&unsupported, b"not media").unwrap();
+    root.update(&mut vcx, |view, cx| {
+        view.handle_dropped_paths(std::slice::from_ref(&unsupported), cx);
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "notification.banner").is_object());
+    vcx.read_entity(&root, |view, _| {
+        assert!(
+            view.coordinator()
+                .state()
+                .notification
+                .as_ref()
+                .unwrap()
+                .is_error
+        );
+    });
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::Shutdown);
+    });
+}

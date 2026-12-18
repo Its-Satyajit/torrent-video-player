@@ -97,13 +97,13 @@ No icon-font dependency is used; GPUI renders the SVGs through its asset source.
 
 | Screen | Implemented state | Remaining design work |
 |---|---|---|
-| Home | Add magnet/path/URL input, local file open, download directory, active/completed downloads, recently played | Clipboard paste button, drag-and-drop overlay, richer empty states |
-| Torrent details | Metadata info, file tree, multi-file Select/Deselect toggles, SELECTED/PRIMARY badges, per-selected-video Play, multi-file summary, progress/stats, play/pause/resume/retry, remove keep/delete | Bulk select-all video-only shortcut |
+| Home | Add magnet/path/URL input, local file open, drag-and-drop `.torrent`/video input with overlay, download directory, active/completed downloads, recently played | Clipboard paste button, richer empty states |
+| Torrent details | Metadata info, file tree, multi-file Select/Deselect toggles, Select all videos / Deselect all, SELECTED/PRIMARY badges, per-selected-video Play, multi-file summary, progress/stats, play/pause/resume/retry, remove keep/delete | — |
 | Downloads | Per-torrent progress, speeds, peers, priority, pause/resume/play/remove | Compact/expanded density options |
-| Library | Torrent and local-file cards with thumbnails and actions | Poster-grid layout and filters |
+| Library | Torrent and local-file cards with thumbnails and actions, All/Torrents/Local filter chips, Recent/Name/Size sorting | — |
 | History | Dedicated playback-history list with progress, saved position/date and Continue | Clear/remove history actions |
 | Player | Video surface (X11 native child or Wayland software-rendered frames), auto-hiding status/seek/play/stop/volume/fullscreen controls, keyboard shortcuts | Separate torrent vs buffer indicators |
-| Settings | Download directory, concurrency/speed limits, resume/restore/autoplay toggles | Grouped General/Downloads/Playback/Network/Appearance/About sections |
+| Settings | Grouped General / Downloads / Network / Playback / About sections with download directory, concurrency/speed limits, resume/restore/autoplay toggles | Appearance section (no appearance settings exist yet) |
 
 ## Components
 
@@ -121,9 +121,11 @@ Reusable primitives live in [`src/ui/widgets.rs`](../src/ui/widgets.rs):
   agnostic and uses GPUI events whenever no X11 child surface exists.
 - No modal dialog system, toast stack, dropdown component, or unified
   focus-visible ring yet.
-- Library grid has no filters/sorting yet.
-- Drag-and-drop torrent/video input is not implemented.
-- Torrent file selection supports multiple files, but there is no bulk
-  select-all-videos action yet; playback remains a single stream at a time.
+- Home has no clipboard-paste button and empty states are plain text.
+- Downloads has no compact/expanded density option; History has no
+  clear/remove actions; Player does not distinguish torrent download progress
+  from player buffering.
+- Torrent selection supports multiple files and bulk select-all-videos, but
+  playback remains a single stream at a time.
 - Accessibility is keyboard-driven for playback shortcuts, but screen-reader
   support through GPUI has not been verified.

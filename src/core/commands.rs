@@ -19,6 +19,12 @@ pub enum Command {
         torrent_id: String,
         file_index: usize,
     },
+    SelectAllVideos {
+        torrent_id: String,
+    },
+    DeselectAllVideos {
+        torrent_id: String,
+    },
     StartDownload {
         torrent_id: String,
     },

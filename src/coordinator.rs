@@ -619,6 +619,8 @@ impl AppCoordinator {
                     torrent_id,
                     file_index,
                 } => self.toggle_file_selection(&torrent_id, file_index),
+                Command::SelectAllVideos { torrent_id } => self.select_all_videos(&torrent_id),
+                Command::DeselectAllVideos { torrent_id } => self.deselect_all_videos(&torrent_id),
                 Command::StartDownload { torrent_id } => self.start_download(&torrent_id),
                 Command::PauseDownload { torrent_id } => self.pause_download(&torrent_id),
                 Command::ResumeDownload { torrent_id } => self.resume_download(&torrent_id),
@@ -826,18 +828,76 @@ impl AppCoordinator {
         } else {
             selected.push(file_index);
         }
+        let primary = if !was_selected {
+            Some(file_index)
+        } else if view.selected_file == Some(file_index) {
+            selected.first().copied()
+        } else {
+            view.selected_file
+        };
+        log(
+            "torrent",
+            format!(
+                "toggle_selection id={torrent_id} file_index={file_index} was_selected={was_selected}"
+            ),
+        );
+        self.apply_file_selection(torrent_id, selected, primary);
+    }
+
+    fn select_all_videos(&mut self, torrent_id: &str) {
+        let Some(view) = self.state.torrent(torrent_id).cloned() else {
+            self.state.error("Torrent not found");
+            return;
+        };
+        let videos: Vec<usize> = view
+            .files
+            .iter()
+            .filter(|f| f.is_video)
+            .map(|f| f.file_index)
+            .collect();
+        if videos.is_empty() {
+            self.state.error("No video files in this torrent");
+            return;
+        }
+        let primary = view
+            .selected_file
+            .filter(|p| videos.contains(p))
+            .or_else(|| videos.first().copied());
+        log(
+            "torrent",
+            format!("select_all_videos id={torrent_id} count={}", videos.len()),
+        );
+        self.apply_file_selection(torrent_id, videos, primary);
+    }
+
+    fn deselect_all_videos(&mut self, torrent_id: &str) {
+        if self.state.torrent(torrent_id).is_none() {
+            self.state.error("Torrent not found");
+            return;
+        }
+        log("torrent", format!("deselect_all_videos id={torrent_id}"));
+        self.apply_file_selection(torrent_id, Vec::new(), None);
+    }
+
+    /// Applies a file selection set: engine `only_files`, per-file flags,
+    /// primary file, empty-selection status transition, persistence and queue.
+    fn apply_file_selection(
+        &mut self,
+        torrent_id: &str,
+        mut selected: Vec<usize>,
+        primary: Option<usize>,
+    ) {
+        let Some(view) = self.state.torrent(torrent_id).cloned() else {
+            self.state.error("Torrent not found");
+            return;
+        };
         selected.sort_unstable();
         selected.dedup();
         if let Err(e) = self.manager.select_files(torrent_id, &selected) {
             self.state.error(e.to_string());
             return;
         }
-        let mut primary = view.selected_file;
-        if !was_selected {
-            primary = Some(file_index);
-        } else if primary == Some(file_index) {
-            primary = selected.first().copied();
-        }
+        let mut primary = primary.or(view.selected_file);
         if let Some(p) = primary
             && !selected.contains(&p)
         {
@@ -869,7 +929,7 @@ impl AppCoordinator {
         log(
             "torrent",
             format!(
-                "toggle_selection id={torrent_id} file_index={file_index} was_selected={was_selected} selected={selected:?} primary={primary:?} status={status:?}"
+                "apply_selection id={torrent_id} selected={selected:?} primary={primary:?} status={status:?}"
             ),
         );
         self.persist_torrent(torrent_id);
@@ -2135,6 +2195,7 @@ impl AppCoordinator {
                     local_path: Some(path),
                     is_local: true,
                     can_play: true,
+                    added_at: h.last_played_at,
                 })
             })
             .collect();
