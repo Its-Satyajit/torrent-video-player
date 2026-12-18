@@ -423,8 +423,81 @@ fn has_release_tokens(tokens: &[String]) -> bool {
 }
 
 const ADULT_TOKENS: &[&str] = &[
-    "porn", "porno", "xxx", "hentai", "nsfw", "brazzers", "onlyfans", "xnxx", "xvideos", "pornhub",
-    "jav", "r18",
+    "porn",
+    "porno",
+    "pornography",
+    "xxx",
+    "hentai",
+    "nsfw",
+    "brazzers",
+    "onlyfans",
+    "fansly",
+    "xnxx",
+    "xvideos",
+    "pornhub",
+    "jav",
+    "r18",
+    "ahegao",
+    "futanari",
+    "rule34",
+    "r34",
+    "e621",
+    "dildo",
+    "vibrator",
+    "buttplug",
+    "fleshlight",
+    "blowjob",
+    "handjob",
+    "footjob",
+    "titjob",
+    "rimjob",
+    "creampie",
+    "bukkake",
+    "gangbang",
+    "deepthroat",
+    "cunnilingus",
+    "fellatio",
+    "bdsm",
+    "camgirl",
+    "camboy",
+    "chaturbate",
+    "erotica",
+    "masturbation",
+    "masturbate",
+    "masturbating",
+    "ejaculation",
+    "ejaculate",
+    "ejaculating",
+];
+
+/// Words that appear in adult content but also in mainstream titles
+/// ("The Naked Gun", "Hardcore Henry", "Striptease", "Ecchi" anime). A single
+/// one is never enough to classify content as Adult; two or more together are.
+const ADULT_WEAK_TOKENS: &[&str] = &[
+    "ecchi",
+    "doujinshi",
+    "lewd",
+    "erotic",
+    "smut",
+    "softcore",
+    "hardcore",
+    "bondage",
+    "shibari",
+    "stripper",
+    "striptease",
+    "naked",
+    "nude",
+    "nudes",
+    "nudity",
+    "topless",
+    "bottomless",
+    "upskirt",
+    "downblouse",
+    "nipslip",
+    "orgasm",
+    "penis",
+    "vagina",
+    "pussy",
 ];
 
 const ANIME_TOKENS: &[&str] = &[
@@ -538,11 +611,48 @@ pub fn text_looks_adult(text: &str) -> bool {
 
 fn detect_adult(tokens: &[String], lower: &str) -> f32 {
     let mut score: f32 = 0.0;
-    if has_token(tokens, ADULT_TOKENS) || has_phrase(lower, &["18+", "r-18"]) {
+    if has_token(tokens, ADULT_TOKENS)
+        || has_phrase(
+            lower,
+            &[
+                "r-18",
+                "18+",
+                "x-rated",
+                "explicit nudity",
+                "explicit-nudity",
+            ],
+        )
+    {
         score += 0.9;
     }
-    if has_phrase(lower, &["adult video", "adult movie", "xxx movie"]) {
+    // Explicit stems so "masturbation"/"ejaculating" match in all forms.
+    if tokens
+        .iter()
+        .any(|t| t.starts_with("masturbat") || t.starts_with("ejaculat"))
+    {
+        score += 0.85;
+    }
+    if has_phrase(
+        lower,
+        &[
+            "adult video",
+            "adult movie",
+            "xxx movie",
+            "adult content",
+            "adult-only",
+            "adult only",
+        ],
+    ) {
         score += 0.2;
+    }
+    // Ambiguous words only count in combination; one alone stays below the
+    // medium-confidence threshold so mainstream titles are not misclassified.
+    let weak = ADULT_WEAK_TOKENS
+        .iter()
+        .filter(|word| tokens.iter().any(|token| token == *word))
+        .count();
+    if weak > 0 {
+        score += 0.25 * weak.min(2) as f32;
     }
     score.min(1.0)
 }
@@ -1230,6 +1340,36 @@ mod tests {
         assert_ne!(ambiguous.primary_category, VideoCategory::Adult);
         let (title_only, _) = classify("The Adult Life of Birds", &["birds.mkv"]);
         assert_ne!(title_only.primary_category, VideoCategory::Adult);
+
+        // Mainstream titles with a single ambiguous word stay non-adult.
+        for (title, file) in [
+            ("The Naked Gun 1988 1080p", "The.Naked.Gun.1988.1080p.mkv"),
+            ("Hardcore Henry 2015 1080p", "Hardcore.Henry.2015.1080p.mkv"),
+            ("Striptease 1996 1080p", "Striptease.1996.1080p.mkv"),
+            ("Ecchi Anime Show S01E01", "Ecchi.Anime.Show.S01E01.mkv"),
+        ] {
+            let (mainstream, _) = classify(title, &[file]);
+            assert_ne!(
+                mainstream.primary_category,
+                VideoCategory::Adult,
+                "{title} must not be classified Adult"
+            );
+        }
+
+        // Explicit terms and phrases still classify as Adult.
+        for (title, file) in [
+            ("BDSM Compilation 1080p", "BDSM.Compilation.1080p.mkv"),
+            ("Rule34 Compilation 1080p", "Rule34.Compilation.1080p.mkv"),
+            ("X-Rated Collection 1080p", "X-Rated.Collection.1080p.mkv"),
+            ("Masturbation Guide 1080p", "Masturbation.Guide.1080p.mkv"),
+        ] {
+            let (explicit, _) = classify(title, &[file]);
+            assert_eq!(explicit.primary_category, VideoCategory::Adult, "{title}");
+        }
+
+        // Two ambiguous tokens together are strong enough to hide.
+        let (combined, _) = classify("Naked Nudes Compilation 1080p", &["Naked.Nudes.mkv"]);
+        assert_eq!(combined.primary_category, VideoCategory::Adult);
     }
 
     #[test]

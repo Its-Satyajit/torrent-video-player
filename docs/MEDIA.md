@@ -80,8 +80,14 @@ lookups during classification):
   `formula 1`, …), documentary (`documentary`, `docuseries`, `national
   geographic`, `bbc horizon`, `the making of`), educational (`tutorial`,
   `course`, `lecture`, `lesson`, `udemy`, `coursera`, `workshop`, `how to`, …),
-  adult (**only** unambiguous tokens: `porn`, `xxx`, `hentai`, `nsfw`,
-  `brazzers`, `onlyfans`, `xnxx`, `xvideos`, `pornhub`, `jav`, `r18`).
+  adult (unambiguous explicit tokens such as `porn`, `xxx`, `hentai`, `nsfw`,
+  `brazzers`, `onlyfans`, `xnxx`, `xvideos`, `pornhub`, `jav`, `r18`, plus
+  explicit phrases/stems; ambiguous words like `naked`, `hardcore`, `erotic`,
+  `stripper` or `ecchi` only count when two or more appear together, so
+  mainstream titles such as *The Naked Gun*, *Hardcore Henry* or *Striptease*
+  stay non-adult). Pending, unresolved results use the same conservative token
+  check on their title so explicit Adult/NSFW rows are hidden before metadata
+  finishes resolving.
 - Categories: `Movie`, `TvShow`, `Anime`, `MusicVideo`, `Concert`, `Sports`,
   `Documentary`, `Educational`, `Adult`, `Other`, `Unknown`. Formats:
   `FeatureFilm`, `TvEpisode`, `SeriesCollection`, `ShortFilm`,
