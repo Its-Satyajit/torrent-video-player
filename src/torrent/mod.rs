@@ -5,6 +5,7 @@ pub mod metadata;
 pub mod session;
 pub mod stats;
 pub mod storage;
+pub mod trackers;
 
 pub use inspect::{InspectOptions, RawTorrentMetadata, inspect_list_only};
 pub use manager::TorrentManager;

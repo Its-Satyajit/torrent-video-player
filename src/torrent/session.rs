@@ -5,6 +5,7 @@ use crate::torrent::metadata::{
     MAX_TORRENT_METADATA_BYTES, TorrentInput, fetch_limited_url, read_limited_file,
 };
 use crate::torrent::storage::boxed_lazy_fs_factory;
+use crate::torrent::trackers::{TrackerList, append_trackers_to_magnet};
 use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
@@ -62,6 +63,8 @@ pub struct TorrentSession {
     runtime: Arc<Runtime>,
     session: Arc<Session>,
     http: reqwest::Client,
+    trackers: Arc<TrackerList>,
+    trackers_enabled: bool,
 }
 
 impl TorrentSession {
@@ -115,10 +118,15 @@ impl TorrentSession {
             .build()
             .map_err(|e| AppError::Torrent(format!("failed to build HTTP client: {e}")))?;
 
+        let trackers = Arc::new(TrackerList::new(config.persistence_folder.as_deref()));
+        let trackers_enabled = !config.disable_trackers;
+
         Ok(Self {
             runtime: Arc::new(runtime),
             session,
             http,
+            trackers,
+            trackers_enabled,
         })
     }
 
@@ -136,6 +144,15 @@ impl TorrentSession {
 
     pub fn http_client(&self) -> &reqwest::Client {
         &self.http
+    }
+
+    /// Public tracker list appended to newly added torrents. Local/test
+    /// sessions have trackers disabled and never perform this network lookup.
+    pub async fn public_trackers(&self) -> Vec<String> {
+        if !self.trackers_enabled {
+            return Vec::new();
+        }
+        self.trackers.get_or_fetch(&self.http).await
     }
 
     /// Resolve metadata for any supported input and add it to the session in
@@ -174,8 +191,26 @@ impl TorrentSession {
         }
         let _ = std::fs::remove_file(&probe);
 
+        let extra_trackers = if params.disable_trackers {
+            Vec::new()
+        } else {
+            self.public_trackers().await
+        };
         let add = match input {
-            TorrentInput::Magnet(raw) => AddTorrent::from_url(raw.clone()),
+            TorrentInput::Magnet(raw) => {
+                let magnet = if extra_trackers.is_empty() {
+                    raw.clone()
+                } else {
+                    match append_trackers_to_magnet(raw, &extra_trackers) {
+                        Ok(magnet) => magnet,
+                        Err(error) => {
+                            tracing::warn!(%error, "could not append public trackers to magnet");
+                            raw.clone()
+                        }
+                    }
+                };
+                AddTorrent::from_url(magnet)
+            }
             TorrentInput::TorrentFile(path) => {
                 let bytes = read_limited_file(path, MAX_TORRENT_METADATA_BYTES)?;
                 AddTorrent::from_bytes(bytes)
@@ -199,6 +234,7 @@ impl TorrentSession {
             disable_trackers: params.disable_trackers,
             ratelimits: params.ratelimits,
             initial_peers: params.initial_peers,
+            trackers: (!extra_trackers.is_empty()).then_some(extra_trackers),
             ..Default::default()
         };
 

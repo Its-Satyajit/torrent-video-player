@@ -169,6 +169,27 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
   metadata (TMDB-compatible, needs `TVP_TMDB_API_KEY`). Unsaved edits are
   called out next to **Save changes**.
 
+## Public tracker list
+
+When a magnet, torrent URL or `.torrent` file is added, the app automatically
+appends the curated public tracker list from
+[`ngosang/trackerslist`](https://github.com/ngosang/trackerslist)
+(`trackers_best_ip.txt`) to the torrent's existing trackers. The same file is
+fetched from these mirrors, raced in parallel with the first valid response
+used:
+
+- `https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best_ip.txt`
+- `https://ngosang.github.io/trackerslist/trackers_best_ip.txt`
+- `https://cdn.jsdelivr.net/gh/ngosang/trackerslist@master/trackers_best_ip.txt`
+
+The list is fetched once per run on the first torrent add (or restore), cached
+in `torrent-state/trackers_best_ip.txt`, and reused on later adds and offline
+starts. Existing torrent trackers are preserved and duplicates are ignored.
+If all mirrors are unreachable and there is no cache, adding the torrent still
+proceeds without extra trackers. Local/test torrent sessions never fetch the
+list. The metadata-only inspection used by Discover applies the same list so
+magnet previews resolve faster.
+
 ## Data locations
 
 - Metadata database: `~/.local/share/torrent-video-player/library.sqlite3`

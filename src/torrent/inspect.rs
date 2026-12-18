@@ -10,6 +10,7 @@ use crate::torrent::metadata::{
     MAX_TORRENT_METADATA_BYTES, TorrentInput, fetch_limited_url, read_limited_file,
 };
 use crate::torrent::session::TorrentSession;
+use crate::torrent::trackers::append_trackers_to_magnet;
 use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse};
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -47,8 +48,26 @@ pub async fn inspect_list_only(
     input: &TorrentInput,
     opts: &InspectOptions,
 ) -> Result<RawTorrentMetadata> {
+    let extra_trackers = if opts.disable_trackers {
+        Vec::new()
+    } else {
+        session.public_trackers().await
+    };
     let add = match input {
-        TorrentInput::Magnet(raw) => AddTorrent::from_url(raw.clone()),
+        TorrentInput::Magnet(raw) => {
+            let magnet = if extra_trackers.is_empty() {
+                raw.clone()
+            } else {
+                match append_trackers_to_magnet(raw, &extra_trackers) {
+                    Ok(magnet) => magnet,
+                    Err(error) => {
+                        tracing::warn!(%error, "could not append public trackers to magnet");
+                        raw.clone()
+                    }
+                }
+            };
+            AddTorrent::from_url(magnet)
+        }
         TorrentInput::TorrentFile(path) => {
             let bytes = read_limited_file(path, MAX_TORRENT_METADATA_BYTES)?;
             AddTorrent::from_bytes(bytes)
@@ -65,6 +84,7 @@ pub async fn inspect_list_only(
         output_folder: None,
         disable_trackers: opts.disable_trackers,
         initial_peers: opts.initial_peers.clone(),
+        trackers: (!extra_trackers.is_empty()).then_some(extra_trackers),
         ..Default::default()
     };
     let response = tokio::time::timeout(

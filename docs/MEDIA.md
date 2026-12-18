@@ -40,7 +40,9 @@ are unit-tested directly, and is wired into `src/coordinator/discover.rs`
     `AddTorrentOptions { list_only: true }`: peers/trackers/DHT deliver
     metadata only, the torrent is not added to the session and no content is
     downloaded. 25 s timeout per inspection; cancelled on a new search, cancel
-    button or shutdown.
+    button or shutdown. The public `ngosang/trackerslist` best trackers
+    (mirrored, cached, see README) are appended to the inspection input so
+    magnets with no embedded trackers resolve reliably.
   - **Torrent links** are fetched through the plugin's own download handler
     (`nova2dl.py` → `download_torrent()` / `helpers.download_file()`), then
     parsed with the same `list_only` call. The downloaded `.torrent` is reused
