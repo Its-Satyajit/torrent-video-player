@@ -7,7 +7,7 @@ arrived yet. Playback runs in-process via libmpv; no external player is
 launched.
 
 Stack: Rust · [GPUI-CE](https://docs.rs/gpui-ce/0.3.0/gpui/) · [librqbit](https://docs.rs/librqbit/9.1.0/librqbit/) · libmpv.
-The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md).
+The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md). The premium streaming UX redesign (audit, design system, implemented screens) is documented in [`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md).
 
 ## Prerequisites (Linux, current supported platform)
 
@@ -16,12 +16,15 @@ The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs
   - Debian/Ubuntu: `sudo apt install libmpv-dev mpv`
   - Fedora: `sudo dnf install mpv-libs-devel`
   - Arch: `sudo pacman -S mpv`
-- Linux display server: X11/XWayland is preferred when `DISPLAY` is set
-  (native mpv `wid` embedding). Native Wayland is also supported: libmpv
-  renders frames through its software render API (`MPV_RENDER_API_TYPE_SW`,
-  tested with mpv 0.42) and GPUI paints them inside the window; the software
-  path is CPU-bound and capped at 960 px on the longest side.
-  `TVP_FORCE_WAYLAND=1` forces the native Wayland path.
+- Linux display server: **native Wayland first, X11 as the fallback**
+  ([ADR 0006](docs/adr/0006-windowing-wayland-first.md)).
+  - Wayland: libmpv renders frames through its software render API
+    (`MPV_RENDER_API_TYPE_SW`, tested with mpv 0.42) and GPUI paints them
+    inside the window, which also allows state overlays on the video. The
+    software path is CPU-bound and capped at 960 px on the longest side.
+  - X11/XWayland: native mpv `wid` embedding into a dedicated child window.
+  - `TVP_WINDOWING=wayland|x11` (or `TVP_FORCE_WAYLAND=1` / `TVP_FORCE_X11=1`)
+    forces one backend.
 - `ffmpeg` is only needed to generate media fixtures for tests, not at runtime.
 
 ## Build and run
@@ -75,24 +78,36 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
 
 ## Using the app
 
-- **Home**: paste (`Ctrl/Cmd+V`) a magnet link, `.torrent` path, or HTTP(S)
-  `.torrent` URL, or open a local video path; text fields support caret
-  editing, selection, Backspace/Delete and navigation keys.
-- **Torrent details**: inspect the file tree, select one or more files with
-  Select/Deselect, choose the primary video and play any selected video, choose
-  a download directory, start or pause.
-- **Downloads**: progress, speeds, peers, pause/resume/remove, retry,
-  Prioritize/Normal priority for the download queue, and video thumbnails.
-- **Library**: wrapping media-card grid for torrents and local files with
-  thumbnails, status badges, progress and actions.
-- **History**: recent playback with saved positions and Continue actions.
-- **Player**: Space play/pause, Left/Right seek, Up/Down volume, `f` fullscreen,
-  Escape leave fullscreen, `s` stop. Controls auto-hide after 3 s while playing
-  and stay visible when paused or not playing; move the pointer over the video
-  or window, or press a playback key, to show them. On startup the most recent
-  playback is restored (position and autoplay follow Settings).
-- **Settings**: download directory, max concurrent downloads, upload/download
-  rate limits, resume/restore/autoplay toggles.
+- **Add Video** (always in the sidebar, and on Home): paste a magnet link,
+  a `.torrent` path or HTTP(S) `.torrent` URL and press Enter or **Add**, or use
+  **Open video file…** / **Open .torrent file…**, or drop a file anywhere on the
+  window. Escape closes the dialog. Press `Ctrl/Cmd+V` to paste into fields;
+  text fields support caret editing, selection, Backspace/Delete and navigation.
+- **Home**: Continue Watching hero for the most recent video, plus Recently
+  watched, Downloading and Your Library shelves. With nothing added yet it
+  shows a guided empty state.
+- **Torrent details**: for multi-video torrents, a simplified list of the video
+  files with Play per file and **Select all videos**; non-video files and
+  technical data (info hash, file sizes, peer stats) sit behind **Technical
+  details**. Single-video torrents skip this screen: the video is selected and
+  played automatically.
+- **Downloads**: progress, pause/resume, play as soon as enough data is
+  available, retry after failure, and remove. Queue priority, delete-files and
+  raw stats live behind the row's **More** disclosure.
+- **Library**: filter (all/torrents/local) and sort (recent/name/size) chips over
+  a wrapping media-card grid with thumbnails, badges, progress and actions.
+- **History**: full recently-watched list with saved positions, reached from
+  Home (**See all**).
+- **Player**: Space play/pause (replay at the end), Left/Right seek, Up/Down
+  volume, `f` fullscreen, Escape leave fullscreen, `s` stop. Speed, audio-track
+  and subtitle pickers, volume level, mute, and a technical **Info** panel with
+  peers, pieces and rates. Controls auto-hide after 3 s while playing and stay
+  visible when paused or not playing; move the pointer over the video or window,
+  or press a playback key, to show them. On startup the most recent playback is
+  restored (position and autoplay follow Settings).
+- **Settings**: Playback, Downloads, Network and About groups — download
+  directory, max concurrent downloads, rate limits, resume/restore/autoplay
+  toggles. Unsaved edits are called out next to **Save changes**.
 
 ## Data locations
 

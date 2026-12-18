@@ -305,7 +305,7 @@ cargo test --test debug_ui
 - local playback in a headless mpv backend → player controls/seek bar
   `ProgressIndicator`, `space` shortcut pause, Play/Pause click resume.
 
-Other tests: `cargo test` (106 tests), protocol unit tests, logging
+Other tests: `cargo test` (117 tests), protocol unit tests, logging
 truncation/redaction/scoping tests, component registry tests and overlay
 overflow detection.
 
@@ -326,5 +326,17 @@ overflow detection.
 - Bridge sockets are only accessible to the current user via directory/socket
   permissions; there is no encryption or remote transport.
 - `app.log` is a single per-boot file (no rotation/history).
+- `get_screenshot` shells out to `XGetImage`, so it only works for X11-style
+  windows (and some compositors refuse it entirely). Native Wayland windows,
+  and XWayland windows on compositors without readback support, return a
+  structured `unsupported`/`screenshot_failed` error; use `get_ui_tree`,
+  `get_ui_state` and the desktop's own screenshot tool there.
+- The Add Video dialog is a modal with its own `Dialog` key context: `escape`
+  closes it and `enter` submits whatever is in the link field. The player's
+  `escape` (leave fullscreen) only applies on the Player screen.
+- Player state overlays drawn on the video (opening/buffering/seeking/finished)
+  exist only on the Wayland software-render path and are intentionally not
+  annotated for accessibility, because `player.status` already exposes the
+  state; on X11 the mpv child window covers that area.
 
 [← Back to README](../README.md)

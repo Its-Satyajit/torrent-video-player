@@ -1,6 +1,6 @@
 use crate::app::AppView;
 use crate::ui::widgets::{button, card, primary_button};
-use gpui::{AnyElement, Context, FontWeight, Stateful, Window, div, prelude::*, rgb};
+use gpui::{AnyElement, Context, FontWeight, Stateful, Window, div, prelude::*, px, rgb};
 
 use crate::ui::theme;
 
@@ -14,7 +14,7 @@ fn settings_section(id: &'static str, title: &'static str) -> Stateful<gpui::Div
         .debug_selector(move || id.to_string())
         .flex()
         .flex_col()
-        .gap_2()
+        .gap_1()
         .child(
             div()
                 .text_sm()
@@ -22,6 +22,39 @@ fn settings_section(id: &'static str, title: &'static str) -> Stateful<gpui::Div
                 .text_color(rgb(theme::TEXT_MUTED))
                 .child(title),
         )
+}
+
+/// A setting row: label and one-line explanation on the left, control on the
+/// right.
+fn setting_row(label: &'static str, description: &'static str, control: AnyElement) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_4()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::TEXT))
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child(description),
+                ),
+        )
+        .child(div().flex_shrink_0().child(control))
+        .into_any_element()
 }
 
 impl AppView {
@@ -32,13 +65,17 @@ impl AppView {
     ) -> AnyElement {
         let draft = self.settings_draft.clone();
 
+        // The row label already names the setting, so the control shows only
+        // its state. Assistive tech still reads the full label.
         let toggle_button = |id: &'static str,
                              label: &'static str,
                              value: bool,
                              field: fn(&mut crate::core::state::AppSettings) -> &mut bool,
                              cx: &mut Context<Self>| {
-            let text = format!("{label}: {}", if value { "On" } else { "Off" });
-            let mut el = button(id, text).aria_toggled(gpui::Toggled::from(value));
+            let text = if value { "On" } else { "Off" };
+            let mut el = button(id, text)
+                .aria_label(format!("{label}: {text}"))
+                .aria_toggled(gpui::Toggled::from(value));
             if value {
                 el = el
                     .bg(rgb(theme::SUCCESS_BG))
@@ -51,107 +88,93 @@ impl AppView {
             }))
         };
 
-        let general_section = settings_section("settings.section.general", "General").child(
-            card().child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_sm().child("Download directory"))
-                    .child(
+        let playback_section = settings_section("settings.section.playback", "Playback").child(
+            card()
+                .child(setting_row(
+                    "Restore playback position",
+                    "Resume from where you left off when reopening the app or a video.",
+                    div()
+                        .child(toggle_button(
+                            "settings.restore_pos_toggle",
+                            "Restore playback position",
+                            draft.restore_playback_position,
+                            |s| &mut s.restore_playback_position,
+                            cx,
+                        ))
+                        .into_any_element(),
+                ))
+                .child(setting_row(
+                    "Autoplay",
+                    "Start playing as soon as a video opens.",
+                    div()
+                        .child(toggle_button(
+                            "settings.autoplay_toggle",
+                            "Autoplay on open",
+                            draft.autoplay_on_open,
+                            |s| &mut s.autoplay_on_open,
+                            cx,
+                        ))
+                        .into_any_element(),
+                )),
+        );
+
+        let downloads_section =
+            settings_section("settings.section.downloads", "Downloads").child(
+                card()
+                    .child(setting_row(
+                        "Download folder",
+                        "Where downloaded videos are saved.",
                         div()
                             .flex()
                             .gap_2()
                             .items_center()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(self.settings_download_dir.clone()),
-                            )
+                            .child(div().w(px(260.0)).child(self.settings_download_dir.clone()))
                             .child(button("settings.choose_dir", "Choose...").on_click(
                                 cx.listener(|view, _, _, cx| view.prompt_download_dir(cx)),
-                            )),
-                    ),
-            ),
-        );
-
-        let downloads_section = settings_section("settings.section.downloads", "Downloads").child(
-            card()
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(div().text_sm().child("Max concurrent downloads"))
-                        .child(self.settings_max_concurrent.clone()),
-                )
-                .child(div().flex().flex_wrap().gap_2().child(toggle_button(
-                    "settings.resume_toggle",
-                    "Resume downloads on start",
-                    draft.resume_downloads_on_start,
-                    |s| &mut s.resume_downloads_on_start,
-                    cx,
-                ))),
-        );
-
-        let network_section = settings_section("settings.section.network", "Network")
-            .child(
-                card()
-                    .child(
+                            ))
+                            .into_any_element(),
+                    ))
+                    .child(setting_row(
+                        "Simultaneous downloads",
+                        "How many torrents download at the same time.",
                         div()
-                            .flex()
-                            .gap_4()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .flex_1()
-                                    .child(div().text_sm().child("Download speed limit (KB/s)"))
-                                    .child(self.settings_dl_limit.clone()),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .flex_1()
-                                    .child(div().text_sm().child("Upload speed limit (KB/s)"))
-                                    .child(self.settings_ul_limit.clone()),
-                            ),
-                    )
-                    .child(
+                            .w(px(96.0))
+                            .child(self.settings_max_concurrent.clone())
+                            .into_any_element(),
+                    ))
+                    .child(setting_row(
+                        "Resume unfinished downloads",
+                        "Continue unfinished downloads when the app opens.",
                         div()
-                            .text_sm()
-                            .text_color(rgb(theme::TEXT_MUTED))
-                            .child(
-                                "Speed limits are applied when a torrent is added. Changes to the queue limit take effect immediately.",
-                            ),
-                    ),
+                            .child(toggle_button(
+                                "settings.resume_toggle",
+                                "Resume downloads on start",
+                                draft.resume_downloads_on_start,
+                                |s| &mut s.resume_downloads_on_start,
+                                cx,
+                            ))
+                            .into_any_element(),
+                    )),
             );
 
-        let playback_section = settings_section("settings.section.playback", "Playback").child(
-            card().child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(toggle_button(
-                        "settings.restore_pos_toggle",
-                        "Restore playback position",
-                        draft.restore_playback_position,
-                        |s| &mut s.restore_playback_position,
-                        cx,
-                    ))
-                    .child(toggle_button(
-                        "settings.autoplay_toggle",
-                        "Autoplay on open",
-                        draft.autoplay_on_open,
-                        |s| &mut s.autoplay_on_open,
-                        cx,
-                    )),
-            ),
+        let network_section = settings_section("settings.section.network", "Network").child(
+            card()
+                .child(setting_row(
+                    "Download speed limit (KB/s)",
+                    "Leave empty for unlimited. Applied when a torrent is added.",
+                    div()
+                        .w(px(140.0))
+                        .child(self.settings_dl_limit.clone())
+                        .into_any_element(),
+                ))
+                .child(setting_row(
+                    "Upload speed limit (KB/s)",
+                    "Leave empty for unlimited. Applied when a torrent is added.",
+                    div()
+                        .w(px(140.0))
+                        .child(self.settings_ul_limit.clone())
+                        .into_any_element(),
+                )),
         );
 
         let about_section = settings_section("settings.section.about", "About").child(
@@ -160,21 +183,54 @@ impl AppView {
                     div()
                         .text_sm()
                         .font_family(theme::FONT_MONO)
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::TEXT))
                         .child(format!(
-                            "Torrent Video Player {}  •  Licence: GPL-2.0-or-later",
+                            "Torrent Video Player {}  •  GPL-2.0-or-later",
                             env!("CARGO_PKG_VERSION")
                         )),
                 )
-                .child(div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
-                    "Video playback uses system libmpv; no separate player process is launched.",
-                )),
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child("Uses system libmpv; no separate player process. Peer connections are direct, so your IP address is visible to peers."),
+                ),
         );
+
+        // Changes edit a draft; say so instead of leaving the Save button's
+        // effect ambiguous.
+        let dirty = draft != self.coordinator.state().settings;
+        let save_area =
+            if dirty {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::WARNING))
+                            .child("Unsaved changes"),
+                    )
+                    .child(primary_button("settings.save", "Save changes").on_click(
+                        cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)),
+                    ))
+                    .into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(primary_button("settings.save", "Save changes").on_click(
+                        cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)),
+                    ))
+                    .into_any_element()
+            };
 
         let body = div()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_3()
             .child(
                 div()
                     .flex()
@@ -182,18 +238,16 @@ impl AppView {
                     .justify_between()
                     .child(
                         div()
-                            .text_2xl()
+                            .text_3xl()
                             .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::TEXT))
                             .child("Settings"),
                     )
-                    .child(primary_button("settings.save", "Save Settings").on_click(
-                        cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)),
-                    )),
+                    .child(save_area),
             )
-            .child(general_section)
+            .child(playback_section)
             .child(downloads_section)
             .child(network_section)
-            .child(playback_section)
             .child(about_section);
 
         div()

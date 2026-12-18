@@ -56,15 +56,29 @@ fn debug_snapshot_lists_stable_ids_bounds_focus_and_navigation_works() {
     assert_eq!(snap["screen"], "home");
     assert!(snap["window"]["width"].as_f64().unwrap() >= 800.0);
     assert!(snap["window"]["height"].as_f64().unwrap() >= 600.0);
-    let add = component(&snap, "home.add_torrent");
+    let add = component(&snap, "home.add_video");
     assert_eq!(add["role"], "Button");
-    assert_eq!(add["label"], "Add Torrent");
+    assert_eq!(add["label"], "Add Video");
     assert_eq!(add["enabled"], true);
     assert_eq!(add["registered"], true);
     assert!(add["bounds"]["width"].as_f64().unwrap() > 1.0);
-    let input = component(&snap, "home.torrent_input");
+    // A new user sees the guided empty state and the global Add Video action.
+    assert!(component(&snap, "home.empty").is_object());
+    assert_eq!(component(&snap, "shell.add_video")["label"], "Add Video");
+
+    // The Add Video dialog hosts the link input and file pickers.
+    click(&mut vcx, "shell.add_video");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "add_video.dialog").is_object());
+    let input = component(&snap, "add_video.input");
     assert_eq!(input["role"], "TextInput");
     assert!(input["bounds"]["width"].as_f64().unwrap() > 1.0);
+    assert_eq!(input["focused"], true);
+    assert!(component(&snap, "add_video.open_video_file").is_object());
+    assert!(component(&snap, "add_video.open_torrent_file").is_object());
+    click(&mut vcx, "add_video.close");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "add_video.dialog"));
     assert!(
         component(&snap, "sidebar")["bounds"]["width"]
             .as_f64()
@@ -100,15 +114,17 @@ fn debug_actions_type_focus_toggle_and_overlay() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
 
-    // Focus + type into the torrent input using GPUI input dispatch.
+    // Focus + type into the Add Video input using GPUI input dispatch.
+    click(&mut vcx, "shell.add_video");
     vcx.update(|window, cx| {
-        actions::type_text(window, cx, Some("home.torrent_input"), "abc").unwrap()
+        actions::type_text(window, cx, Some("add_video.input"), "abc").unwrap()
     });
     let snap = ui_snapshot(&root, &mut vcx);
-    let input = component(&snap, "home.torrent_input");
+    let input = component(&snap, "add_video.input");
     assert_eq!(input["value"], "abc");
     assert_eq!(input["focused"], true);
-    assert_eq!(snap["focused"]["element_id"], "home.torrent_input");
+    assert_eq!(snap["focused"]["element_id"], "add_video.input");
+    click(&mut vcx, "add_video.close");
 
     // Settings toggle updates aria_toggled and label.
     click(&mut vcx, "nav.settings");
@@ -146,12 +162,13 @@ fn debug_actions_type_focus_toggle_and_overlay() {
 fn debug_actions_click_by_id_and_coordinates_trigger_handlers() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "shell.add_video");
     vcx.update(|window, cx| {
-        actions::type_text(window, cx, Some("home.torrent_input"), "dummy").unwrap()
+        actions::type_text(window, cx, Some("add_video.input"), "dummy").unwrap()
     });
     refresh(&mut vcx);
     // Invalid torrent input triggers a user-visible error banner.
-    click(&mut vcx, "home.add_torrent");
+    click(&mut vcx, "add_video.submit");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "notification.banner").is_object());
     vcx.read_entity(&root, |view, _| {
@@ -233,6 +250,10 @@ fn debug_gpui_download_transitions_and_buttons() {
     assert_eq!(status, TorrentStatus::AwaitingSelection);
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(snap["screen"], "torrent_details");
+    // Non-video files are collapsed behind the "other files" disclosure.
+    assert!(!has_component(&snap, "details.file.0.select"));
+    click(&mut vcx, "details.toggle_other_files");
+    let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "details.file.0.select").is_object());
     assert!(component(&snap, "details.file.0.row")["selected"] == false);
 
@@ -358,6 +379,24 @@ fn debug_gpui_player_controls_shortcut_and_seek_bar() {
     assert!(component(&snap, "player.back_10").is_object());
     assert!(component(&snap, "player.forward_10").is_object());
     assert!(component(&snap, "player.stop").is_object());
+
+    // Playback speed control cycles through the supported speeds.
+    assert_eq!(component(&snap, "player.speed")["label"], "1x");
+    click(&mut vcx, "player.speed");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "player.speed")["label"], "1.25x");
+    vcx.read_entity(&root, |view, _| {
+        assert_eq!(view.coordinator().state().player.speed, 1.25)
+    });
+
+    // The optional technical Info panel toggles open and closed.
+    assert_eq!(component(&snap, "player.info")["label"], "Info");
+    click(&mut vcx, "player.info");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "player.info")["label"], "Hide info");
+    click(&mut vcx, "player.info");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "player.info")["label"], "Info");
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut().execute(Command::Shutdown);
     });
@@ -369,43 +408,44 @@ fn text_input_editing_navigation_and_clipboard_paste() {
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "shell.add_video");
 
     // Type text, backspace, and verify caret-aware insertion.
     vcx.update(|window, cx| {
-        actions::type_text(window, cx, Some("home.torrent_input"), "abc").unwrap()
+        actions::type_text(window, cx, Some("add_video.input"), "abc").unwrap()
     });
     vcx.simulate_keystrokes("backspace");
     refresh(&mut vcx);
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "home.torrent_input")["value"], "ab");
+    assert_eq!(component(&snap, "add_video.input")["value"], "ab");
 
     // Multi-byte backspace removes a whole character, not a byte.
     vcx.update(|window, cx| {
-        actions::type_text(window, cx, Some("home.torrent_input"), "é😀").unwrap()
+        actions::type_text(window, cx, Some("add_video.input"), "é😀").unwrap()
     });
     vcx.simulate_keystrokes("backspace");
     refresh(&mut vcx);
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "home.torrent_input")["value"], "abé");
+    assert_eq!(component(&snap, "add_video.input")["value"], "abé");
 
     // Left/Home/End and Delete operate at the caret.
     vcx.simulate_keystrokes("left left delete");
     refresh(&mut vcx);
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "home.torrent_input")["value"], "aé");
+    assert_eq!(component(&snap, "add_video.input")["value"], "aé");
     vcx.simulate_keystrokes("home");
     vcx.update(|window, cx| actions::type_text(window, cx, None, "X").unwrap());
     vcx.simulate_keystrokes("end delete");
     refresh(&mut vcx);
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "home.torrent_input")["value"], "Xaé");
+    assert_eq!(component(&snap, "add_video.input")["value"], "Xaé");
 
     // Paste replaces the active selection and strips line breaks/control chars.
     vcx.write_to_clipboard(ClipboardItem::new_string("Paste\nTest\r\n".to_string()));
     vcx.simulate_keystrokes("ctrl-a ctrl-v");
     refresh(&mut vcx);
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "home.torrent_input")["value"], "PasteTest");
+    assert_eq!(component(&snap, "add_video.input")["value"], "PasteTest");
 
     // Shift-selection replaces only the selected range.
     vcx.simulate_keystrokes("end shift-left shift-left shift-left shift-left");
@@ -413,7 +453,7 @@ fn text_input_editing_navigation_and_clipboard_paste() {
     vcx.simulate_keystrokes("ctrl-v");
     refresh(&mut vcx);
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "home.torrent_input")["value"], "PasteXYZ");
+    assert_eq!(component(&snap, "add_video.input")["value"], "PasteXYZ");
 }
 
 fn has_component(snap: &Value, id: &str) -> bool {
@@ -466,10 +506,9 @@ fn library_filter_chips_and_grouped_settings_sections() {
     click(&mut vcx, "nav.settings");
     let snap = ui_snapshot(&root, &mut vcx);
     for id in [
-        "settings.section.general",
+        "settings.section.playback",
         "settings.section.downloads",
         "settings.section.network",
-        "settings.section.playback",
         "settings.section.about",
     ] {
         assert!(
@@ -550,11 +589,9 @@ fn drag_and_drop_overlay_and_torrent_drop_work() {
             cx.notify();
         });
         let ready = root.read_with(&vcx, |view, _| {
-            view.coordinator()
-                .state()
-                .torrents
-                .iter()
-                .any(|t| t.files.len() == 1 && t.status == TorrentStatus::AwaitingSelection)
+            view.coordinator().state().torrents.iter().any(|t| {
+                t.files.len() == 1 && !matches!(t.status, TorrentStatus::ResolvingMetadata)
+            })
         });
         if ready {
             break;
@@ -565,6 +602,15 @@ fn drag_and_drop_overlay_and_torrent_drop_work() {
         );
         std::thread::sleep(Duration::from_millis(25));
     }
+    // A single-video torrent is auto-selected and queued for playback.
+    vcx.read_entity(&root, |view, _| {
+        let torrent = &view.coordinator().state().torrents[0];
+        assert_eq!(torrent.selected_file, Some(0));
+        assert!(matches!(
+            torrent.status,
+            TorrentStatus::Queued | TorrentStatus::Downloading
+        ));
+    });
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(snap["screen"], "torrent_details");
     assert!(!has_component(&snap, "dropped.overlay"));

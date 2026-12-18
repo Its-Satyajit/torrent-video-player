@@ -1,10 +1,12 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{TorrentStatus, format_bytes};
-use crate::ui::widgets::{button, card, danger_button, primary_button, progress_bar};
+use crate::ui::theme;
+use crate::ui::widgets::{
+    button, card, danger_button, empty_state, ghost_button, primary_button, progress_bar,
+};
 use gpui::{AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb};
 
-use crate::ui::theme;
 impl AppView {
     pub(crate) fn render_downloads(
         &mut self,
@@ -24,7 +26,7 @@ impl AppView {
             .p_6()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_5()
             .child(
                 div()
                     .flex()
@@ -32,8 +34,9 @@ impl AppView {
                     .justify_between()
                     .child(
                         div()
-                            .text_2xl()
+                            .text_3xl()
                             .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::TEXT))
                             .child("Downloads"),
                     )
                     .child(
@@ -41,20 +44,34 @@ impl AppView {
                             .text_sm()
                             .text_color(rgb(theme::TEXT_MUTED))
                             .child(format!(
-                                "{} torrents  •  max concurrent: {}",
+                                "{} torrents  •  up to {} downloading at once",
                                 torrents.len(),
                                 state.settings.max_concurrent_downloads
                             )),
                     ),
             );
         if torrents.is_empty() {
+            // Centre the empty state in the space the list would occupy instead
+            // of leaving it pinned under the header.
             root = root.child(
-                card().child(div().child("No torrents yet.")).child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child("Add a magnet link or .torrent from the Home screen."),
-                ),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(empty_state(
+                        "downloads.empty",
+                        "Nothing downloading",
+                        "Add a video and it will appear here while it downloads or prepares for playback.",
+                        Some(
+                            primary_button("downloads.empty_add_video", "Add Video")
+                                .on_click(cx.listener(|view, _, window, cx| {
+                                    view.open_add_video(window, cx);
+                                }))
+                                .into_any_element(),
+                        ),
+                    )),
             );
             return root.into_any_element();
         }
@@ -66,6 +83,7 @@ impl AppView {
             let id_delete = t.id.clone();
             let id_play = t.id.clone();
             let id_priority = t.id.clone();
+            let id_advanced = t.id.clone();
             let priority = t.priority;
             let play_file = t.selected_file;
             let selected_indices = t.selected_file_indices();
@@ -90,24 +108,37 @@ impl AppView {
             let thumbnail = t
                 .selected_file
                 .and_then(|fi| self.coordinator.thumbnail_for_torrent(&t.info_hash, fi));
+            let advanced = self.downloads_advanced.contains(&t.id);
+            let subtitle = if t.status == TorrentStatus::ResolvingMetadata {
+                "Resolving metadata...".to_string()
+            } else {
+                format!(
+                    "{}  •  {} / {}",
+                    selected_name,
+                    format_bytes(t.stats.progress_bytes),
+                    format_bytes(t.stats.total_bytes.max(t.stats.progress_bytes))
+                )
+            };
             let mut item = card()
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
+                        .gap_3()
                         .child(
                             div()
                                 .flex()
                                 .items_center()
                                 .gap_3()
+                                .min_w_0()
                                 .when(thumbnail.is_some(), |el| {
                                     let thumb = thumbnail.clone().unwrap();
                                     el.child(
                                         img(thumb)
                                             .w(px(120.0))
                                             .h(px(68.0))
-                                            .rounded_md()
+                                            .rounded(px(theme::RADIUS_MD))
                                             .object_fit(ObjectFit::Cover),
                                     )
                                 })
@@ -115,16 +146,21 @@ impl AppView {
                                     div()
                                         .flex()
                                         .flex_col()
+                                        .gap_1()
+                                        .min_w_0()
                                         .child(
                                             div()
                                                 .font_weight(FontWeight::MEDIUM)
+                                                .text_color(rgb(theme::TEXT))
+                                                .truncate()
                                                 .child(t.name.clone()),
                                         )
                                         .child(
                                             div()
                                                 .text_sm()
                                                 .text_color(rgb(theme::TEXT_MUTED))
-                                                .child(selected_name),
+                                                .truncate()
+                                                .child(subtitle),
                                         ),
                                 ),
                         )
@@ -132,14 +168,11 @@ impl AppView {
                             div()
                                 .px_2()
                                 .py_1()
-                                .rounded_md()
+                                .rounded(px(theme::RADIUS_SM))
                                 .bg(rgb(theme::ELEVATED))
                                 .text_sm()
-                                .child(if priority > 0 {
-                                    format!("{} • High priority", t.status.label())
-                                } else {
-                                    t.status.label().to_string()
-                                }),
+                                .text_color(rgb(theme::TEXT))
+                                .child(t.status.label()),
                         ),
                 )
                 .child(progress_bar(t.stats.progress_fraction()))
@@ -148,34 +181,20 @@ impl AppView {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .text_sm()
-                        .font_family(theme::FONT_MONO)
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child(format!(
-                            "{} / {}  •  ↓ {}/s  •  ↑ {}/s  •  {} peers",
-                            format_bytes(t.stats.progress_bytes),
-                            format_bytes(t.stats.total_bytes.max(t.stats.progress_bytes)),
-                            format_bytes(t.stats.download_bps),
-                            format_bytes(t.stats.upload_bps),
-                            t.stats.peers
-                        ))
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_family(theme::FONT_MONO)
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child(format!("↓ {}/s", format_bytes(t.stats.download_bps))),
+                        )
                         .child(
                             div()
                                 .flex()
                                 .flex_wrap()
+                                .items_center()
                                 .gap_2()
-                                .child(
-                                    button(
-                                        format!("downloads.torrent.{}.details", t.id.clone()),
-                                        "Details",
-                                    )
-                                    .on_click(cx.listener(
-                                        move |view, _, _, cx| {
-                                            view.coordinator.select_torrent(id_details.clone());
-                                            cx.notify();
-                                        },
-                                    )),
-                                )
                                 .when(can_play, |el| {
                                     el.child(
                                         primary_button(
@@ -234,62 +253,110 @@ impl AppView {
                                     )
                                 })
                                 .child(
-                                    button(
-                                        format!("downloads.torrent.{}.priority", t.id.clone()),
-                                        if priority > 0 {
-                                            "Normal priority"
-                                        } else {
-                                            "Prioritize"
-                                        },
+                                    ghost_button(
+                                        format!("downloads.torrent.{}.details", t.id.clone()),
+                                        "Details",
                                     )
                                     .on_click(cx.listener(
                                         move |view, _, _, cx| {
-                                            view.handle_command(
-                                                Command::SetTorrentPriority {
-                                                    torrent_id: id_priority.clone(),
-                                                    priority: if priority > 0 { 0 } else { 1 },
-                                                },
-                                                cx,
-                                            );
+                                            view.coordinator.select_torrent(id_details.clone());
+                                            cx.notify();
                                         },
                                     )),
                                 )
                                 .child(
-                                    button(
-                                        format!("downloads.torrent.{}.remove", t.id.clone()),
-                                        "Remove",
+                                    ghost_button(
+                                        format!("downloads.torrent.{}.advanced", t.id.clone()),
+                                        if advanced { "Hide options" } else { "More" },
                                     )
                                     .on_click(cx.listener(
                                         move |view, _, _, cx| {
-                                            view.handle_command(
-                                                Command::RemoveTorrent {
-                                                    torrent_id: id_remove.clone(),
-                                                    delete_files: false,
-                                                },
-                                                cx,
-                                            );
-                                        },
-                                    )),
-                                )
-                                .child(
-                                    danger_button(
-                                        format!("downloads.torrent.{}.delete", t.id.clone()),
-                                        "Delete files",
-                                    )
-                                    .on_click(cx.listener(
-                                        move |view, _, _, cx| {
-                                            view.handle_command(
-                                                Command::RemoveTorrent {
-                                                    torrent_id: id_delete.clone(),
-                                                    delete_files: true,
-                                                },
-                                                cx,
-                                            );
+                                            if !view.downloads_advanced.remove(&id_advanced) {
+                                                view.downloads_advanced.insert(id_advanced.clone());
+                                            }
+                                            cx.notify();
                                         },
                                     )),
                                 ),
                         ),
                 );
+            if advanced {
+                item = item
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_family(theme::FONT_MONO)
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(format!(
+                                "{}  •  ↑ {}/s  •  ↑ {}  •  {} peers",
+                                t.stats.engine_state,
+                                format_bytes(t.stats.upload_bps),
+                                format_bytes(t.stats.progress_bytes),
+                                t.stats.peers
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                button(
+                                    format!("downloads.torrent.{}.priority", t.id.clone()),
+                                    if priority > 0 {
+                                        "Normal priority"
+                                    } else {
+                                        "Prioritize"
+                                    },
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.handle_command(
+                                            Command::SetTorrentPriority {
+                                                torrent_id: id_priority.clone(),
+                                                priority: if priority > 0 { 0 } else { 1 },
+                                            },
+                                            cx,
+                                        );
+                                    },
+                                )),
+                            )
+                            .child(
+                                button(
+                                    format!("downloads.torrent.{}.remove", t.id.clone()),
+                                    "Remove",
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.handle_command(
+                                            Command::RemoveTorrent {
+                                                torrent_id: id_remove.clone(),
+                                                delete_files: false,
+                                            },
+                                            cx,
+                                        );
+                                    },
+                                )),
+                            )
+                            .child(
+                                danger_button(
+                                    format!("downloads.torrent.{}.delete", t.id.clone()),
+                                    "Remove + delete files",
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.handle_command(
+                                            Command::RemoveTorrent {
+                                                torrent_id: id_delete.clone(),
+                                                delete_files: true,
+                                            },
+                                            cx,
+                                        );
+                                    },
+                                )),
+                            ),
+                    );
+            }
             if let Some(err) = &t.error {
                 item = item.child(
                     div()

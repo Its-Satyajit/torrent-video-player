@@ -31,10 +31,10 @@ impl AppView {
                     .gap_1()
                     .child(
                         div()
-                            .text_2xl()
+                            .text_3xl()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(theme::TEXT))
-                            .child("History"),
+                            .child("Recently watched"),
                     )
                     .child(
                         div()

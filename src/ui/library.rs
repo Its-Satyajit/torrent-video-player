@@ -4,7 +4,7 @@ use crate::core::state::{TorrentStatus, format_bytes};
 use crate::library::models::LibraryEntry;
 use crate::ui::theme;
 use crate::ui::widgets::{button, card, media_card, primary_button};
-use gpui::{AnyElement, Context, FontWeight, Toggled, Window, div, prelude::*, rgb};
+use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
 
 /// Which Library sections to show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,7 +95,7 @@ impl AppView {
                     .justify_between()
                     .child(
                         div()
-                            .text_2xl()
+                            .text_3xl()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(theme::TEXT))
                             .child("Library"),
@@ -136,19 +136,12 @@ impl AppView {
                     ]
                     .into_iter()
                     .map(|(option, id, label)| {
-                        let active = filter == option;
-                        let mut el = button(id, label)
-                            .aria_toggled(Toggled::from(active))
-                            .aria_selected(active);
-                        if active {
-                            el = el
-                                .bg(rgb(theme::SELECTED_BG))
-                                .border_color(rgb(theme::ACCENT));
-                        }
-                        el.on_click(cx.listener(move |view, _, _, cx| {
-                            view.library_filter = option;
-                            cx.notify();
-                        }))
+                        crate::ui::widgets::chip(id, label, filter == option).on_click(cx.listener(
+                            move |view, _, _, cx| {
+                                view.library_filter = option;
+                                cx.notify();
+                            },
+                        ))
                     }),
                 ),
         );
@@ -171,19 +164,12 @@ impl AppView {
                     ]
                     .into_iter()
                     .map(|(option, id, label)| {
-                        let active = sort == option;
-                        let mut el = button(id, label)
-                            .aria_toggled(Toggled::from(active))
-                            .aria_selected(active);
-                        if active {
-                            el = el
-                                .bg(rgb(theme::SELECTED_BG))
-                                .border_color(rgb(theme::ACCENT));
-                        }
-                        el.on_click(cx.listener(move |view, _, _, cx| {
-                            view.library_sort = option;
-                            cx.notify();
-                        }))
+                        crate::ui::widgets::chip(id, label, sort == option).on_click(cx.listener(
+                            move |view, _, _, cx| {
+                                view.library_sort = option;
+                                cx.notify();
+                            },
+                        ))
                     }),
                 ),
         );

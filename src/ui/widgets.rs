@@ -663,3 +663,139 @@ pub fn media_card(
                 .child(div().flex().flex_wrap().gap_2().mt_1().child(actions)),
         )
 }
+
+/// Quiet secondary action with no fill until hovered.
+pub fn ghost_button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+) -> Stateful<Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let label = label.into();
+    let debug_id = id_string.clone();
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .accessibility_id(id_string)
+        .debug_selector(move || debug_id)
+        .px_3()
+        .py_1()
+        .rounded(px(theme::RADIUS_MD))
+        .text_color(rgb(theme::TEXT_MUTED))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT)))
+        .child(label)
+}
+
+/// Section heading row used on Home, Library and Downloads.
+pub fn section_header(
+    id: &'static str,
+    title: impl Into<SharedString>,
+    action: Option<AnyElement>,
+) -> Stateful<Div> {
+    let title = title.into();
+    div()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(title.clone())
+        .accessibility_id(id)
+        .debug_selector(|| id.to_string())
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .w_full()
+        .child(
+            div()
+                .text_lg()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::TEXT))
+                .child(title),
+        )
+        .when_some(action, |el, action| el.child(action))
+}
+
+/// Guided empty state with an optional primary action.
+pub fn empty_state(
+    id: &'static str,
+    title: impl Into<SharedString>,
+    body: impl Into<SharedString>,
+    action: Option<AnyElement>,
+) -> Stateful<Div> {
+    let title = title.into();
+    let body = body.into();
+    div()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(title.clone())
+        .accessibility_id(id)
+        .debug_selector(|| id.to_string())
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_3()
+        .p_8()
+        .rounded(px(theme::RADIUS_XL))
+        .bg(rgb(theme::SURFACE))
+        .border_1()
+        .border_color(rgb(theme::ELEVATED))
+        .child(
+            div()
+                .text_xl()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::TEXT))
+                .child(title),
+        )
+        .child(
+            div()
+                .max_w(px(460.0))
+                .text_center()
+                .text_sm()
+                .text_color(rgb(theme::TEXT_MUTED))
+                .child(body),
+        )
+        .when_some(action, |el, action| el.child(action))
+}
+
+/// Selectable filter/sort chip with toggled accessibility state.
+pub fn chip(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    active: bool,
+) -> Stateful<Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let label = label.into();
+    let debug_id = id_string.clone();
+    let mut el = div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .aria_selected(active)
+        .aria_toggled(gpui::Toggled::from(active))
+        .accessibility_id(id_string)
+        .debug_selector(move || debug_id)
+        .px_3()
+        .py_1()
+        .rounded_full()
+        .text_sm()
+        .cursor_pointer()
+        .child(label);
+    if active {
+        el = el
+            .bg(rgb(theme::SELECTED_BG))
+            .text_color(rgb(theme::TEXT))
+            .border_1()
+            .border_color(rgb(theme::ACCENT));
+    } else {
+        el = el
+            .bg(rgb(theme::ELEVATED))
+            .text_color(rgb(theme::TEXT_MUTED))
+            .border_1()
+            .border_color(rgb(theme::BORDER))
+            .hover(|s| s.bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT)));
+    }
+    el
+}

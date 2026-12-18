@@ -61,6 +61,15 @@ pub enum Command {
     SetVolume {
         volume: f64,
     },
+    SetPlaybackSpeed {
+        speed: f64,
+    },
+    SelectAudioTrack {
+        track_id: i64,
+    },
+    SelectSubtitleTrack {
+        track_id: Option<i64>,
+    },
     AdjustVolume {
         delta: f64,
     },

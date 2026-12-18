@@ -651,7 +651,16 @@ impl AppCoordinator {
                     self.save_playback_position(true);
                 }
                 Command::PlaybackToggle => {
-                    if let Err(e) = self.player.toggle() {
+                    // At end of media, "play" means replay from the start: the
+                    // engine stays at EOF otherwise and nothing would happen.
+                    let result = if self.player.state().status == PlaybackStatus::Ended {
+                        self.player
+                            .seek_absolute(0.0)
+                            .and_then(|()| self.player.play())
+                    } else {
+                        self.player.toggle()
+                    };
+                    if let Err(e) = result {
                         self.state.error(e.to_string());
                     }
                     self.sync_player_state();
@@ -674,6 +683,24 @@ impl AppCoordinator {
                         self.state.error(e.to_string());
                     }
                     self.persist_volume();
+                    self.sync_player_state();
+                }
+                Command::SetPlaybackSpeed { speed } => {
+                    if let Err(e) = self.player.set_speed(speed) {
+                        self.state.error(e.to_string());
+                    }
+                    self.sync_player_state();
+                }
+                Command::SelectAudioTrack { track_id } => {
+                    if let Err(e) = self.player.select_audio_track(track_id) {
+                        self.state.error(e.to_string());
+                    }
+                    self.sync_player_state();
+                }
+                Command::SelectSubtitleTrack { track_id } => {
+                    if let Err(e) = self.player.select_subtitle_track(track_id) {
+                        self.state.error(e.to_string());
+                    }
                     self.sync_player_state();
                 }
                 Command::AdjustVolume { delta } => {
@@ -1713,6 +1740,26 @@ impl AppCoordinator {
                             .collect()
                     })
                     .unwrap_or_default();
+                // New torrents with exactly one video file are unambiguous: select
+                // it automatically and start it so playback can begin right away.
+                // Multi-video torrents keep the manual selection screen.
+                let auto_video: Option<usize> = if pending.restore.is_none() {
+                    let videos: Vec<usize> = files
+                        .iter()
+                        .filter(|f| f.is_video)
+                        .map(|f| f.file_index)
+                        .collect();
+                    if videos.len() == 1 {
+                        Some(videos[0])
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                if let Some(idx) = auto_video {
+                    selected_files = vec![idx];
+                }
                 if let Some(sel) = saved_primary
                     && !selected_files.contains(&sel)
                 {
@@ -1720,7 +1767,9 @@ impl AppCoordinator {
                 }
                 selected_files.sort_unstable();
                 selected_files.dedup();
-                let selected = saved_primary.or_else(|| selected_files.first().copied());
+                let selected = saved_primary
+                    .or(auto_video)
+                    .or_else(|| selected_files.first().copied());
                 let mut files = files;
                 for f in &mut files {
                     f.selected = selected_files.contains(&f.file_index);
@@ -1747,6 +1796,8 @@ impl AppCoordinator {
                     } else {
                         TorrentStatus::AwaitingSelection
                     }
+                } else if auto_video.is_some() {
+                    TorrentStatus::Queued
                 } else {
                     TorrentStatus::AwaitingSelection
                 };
@@ -1823,6 +1874,23 @@ impl AppCoordinator {
                 }
                 self.persist_torrent(&id);
                 self.enforce_queue();
+                let playback_idle = matches!(
+                    self.state.player.status,
+                    crate::core::state::PlaybackStatus::Idle
+                        | crate::core::state::PlaybackStatus::Ended
+                        | crate::core::state::PlaybackStatus::Failed
+                );
+                if let Some(file_index) = auto_video
+                    && self.player.has_backend()
+                    && self.state.settings.autoplay_on_open
+                    && playback_idle
+                {
+                    log(
+                        "player",
+                        format!("auto-play single video torrent id={id} file_index={file_index}"),
+                    );
+                    self.play_torrent(&id, file_index, None);
+                }
             }
             AppEvent::TorrentResolveFailed {
                 request_id,

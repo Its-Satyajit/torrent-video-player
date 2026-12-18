@@ -73,10 +73,52 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
-        id: "nav.history",
-        component_type: "nav_item",
+        id: "shell.add_video",
+        component_type: "button",
         screen: "*",
-        description: "Navigate to History",
+        description: "Primary Add Video action in the sidebar",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "add_video.dialog",
+        component_type: "dialog",
+        screen: "*",
+        description: "Add Video dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "add_video.input",
+        component_type: "text_input",
+        screen: "*",
+        description: "Magnet, .torrent path or URL input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "add_video.submit",
+        component_type: "button",
+        screen: "*",
+        description: "Submit the Add Video input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "add_video.close",
+        component_type: "button",
+        screen: "*",
+        description: "Close the Add Video dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "add_video.open_video_file",
+        component_type: "button",
+        screen: "*",
+        description: "Open a local video file from the Add Video dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "add_video.open_torrent_file",
+        component_type: "button",
+        screen: "*",
+        description: "Open a .torrent file from the Add Video dialog",
         shortcut: None,
     },
     ComponentSpec {
@@ -108,45 +150,80 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
-        id: "home.torrent_input",
-        component_type: "text_input",
-        screen: "home",
-        description: "Magnet, .torrent path or URL input",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "home.add_torrent",
+        id: "home.add_video",
         component_type: "button",
         screen: "home",
-        description: "Submit torrent input",
+        description: "Open the Add Video dialog",
         shortcut: None,
     },
     ComponentSpec {
-        id: "home.local_path_input",
-        component_type: "text_input",
+        id: "home.empty",
+        component_type: "empty_state",
         screen: "home",
-        description: "Local video path input",
+        description: "Guided empty state for new users",
         shortcut: None,
     },
     ComponentSpec {
-        id: "home.open_file_dialog",
+        id: "home.empty_add_video",
         component_type: "button",
         screen: "home",
-        description: "Open local video via file picker",
+        description: "Add Video from the empty state",
         shortcut: None,
     },
     ComponentSpec {
-        id: "home.open_local_path",
+        id: "home.empty_open_video",
         component_type: "button",
         screen: "home",
-        description: "Open the typed local video path",
+        description: "Open a local video file from the empty state",
         shortcut: None,
     },
     ComponentSpec {
-        id: "home.choose_dir",
+        id: "home.empty_open_torrent",
         component_type: "button",
         screen: "home",
-        description: "Change download directory",
+        description: "Open a .torrent file from the empty state",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.continue_hero",
+        component_type: "hero",
+        screen: "home",
+        description: "Continue watching hero for the most recent playback",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.hero.resume",
+        component_type: "button",
+        screen: "home",
+        description: "Resume the most recent video",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.section.downloading",
+        component_type: "section",
+        screen: "home",
+        description: "Downloading / preparing section",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.section.recent",
+        component_type: "section",
+        screen: "home",
+        description: "Recently watched section",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.section.library",
+        component_type: "section",
+        screen: "home",
+        description: "Your Library section",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.history_see_all",
+        component_type: "button",
+        screen: "home",
+        description: "Open the full History screen",
         shortcut: None,
     },
     ComponentSpec {
@@ -227,6 +304,27 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "details.section.videos",
+        component_type: "section",
+        screen: "torrent_details",
+        description: "Video file selection section",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.toggle_other_files",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Show or hide non-video files",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.toggle_technical",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Show or hide technical details",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "details.select_all_videos",
         component_type: "button",
         screen: "torrent_details",
@@ -238,6 +336,20 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "button",
         screen: "torrent_details",
         description: "Deselect every file in the torrent",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.empty",
+        component_type: "empty_state",
+        screen: "downloads",
+        description: "Guided empty state for Downloads",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.empty_add_video",
+        component_type: "button",
+        screen: "downloads",
+        description: "Add Video from the Downloads empty state",
         shortcut: None,
     },
     ComponentSpec {
@@ -409,6 +521,27 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: Some("f"),
     },
     ComponentSpec {
+        id: "player.speed",
+        component_type: "button",
+        screen: "player",
+        description: "Cycle playback speed",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.info",
+        component_type: "button",
+        screen: "player",
+        description: "Toggle the technical information panel",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.subtitle.off",
+        component_type: "button",
+        screen: "player",
+        description: "Disable subtitles",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "settings.screen",
         component_type: "screen",
         screen: "settings",
@@ -416,17 +549,10 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
-        id: "settings.section.general",
-        component_type: "section",
-        screen: "settings",
-        description: "General settings section (download directory)",
-        shortcut: None,
-    },
-    ComponentSpec {
         id: "settings.section.downloads",
         component_type: "section",
         screen: "settings",
-        description: "Downloads settings section (concurrency, resume on start)",
+        description: "Downloads settings section (download folder, concurrency, resume on start)",
         shortcut: None,
     },
     ComponentSpec {
@@ -552,12 +678,22 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "button", "home", "Pause torrent")
     } else if suffix_after(&id, "home.torrent.", ".resume").is_some() {
         dynamic(&id, "button", "home", "Resume torrent")
-    } else if suffix_after(&id, "home.completed.", ".details").is_some() {
-        dynamic(&id, "button", "home", "Open completed torrent details")
-    } else if suffix_after(&id, "home.completed.", ".play").is_some() {
-        dynamic(&id, "button", "home", "Play completed torrent")
+    } else if suffix_after(&id, "home.torrent.", ".play").is_some() {
+        dynamic(&id, "button", "home", "Play torrent")
     } else if suffix_after(&id, "home.history.", ".continue").is_some() {
-        dynamic(&id, "button", "home", "Continue recent playback")
+        dynamic(&id, "button", "home", "Resume recent playback")
+    } else if suffix_after(&id, "home.history.", ".card").is_some() {
+        dynamic(&id, "card", "home", "Recently watched card")
+    } else if suffix_after(&id, "home.library.", ".card").is_some() {
+        dynamic(&id, "card", "home", "Library preview card")
+    } else if suffix_after(&id, "home.library.", ".details").is_some() {
+        dynamic(&id, "button", "home", "Open torrent details")
+    } else if suffix_after(&id, "home.library.", ".play").is_some() {
+        dynamic(&id, "button", "home", "Play completed torrent")
+    } else if suffix_after(&id, "home.local.", ".card").is_some() {
+        dynamic(&id, "card", "home", "Local file preview card")
+    } else if suffix_after(&id, "home.local.", ".play").is_some() {
+        dynamic(&id, "button", "home", "Play local file")
     } else if let Some(rest) = suffix_after(&id, "details.file.", ".select") {
         rest.parse::<usize>().ok()?;
         dynamic(&id, "button", "torrent_details", "Toggle file selection")
@@ -579,6 +715,13 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "button", "downloads", "Toggle torrent queue priority")
     } else if suffix_after(&id, "downloads.torrent.", ".remove").is_some() {
         dynamic(&id, "button", "downloads", "Remove torrent keeping files")
+    } else if suffix_after(&id, "downloads.torrent.", ".advanced").is_some() {
+        dynamic(
+            &id,
+            "button",
+            "downloads",
+            "Show or hide advanced torrent actions",
+        )
     } else if suffix_after(&id, "downloads.torrent.", ".delete").is_some() {
         dynamic(
             &id,
@@ -586,6 +729,13 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
             "downloads",
             "Remove torrent and delete files",
         )
+    } else if suffix_after(&id, "player.audio.", "").is_some_and(|rest| rest.parse::<i64>().is_ok())
+    {
+        dynamic(&id, "button", "player", "Select audio track")
+    } else if suffix_after(&id, "player.subtitle.", "")
+        .is_some_and(|rest| rest.parse::<i64>().is_ok())
+    {
+        dynamic(&id, "button", "player", "Select subtitle track")
     } else if suffix_after(&id, "library.torrent.", ".card").is_some() {
         dynamic(&id, "card", "library", "Torrent library card")
     } else if suffix_after(&id, "library.torrent.", ".details").is_some() {
@@ -622,7 +772,8 @@ mod tests {
             assert!(!spec.component_type.is_empty());
             assert!(!spec.description.is_empty());
         }
-        assert!(lookup("home.add_torrent").is_some());
+        assert!(lookup("add_video.submit").is_some());
+        assert!(lookup("shell.add_video").is_some());
         assert_eq!(
             lookup("details.file.3.select")
                 .expect("dynamic select")

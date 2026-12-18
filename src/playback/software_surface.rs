@@ -189,14 +189,19 @@ impl SoftwareRenderSurface {
             )
         };
         let row_len = width as usize * 4;
-        let mut bgra = Vec::with_capacity(row_len * height as usize);
+        // Copy rows into a tightly packed BGRA buffer (mpv's stride is padded)
+        // with a block copy, then set alpha once per pixel. Avoids the
+        // per-pixel branching that dominated the old conversion loop.
+        let mut bgra = vec![0u8; row_len * height as usize];
         for row in 0..height as usize {
             let row_start = row * self.stride;
-            let row_bytes = &bytes[row_start..row_start + row_len];
-            for pixel in row_bytes.as_chunks::<4>().0 {
-                // mpv "bgr0": B, G, R, unused -> GPUI BGRA: B, G, R, 255.
-                bgra.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 0xFF]);
-            }
+            let dst_start = row * row_len;
+            bgra[dst_start..dst_start + row_len]
+                .copy_from_slice(&bytes[row_start..row_start + row_len]);
+        }
+        // mpv "bgr0": B, G, R, unused -> GPUI BGRA: B, G, R, 255.
+        for alpha in bgra.iter_mut().skip(3).step_by(4) {
+            *alpha = 0xFF;
         }
         Ok(Some(SoftwareFrame {
             width,

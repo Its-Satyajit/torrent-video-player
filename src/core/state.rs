@@ -159,7 +159,16 @@ impl TorrentView {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+/// An audio or subtitle track reported by the media engine.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MediaTrack {
+    pub id: i64,
+    pub title: String,
+    pub lang: Option<String>,
+    pub selected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct PlayerState {
     pub status: PlaybackStatus,
     pub source_label: Option<String>,
@@ -167,10 +176,33 @@ pub struct PlayerState {
     pub duration: f64,
     pub volume: f64,
     pub muted: bool,
+    pub speed: f64,
+    pub audio_tracks: Vec<MediaTrack>,
+    pub subtitle_tracks: Vec<MediaTrack>,
     pub error: Option<String>,
     pub torrent_id: Option<String>,
     pub file_index: Option<usize>,
     pub local_path: Option<PathBuf>,
+}
+
+impl Default for PlayerState {
+    fn default() -> Self {
+        Self {
+            status: PlaybackStatus::default(),
+            source_label: None,
+            position: 0.0,
+            duration: 0.0,
+            volume: 0.0,
+            muted: false,
+            speed: 1.0,
+            audio_tracks: Vec::new(),
+            subtitle_tracks: Vec::new(),
+            error: None,
+            torrent_id: None,
+            file_index: None,
+            local_path: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

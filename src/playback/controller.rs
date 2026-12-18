@@ -1,5 +1,5 @@
 use crate::core::errors::{AppError, Result};
-use crate::core::state::{PlaybackStatus, PlayerState};
+use crate::core::state::{MediaTrack, PlaybackStatus, PlayerState};
 use crate::playback::backend::Mpv;
 use crate::playback::events::{EndFileReason, PlayerEvent, PropertyValue};
 use crate::playback::render_surface::EmbeddedSurface;
@@ -12,6 +12,59 @@ use std::path::Path;
 use std::sync::Arc;
 
 /// Owns the media backend and derives explicit player state from backend events.
+/// Parse libmpv's `track-list` JSON property into audio and subtitle tracks.
+pub fn parse_media_tracks(raw: &str) -> (Vec<MediaTrack>, Vec<MediaTrack>) {
+    use serde_json::Value;
+    let mut audio = Vec::new();
+    let mut subtitles = Vec::new();
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
+        return (audio, subtitles);
+    };
+    for item in items {
+        let kind = item.get("type").and_then(Value::as_str).unwrap_or("");
+        if kind != "audio" && kind != "sub" {
+            continue;
+        }
+        let Some(id) = item.get("id").and_then(Value::as_i64) else {
+            continue;
+        };
+        let lang = item
+            .get("lang")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let title = item
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| lang.clone())
+            .unwrap_or_else(|| {
+                if kind == "audio" {
+                    format!("Audio {id}")
+                } else {
+                    format!("Subtitle {id}")
+                }
+            });
+        let selected = item
+            .get("selected")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let track = MediaTrack {
+            id,
+            title,
+            lang,
+            selected,
+        };
+        if kind == "audio" {
+            audio.push(track);
+        } else {
+            subtitles.push(track);
+        }
+    }
+    (audio, subtitles)
+}
+
 pub struct PlayerController {
     software: Option<SoftwareRenderSurface>,
     software_frame: Option<Arc<RenderImage>>,
@@ -245,7 +298,13 @@ impl PlayerController {
             return Err(AppError::Player(err));
         }
         self.reset_for_open();
-        self.state.source_label = Some(path.to_string_lossy().to_string());
+        // Show the file name, not the full path: the path is a technical detail
+        // that belongs in the player's Info panel.
+        self.state.source_label = Some(
+            path.file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.to_string_lossy().to_string()),
+        );
         self.state.local_path = Some(path.to_path_buf());
         self.state.torrent_id = None;
         self.state.file_index = None;
@@ -401,6 +460,55 @@ impl PlayerController {
         Ok(())
     }
 
+    /// Set playback speed (clamped to 0.25x..=4x).
+    pub fn set_speed(&mut self, speed: f64) -> Result<()> {
+        let speed = speed.clamp(0.25, 4.0);
+        if let Some(mpv) = &self.mpv {
+            mpv.set_property_double("speed", speed)?;
+        }
+        self.state.speed = speed;
+        Ok(())
+    }
+
+    /// Select an audio track by libmpv track id.
+    pub fn select_audio_track(&mut self, track_id: i64) -> Result<()> {
+        if let Some(mpv) = &self.mpv {
+            mpv.set_property_string("aid", &track_id.to_string())?;
+        }
+        self.refresh_tracks();
+        Ok(())
+    }
+
+    /// Select a subtitle track, or `None` to disable subtitles.
+    pub fn select_subtitle_track(&mut self, track_id: Option<i64>) -> Result<()> {
+        if let Some(mpv) = &self.mpv {
+            match track_id {
+                Some(id) => mpv.set_property_string("sid", &id.to_string())?,
+                None => mpv.set_property_string("sid", "no")?,
+            }
+        }
+        self.refresh_tracks();
+        Ok(())
+    }
+
+    /// Refresh audio and subtitle track lists from the media engine.
+    pub fn refresh_tracks(&mut self) {
+        let Some(mpv) = &self.mpv else {
+            return;
+        };
+        match mpv.get_property_string("track-list") {
+            Some(raw) => {
+                let (audio, subtitles) = parse_media_tracks(&raw);
+                self.state.audio_tracks = audio;
+                self.state.subtitle_tracks = subtitles;
+            }
+            None => {
+                self.state.audio_tracks.clear();
+                self.state.subtitle_tracks.clear();
+            }
+        }
+    }
+
     pub fn stop(&mut self) -> Result<()> {
         if let Some(mpv) = &self.mpv {
             let _ = mpv.stop();
@@ -423,6 +531,9 @@ impl PlayerController {
         self.state.torrent_id = None;
         self.state.file_index = None;
         self.state.local_path = None;
+        self.state.audio_tracks.clear();
+        self.state.subtitle_tracks.clear();
+        self.state.speed = 1.0;
         Ok(())
     }
 
@@ -466,6 +577,7 @@ impl PlayerController {
             }
             PlayerEvent::FileLoaded => {
                 self.file_loaded = true;
+                self.refresh_tracks();
                 if let Some(mpv) = &self.mpv {
                     if let Some(dur) = mpv.duration()
                         && dur > 0.0
