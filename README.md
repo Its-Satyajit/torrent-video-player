@@ -80,6 +80,8 @@ cargo test --test debug_ui        # GPUI interaction tests (debug bridge/overlay
 cargo test --test search_plugins  # qBittorrent Nova plugin compatibility
 cargo test --test search_handoff  # search result -> torrent engine -> playback
 cargo test --test media_pipeline   # video-only Discover, classification, subtitles, artwork
+cargo test --test external_metadata # optional external metadata flow against a mock TMDB server
+TVP_VOBSUB_SAMPLE_IDX=/path/to/sample.idx cargo test --test media_pipeline real_vobsub -- --ignored
 ```
 
 Community plugin smoke test (needs network and downloaded plugin `.py` files):

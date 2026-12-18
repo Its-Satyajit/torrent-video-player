@@ -265,7 +265,20 @@ service in this environment (no API key), so live availability is unverified.
   software-only torrent excluded and refused; preferred-language auto
   selection and disabled subtitles; embedded subtitle track auto selection;
   category/poster corrections surviving restart and torrent removal; settings
-  round trip.
+  round trip. Plus an ignored real-VobSub smoke test
+  (`real_vobsub_pair_is_detected_fetched_with_companion_and_selected`): given
+  `TVP_VOBSUB_SAMPLE_IDX` pointing at a real `.idx` with sibling `.sub`, it
+  verifies the pair folds into one asset, both files are fetched byte-exact to
+  `<data_dir>/subtitles/` with matching base names, and mpv selects the
+  external VobSub track. Verified against the FFmpeg sample
+  `sub/VOB/X.The.Movie.DVDivX-SChiZO.idx/.sub` (sample not committed).
+- External metadata integration:
+  `tests/external_metadata.rs::external_metadata_enriches_movie_and_uses_validated_external_poster`
+  runs the coordinator against a local TMDB-compatible mock server: disabled
+  by default; enabling via `Command::SaveSettings`; lookup request carries the
+  key/title/year; weak candidate ignored and confident match accepted; title,
+  genres, overview, provider/id persisted; configured external poster
+  downloaded, validated (300×450) and chosen as the automatic poster.
 - GPUI interaction test: `discover_filters_media_library_and_content_settings_ui`
   in `tests/debug_ui.rs`.
 - Live verification: local fixture torrent served over HTTP + a local seeder
@@ -301,8 +314,13 @@ service in this environment (no API key), so live availability is unverified.
 - Only one subtitle appearance control (font size) and delay; no colour/font
   family selection. No picker for arbitrary local subtitle files outside the
   torrent/tested sources.
-- External metadata requires an API key and was verified only against a mock
-  server.
+- VobSub has no language metadata parsing from the `.idx` header (`id: en`):
+  language detection uses the filename only, so an unnamed `.idx` shows
+  `Unknown` language. VobSub retrieval itself is verified against a real
+  sample.
+- External metadata requires an API key; the full coordinator pipeline and
+  poster fetch were verified against a local TMDB-compatible mock server, not
+  against the live TMDB service.
 - Episode thumbnails are only fetched for the first thumbnail candidate per
   torrent; series/season posters use validated torrent or external artwork when
   present, otherwise the neutral fallback.

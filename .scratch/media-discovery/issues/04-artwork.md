@@ -30,3 +30,12 @@ and a viewport-relative max height for media dialogs. Verified live: panel
 bounds end exactly at the window bottom, subtitle delay/font-size controls are
 clickable, Info panel/poster and technical lines are visible, and the media
 details dialog fits (y 74–686 at 1100×760).
+## Follow-up (2026-12-18)
+
+Optional external metadata verified end to end at coordinator level against a
+local TMDB-compatible mock server (`tests/external_metadata.rs`): disabled by
+default, enabled through `Command::SaveSettings`, lookup URL carries key/title/
+year, weak candidates rejected, confident match enriches title/genres/overview/
+provider/id, and the external poster is downloaded through the configured image
+base, validated (300×450) and selected as the automatic poster. Live TMDB
+remains unverified (no API key).

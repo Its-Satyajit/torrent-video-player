@@ -824,3 +824,140 @@ fn media_settings_round_trip_through_the_database() {
         torrent_video_player::media::MediaRules::from_settings(loaded.video_extensions.as_deref());
     assert!(rules.is_video_path("clip.rmvb"));
 }
+
+/// Real VobSub (`.idx` + `.sub`) smoke test. Requires a real VobSub sample:
+/// set `TVP_VOBSUB_SAMPLE_IDX` to a `.idx` file whose sibling `.sub` exists,
+/// then run `cargo test --test media_pipeline real_vobsub -- --ignored`.
+/// The sample files are never committed (they may be copyrighted).
+#[test]
+#[ignore = "requires TVP_VOBSUB_SAMPLE_IDX pointing at a real VobSub .idx/.sub pair"]
+fn real_vobsub_pair_is_detected_fetched_with_companion_and_selected() {
+    let idx_path = std::env::var("TVP_VOBSUB_SAMPLE_IDX")
+        .expect("TVP_VOBSUB_SAMPLE_IDX must point to a VobSub .idx file");
+    let idx_path = std::path::PathBuf::from(idx_path);
+    let sub_path = idx_path.with_extension("sub");
+    let idx_bytes = std::fs::read(&idx_path).expect("read VobSub sample .idx");
+    let sub_bytes = std::fs::read(&sub_path).expect("read VobSub sample .sub");
+    assert!(!idx_bytes.is_empty() && !sub_bytes.is_empty());
+
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("src");
+    std::fs::create_dir_all(&source_dir).unwrap();
+    generate_large_video(&source_dir, "Adventure.Movie.2023.1080p.mkv", 6.0);
+    std::fs::write(
+        source_dir.join("Adventure.Movie.2023.1080p.en.idx"),
+        &idx_bytes,
+    )
+    .unwrap();
+    std::fs::write(
+        source_dir.join("Adventure.Movie.2023.1080p.en.sub"),
+        &sub_bytes,
+    )
+    .unwrap();
+
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("vobsub.torrent"),
+        Some(64 * 1024),
+    );
+    let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+
+    let plugin_dir = tmp.path().join("plugins");
+    std::fs::create_dir_all(&plugin_dir).unwrap();
+    write_plugin(&plugin_dir, "vobsubtest", &fixture.magnet);
+
+    let mut coord =
+        AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("dl")).unwrap();
+    coord.set_initial_peers_for_test(vec![seeder.addr]);
+    coord.ensure_headless_player_for_test().unwrap();
+
+    let link = install_and_search(&mut coord, &plugin_dir.join("vobsubtest.py"));
+    wait_until(
+        || {
+            coord.process_events();
+            coord
+                .state()
+                .search
+                .inspections
+                .values()
+                .any(|state| state.is_confirmed())
+        },
+        Duration::from_secs(40),
+        "VobSub fixture inspection confirms video",
+    );
+    let inspection = match coord.state().search.inspections.values().next().unwrap() {
+        ResultInspection::Confirmed(inspection) => inspection.clone(),
+        other => panic!("expected confirmed inspection, got {other:?}"),
+    };
+    assert_eq!(
+        inspection.subtitles.len(),
+        1,
+        "VobSub pair folds into one asset"
+    );
+    let asset = &inspection.subtitles[0];
+    assert_eq!(
+        asset.format,
+        torrent_video_player::media::SubtitleFormat::Idx
+    );
+    assert_eq!(asset.language.as_deref(), Some("en"));
+    assert!(asset.companion_file_index.is_some());
+    assert!(asset.flags.iter().any(|flag| flag == "vobsub"));
+
+    coord.execute(Command::SearchOpenResult {
+        link,
+        engine: "vobsubtest".into(),
+        autoplay: true,
+    });
+    wait_until(
+        || {
+            coord.process_events();
+            let player = &coord.state().player;
+            matches!(
+                player.status,
+                PlaybackStatus::Playing | PlaybackStatus::Buffering
+            ) && player.torrent_id.as_deref() == Some(fixture.info_hash.as_str())
+        },
+        Duration::from_secs(50),
+        "VobSub fixture plays",
+    );
+    let item = coord
+        .media_items()
+        .iter()
+        .find(|item| item.info_hash == fixture.info_hash)
+        .cloned()
+        .expect("media item");
+    let subtitle_id = item.subtitles[0].id.clone();
+    coord.execute(Command::PlaySubtitleAsset {
+        torrent_id: fixture.info_hash.clone(),
+        subtitle_id,
+    });
+    wait_until(
+        || {
+            coord.process_events();
+            coord
+                .state()
+                .player
+                .subtitle_tracks
+                .iter()
+                .any(|track| track.external && track.selected)
+        },
+        Duration::from_secs(45),
+        "VobSub external subtitle track selected in player",
+    );
+    let item = coord
+        .media_items()
+        .iter()
+        .find(|item| item.info_hash == fixture.info_hash)
+        .cloned()
+        .unwrap();
+    let local = std::path::PathBuf::from(item.subtitles[0].local_path.clone().expect("local idx"));
+    let companion = local.with_extension("sub");
+    assert!(local.is_file(), "local .idx exists");
+    assert!(companion.is_file(), "companion .sub exists beside the .idx");
+    assert_eq!(std::fs::read(&local).unwrap(), idx_bytes);
+    assert_eq!(std::fs::read(&companion).unwrap(), sub_bytes);
+
+    coord.execute(Command::PlaybackPause);
+    coord.execute(Command::Shutdown);
+    seeder.stop();
+}
