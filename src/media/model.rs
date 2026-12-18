@@ -1,0 +1,860 @@
+//! Persisted media-library model: one [`MediaItem`] per playable video file,
+//! grouped into movies / series at display time. Assets (subtitles, artwork)
+//! are attached to the item and survive torrent-session cleanup.
+
+use crate::media::classify::{VideoFormat, clean_title};
+use crate::media::inspect::Inspection;
+use crate::media::subtitles::SubtitleAsset;
+use crate::media::{ArtworkType, ClassificationSource, SubtitleFormat, VideoCategory};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct VideoFileAsset {
+    pub id: String,
+    pub torrent_file_index: usize,
+    pub relative_path: String,
+    pub size: u64,
+    pub resolution: Option<String>,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    pub sample: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SubtitleAssetRecord {
+    pub id: String,
+    pub torrent_file_index: usize,
+    pub companion_file_index: Option<usize>,
+    pub relative_path: String,
+    pub format: SubtitleFormat,
+    pub language: Option<String>,
+    pub flags: Vec<String>,
+    pub associated_video_index: Option<usize>,
+    /// Downloaded local copy, when it has been retrieved through the engine.
+    pub local_path: Option<String>,
+    pub user_assigned: bool,
+}
+
+impl SubtitleAssetRecord {
+    pub fn from_asset(
+        info_hash: &str,
+        asset: &SubtitleAsset,
+        associated_video_index: Option<usize>,
+    ) -> Self {
+        Self {
+            id: format!("{info_hash}:sub:{}", asset.torrent_file_index),
+            torrent_file_index: asset.torrent_file_index,
+            companion_file_index: asset.companion_file_index,
+            relative_path: asset.relative_path.clone(),
+            format: asset.format,
+            language: asset.language.clone(),
+            flags: asset.flags.clone(),
+            associated_video_index,
+            local_path: None,
+            user_assigned: false,
+        }
+    }
+
+    pub fn language_label(&self) -> String {
+        match &self.language {
+            Some(code) => crate::media::subtitles::language_name(code)
+                .unwrap_or(code.as_str())
+                .to_string(),
+            None => "Unknown".to_string(),
+        }
+    }
+
+    pub fn display_label(&self) -> String {
+        let mut label = self.language_label();
+        if self.flags.iter().any(|f| f == "hearing-impaired") {
+            label.push_str(" (HI)");
+        }
+        if self.flags.iter().any(|f| f == "forced") {
+            label.push_str(" (Forced)");
+        }
+        label
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ArtworkAssetRecord {
+    pub id: String,
+    pub torrent_file_index: usize,
+    pub relative_path: String,
+    pub role: ArtworkType,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    /// Cached display image (downscaled JPEG) produced after validation.
+    pub display_path: Option<String>,
+    /// Preserved original image file.
+    pub original_path: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub validated: bool,
+    pub user_selected: bool,
+    /// Set when the artwork came from an external metadata provider rather
+    /// than the torrent.
+    #[serde(default)]
+    pub external_url: Option<String>,
+}
+
+impl ArtworkAssetRecord {
+    pub fn available(&self) -> bool {
+        self.validated
+            && self
+                .display_path
+                .as_deref()
+                .is_some_and(|p| std::path::Path::new(p).is_file())
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct MediaItem {
+    pub id: String,
+    pub info_hash: String,
+    pub torrent_id: String,
+    pub torrent_name: String,
+    pub title: String,
+    pub series_title: Option<String>,
+    pub category: VideoCategory,
+    pub format: VideoFormat,
+    pub tags: Vec<String>,
+    pub genres: Vec<String>,
+    pub confidence: f32,
+    pub source: ClassificationSource,
+    pub overview: Option<String>,
+    pub external_provider: Option<String>,
+    pub external_id: Option<String>,
+    pub year: Option<u16>,
+    pub resolution: Option<String>,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    pub user_corrected: bool,
+    /// Poster currently used (user selection or automatic).
+    pub poster_path: Option<String>,
+    pub poster_torrent_file_index: Option<usize>,
+    pub user_poster_path: Option<String>,
+    pub user_poster_file_index: Option<usize>,
+    /// Chosen subtitle for this item (overrides the global preferred language).
+    #[serde(default)]
+    pub preferred_subtitle_id: Option<String>,
+    pub backdrop_path: Option<String>,
+    pub video: VideoFileAsset,
+    pub subtitles: Vec<SubtitleAssetRecord>,
+    pub artwork: Vec<ArtworkAssetRecord>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+impl MediaItem {
+    pub fn id_for(info_hash: &str, file_index: usize) -> String {
+        format!("{info_hash}:{file_index}")
+    }
+
+    /// True when the classification confidence is not high.
+    pub fn is_uncertain(&self) -> bool {
+        crate::media::classify::confidence_band(self.confidence)
+            != crate::media::classify::ConfidenceBand::High
+    }
+
+    pub fn is_series(&self) -> bool {
+        matches!(
+            self.format,
+            VideoFormat::TvEpisode | VideoFormat::SeriesCollection
+        )
+    }
+
+    /// Grouping key for series entries (normalized series title).
+    pub fn series_key(&self) -> Option<String> {
+        if !self.is_series() {
+            return None;
+        }
+        self.series_title.as_deref().map(|title| {
+            title
+                .to_ascii_lowercase()
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|t| !t.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+    }
+
+    /// Display title of the series entry (falls back to the item title).
+    pub fn series_display_title(&self) -> String {
+        self.series_title
+            .clone()
+            .unwrap_or_else(|| self.title.clone())
+    }
+
+    pub fn poster(&self) -> Option<&str> {
+        self.poster_path.as_deref()
+    }
+
+    pub fn subtitle_languages(&self) -> Vec<String> {
+        let mut languages: Vec<String> = Vec::new();
+        for subtitle in &self.subtitles {
+            if let Some(code) = &subtitle.language
+                && !languages.contains(code)
+            {
+                languages.push(code.clone());
+            }
+        }
+        languages
+    }
+
+    /// The subtitle to use automatically for a preferred language.
+    pub fn preferred_subtitle(
+        &self,
+        preferred_language: Option<&str>,
+    ) -> Option<&SubtitleAssetRecord> {
+        if let Some(language) = preferred_language {
+            let candidates: Vec<&SubtitleAssetRecord> = self
+                .subtitles
+                .iter()
+                .filter(|s| s.language.as_deref() == Some(language))
+                .collect();
+            // Prefer a non-hearing-impaired track, then the first one.
+            candidates
+                .iter()
+                .find(|s| !s.flags.iter().any(|f| f == "hearing-impaired"))
+                .copied()
+                .or_else(|| candidates.first().copied())
+        } else {
+            None
+        }
+    }
+
+    /// Episode label like `S01E02` when known.
+    pub fn episode_label(&self) -> Option<String> {
+        match (self.season, self.episode) {
+            (Some(s), Some(e)) => Some(format!("S{s:02}E{e:02}")),
+            (None, Some(e)) => Some(format!("E{e:02}")),
+            _ => None,
+        }
+    }
+
+    pub fn apply_user_category(&mut self, category: VideoCategory) {
+        self.category = category;
+        self.source = ClassificationSource::UserCorrection;
+        self.user_corrected = true;
+        self.tags.retain(|t| t != "user-category");
+        self.tags.push("user-category".to_string());
+        self.updated_at = crate::core::state::now_unix();
+    }
+
+    /// Select a user poster from the associated artwork candidates.
+    pub fn set_preferred_subtitle(&mut self, subtitle_id: Option<String>) -> bool {
+        if let Some(id) = &subtitle_id
+            && !self.subtitles.iter().any(|s| &s.id == id)
+        {
+            return false;
+        }
+        self.preferred_subtitle_id = subtitle_id;
+        self.updated_at = crate::core::state::now_unix();
+        true
+    }
+
+    /// Assign or unassign a subtitle file to this item's video (user
+    /// correction of an incorrect or missing association).
+    pub fn reassign_subtitle(&mut self, subtitle_id: &str, assigned: bool) -> bool {
+        let video_index = self.video.torrent_file_index;
+        let Some(subtitle) = self.subtitles.iter_mut().find(|s| s.id == subtitle_id) else {
+            return false;
+        };
+        subtitle.user_assigned = true;
+        subtitle.associated_video_index = if assigned { Some(video_index) } else { None };
+        self.updated_at = crate::core::state::now_unix();
+        true
+    }
+
+    pub fn set_user_poster(&mut self, artwork_id: &str) -> bool {
+        let Some(asset) = self.artwork.iter_mut().find(|a| a.id == artwork_id) else {
+            return false;
+        };
+        asset.user_selected = true;
+        self.user_poster_path = asset.display_path.clone();
+        self.user_poster_file_index = Some(asset.torrent_file_index);
+        if asset.display_path.is_some() {
+            self.poster_path = asset.display_path.clone();
+            self.poster_torrent_file_index = Some(asset.torrent_file_index);
+        }
+        for other in self.artwork.iter_mut() {
+            if other.id != artwork_id {
+                other.user_selected = false;
+            }
+        }
+        self.updated_at = crate::core::state::now_unix();
+        true
+    }
+
+    /// Reset to automatic poster selection (clears the user override).
+    pub fn reset_user_poster(&mut self) {
+        self.user_poster_path = None;
+        self.user_poster_file_index = None;
+        for asset in &mut self.artwork {
+            asset.user_selected = false;
+        }
+        self.updated_at = crate::core::state::now_unix();
+    }
+
+    /// Apply the automatic poster selection: the best available validated
+    /// poster, never overriding a user selection.
+    pub fn apply_automatic_poster(&mut self) {
+        if self.user_poster_path.is_some() {
+            return;
+        }
+        let best = self
+            .artwork
+            .iter()
+            .filter(|a| a.available() && a.role.is_poster())
+            .min_by_key(|a| {
+                (
+                    // Verified external artwork outranks torrent artwork.
+                    if a.external_url.is_some() { 0 } else { 1 },
+                    match a.role {
+                        ArtworkType::SeriesPoster | ArtworkType::MoviePoster => 0,
+                        ArtworkType::SeasonPoster => 1,
+                        _ => 2,
+                    },
+                    a.torrent_file_index,
+                )
+            });
+        if let Some(asset) = best {
+            self.poster_path = asset.display_path.clone();
+            self.poster_torrent_file_index = Some(asset.torrent_file_index);
+        }
+        let backdrop = self.artwork.iter().find(|a| {
+            a.available() && matches!(a.role, ArtworkType::Backdrop | ArtworkType::Banner)
+        });
+        if let Some(asset) = backdrop {
+            self.backdrop_path = asset.display_path.clone();
+        }
+    }
+
+    /// Build the media items for an inspected torrent: one item per video
+    /// file (episodes become separate items grouped by series at display
+    /// time). Sample files do not get an item unless they are the only
+    /// videos.
+    pub fn from_inspection(inspection: &Inspection, torrent_id: &str) -> Vec<MediaItem> {
+        let now = crate::core::state::now_unix();
+        let mut videos: Vec<_> = inspection.videos.iter().collect();
+        if videos.iter().any(|v| !v.sample) {
+            videos.retain(|v| !v.sample);
+        }
+        let mut items = Vec::new();
+        let fallback_poster = inspection.poster_candidate().cloned();
+        for (position, video) in videos.iter().enumerate() {
+            let id = MediaItem::id_for(&inspection.info_hash, video.file_index);
+            let is_series = inspection.is_series();
+            let video_title = clean_title(&video.relative_path);
+            let title = if is_series {
+                video_title
+                    .clone()
+                    .or_else(|| inspection.classification.series_title.clone())
+                    .unwrap_or_else(|| inspection.name.clone())
+            } else {
+                inspection
+                    .classification
+                    .title
+                    .clone()
+                    .or(video_title)
+                    .unwrap_or_else(|| inspection.name.clone())
+            };
+            let mut subtitles: Vec<SubtitleAssetRecord> = Vec::new();
+            for subtitle in &inspection.subtitles {
+                if subtitle.associated_video_index == Some(video.file_index) {
+                    subtitles.push(SubtitleAssetRecord::from_asset(
+                        &inspection.info_hash,
+                        subtitle,
+                        Some(video.file_index),
+                    ));
+                }
+            }
+            for subtitle in &inspection.unassociated_subtitles {
+                let include = if subtitle.ambiguous {
+                    subtitle.candidate_video_indices.contains(&video.file_index)
+                } else {
+                    position == 0
+                };
+                if include {
+                    subtitles.push(SubtitleAssetRecord::from_asset(
+                        &inspection.info_hash,
+                        subtitle,
+                        None,
+                    ));
+                }
+            }
+            let artwork: Vec<ArtworkAssetRecord> = inspection
+                .artwork
+                .iter()
+                .map(|candidate| ArtworkAssetRecord {
+                    id: format!(
+                        "{}:art:{}",
+                        inspection.info_hash, candidate.torrent_file_index
+                    ),
+                    torrent_file_index: candidate.torrent_file_index,
+                    relative_path: candidate.relative_path.clone(),
+                    role: if candidate.role == ArtworkType::EpisodeThumbnail
+                        && candidate.episode != video.episode
+                        && candidate.episode.is_some()
+                    {
+                        ArtworkType::Unknown
+                    } else {
+                        candidate.role
+                    },
+                    season: candidate.season,
+                    episode: candidate.episode,
+                    display_path: None,
+                    original_path: None,
+                    width: None,
+                    height: None,
+                    validated: false,
+                    user_selected: false,
+                    external_url: None,
+                })
+                .collect();
+            let mut item = MediaItem {
+                id,
+                info_hash: inspection.info_hash.clone(),
+                torrent_id: torrent_id.to_string(),
+                torrent_name: inspection.name.clone(),
+                title,
+                series_title: inspection.classification.series_title.clone(),
+                category: inspection.classification.primary_category,
+                format: inspection.classification.format,
+                tags: inspection.classification.tags.clone(),
+                genres: inspection.classification.genres.clone(),
+                confidence: inspection.classification.confidence,
+                source: inspection.classification.source,
+                overview: None,
+                external_provider: None,
+                external_id: None,
+                year: inspection.classification.year,
+                resolution: video
+                    .resolution
+                    .clone()
+                    .or_else(|| inspection.classification.resolution.clone()),
+                season: video.season.or(inspection.classification.season),
+                episode: video.episode.or(inspection.classification.episode),
+                user_corrected: false,
+                poster_path: None,
+                poster_torrent_file_index: None,
+                user_poster_path: None,
+                user_poster_file_index: None,
+                preferred_subtitle_id: None,
+                backdrop_path: None,
+                video: VideoFileAsset {
+                    id: format!("{}:video:{}", inspection.info_hash, video.file_index),
+                    torrent_file_index: video.file_index,
+                    relative_path: video.relative_path.clone(),
+                    size: video.size,
+                    resolution: video.resolution.clone(),
+                    season: video.season,
+                    episode: video.episode,
+                    sample: video.sample,
+                },
+                subtitles,
+                artwork,
+                created_at: now,
+                updated_at: now,
+            };
+            // Remember the automatic poster file index for later fetching.
+            if let Some(poster) = &fallback_poster {
+                item.poster_torrent_file_index = Some(poster.torrent_file_index);
+            }
+            items.push(item);
+        }
+        items
+    }
+}
+
+impl MediaItem {
+    /// Merge freshly derived items with an existing persisted item, keeping
+    /// everything the user corrected or that was already fetched: user
+    /// category, user poster, downloaded subtitles, validated artwork and
+    /// external metadata enrichment.
+    pub fn merge_with_existing(existing: &MediaItem, mut fresh: MediaItem) -> MediaItem {
+        if existing.user_corrected {
+            fresh.category = existing.category;
+            fresh.source = ClassificationSource::UserCorrection;
+            fresh.user_corrected = true;
+            fresh.tags = existing.tags.clone();
+        }
+        fresh.preferred_subtitle_id = existing.preferred_subtitle_id.clone();
+        fresh.created_at = existing.created_at;
+        fresh.updated_at = crate::core::state::now_unix();
+        if existing.external_provider.is_some() {
+            fresh.external_provider = existing.external_provider.clone();
+            fresh.external_id = existing.external_id.clone();
+            fresh.title = existing.title.clone();
+            fresh.series_title = existing.series_title.clone();
+            fresh.year = existing.year;
+            fresh.overview = existing.overview.clone();
+            if !existing.genres.is_empty() {
+                fresh.genres = existing.genres.clone();
+            }
+        }
+        for subtitle in &mut fresh.subtitles {
+            if let Some(old) = existing
+                .subtitles
+                .iter()
+                .find(|old| old.torrent_file_index == subtitle.torrent_file_index)
+            {
+                subtitle.local_path = old.local_path.clone();
+                subtitle.user_assigned = old.user_assigned;
+                if old.user_assigned {
+                    subtitle.associated_video_index = old.associated_video_index;
+                }
+            }
+        }
+        for artwork in &mut fresh.artwork {
+            if let Some(old) = existing.artwork.iter().find(|old| old.id == artwork.id) {
+                artwork.display_path = old.display_path.clone();
+                artwork.original_path = old.original_path.clone();
+                artwork.width = old.width;
+                artwork.height = old.height;
+                artwork.validated = old.validated;
+                artwork.user_selected = old.user_selected;
+                artwork.external_url = old.external_url.clone();
+                if old.validated {
+                    artwork.role = old.role;
+                }
+            }
+        }
+        fresh.poster_path = existing.poster_path.clone();
+        fresh.poster_torrent_file_index = existing.poster_torrent_file_index;
+        fresh.user_poster_path = existing.user_poster_path.clone();
+        fresh.user_poster_file_index = existing.user_poster_file_index;
+        fresh.backdrop_path = existing.backdrop_path.clone();
+        fresh
+    }
+}
+
+/// One season inside a TV/anime series group.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeasonGroup {
+    pub season: Option<u32>,
+    /// Season poster when validated artwork for that season exists.
+    pub poster_path: Option<String>,
+    pub episodes: Vec<MediaItem>,
+}
+
+/// A TV / anime series entry grouping its episodes by season.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeriesGroup {
+    pub key: String,
+    pub title: String,
+    pub category: VideoCategory,
+    pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
+    pub overview: Option<String>,
+    pub seasons: Vec<SeasonGroup>,
+    pub episode_count: usize,
+}
+
+/// Library content organized into media items rather than raw torrents.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MediaLibraryView {
+    pub movies: Vec<MediaItem>,
+    pub series: Vec<SeriesGroup>,
+    pub other: Vec<MediaItem>,
+}
+
+/// Group persisted media items into movies, TV/anime series (with seasons and
+/// episodes) and other videos. Adult items are hidden unless enabled.
+pub fn group_media_items(items: &[MediaItem], show_adult: bool) -> MediaLibraryView {
+    let mut view = MediaLibraryView::default();
+    let mut series_map: Vec<SeriesGroup> = Vec::new();
+    for item in items {
+        if item.category.is_adult() && !show_adult {
+            continue;
+        }
+        if let Some(key) = item.series_key() {
+            let group = match series_map.iter_mut().find(|g| g.key == key) {
+                Some(group) => group,
+                None => {
+                    series_map.push(SeriesGroup {
+                        key: key.clone(),
+                        title: item.series_display_title(),
+                        category: if item.category == VideoCategory::Anime {
+                            VideoCategory::Anime
+                        } else {
+                            VideoCategory::TvShow
+                        },
+                        poster_path: None,
+                        backdrop_path: None,
+                        overview: None,
+                        seasons: Vec::new(),
+                        episode_count: 0,
+                    });
+                    series_map.last_mut().expect("just pushed")
+                }
+            };
+            if group.poster_path.is_none() {
+                group.poster_path = item.poster_path.clone();
+            }
+            if group.backdrop_path.is_none() {
+                group.backdrop_path = item.backdrop_path.clone();
+            }
+            if group.overview.is_none() {
+                group.overview = item.overview.clone();
+            }
+            if group.category != VideoCategory::Anime && item.category == VideoCategory::Anime {
+                group.category = VideoCategory::Anime;
+            }
+            let season_entry = match group.seasons.iter_mut().find(|s| s.season == item.season) {
+                Some(season) => season,
+                None => {
+                    group.seasons.push(SeasonGroup {
+                        season: item.season,
+                        poster_path: None,
+                        episodes: Vec::new(),
+                    });
+                    group.seasons.last_mut().expect("just pushed")
+                }
+            };
+            if season_entry.poster_path.is_none()
+                && let Some(art) = item.artwork.iter().find(|a| {
+                    a.available() && a.role == ArtworkType::SeasonPoster && a.season == item.season
+                })
+            {
+                season_entry.poster_path = art.display_path.clone();
+            }
+            season_entry.episodes.push(item.clone());
+            group.episode_count += 1;
+            continue;
+        }
+        let is_other = matches!(item.category, VideoCategory::Other | VideoCategory::Unknown)
+            || matches!(
+                item.format,
+                VideoFormat::Compilation | VideoFormat::Tutorial | VideoFormat::ShortFilm
+            );
+        if is_other {
+            view.other.push(item.clone());
+        } else {
+            view.movies.push(item.clone());
+        }
+    }
+    for group in &mut series_map {
+        group.seasons.sort_by(|a, b| {
+            a.season
+                .unwrap_or(u32::MAX)
+                .cmp(&b.season.unwrap_or(u32::MAX))
+        });
+        for season in &mut group.seasons {
+            season.episodes.sort_by(|a, b| {
+                a.episode
+                    .unwrap_or(u32::MAX)
+                    .cmp(&b.episode.unwrap_or(u32::MAX))
+                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                    .then_with(|| a.video.torrent_file_index.cmp(&b.video.torrent_file_index))
+            });
+            if season.poster_path.is_none() {
+                season.poster_path = season
+                    .episodes
+                    .iter()
+                    .find_map(|episode| episode.poster_path.clone());
+            }
+        }
+        group.seasons.sort_by_key(|s| s.season.unwrap_or(u32::MAX));
+    }
+    view.movies.sort_by(|a, b| {
+        a.title
+            .to_lowercase()
+            .cmp(&b.title.to_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    view.series = series_map;
+    view.series
+        .sort_by_key(|series| series.title.to_lowercase());
+    view.other.sort_by(|a, b| {
+        a.title
+            .to_lowercase()
+            .cmp(&b.title.to_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    view
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::MediaFile;
+    use crate::media::kinds::MediaRules;
+
+    fn inspection(paths: &[&str], name: &str) -> Inspection {
+        let files: Vec<MediaFile> = paths
+            .iter()
+            .enumerate()
+            .map(|(i, p)| MediaFile::new(i, *p, 10_000))
+            .collect();
+        Inspection::from_files("deadbeef", name, &files, &MediaRules::default())
+    }
+
+    #[test]
+    fn builds_one_item_per_episode_with_own_subtitles_and_shared_artwork() {
+        let inspection = inspection(
+            &[
+                "Season 01/Show.S01E01.mkv",
+                "Season 01/Show.S01E02.mkv",
+                "Season 01/Show.S01E01.en.srt",
+                "Season 01/Show.S01E02.en.srt",
+                "Season 01/poster.jpg",
+                "Season 01/Show.S01E01-thumb.jpg",
+            ],
+            "Show.Season.01",
+        );
+        let items = MediaItem::from_inspection(&inspection, "torrent-1");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].episode, Some(1));
+        assert_eq!(items[1].episode, Some(2));
+        assert_eq!(items[0].subtitles.len(), 1);
+        assert_eq!(
+            items[0].subtitles[0].relative_path,
+            "Season 01/Show.S01E01.en.srt"
+        );
+        assert_eq!(
+            items[1].subtitles[0].relative_path,
+            "Season 01/Show.S01E02.en.srt"
+        );
+        assert_eq!(items[0].subtitle_languages(), vec!["en"]);
+        assert_eq!(items[0].series_key(), Some("show".to_string()));
+        assert!(items[0].is_series());
+        // Episode thumbnail only keeps its role on the matching episode.
+        let roles_e1: Vec<ArtworkType> = items[0].artwork.iter().map(|a| a.role).collect();
+        let roles_e2: Vec<ArtworkType> = items[1].artwork.iter().map(|a| a.role).collect();
+        assert!(roles_e1.contains(&ArtworkType::EpisodeThumbnail));
+        assert!(!roles_e2.contains(&ArtworkType::EpisodeThumbnail));
+        assert_eq!(items[0].id, "deadbeef:0");
+    }
+
+    #[test]
+    fn user_poster_and_category_corrections_are_retained() {
+        let inspection = inspection(
+            &["Movie.2020.mkv", "poster.jpg", "backdrop.jpg"],
+            "Movie.2020.1080p",
+        );
+        let mut items = MediaItem::from_inspection(&inspection, "t");
+        assert_eq!(items.len(), 1);
+        let item = &mut items[0];
+        assert_eq!(item.category, VideoCategory::Movie);
+        item.apply_user_category(VideoCategory::Documentary);
+        assert_eq!(item.category, VideoCategory::Documentary);
+        assert_eq!(item.source, ClassificationSource::UserCorrection);
+        assert!(item.user_corrected);
+
+        // Mark one artwork validated and select it as user poster.
+        let poster_id = item.artwork[0].id.clone();
+        item.artwork[0].validated = true;
+        item.artwork[0].display_path = Some("/cache/poster.jpg".into());
+        assert!(item.set_user_poster(&poster_id));
+        assert_eq!(item.poster_path.as_deref(), Some("/cache/poster.jpg"));
+        assert_eq!(item.user_poster_path.as_deref(), Some("/cache/poster.jpg"));
+        assert!(item.artwork[0].user_selected);
+
+        // Automatic selection must never override the user's choice.
+        item.apply_automatic_poster();
+        assert_eq!(item.poster_path.as_deref(), Some("/cache/poster.jpg"));
+
+        item.reset_user_poster();
+        assert!(item.user_poster_path.is_none());
+        item.apply_automatic_poster();
+        assert_eq!(item.poster_path.as_deref(), Some("/cache/poster.jpg"));
+    }
+
+    #[test]
+    fn groups_episodes_into_seasons_and_keeps_movies_separate() {
+        let series_inspection = inspection(
+            &[
+                "Season 01/Show.S01E02.mkv",
+                "Season 01/Show.S01E01.mkv",
+                "Season 02/Show.S02E01.mkv",
+                "random.exe",
+            ],
+            "Show.Season.01",
+        );
+        let mut items = MediaItem::from_inspection(&series_inspection, "t1");
+        let movie_inspection = inspection(&["Movie.2020.mkv"], "Movie.2020.1080p");
+        let movie = MediaItem::from_inspection(&movie_inspection, "t2");
+        items.extend(movie);
+        let clip_inspection = inspection(&["clip.mp4"], "clip");
+        let clip = MediaItem::from_inspection(&clip_inspection, "t3");
+        // Unknown category item without structure lands in "other".
+        assert_eq!(clip[0].category, VideoCategory::Unknown);
+        items.extend(clip);
+
+        let view = group_media_items(&items, false);
+        assert_eq!(view.series.len(), 1, "one series group for the episodes");
+        let series = &view.series[0];
+        assert_eq!(series.title, "Show");
+        assert_eq!(series.seasons.len(), 2, "season 1 and season 2");
+        assert_eq!(series.episode_count, 3);
+        assert_eq!(series.seasons[0].season, Some(1));
+        assert_eq!(series.seasons[0].episodes.len(), 2);
+        assert_eq!(series.seasons[0].episodes[0].episode, Some(1));
+        assert_eq!(series.seasons[0].episodes[1].episode, Some(2));
+        assert_eq!(series.seasons[1].season, Some(2));
+        assert_eq!(series.seasons[1].episodes.len(), 1);
+        assert_eq!(view.movies.len(), 1);
+        assert_eq!(view.movies[0].title, "Movie");
+        assert_eq!(view.other.len(), 1);
+    }
+
+    #[test]
+    fn merge_keeps_user_corrections_posters_and_cached_assets() {
+        let inspection = inspection(
+            &["Movie.2020.mkv", "Movie.en.srt", "poster.jpg"],
+            "Movie.2020.1080p",
+        );
+        let mut existing = MediaItem::from_inspection(&inspection, "t").remove(0);
+        existing.apply_user_category(VideoCategory::Documentary);
+        let poster_id = existing.artwork[0].id.clone();
+        existing.artwork[0].validated = true;
+        existing.artwork[0].display_path = Some("/cache/poster.jpg".into());
+        existing.artwork[0].role = ArtworkType::MoviePoster;
+        assert!(existing.set_user_poster(&poster_id));
+        existing.subtitles[0].local_path = Some("/cache/sub.srt".into());
+        existing.overview = Some("External overview".into());
+        existing.external_provider = Some("tmdb".into());
+        existing.title = "Verified Title".into();
+
+        let fresh = MediaItem::from_inspection(&inspection, "t").remove(0);
+        let merged = MediaItem::merge_with_existing(&existing, fresh);
+        assert_eq!(merged.category, VideoCategory::Documentary);
+        assert!(merged.user_corrected);
+        assert_eq!(merged.poster_path.as_deref(), Some("/cache/poster.jpg"));
+        assert_eq!(
+            merged.user_poster_path.as_deref(),
+            Some("/cache/poster.jpg")
+        );
+        assert_eq!(
+            merged.subtitles[0].local_path.as_deref(),
+            Some("/cache/sub.srt")
+        );
+        assert!(merged.artwork[0].validated);
+        assert_eq!(merged.title, "Verified Title");
+        assert_eq!(merged.external_provider.as_deref(), Some("tmdb"));
+        assert_eq!(merged.created_at, existing.created_at);
+    }
+
+    #[test]
+    fn preferred_subtitle_prefers_non_hi_track_of_that_language() {
+        let inspection = inspection(
+            &[
+                "Movie.mkv",
+                "Movie.en.hi.srt",
+                "Movie.en.srt",
+                "Movie.hi.srt",
+            ],
+            "Movie.2020.1080p",
+        );
+        let items = MediaItem::from_inspection(&inspection, "t");
+        let item = &items[0];
+        let en = item.preferred_subtitle(Some("en")).unwrap();
+        assert_eq!(en.relative_path, "Movie.en.srt");
+        let hi = item.preferred_subtitle(Some("hi")).unwrap();
+        assert_eq!(hi.relative_path, "Movie.hi.srt");
+        assert!(item.preferred_subtitle(Some("ja")).is_none());
+        assert!(item.preferred_subtitle(None).is_none());
+    }
+}

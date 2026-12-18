@@ -33,6 +33,9 @@ This file is the index. Each slice has its own file under
 |---|---|
 | [`roadmap/technical-decisions.md`](roadmap/technical-decisions.md) | Stack choices, verified API capability, WebTorrent evaluation, licensing decision |
 | [`UI_DESIGN.md`](UI_DESIGN.md) | Design tokens, bundled fonts/icons, shell layout, screens, UI gaps |
+| [`MEDIA.md`](MEDIA.md) | Video-only Discover, content classification, subtitle and artwork management, media library model, external metadata |
+| [`SEARCH_PLUGINS.md`](SEARCH_PLUGINS.md) | qBittorrent Nova 3 search plugin compatibility: pinned upstream, runtime, trust model, tested plugins |
+| [`UX_REDESIGN.md`](UX_REDESIGN.md) | Premium streaming UX redesign brief, UX audit, design system, slice plan (`.scratch/ux-redesign/`) |
 | [`DEBUG_BRIDGE.md`](DEBUG_BRIDGE.md) | Development-only debug bridge, UI/state snapshots, stable IDs, screenshots, overlay, GPUI interaction tests |
 | [`roadmap/architecture.md`](roadmap/architecture.md) | Modular monolith, module boundaries, architectural rules |
 | [`roadmap/slices/`](roadmap/slices/) | One file per vertical slice, plus [`_template.md`](roadmap/slices/_template.md) |

@@ -1,4 +1,8 @@
 use crate::core::state::TorrentFileEntry;
+use crate::media::inspect::Inspection;
+use crate::media::{ArtworkType, VideoCategory};
+use crate::search::{EngineReport, SearchResult};
+use std::path::PathBuf;
 
 /// Events sent from background workers (Tokio runtime, mpv event thread) to
 /// the UI coordinator. The UI never assumes state from button clicks.
@@ -45,4 +49,118 @@ pub enum AppEvent {
         message: String,
         is_error: bool,
     },
+    /// A plugin search finished (or was cancelled): merged, deduplicated
+    /// results plus one report per engine.
+    SearchFinished {
+        request_id: u64,
+        results: Vec<SearchResult>,
+        reports: Vec<EngineReport>,
+        elapsed_ms: u64,
+        cancelled: bool,
+    },
+    /// A plugin management operation finished (install, remove, toggle,
+    /// refresh). `ok == false` carries the reason.
+    SearchPluginsChanged {
+        ok: bool,
+        message: String,
+    },
+    /// A torrent link was resolved through a plugin's download handler and a
+    /// validated `.torrent` file is ready for the torrent engine.
+    SearchHandoffReady {
+        engine: String,
+        engine_name: String,
+        torrent_path: std::path::PathBuf,
+        autoplay: bool,
+    },
+    /// A plugin download handler failed or produced an unusable file.
+    SearchHandoffFailed {
+        engine: String,
+        engine_name: String,
+        message: String,
+    },
+    /// A search result's metadata inspection finished.
+    InspectionFinished {
+        request_id: u64,
+        /// Result dedupe key this inspection belongs to.
+        key: String,
+        outcome: InspectionOutcome,
+        /// `.torrent` file fetched through a plugin handler during inspection,
+        /// reused for the later handoff without calling the plugin again.
+        prefetched_torrent: Option<PathBuf>,
+    },
+    /// A torrent artwork file was fetched, validated and cached.
+    ArtworkReady {
+        info_hash: String,
+        artwork_id: String,
+        file_index: Option<usize>,
+        outcome: std::result::Result<ArtworkResult, String>,
+    },
+    /// An external subtitle file was retrieved through the torrent engine.
+    SubtitleReady {
+        torrent_id: String,
+        subtitle_id: String,
+        label: String,
+        path: Option<PathBuf>,
+        error: Option<String>,
+    },
+    /// Optional external metadata lookup finished for a torrent.
+    ExternalMetadataFinished {
+        info_hash: String,
+        outcome: std::result::Result<Option<crate::media::external::ExternalMatch>, String>,
+    },
+    /// A media-item category correction / artwork selection was applied in a
+    /// background step (kept for symmetry; currently handled synchronously).
+    MediaLibraryChanged,
+    /// A search result's inspection was requested on demand and queued.
+    InspectionQueued {
+        key: String,
+    },
+}
+
+/// Result of inspecting one search result's metadata.
+#[derive(Clone, Debug)]
+pub enum InspectionOutcome {
+    Video(Box<Inspection>),
+    NoVideo(Box<Inspection>),
+    Unavailable(String),
+}
+
+/// Outcome of fetching and validating one artwork asset.
+#[derive(Clone, Debug)]
+pub struct ArtworkResult {
+    pub display_path: PathBuf,
+    pub original_path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub format: String,
+    /// Role after checking the actual image aspect ratio.
+    pub role: ArtworkType,
+    pub extension_mismatch: bool,
+}
+
+impl ArtworkResult {
+    pub fn to_payload(&self) -> ArtworkPayload {
+        ArtworkPayload {
+            display_path: self.display_path.clone(),
+            original_path: self.original_path.clone(),
+            width: self.width,
+            height: self.height,
+            role: self.role,
+        }
+    }
+}
+
+/// Lightweight payload stored on media items when artwork finishes.
+#[derive(Clone, Debug)]
+pub struct ArtworkPayload {
+    pub display_path: PathBuf,
+    pub original_path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub role: ArtworkType,
+}
+
+/// Convenience: category label used in notifications.
+pub fn category_notice(category: VideoCategory) -> String {
+    format!("Category set to {}", category.label())
 }

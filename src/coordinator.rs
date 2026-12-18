@@ -1,3 +1,5 @@
+mod discover;
+
 use crate::core::commands::Command;
 use crate::core::errors::{AppError, Result};
 use crate::core::events::AppEvent;
@@ -7,8 +9,12 @@ use crate::core::state::{
 };
 use crate::library::{LibraryManager, models::LibraryEntry, thumbnails};
 use crate::logging::log;
+use crate::media::external::ExternalConfig;
+use crate::media::inspect::Inspection;
+use crate::media::kinds::MediaRules;
 use crate::persistence::Database;
 use crate::playback::PlayerController;
+use crate::search::{SearchPluginManager, SearchRequest};
 use crate::torrent::manager::TorrentManager;
 use crate::torrent::metadata::parse_torrent_input;
 use crate::torrent::session::{AddTorrentParams, SessionConfig};
@@ -17,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -56,6 +63,10 @@ impl AppPaths {
 struct PendingRequest {
     provisional_id: String,
     restore: Option<RestoreTarget>,
+    /// `Some(true)` forces playback when the torrent resolves (explicit Play
+    /// from a search result), `Some(false)` suppresses it (Add to Library),
+    /// `None` follows the autoplay setting.
+    autoplay: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -104,6 +115,44 @@ pub struct AppCoordinator {
     thumbnail_attempts: HashSet<(String, usize)>,
     local_thumbnail_attempts: HashSet<PathBuf>,
     pending_startup_restore: Option<HistoryEntry>,
+    /// qBittorrent Nova plugin manager (installed plugins, search, handoff).
+    search: SearchPluginManager,
+    search_data_dir: PathBuf,
+    search_db: Option<Arc<Database>>,
+    search_cancel: Option<Arc<AtomicBool>>,
+    search_next_id: u64,
+    /// Active asset rules (configurable extension lists).
+    media_rules: MediaRules,
+    /// External metadata configuration (disabled unless enabled + key set).
+    external_config: ExternalConfig,
+    /// Cache directory for validated poster/artwork renderings.
+    artwork_dir: PathBuf,
+    /// Directory for retrieved external subtitle files.
+    subtitle_dir: PathBuf,
+    /// In-memory metadata inspection cache keyed by infohash.
+    inspections: HashMap<String, Inspection>,
+    /// `.torrent` files fetched through plugin handlers during inspection,
+    /// reused by a later handoff.
+    prefetched_torrents: HashMap<String, PathBuf>,
+    /// A result the user asked to open while its inspection is still running.
+    pending_open: Option<PendingOpen>,
+    /// Artwork/asset fetches in flight (dedupe by artwork id / subtitle id).
+    artwork_inflight: HashSet<String>,
+    subtitle_inflight: HashSet<String>,
+    external_inflight: HashSet<String>,
+    /// Cancellation flag for running inspection workers.
+    inspect_cancel: Option<Arc<AtomicBool>>,
+    /// Whether the automatic subtitle choice has been applied for the current
+    /// playback.
+    auto_subtitle_done: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct PendingOpen {
+    pub link: String,
+    pub engine: String,
+    pub autoplay: bool,
+    pub key: String,
 }
 
 impl AppCoordinator {
@@ -129,6 +178,7 @@ impl AppCoordinator {
             }
         };
         let library = LibraryManager::new(db.clone());
+        let search_db = db.clone();
         let mut settings = library.load_settings();
         if settings.download_dir.as_os_str().is_empty() {
             settings.download_dir = paths.default_download_dir.clone();
@@ -174,6 +224,8 @@ impl AppCoordinator {
             state.error(err);
         }
 
+        let rules = MediaRules::from_settings(state.settings.video_extensions.as_deref());
+        let external = ExternalConfig::from_env(state.settings.external_metadata_enabled);
         let mut coordinator = Self {
             state,
             manager,
@@ -195,8 +247,27 @@ impl AppCoordinator {
             thumbnail_attempts: HashSet::new(),
             local_thumbnail_attempts: HashSet::new(),
             pending_startup_restore: None,
+            search: SearchPluginManager::new(&paths.data_dir, db.clone()),
+            search_data_dir: paths.data_dir.clone(),
+            search_db,
+            search_cancel: None,
+            search_next_id: 1,
+            media_rules: rules,
+            external_config: external,
+            artwork_dir: paths.data_dir.join("artwork"),
+            subtitle_dir: paths.data_dir.join("subtitles"),
+            inspections: HashMap::new(),
+            prefetched_torrents: HashMap::new(),
+            pending_open: None,
+            artwork_inflight: HashSet::new(),
+            subtitle_inflight: HashSet::new(),
+            external_inflight: HashSet::new(),
+            inspect_cancel: None,
+            auto_subtitle_done: false,
         };
+        coordinator.spawn_search_plugin_refresh();
         coordinator.restore_saved_torrents();
+        coordinator.load_media_library();
         log("coordinator", "AppCoordinator ready");
         Ok(coordinator)
     }
@@ -206,6 +277,7 @@ impl AppCoordinator {
         let paths = AppPaths::custom(data_dir, download_dir.clone());
         let thumbnail_dir = paths.data_dir.join("thumbnails");
         let db = Database::open(&paths.database_path).ok().map(Arc::new);
+        let search_db = db.clone();
         let library = LibraryManager::new(db);
         let settings = library.load_settings();
         let session_config =
@@ -215,6 +287,8 @@ impl AppCoordinator {
         let player = PlayerController::new();
         let mut state = AppState::new(settings);
         state.history = library.history(100);
+        let rules = MediaRules::from_settings(state.settings.video_extensions.as_deref());
+        let external = ExternalConfig::from_env(state.settings.external_metadata_enabled);
         let mut coordinator = Self {
             state,
             manager,
@@ -236,8 +310,27 @@ impl AppCoordinator {
             thumbnail_attempts: HashSet::new(),
             local_thumbnail_attempts: HashSet::new(),
             pending_startup_restore: None,
+            search: SearchPluginManager::new(&paths.data_dir, search_db.clone()),
+            search_data_dir: paths.data_dir.clone(),
+            search_db,
+            search_cancel: None,
+            search_next_id: 1,
+            media_rules: rules,
+            external_config: external,
+            artwork_dir: paths.data_dir.join("artwork"),
+            subtitle_dir: paths.data_dir.join("subtitles"),
+            inspections: HashMap::new(),
+            prefetched_torrents: HashMap::new(),
+            pending_open: None,
+            artwork_inflight: HashSet::new(),
+            subtitle_inflight: HashSet::new(),
+            external_inflight: HashSet::new(),
+            inspect_cancel: None,
+            auto_subtitle_done: false,
         };
+        coordinator.spawn_search_plugin_refresh();
         coordinator.restore_saved_torrents();
+        coordinator.load_media_library();
         Ok(coordinator)
     }
 
@@ -492,6 +585,7 @@ impl AppCoordinator {
                         priority: item.priority,
                         resume: false,
                     }),
+                    autoplay: None,
                 },
             );
             log(
@@ -536,6 +630,19 @@ impl AppCoordinator {
     }
 
     pub fn submit_torrent(&mut self, reference: String, download_dir: Option<PathBuf>) {
+        self.submit_torrent_with(reference, download_dir, None);
+    }
+
+    /// Submit a torrent with an explicit autoplay decision: `Some(true)` plays
+    /// the main video as soon as metadata resolves (Play from a search
+    /// result), `Some(false)` only adds it (Add to Library), `None` follows the
+    /// `autoplay_on_open` setting (the normal Add Video flow).
+    pub fn submit_torrent_with(
+        &mut self,
+        reference: String,
+        download_dir: Option<PathBuf>,
+        autoplay: Option<bool>,
+    ) {
         log(
             "torrent",
             format!(
@@ -588,6 +695,7 @@ impl AppCoordinator {
             PendingRequest {
                 provisional_id: request_id.clone(),
                 restore: None,
+                autoplay,
             },
         );
         let params = self.add_params();
@@ -651,7 +759,16 @@ impl AppCoordinator {
                     self.save_playback_position(true);
                 }
                 Command::PlaybackToggle => {
-                    if let Err(e) = self.player.toggle() {
+                    // At end of media, "play" means replay from the start: the
+                    // engine stays at EOF otherwise and nothing would happen.
+                    let result = if self.player.state().status == PlaybackStatus::Ended {
+                        self.player
+                            .seek_absolute(0.0)
+                            .and_then(|()| self.player.play())
+                    } else {
+                        self.player.toggle()
+                    };
+                    if let Err(e) = result {
                         self.state.error(e.to_string());
                     }
                     self.sync_player_state();
@@ -674,6 +791,24 @@ impl AppCoordinator {
                         self.state.error(e.to_string());
                     }
                     self.persist_volume();
+                    self.sync_player_state();
+                }
+                Command::SetPlaybackSpeed { speed } => {
+                    if let Err(e) = self.player.set_speed(speed) {
+                        self.state.error(e.to_string());
+                    }
+                    self.sync_player_state();
+                }
+                Command::SelectAudioTrack { track_id } => {
+                    if let Err(e) = self.player.select_audio_track(track_id) {
+                        self.state.error(e.to_string());
+                    }
+                    self.sync_player_state();
+                }
+                Command::SelectSubtitleTrack { track_id } => {
+                    if let Err(e) = self.player.select_subtitle_track(track_id) {
+                        self.state.error(e.to_string());
+                    }
                     self.sync_player_state();
                 }
                 Command::AdjustVolume { delta } => {
@@ -701,6 +836,127 @@ impl AppCoordinator {
                     log("ui", "screen -> Home (playback stopped)");
                 }
                 Command::SaveSettings { settings } => self.save_settings(settings),
+                Command::SearchSetQuery { query } => {
+                    self.state.search.query = query;
+                }
+                Command::SearchSetCategory { category } => {
+                    if crate::search::is_known_category(&category) {
+                        self.state.search.category = category;
+                    }
+                }
+                Command::SearchSetEngine { engine } => {
+                    self.state.search.engine = engine;
+                }
+                Command::SearchRun => self.start_search(),
+                Command::SearchCancel => {
+                    if let Some(flag) = &self.search_cancel {
+                        flag.store(true, Ordering::Relaxed);
+                        log("search", "cancel requested");
+                    }
+                    self.cancel_inspections();
+                }
+                Command::SearchOpenResult {
+                    link,
+                    engine,
+                    autoplay,
+                } => self.open_search_result(link, engine, autoplay),
+                Command::SearchInstallPluginFromUrl { url } => {
+                    self.spawn_plugin_install(move |manager| manager.install_url(&url));
+                }
+                Command::SearchInstallPluginFromFile { path } => {
+                    self.spawn_plugin_install(move |manager| manager.install_file(&path, None));
+                }
+                Command::SearchRemovePlugin { engine } => {
+                    let message = match self.search.remove(&engine) {
+                        Ok(()) => {
+                            self.search.reload_from_disk();
+                            self.state.search.plugin_message =
+                                Some((format!("Removed plugin '{engine}'"), false));
+                            format!("Removed plugin '{engine}'")
+                        }
+                        Err(error) => {
+                            self.state.search.plugin_message = Some((error.clone(), true));
+                            self.state.error(error.clone());
+                            error
+                        }
+                    };
+                    log("search", message);
+                }
+                Command::SearchSetPluginEnabled { engine, enabled } => {
+                    match self.search.set_enabled(&engine, enabled) {
+                        Ok(()) => {
+                            self.search.reload_from_disk();
+                            self.state.search.plugin_message = Some((
+                                format!(
+                                    "{} plugin '{engine}'",
+                                    if enabled { "Enabled" } else { "Disabled" }
+                                ),
+                                false,
+                            ));
+                        }
+                        Err(error) => self.state.error(error),
+                    }
+                }
+                Command::SearchRefreshPlugins => self.spawn_search_plugin_refresh_notifying(),
+                Command::SearchSetContentCategory { category } => {
+                    self.set_content_category(category);
+                }
+                Command::SearchSetSort { sort } => self.set_search_sort(sort),
+                Command::SearchSetShowAll { show_all } => {
+                    self.state.search.show_all = show_all;
+                }
+                Command::SearchInspectResult { link, engine } => {
+                    self.inspect_result_now(link, engine);
+                }
+                Command::SearchInspectMore => self.inspect_more(),
+                Command::SearchCloseDetails => {
+                    self.state.search.details_key = None;
+                    self.state.search.details_item = None;
+                }
+                Command::MediaSetCategory { item_id, category } => {
+                    self.set_media_category(&item_id, &category);
+                }
+                Command::MediaSetPoster {
+                    item_id,
+                    artwork_id,
+                } => {
+                    self.set_media_poster(&item_id, &artwork_id);
+                }
+                Command::MediaResetPoster { item_id } => self.reset_media_poster(&item_id),
+                Command::MediaRefreshArtwork { item_id } => self.refresh_media_artwork(&item_id),
+                Command::MediaSetPreferredSubtitle {
+                    item_id,
+                    subtitle_id,
+                } => self.set_preferred_subtitle(&item_id, subtitle_id),
+                Command::MediaReassignSubtitle {
+                    item_id,
+                    subtitle_id,
+                    assigned,
+                } => self.reassign_subtitle(&item_id, &subtitle_id, assigned),
+                Command::MediaDeleteItem { item_id } => self.delete_media_item(&item_id),
+                Command::PlaySubtitleAsset {
+                    torrent_id,
+                    subtitle_id,
+                } => self.play_subtitle_asset(&torrent_id, &subtitle_id),
+                Command::SetSubtitleDelay { seconds } => {
+                    if let Err(e) = self.player.set_subtitle_delay(seconds) {
+                        self.state.error(e.to_string());
+                    }
+                    self.sync_player_state();
+                }
+                Command::AdjustSubtitleDelay { delta } => {
+                    let delay = self.player.state().subtitle_delay + delta;
+                    if let Err(e) = self.player.set_subtitle_delay(delay) {
+                        self.state.error(e.to_string());
+                    }
+                    self.sync_player_state();
+                }
+                Command::SetSubtitleFontSize { size } => {
+                    if let Err(e) = self.player.set_subtitle_font_size(size) {
+                        self.state.error(e.to_string());
+                    }
+                    self.sync_player_state();
+                }
                 Command::Shutdown => self.shutdown(),
             }
         });
@@ -732,7 +988,9 @@ impl AppCoordinator {
                 ),
             );
         }
+        let available_subtitles = std::mem::take(&mut self.state.player.available_subtitles);
         self.state.player = new_state;
+        self.state.player.available_subtitles = available_subtitles;
     }
 
     fn open_local(&mut self, path: PathBuf, position: f64) {
@@ -1156,6 +1414,7 @@ impl AppCoordinator {
                     priority: view.priority,
                     resume: true,
                 }),
+                autoplay: None,
             },
         );
         let params = self.add_params();
@@ -1167,6 +1426,159 @@ impl AppCoordinator {
             params,
             self.event_tx.clone(),
         );
+    }
+
+    /// Installed search plugins (from the manager; cheap to call from UI).
+    pub fn search_plugins(&self) -> &[crate::search::InstalledPlugin] {
+        self.search.plugins()
+    }
+
+    /// Human-readable search runtime status, e.g. `Python 3.14.10`.
+    pub fn search_runtime_status(&self) -> std::result::Result<String, String> {
+        match self.search.python() {
+            Ok(runtime) => Ok(format!("Python {}", runtime.version)),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    /// Ask Nova for capabilities/import status in the background at startup
+    /// (silent: no notification on success).
+    fn spawn_search_plugin_refresh(&self) {
+        let data_dir = self.search_data_dir.clone();
+        let db = self.search_db.clone();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let mut manager = SearchPluginManager::new(&data_dir, db);
+            manager.refresh();
+            let _ = tx.send(AppEvent::SearchPluginsChanged {
+                ok: true,
+                message: String::new(),
+            });
+        });
+    }
+
+    /// Explicit refresh from the plugin screen; reports the result.
+    fn spawn_search_plugin_refresh_notifying(&self) {
+        let data_dir = self.search_data_dir.clone();
+        let db = self.search_db.clone();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let mut manager = SearchPluginManager::new(&data_dir, db);
+            manager.refresh();
+            let count = manager
+                .plugins()
+                .iter()
+                .filter(|p| p.last_error.is_none())
+                .count();
+            let _ = tx.send(AppEvent::SearchPluginsChanged {
+                ok: true,
+                message: format!("Checked {count} plugin(s)"),
+            });
+        });
+    }
+
+    /// Install a plugin in a background thread (the install runs Nova's
+    /// capabilities check, which imports the plugin). The user has already
+    /// confirmed the trust warning in the UI.
+    fn spawn_plugin_install<F>(&self, install: F)
+    where
+        F: FnOnce(
+                &mut SearchPluginManager,
+            ) -> std::result::Result<crate::search::InstalledPlugin, String>
+            + Send
+            + 'static,
+    {
+        let data_dir = self.search_data_dir.clone();
+        let db = self.search_db.clone();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let mut manager = SearchPluginManager::new(&data_dir, db);
+            let (ok, message) = match install(&mut manager) {
+                Ok(plugin) => (
+                    true,
+                    if plugin.categories.is_empty() {
+                        format!("Installed {}", plugin.name)
+                    } else {
+                        format!(
+                            "Installed {} ({})",
+                            plugin.name,
+                            plugin.categories.join(", ")
+                        )
+                    },
+                ),
+                Err(error) => (false, error),
+            };
+            let _ = tx.send(AppEvent::SearchPluginsChanged { ok, message });
+        });
+    }
+
+    fn start_search(&mut self) {
+        let query = self.state.search.query.trim().to_string();
+        if query.is_empty() {
+            self.state.error("Enter something to search for");
+            return;
+        }
+        if let Some(flag) = self.search_cancel.take() {
+            flag.store(true, Ordering::Relaxed);
+        }
+        let request_id = self.search_next_id;
+        self.search_next_id += 1;
+        self.state.search.request_id = request_id;
+        if let Some(flag) = self.inspect_cancel.take() {
+            flag.store(true, Ordering::Relaxed);
+        }
+        self.pending_open = None;
+        self.state.search.results.clear();
+        self.state.search.reports.clear();
+        self.state.search.inspections.clear();
+        self.state.search.inspect_total = 0;
+        self.state.search.inspect_done = 0;
+        self.state.search.details_key = None;
+        self.state.search.cancelled = false;
+        self.state.search.elapsed_ms = 0;
+        self.state.search.last_query = Some(query.clone());
+        let category = self.state.search.category.clone();
+        let request = SearchRequest {
+            query,
+            category: category.clone(),
+            engines: self.state.search.engine.clone().into_iter().collect(),
+        };
+        let targets = self.search.resolve_engines(&request);
+        if targets.is_empty() {
+            self.state.search.running = false;
+            let message = if self.search.plugins().is_empty() {
+                "No search plugins installed yet".to_string()
+            } else if let Some(runtime_error) = self.search.runtime_error() {
+                runtime_error.to_string()
+            } else if let Err(runtime_error) = self.search.python() {
+                runtime_error.to_string()
+            } else {
+                format!("No enabled plugin supports the category '{category}'")
+            };
+            self.state.search.reports = vec![crate::search::EngineReport {
+                engine: String::new(),
+                engine_name: "Search".into(),
+                error: Some(message),
+                ..Default::default()
+            }];
+            return;
+        }
+        self.state.search.running = true;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.search_cancel = Some(cancel.clone());
+        log(
+            "search",
+            format!(
+                "run request_id={request_id} category={category} engines={:?}",
+                targets.iter().map(|(engine, _)| engine).collect::<Vec<_>>()
+            ),
+        );
+        self.search
+            .search(request, request_id, cancel, self.event_tx.clone());
+    }
+
+    fn open_search_result(&mut self, link: String, engine: String, autoplay: bool) {
+        self.open_search_result_with_inspection(link, engine, autoplay);
     }
 
     fn set_torrent_priority(&mut self, torrent_id: &str, priority: i64) {
@@ -1261,6 +1673,7 @@ impl AppCoordinator {
             format!("open torrent stream label={label:?} size={}", file.size),
         );
         self.pending_play_position = start_position;
+        self.prepare_playback_subtitles(torrent_id, file_index);
         let manager = self.manager.clone();
         let registry = self.player.stream_registry().clone();
         let runtime = self.manager.session().runtime_handle();
@@ -1462,6 +1875,7 @@ impl AppCoordinator {
             return;
         }
         self.state.settings = settings;
+        self.refresh_media_config();
         self.sync_player_state();
         self.state.notify("Settings saved");
         self.enforce_queue();
@@ -1601,6 +2015,9 @@ impl AppCoordinator {
                 self.sync_player_state();
                 changed = true;
             }
+            if self.maybe_auto_select_embedded_subtitle() {
+                changed = true;
+            }
             if self.last_stats_poll.elapsed() >= Duration::from_millis(400) {
                 self.last_stats_poll = Instant::now();
                 if self.poll_torrent_stats() {
@@ -1713,6 +2130,26 @@ impl AppCoordinator {
                             .collect()
                     })
                     .unwrap_or_default();
+                // New torrents with exactly one video file are unambiguous: select
+                // it automatically and start it so playback can begin right away.
+                // Multi-video torrents keep the manual selection screen.
+                let auto_video: Option<usize> = if pending.restore.is_none() {
+                    let videos: Vec<usize> = files
+                        .iter()
+                        .filter(|f| f.is_video)
+                        .map(|f| f.file_index)
+                        .collect();
+                    if videos.len() == 1 {
+                        Some(videos[0])
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                if let Some(idx) = auto_video {
+                    selected_files = vec![idx];
+                }
                 if let Some(sel) = saved_primary
                     && !selected_files.contains(&sel)
                 {
@@ -1720,7 +2157,9 @@ impl AppCoordinator {
                 }
                 selected_files.sort_unstable();
                 selected_files.dedup();
-                let selected = saved_primary.or_else(|| selected_files.first().copied());
+                let selected = saved_primary
+                    .or(auto_video)
+                    .or_else(|| selected_files.first().copied());
                 let mut files = files;
                 for f in &mut files {
                     f.selected = selected_files.contains(&f.file_index);
@@ -1747,6 +2186,8 @@ impl AppCoordinator {
                     } else {
                         TorrentStatus::AwaitingSelection
                     }
+                } else if auto_video.is_some() {
+                    TorrentStatus::Queued
                 } else {
                     TorrentStatus::AwaitingSelection
                 };
@@ -1786,6 +2227,14 @@ impl AppCoordinator {
                     ),
                 );
                 self.state.upsert_torrent(view);
+                {
+                    let (media_name, media_files) = self
+                        .state
+                        .torrent(&id)
+                        .map(|v| (v.name.clone(), v.files.clone()))
+                        .unwrap_or_default();
+                    self.register_media_for_torrent(&id, &media_name, &media_files);
+                }
                 if was_selected || pending.restore.is_some() {
                     self.state.selected_torrent = Some(id.clone());
                 }
@@ -1823,6 +2272,26 @@ impl AppCoordinator {
                 }
                 self.persist_torrent(&id);
                 self.enforce_queue();
+                let playback_idle = matches!(
+                    self.state.player.status,
+                    crate::core::state::PlaybackStatus::Idle
+                        | crate::core::state::PlaybackStatus::Ended
+                        | crate::core::state::PlaybackStatus::Failed
+                );
+                let want_autoplay = pending
+                    .autoplay
+                    .unwrap_or(self.state.settings.autoplay_on_open);
+                if let Some(file_index) = auto_video
+                    && self.player.has_backend()
+                    && want_autoplay
+                    && playback_idle
+                {
+                    log(
+                        "player",
+                        format!("auto-play single video torrent id={id} file_index={file_index}"),
+                    );
+                    self.play_torrent(&id, file_index, None);
+                }
             }
             AppEvent::TorrentResolveFailed {
                 request_id,
@@ -1910,13 +2379,14 @@ impl AppCoordinator {
                             let _ = self.player.pause();
                         }
                         self.playback_identity = Some(PlaybackIdentity::Torrent {
-                            id: torrent_id,
+                            id: torrent_id.clone(),
                             file_index,
                             title: label,
                         });
                         self.sync_player_state();
                         self.state.screen = Screen::Player;
                         log("ui", "screen -> Player (torrent stream)");
+                        self.maybe_auto_select_subtitles(&torrent_id, file_index);
                     }
                     Err(e) => {
                         log(
@@ -1951,6 +2421,110 @@ impl AppCoordinator {
                     "event",
                     format!("ThumbnailReady torrent_id={torrent_id:?} file_index={file_index:?}"),
                 );
+            }
+            AppEvent::SearchFinished {
+                request_id,
+                results,
+                reports,
+                elapsed_ms,
+                cancelled,
+            } => {
+                if request_id == self.state.search.request_id {
+                    self.state.search.running = false;
+                    self.state.search.results = results;
+                    self.state.search.reports = reports;
+                    self.state.search.elapsed_ms = elapsed_ms;
+                    self.state.search.cancelled = cancelled;
+                    log(
+                        "search",
+                        format!(
+                            "finished request_id={request_id} results={} cancelled={cancelled} elapsed_ms={elapsed_ms}",
+                            self.state.search.results.len()
+                        ),
+                    );
+                    self.after_search_finished();
+                }
+            }
+            AppEvent::SearchPluginsChanged { ok, message } => {
+                self.search.reload_from_disk();
+                if !message.is_empty() {
+                    self.state.search.plugin_message = Some((message.clone(), !ok));
+                    if ok {
+                        self.state.notify(message);
+                    } else {
+                        self.state.error(message);
+                    }
+                }
+            }
+            AppEvent::SearchHandoffReady {
+                engine,
+                engine_name,
+                torrent_path,
+                autoplay,
+            } => {
+                self.state.search.handoff_pending = None;
+                log(
+                    "search",
+                    format!(
+                        "handoff ready engine={engine} autoplay={autoplay} path={}",
+                        torrent_path.display()
+                    ),
+                );
+                self.submit_torrent_with(
+                    torrent_path.to_string_lossy().to_string(),
+                    None,
+                    Some(autoplay),
+                );
+                self.state
+                    .notify(format!("Added torrent from {engine_name}"));
+            }
+            AppEvent::SearchHandoffFailed {
+                engine,
+                engine_name,
+                message,
+            } => {
+                self.state.search.handoff_pending = None;
+                log(
+                    "search",
+                    format!("handoff failed engine={engine} error={message}"),
+                );
+                self.state.error(format!(
+                    "Could not download torrent from {engine_name}: {message}"
+                ));
+            }
+            AppEvent::InspectionFinished {
+                request_id,
+                key,
+                outcome,
+                prefetched_torrent,
+            } => {
+                self.handle_inspection_finished(request_id, key, outcome, prefetched_torrent);
+            }
+            AppEvent::ArtworkReady {
+                info_hash,
+                artwork_id,
+                file_index,
+                outcome,
+            } => {
+                self.handle_artwork_ready(&info_hash, &artwork_id, file_index, outcome);
+            }
+            AppEvent::SubtitleReady {
+                torrent_id,
+                subtitle_id,
+                label,
+                path,
+                error,
+            } => {
+                self.handle_subtitle_ready(&torrent_id, &subtitle_id, &label, path, error);
+            }
+            AppEvent::ExternalMetadataFinished { info_hash, outcome } => {
+                self.handle_external_metadata_finished(&info_hash, outcome);
+            }
+            AppEvent::MediaLibraryChanged => {
+                self.load_media_library();
+            }
+            AppEvent::InspectionQueued { key } => {
+                log("search", format!("inspection queued key={key}"));
             }
             AppEvent::Notification { message, is_error } => {
                 log(
@@ -2219,6 +2793,9 @@ impl AppCoordinator {
         );
         // Stop playback before the torrent session so blocked stream reads are
         // cancelled before the runtime/session shuts down.
+        if let Some(flag) = self.inspect_cancel.take() {
+            flag.store(true, Ordering::Relaxed);
+        }
         self.save_playback_position(true);
         self.player.shutdown();
         log("shutdown", "player stopped; stopping torrent session");

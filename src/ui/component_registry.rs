@@ -73,10 +73,52 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
-        id: "nav.history",
-        component_type: "nav_item",
+        id: "shell.add_video",
+        component_type: "button",
         screen: "*",
-        description: "Navigate to History",
+        description: "Primary Add Video action in the sidebar",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "add_video.dialog",
+        component_type: "dialog",
+        screen: "*",
+        description: "Add Video dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "add_video.input",
+        component_type: "text_input",
+        screen: "*",
+        description: "Magnet, .torrent path or URL input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "add_video.submit",
+        component_type: "button",
+        screen: "*",
+        description: "Submit the Add Video input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "add_video.close",
+        component_type: "button",
+        screen: "*",
+        description: "Close the Add Video dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "add_video.open_video_file",
+        component_type: "button",
+        screen: "*",
+        description: "Open a local video file from the Add Video dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "add_video.open_torrent_file",
+        component_type: "button",
+        screen: "*",
+        description: "Open a .torrent file from the Add Video dialog",
         shortcut: None,
     },
     ComponentSpec {
@@ -108,45 +150,80 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
-        id: "home.torrent_input",
-        component_type: "text_input",
-        screen: "home",
-        description: "Magnet, .torrent path or URL input",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "home.add_torrent",
+        id: "home.add_video",
         component_type: "button",
         screen: "home",
-        description: "Submit torrent input",
+        description: "Open the Add Video dialog",
         shortcut: None,
     },
     ComponentSpec {
-        id: "home.local_path_input",
-        component_type: "text_input",
+        id: "home.empty",
+        component_type: "empty_state",
         screen: "home",
-        description: "Local video path input",
+        description: "Guided empty state for new users",
         shortcut: None,
     },
     ComponentSpec {
-        id: "home.open_file_dialog",
+        id: "home.empty_add_video",
         component_type: "button",
         screen: "home",
-        description: "Open local video via file picker",
+        description: "Add Video from the empty state",
         shortcut: None,
     },
     ComponentSpec {
-        id: "home.open_local_path",
+        id: "home.empty_open_video",
         component_type: "button",
         screen: "home",
-        description: "Open the typed local video path",
+        description: "Open a local video file from the empty state",
         shortcut: None,
     },
     ComponentSpec {
-        id: "home.choose_dir",
+        id: "home.empty_open_torrent",
         component_type: "button",
         screen: "home",
-        description: "Change download directory",
+        description: "Open a .torrent file from the empty state",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.continue_hero",
+        component_type: "hero",
+        screen: "home",
+        description: "Continue watching hero for the most recent playback",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.hero.resume",
+        component_type: "button",
+        screen: "home",
+        description: "Resume the most recent video",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.section.downloading",
+        component_type: "section",
+        screen: "home",
+        description: "Downloading / preparing section",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.section.recent",
+        component_type: "section",
+        screen: "home",
+        description: "Recently watched section",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.section.library",
+        component_type: "section",
+        screen: "home",
+        description: "Your Library section",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.history_see_all",
+        component_type: "button",
+        screen: "home",
+        description: "Open the full History screen",
         shortcut: None,
     },
     ComponentSpec {
@@ -227,6 +304,27 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "details.section.videos",
+        component_type: "section",
+        screen: "torrent_details",
+        description: "Video file selection section",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.toggle_other_files",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Show or hide non-video files",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.toggle_technical",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Show or hide technical details",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "details.select_all_videos",
         component_type: "button",
         screen: "torrent_details",
@@ -238,6 +336,20 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "button",
         screen: "torrent_details",
         description: "Deselect every file in the torrent",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.empty",
+        component_type: "empty_state",
+        screen: "downloads",
+        description: "Guided empty state for Downloads",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.empty_add_video",
+        component_type: "button",
+        screen: "downloads",
+        description: "Add Video from the Downloads empty state",
         shortcut: None,
     },
     ComponentSpec {
@@ -409,6 +521,27 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: Some("f"),
     },
     ComponentSpec {
+        id: "player.speed",
+        component_type: "button",
+        screen: "player",
+        description: "Cycle playback speed",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.info",
+        component_type: "button",
+        screen: "player",
+        description: "Toggle the technical information panel",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.subtitle.off",
+        component_type: "button",
+        screen: "player",
+        description: "Disable subtitles",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "settings.screen",
         component_type: "screen",
         screen: "settings",
@@ -416,17 +549,10 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
-        id: "settings.section.general",
-        component_type: "section",
-        screen: "settings",
-        description: "General settings section (download directory)",
-        shortcut: None,
-    },
-    ComponentSpec {
         id: "settings.section.downloads",
         component_type: "section",
         screen: "settings",
-        description: "Downloads settings section (concurrency, resume on start)",
+        description: "Downloads settings section (download folder, concurrency, resume on start)",
         shortcut: None,
     },
     ComponentSpec {
@@ -507,10 +633,409 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "settings.section.search",
+        component_type: "group",
+        screen: "settings",
+        description: "Search settings group",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.manage_plugins",
+        component_type: "button",
+        screen: "settings",
+        description: "Open the search plugin manager",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "settings.save",
         component_type: "button",
         screen: "settings",
         description: "Save settings",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "nav.search",
+        component_type: "nav_item",
+        screen: "*",
+        description: "Navigate to Search",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.screen",
+        component_type: "container",
+        screen: "search",
+        description: "Search screen for qBittorrent-compatible search plugins",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.manage_plugins",
+        component_type: "button",
+        screen: "search",
+        description: "Open the search plugin manager",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.query_input",
+        component_type: "input",
+        screen: "search",
+        description: "Search query input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.submit",
+        component_type: "button",
+        screen: "search",
+        description: "Run the search across enabled plugins",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.cancel",
+        component_type: "button",
+        screen: "search",
+        description: "Cancel the running search",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.engine.all",
+        component_type: "chip",
+        screen: "search",
+        description: "Search every enabled plugin",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.empty_plugins",
+        component_type: "empty_state",
+        screen: "search",
+        description: "No search plugins installed yet",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.empty_manage_plugins",
+        component_type: "button",
+        screen: "search",
+        description: "Open plugin management from the empty search screen",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.no_results",
+        component_type: "empty_state",
+        screen: "search",
+        description: "Search returned no results",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.screen",
+        component_type: "container",
+        screen: "search_plugins",
+        description: "Search plugin management screen",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.back",
+        component_type: "button",
+        screen: "search_plugins",
+        description: "Back to the search screen",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.open_search",
+        component_type: "button",
+        screen: "search_plugins",
+        description: "Open the search screen",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.refresh",
+        component_type: "button",
+        screen: "search_plugins",
+        description: "Re-check installed plugins with the search runtime",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.trust_warning",
+        component_type: "status",
+        screen: "search_plugins",
+        description: "Third-party code warning for search plugins",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.url_input",
+        component_type: "input",
+        screen: "search_plugins",
+        description: "Direct plugin source URL input",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.install_url",
+        component_type: "button",
+        screen: "search_plugins",
+        description: "Install a plugin from the URL (asks for trust confirmation)",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.install_file",
+        component_type: "button",
+        screen: "search_plugins",
+        description: "Pick a local plugin .py file to install",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.empty",
+        component_type: "empty_state",
+        screen: "search_plugins",
+        description: "No plugins installed",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.message",
+        component_type: "status",
+        screen: "search_plugins",
+        description: "Result of the last plugin management action",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugin_trust.dialog",
+        component_type: "dialog",
+        screen: "*",
+        description: "Trust confirmation before installing a search plugin",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugin_trust.cancel",
+        component_type: "button",
+        screen: "*",
+        description: "Cancel the plugin install",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugin_trust.confirm",
+        component_type: "button",
+        screen: "*",
+        description: "Confirm trust and install the plugin",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.show_all",
+        component_type: "toggle",
+        screen: "search",
+        description: "Show non-video and not-yet-checked results",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.inspect_progress",
+        component_type: "status",
+        screen: "search",
+        description: "Discover video inspection progress summary",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.inspect_more",
+        component_type: "button",
+        screen: "search",
+        description: "Check the next batch of not-yet-checked results",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.section.media",
+        component_type: "container",
+        screen: "library",
+        description: "Media library organized by movie and series",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.section.series",
+        component_type: "container",
+        screen: "library",
+        description: "TV shows and anime grouped by season",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.section.other",
+        component_type: "container",
+        screen: "library",
+        description: "Other videos",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "media_details.dialog",
+        component_type: "dialog",
+        screen: "library",
+        description: "Media item details dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "media_details.play",
+        component_type: "button",
+        screen: "library",
+        description: "Play the media item",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "media_details.delete",
+        component_type: "button",
+        screen: "library",
+        description: "Remove the media item from the library",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "media_details.close",
+        component_type: "button",
+        screen: "library",
+        description: "Close the media details dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "media_details.poster.reset",
+        component_type: "button",
+        screen: "library",
+        description: "Reset poster to automatic selection",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "media_details.art.refresh",
+        component_type: "button",
+        screen: "library",
+        description: "Retry fetching artwork for the media item",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "series_details.dialog",
+        component_type: "dialog",
+        screen: "library",
+        description: "Series seasons and episodes dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search_details.dialog",
+        component_type: "dialog",
+        screen: "search",
+        description: "Search result inspection details dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search_details.play",
+        component_type: "button",
+        screen: "search",
+        description: "Play or stream the confirmed torrent",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search_details.library",
+        component_type: "button",
+        screen: "search",
+        description: "Add the confirmed torrent to the library",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search_details.check",
+        component_type: "button",
+        screen: "search",
+        description: "Check a deferred result's contents",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search_details.close",
+        component_type: "button",
+        screen: "search",
+        description: "Close the result details dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.controls",
+        component_type: "group",
+        screen: "player",
+        description: "Player control panel below the video surface",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.media_info",
+        component_type: "group",
+        screen: "player",
+        description: "Poster, classification and subtitle summary for the playing video",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_delay_minus",
+        component_type: "button",
+        screen: "player",
+        description: "Decrease subtitle delay",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_delay_label",
+        component_type: "status",
+        screen: "player",
+        description: "Subtitle delay value",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_delay_plus",
+        component_type: "button",
+        screen: "player",
+        description: "Increase subtitle delay",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_size_down",
+        component_type: "button",
+        screen: "player",
+        description: "Decrease subtitle font size",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_size_label",
+        component_type: "status",
+        screen: "player",
+        description: "Subtitle font size value",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_size_up",
+        component_type: "button",
+        screen: "player",
+        description: "Increase subtitle font size",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.section.content",
+        component_type: "container",
+        screen: "settings",
+        description: "Content and subtitle settings section",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.adult_toggle",
+        component_type: "toggle",
+        screen: "settings",
+        description: "Show adult content in Discover",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.auto_subtitles_toggle",
+        component_type: "toggle",
+        screen: "settings",
+        description: "Auto-select subtitles",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.subtitle_lang.none",
+        component_type: "chip",
+        screen: "settings",
+        description: "No preferred subtitle language",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.external_metadata_toggle",
+        component_type: "toggle",
+        screen: "settings",
+        description: "Enable optional external metadata",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.video_extensions_input",
+        component_type: "text_input",
+        screen: "settings",
+        description: "Configured video file extensions",
         shortcut: None,
     },
 ];
@@ -552,12 +1077,22 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "button", "home", "Pause torrent")
     } else if suffix_after(&id, "home.torrent.", ".resume").is_some() {
         dynamic(&id, "button", "home", "Resume torrent")
-    } else if suffix_after(&id, "home.completed.", ".details").is_some() {
-        dynamic(&id, "button", "home", "Open completed torrent details")
-    } else if suffix_after(&id, "home.completed.", ".play").is_some() {
-        dynamic(&id, "button", "home", "Play completed torrent")
+    } else if suffix_after(&id, "home.torrent.", ".play").is_some() {
+        dynamic(&id, "button", "home", "Play torrent")
     } else if suffix_after(&id, "home.history.", ".continue").is_some() {
-        dynamic(&id, "button", "home", "Continue recent playback")
+        dynamic(&id, "button", "home", "Resume recent playback")
+    } else if suffix_after(&id, "home.history.", ".card").is_some() {
+        dynamic(&id, "card", "home", "Recently watched card")
+    } else if suffix_after(&id, "home.library.", ".card").is_some() {
+        dynamic(&id, "card", "home", "Library preview card")
+    } else if suffix_after(&id, "home.library.", ".details").is_some() {
+        dynamic(&id, "button", "home", "Open torrent details")
+    } else if suffix_after(&id, "home.library.", ".play").is_some() {
+        dynamic(&id, "button", "home", "Play completed torrent")
+    } else if suffix_after(&id, "home.local.", ".card").is_some() {
+        dynamic(&id, "card", "home", "Local file preview card")
+    } else if suffix_after(&id, "home.local.", ".play").is_some() {
+        dynamic(&id, "button", "home", "Play local file")
     } else if let Some(rest) = suffix_after(&id, "details.file.", ".select") {
         rest.parse::<usize>().ok()?;
         dynamic(&id, "button", "torrent_details", "Toggle file selection")
@@ -579,6 +1114,13 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "button", "downloads", "Toggle torrent queue priority")
     } else if suffix_after(&id, "downloads.torrent.", ".remove").is_some() {
         dynamic(&id, "button", "downloads", "Remove torrent keeping files")
+    } else if suffix_after(&id, "downloads.torrent.", ".advanced").is_some() {
+        dynamic(
+            &id,
+            "button",
+            "downloads",
+            "Show or hide advanced torrent actions",
+        )
     } else if suffix_after(&id, "downloads.torrent.", ".delete").is_some() {
         dynamic(
             &id,
@@ -586,6 +1128,13 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
             "downloads",
             "Remove torrent and delete files",
         )
+    } else if suffix_after(&id, "player.audio.", "").is_some_and(|rest| rest.parse::<i64>().is_ok())
+    {
+        dynamic(&id, "button", "player", "Select audio track")
+    } else if suffix_after(&id, "player.subtitle.", "")
+        .is_some_and(|rest| rest.parse::<i64>().is_ok())
+    {
+        dynamic(&id, "button", "player", "Select subtitle track")
     } else if suffix_after(&id, "library.torrent.", ".card").is_some() {
         dynamic(&id, "card", "library", "Torrent library card")
     } else if suffix_after(&id, "library.torrent.", ".details").is_some() {
@@ -604,6 +1153,136 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "button", "library", "Play local file")
     } else if suffix_after(&id, "history.entry.", ".continue").is_some() {
         dynamic(&id, "button", "history", "Continue playback history entry")
+    } else if let Some(rest) = suffix_after(&id, "settings.search_category.", "") {
+        if crate::search::is_known_category(rest) {
+            dynamic(&id, "chip", "settings", "Default search category")
+        } else {
+            None
+        }
+    } else if let Some(rest) = suffix_after(&id, "search.category.", "") {
+        if crate::search::is_known_category(rest) {
+            dynamic(&id, "chip", "search", "Search category filter")
+        } else {
+            None
+        }
+    } else if let Some(rest) = suffix_after(&id, "search.engine.", "") {
+        if rest == "all" || crate::search::plugin::validate_engine_name(rest).is_ok() {
+            dynamic(&id, "chip", "search", "Search source filter")
+        } else {
+            None
+        }
+    } else if let Some(rest) = suffix_after(&id, "search.result.", ".play") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "search", "Play or stream this result")
+    } else if let Some(rest) = suffix_after(&id, "search.result.", ".library") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "search", "Add this result to the library")
+    } else if let Some(rest) = suffix_after(&id, "search.result.", ".desc") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "search", "Open the result description page")
+    } else if let Some(rest) = suffix_after(&id, "search.result.", "") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "card", "search", "Search result row")
+    } else if let Some(rest) = suffix_after(&id, "search.error.", "") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(&id, "status", "search", "Search engine error")
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".toggle") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(
+            &id,
+            "toggle",
+            "search_plugins",
+            "Enable or disable the plugin",
+        )
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".remove") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(&id, "button", "search_plugins", "Remove the plugin")
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".category.") {
+        let (engine, category) = rest.split_once('.').unwrap_or((rest, ""));
+        crate::search::plugin::validate_engine_name(engine).ok()?;
+        if !crate::search::is_known_category(category) {
+            return None;
+        }
+        dynamic(&id, "chip", "search_plugins", "Plugin category")
+    } else if let Some(rest) = suffix_after(&id, "search.content.", "") {
+        if rest == "all" || crate::media::VideoCategory::parse(rest).is_some() {
+            dynamic(&id, "chip", "search", "Discover content category filter")
+        } else {
+            None
+        }
+    } else if let Some(rest) = suffix_after(&id, "search.sort.", "") {
+        crate::core::state::SearchSort::parse(rest)?;
+        dynamic(&id, "chip", "search", "Discover sort order")
+    } else if let Some(rest) = suffix_after(&id, "search.result.", ".check") {
+        rest.parse::<usize>().ok()?;
+        dynamic(
+            &id,
+            "button",
+            "search",
+            "Check this result's video contents",
+        )
+    } else if let Some(rest) = suffix_after(&id, "search.result.", ".details") {
+        rest.parse::<usize>().ok()?;
+        dynamic(
+            &id,
+            "button",
+            "search",
+            "View result details and detected files",
+        )
+    } else if let Some(rest) = suffix_after(&id, "search.result.", ".state") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "status", "search", "Result inspection state")
+    } else if let Some(rest) = suffix_after(&id, "media_details.category.", "") {
+        crate::media::VideoCategory::parse(rest)?;
+        dynamic(&id, "chip", "library", "Correct the media item category")
+    } else if let Some(rest) = suffix_after(&id, "media_details.subtitle.", ".prefer") {
+        rest.parse::<usize>().ok()?;
+        dynamic(
+            &id,
+            "button",
+            "library",
+            "Use this subtitle for the media item",
+        )
+    } else if let Some(rest) = suffix_after(&id, "media_details.subtitle.", ".attach") {
+        rest.parse::<usize>().ok()?;
+        dynamic(
+            &id,
+            "button",
+            "library",
+            "Attach or detach the subtitle file",
+        )
+    } else if let Some(rest) = suffix_after(&id, "media_details.art.", ".use") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "library", "Use this artwork as poster")
+    } else if let Some(rest) = suffix_after(&id, "series_details.episode.", ".play") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "library", "Play the episode")
+    } else if let Some(rest) = suffix_after(&id, "series_details.episode.", ".details") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "library", "Open episode details")
+    } else if let Some(rest) = suffix_after(&id, "player.subfile.", "") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "chip", "player", "Use this external subtitle file")
+    } else if let Some(rest) = suffix_after(&id, "library.item.", ".card") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "card", "library", "Media library item card")
+    } else if let Some(rest) = suffix_after(&id, "library.item.", ".play") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "library", "Play the media item")
+    } else if let Some(rest) = suffix_after(&id, "library.item.", ".details") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "library", "Open the media item details")
+    } else if let Some(rest) = suffix_after(&id, "library.series.", ".card") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "card", "library", "Series card")
+    } else if let Some(rest) = suffix_after(&id, "library.series.", ".details") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "library", "Open series episodes")
+    } else if let Some(rest) = suffix_after(&id, "settings.subtitle_lang.", "") {
+        if rest != "none" && crate::media::subtitles::language_code_from_token(rest).is_none() {
+            return None;
+        }
+        dynamic(&id, "chip", "settings", "Preferred subtitle language")
     } else {
         None
     }
@@ -622,7 +1301,8 @@ mod tests {
             assert!(!spec.component_type.is_empty());
             assert!(!spec.description.is_empty());
         }
-        assert!(lookup("home.add_torrent").is_some());
+        assert!(lookup("add_video.submit").is_some());
+        assert!(lookup("shell.add_video").is_some());
         assert_eq!(
             lookup("details.file.3.select")
                 .expect("dynamic select")

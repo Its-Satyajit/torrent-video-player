@@ -249,6 +249,97 @@ impl TorrentManager {
             .flatten()
     }
 
+    /// Retrieve the complete bytes of one small file (artwork or subtitle)
+    /// through the existing engine. Selects only that file in addition to
+    /// whatever was already selected, starts the download, streams the bytes
+    /// and restores the previous selection/pause state when the torrent had
+    /// no selected files beforehand (so inspection never leaves an
+    /// awaiting-selection torrent downloading).
+    pub async fn fetch_file_bytes(
+        &self,
+        id: &str,
+        file_index: usize,
+        max_bytes: u64,
+        timeout: std::time::Duration,
+    ) -> Result<Vec<u8>> {
+        use tokio::io::AsyncReadExt;
+        let handle = self
+            .handle(id)
+            .ok_or_else(|| AppError::TorrentNotFound(id.to_string()))?;
+        let len = handle
+            .with_metadata(|m| {
+                m.file_infos.get(file_index).map(|f| f.len).ok_or_else(|| {
+                    AppError::InvalidInput(format!("file index {file_index} out of range"))
+                })
+            })
+            .map_err(|e| AppError::Torrent(format!("metadata unavailable: {e:#}")))??;
+        if len > max_bytes {
+            return Err(AppError::InvalidInput(format!(
+                "file is too large to fetch ({len} bytes, limit {max_bytes})"
+            )));
+        }
+        let before = handle.only_files().unwrap_or_default();
+        let restore_empty = before.is_empty();
+        let mut selection = before.clone();
+        if !selection.contains(&file_index) {
+            selection.push(file_index);
+        }
+        self.inner
+            .session
+            .update_only_files(&handle, &selection)
+            .await?;
+        self.inner.session.unpause(&handle).await?;
+
+        let handle_for_read = handle.clone();
+        let read_result = tokio::time::timeout(timeout, async {
+            let stream = handle_for_read
+                .stream(file_index)
+                .await
+                .map_err(|e| AppError::Torrent(format!("failed to open file stream: {e:#}")))?;
+            let mut reader = stream;
+            let mut bytes = Vec::with_capacity(len as usize);
+            reader
+                .read_to_end(&mut bytes)
+                .await
+                .map_err(|e| AppError::Torrent(format!("failed to read file: {e}")))?;
+            if bytes.len() as u64 != len {
+                return Err(AppError::Torrent(format!(
+                    "short read: expected {len} bytes, got {}",
+                    bytes.len()
+                )));
+            }
+            Ok(bytes)
+        })
+        .await
+        .map_err(|_| {
+            AppError::Torrent(format!(
+                "timed out after {timeout:?} fetching file {file_index}"
+            ))
+        })?;
+
+        if restore_empty {
+            let _ = self.inner.session.update_only_files(&handle, &[]).await;
+            let _ = self.inner.session.pause(&handle).await;
+        }
+        read_result
+    }
+
+    pub fn fetch_file_bytes_blocking(
+        &self,
+        id: &str,
+        file_index: usize,
+        max_bytes: u64,
+        timeout: std::time::Duration,
+    ) -> Result<Vec<u8>> {
+        let manager = self.clone();
+        let id = id.to_string();
+        self.inner.session.block_on(async move {
+            manager
+                .fetch_file_bytes(&id, file_index, max_bytes, timeout)
+                .await
+        })
+    }
+
     /// Open a torrent file as a `VideoSource` usable by the mpv protocol layer.
     pub async fn open_video_source(
         &self,

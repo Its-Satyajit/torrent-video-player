@@ -8,7 +8,7 @@ future work.
 | Dependency | Purpose | Notes |
 |---|---|---|
 | `libmpv.so.2` (mpv) | Media decoding, playback, audio, video rendering | Linked at runtime via `libmpv-sys`; installed system-wide, not bundled. Native Wayland needs libmpv's software render API (`MPV_RENDER_API_TYPE_SW`; tested with mpv 0.42). |
-| X11/XWayland or native Wayland display | GPUI window + video output | X11/XWayland is preferred when `DISPLAY` is set (mpv `wid` embedding). Native Wayland (or `TVP_FORCE_WAYLAND=1`) renders software frames into GPUI images instead; CPU-bound and capped at 960 px longest side. |
+| Native Wayland or X11/XWayland display | GPUI window + video output | Native Wayland is preferred when `WAYLAND_DISPLAY` is set: libmpv renders software frames into GPUI images (CPU-bound, capped at 960 px longest side). X11/XWayland falls back to mpv `wid` embedding. Force one with `TVP_WINDOWING=wayland|x11` (ADR 0006). |
 | Audio server (PipeWire/PulseAudio/ALSA) | Audio output | Provided through mpv. |
 | glibc / GPU drivers | OpenGL/Vulkan for GPUI | Provided by the distribution. |
 

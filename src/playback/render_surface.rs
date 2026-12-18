@@ -36,9 +36,9 @@ pub fn compute_surface_bounds(
     scale_factor: f32,
     sidebar_visible: bool,
     notification_visible: bool,
-    controls_visible: bool,
+    controls_height_logical: f32,
 ) -> SurfaceBounds {
-    use crate::ui::layout::{NOTIFICATION_HEIGHT, PLAYER_CONTROLS_HEIGHT, SIDEBAR_WIDTH};
+    use crate::ui::layout::{NOTIFICATION_HEIGHT, SIDEBAR_WIDTH};
 
     let scale = scale_factor.max(0.01);
     let full_width = (viewport_width.max(0.0) * scale).round().max(1.0) as u32;
@@ -53,11 +53,7 @@ pub fn compute_surface_bounds(
     } else {
         0
     };
-    let controls_height = if controls_visible {
-        (PLAYER_CONTROLS_HEIGHT * scale).round() as u32
-    } else {
-        0
-    };
+    let controls_height = (controls_height_logical.max(0.0) * scale).round() as u32;
     let width = full_width.saturating_sub(sidebar_width).max(1);
     let height = full_height.saturating_sub(top + controls_height).max(1);
     let x = sidebar_width.min(full_width.saturating_sub(width));
@@ -388,60 +384,78 @@ mod tests {
         );
     }
 
+    use crate::ui::layout::{PLAYER_CONTROLS_HEIGHT, PLAYER_INFO_HEIGHT};
+
     #[test]
     fn windowed_surface_respects_sidebar_and_controls() {
-        let bounds = compute_surface_bounds(1100.0, 760.0, 1.0, true, false, true);
+        let bounds =
+            compute_surface_bounds(1100.0, 760.0, 1.0, true, false, PLAYER_CONTROLS_HEIGHT);
         assert_eq!(
             bounds,
             SurfaceBounds {
                 x: 216,
                 y: 0,
                 width: 884,
-                height: 656,
+                height: 644,
             }
         );
     }
 
     #[test]
     fn fullscreen_surface_leaves_controls_visible() {
-        let bounds = compute_surface_bounds(1920.0, 1080.0, 1.0, false, false, true);
+        let bounds =
+            compute_surface_bounds(1920.0, 1080.0, 1.0, false, false, PLAYER_CONTROLS_HEIGHT);
         assert_eq!(
             bounds,
             SurfaceBounds {
                 x: 0,
                 y: 0,
                 width: 1920,
-                height: 976,
+                height: 964,
             }
         );
     }
 
     #[test]
+    fn info_panel_height_shrinks_surface() {
+        let bounds = compute_surface_bounds(
+            1920.0,
+            1080.0,
+            1.0,
+            false,
+            false,
+            PLAYER_CONTROLS_HEIGHT + PLAYER_INFO_HEIGHT,
+        );
+        assert_eq!(bounds.height, 768);
+    }
+
+    #[test]
     fn notification_offsets_surface_below_banner() {
-        let bounds = compute_surface_bounds(1100.0, 760.0, 1.0, true, true, true);
+        let bounds = compute_surface_bounds(1100.0, 760.0, 1.0, true, true, PLAYER_CONTROLS_HEIGHT);
         assert_eq!(bounds.x, 216);
         assert_eq!(bounds.y, 44);
         assert_eq!(bounds.width, 884);
-        assert_eq!(bounds.height, 612);
+        assert_eq!(bounds.height, 600);
     }
 
     #[test]
     fn surface_bounds_scale_with_window_scale_factor() {
-        let bounds = compute_surface_bounds(900.0, 650.0, 1.25, true, false, true);
+        let bounds =
+            compute_surface_bounds(900.0, 650.0, 1.25, true, false, PLAYER_CONTROLS_HEIGHT);
         assert_eq!(
             bounds,
             SurfaceBounds {
                 x: 270,
                 y: 0,
                 width: 855,
-                height: 683,
+                height: 668,
             }
         );
     }
 
     #[test]
     fn tiny_viewport_never_produces_zero_sized_surface() {
-        let bounds = compute_surface_bounds(100.0, 50.0, 1.0, true, true, true);
+        let bounds = compute_surface_bounds(100.0, 50.0, 1.0, true, true, PLAYER_CONTROLS_HEIGHT);
         assert!(bounds.width >= 1);
         assert!(bounds.height >= 1);
         assert!(bounds.x >= 0 && bounds.x < 100);

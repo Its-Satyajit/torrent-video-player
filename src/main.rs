@@ -91,30 +91,77 @@ fn main() {
     logging::log("boot", "GPUI event loop exited");
 }
 
-/// Prefer X11 on Linux when an X display is available, because libmpv embeds
-/// its video surface reliably into X11 windows via `wid`. Falls back to the
-/// platform default (Wayland) when no X display is present.
+/// Windowing preference. Wayland first (native), X11 as the fallback for X11
+/// sessions and Wayland compositors that cannot be scripted/driven reliably.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Windowing {
+    WaylandFirst,
+    X11Only,
+    WaylandOnly,
+}
+
+/// Resolve the windowing preference from the environment.
+///
+/// `TVP_WINDOWING=wayland|x11` forces one backend; `TVP_FORCE_X11=1` and
+/// `TVP_FORCE_WAYLAND=1` are kept as aliases for the same overrides.
+fn windowing_preference() -> Windowing {
+    let explicit = std::env::var("TVP_WINDOWING")
+        .ok()
+        .map(|v| v.trim().to_ascii_lowercase());
+    let flag = |name: &str| std::env::var(name).map(|v| v == "1").unwrap_or(false);
+    match explicit.as_deref() {
+        Some("wayland") => Windowing::WaylandOnly,
+        Some("x11") => Windowing::X11Only,
+        Some(_) => Windowing::WaylandFirst,
+        None if flag("TVP_FORCE_X11") => Windowing::X11Only,
+        None if flag("TVP_FORCE_WAYLAND") => Windowing::WaylandOnly,
+        None => Windowing::WaylandFirst,
+    }
+}
+
+/// Choose the Linux windowing backend: native Wayland when the session offers
+/// it, otherwise X11. `select_backend` in gpui_linux checks the Wayland socket
+/// first and falls through to `DISPLAY`, so allowing both modes gives native
+/// Wayland precedence and a working X11/XWayland fallback.
 fn build_application() -> gpui::Application {
     #[cfg(target_os = "linux")]
     {
+        use gpui::WindowingModes;
         let has_x11 = std::env::var("DISPLAY")
             .map(|v| !v.trim().is_empty())
             .unwrap_or(false);
-        let force_wayland = std::env::var("TVP_FORCE_WAYLAND")
-            .map(|v| v == "1")
+        let has_wayland = std::env::var("WAYLAND_DISPLAY")
+            .map(|v| !v.trim().is_empty())
             .unwrap_or(false);
-        if has_x11 && !force_wayland {
-            logging::log("platform", "selected X11 windowing backend (DISPLAY set)");
-            gpui_ce_platform::linux(gpui::WindowingModes::X11)
+        let preference = windowing_preference();
+
+        // Only restrict to one backend when the user asked for it; otherwise
+        // allow both so a missing/failing session still gets a window.
+        let modes = match preference {
+            Windowing::X11Only => WindowingModes::X11,
+            Windowing::WaylandOnly => WindowingModes::WAYLAND,
+            Windowing::WaylandFirst => {
+                if has_wayland {
+                    WindowingModes::WAYLAND | WindowingModes::X11
+                } else {
+                    WindowingModes::X11
+                }
+            }
+        };
+        let selected = if modes.contains(WindowingModes::WAYLAND) && has_wayland {
+            "wayland"
+        } else if modes.contains(WindowingModes::X11) && has_x11 {
+            "x11"
         } else {
-            logging::log(
-                "platform",
-                format!(
-                    "selected default/Wayland windowing backend (has_x11={has_x11}, force_wayland={force_wayland})"
-                ),
-            );
-            gpui_ce_platform::application()
-        }
+            "headless"
+        };
+        logging::log(
+            "platform",
+            format!(
+                "selected windowing backend={selected} preference={preference:?} has_wayland={has_wayland} has_x11={has_x11}"
+            ),
+        );
+        gpui_ce_platform::linux(modes)
     }
     #[cfg(not(target_os = "linux"))]
     {

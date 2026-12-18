@@ -174,8 +174,26 @@ description and shortcut metadata. Dynamic list items use patterns:
 | `library.torrent.{id}.{card,details,play,pause,resume,remove}` | Library torrent cards |
 | `library.local.{id}.{card,play}` | Library local cards |
 | `history.entry.{id}.continue` | History rows |
+| `search.category.{category}`, `search.engine.{engine}` | Search filter chips |
+| `search.result.{index}` + `.play` `.library` `.desc` | Search result rows and actions |
+| `search.error.{engine}` | Per-engine search error |
+| `plugins.{engine}.toggle` `.remove` `.category.{category}` | Search plugin rows |
+| `search.content.{category}`, `search.sort.{sort}` | Discover content category and sort chips |
+| `search.result.{index}.check` `.details` `.state` | Deferred check, media details, inspection state |
+| `library.item.{index}.card` `.play` `.details`, `library.series.{index}.card` `.details` | Media library cards |
+| `media_details.category.{category}`, `.subtitle.{index}.prefer`, `.subtitle.{index}.attach`, `.art.{index}.use` | Media item correction controls |
+| `series_details.episode.{index}.play` `.details` | Series episode rows |
+| `player.subfile.{index}` | External subtitle file chips |
+| `settings.subtitle_lang.{code}` | Preferred subtitle language chips |
 
-Key static IDs include `app.root`, `dropped.overlay`, `sidebar`, `nav.{home,library,downloads,history,settings}`,
+Key static IDs include `app.root`, `dropped.overlay`, `sidebar`, `nav.{home,search,library,downloads,history,settings}`,
+`search.{screen,manage_plugins,query_input,submit,cancel,engine.all,empty_plugins,empty_manage_plugins,no_results,content.all,show_all,inspect_progress,inspect_more}`,
+`library.{section.media,section.series,section.other}`,
+`media_details.{dialog,play,delete,close,poster.reset,art.refresh}`, `series_details.dialog`, `search_details.{dialog,play,library,check,close}`,
+`player.controls` (control panel bounds/height), `player.{sub_delay_minus,sub_delay_label,sub_delay_plus,sub_size_down,sub_size_label,sub_size_up,media_info}`,
+`settings.{section.content,adult_toggle,auto_subtitles_toggle,subtitle_lang.none,external_metadata_toggle,video_extensions_input}`,
+`plugins.{screen,back,open_search,refresh,trust_warning,url_input,install_url,install_file,empty,message}`,
+`plugin_trust.{dialog,cancel,confirm}`,
 `notification.{banner,dismiss}`, `{home,details,downloads,library,history,player,settings}.screen`,
 `home.{torrent_input,add_torrent,local_path_input,open_file_dialog,open_local_path,choose_dir,go_downloads,go_library}`,
 `details.{home,start,pause,resume,play,retry,remove_keep,remove_delete,select_all_videos,deselect_all_videos}`,
@@ -218,6 +236,23 @@ than a hand-maintained widget tree.
   buffering/seeking flags, position, duration, volume, muted, redacted source
   label/error, torrent/file/local identity, backend/software-renderer flags
 - `library` torrent and local entries
+- `search` with query/category/engine, `running`, `cancelled`, `elapsed_ms`,
+  `last_query`, `handoff_pending`, `plugin_message`, the last results (engine,
+  name, magnet flag, size, seeds, leech, desc/pub-date presence), per-engine
+  `reports` (error, counts, timing), installed `plugins` (name, url, version,
+  author, source_url, categories, enabled, last_error) and the detected
+  `runtime` (for example `"Python 3.14.10"`), plus the Discover organization:
+  `content_category`, `sort`, `show_all`, `inspect_total`, `inspect_done`,
+  `inspections` (per-result phase, infohash, category, video count, subtitle
+  languages) and `discover` (organized entries with classification, poster
+  availability and counters)
+- `media` with `item_count`, `items` (title, series, category, format,
+  confidence, source, user correction, year/resolution/season/episode, video
+  file, subtitles with language/attachment/local state, preferred subtitle,
+  poster flags, artwork records with role/validation/selection) and `library`
+  groups (movies, series with seasons/episode counts, other)
+- player snapshot includes `subtitle_delay`, `subtitle_font_size`,
+  `subtitle_tracks` (with `external`) and `available_subtitles`
 - `history` entries with redacted paths/titles and positions
 - `dialogs` current notification, backend error, pending auto-open and startup
   restore flags
@@ -305,7 +340,7 @@ cargo test --test debug_ui
 - local playback in a headless mpv backend → player controls/seek bar
   `ProgressIndicator`, `space` shortcut pause, Play/Pause click resume.
 
-Other tests: `cargo test` (106 tests), protocol unit tests, logging
+Other tests: `cargo test` (search plugin compatibility suites included), protocol unit tests, logging
 truncation/redaction/scoping tests, component registry tests and overlay
 overflow detection.
 
@@ -326,5 +361,17 @@ overflow detection.
 - Bridge sockets are only accessible to the current user via directory/socket
   permissions; there is no encryption or remote transport.
 - `app.log` is a single per-boot file (no rotation/history).
+- `get_screenshot` shells out to `XGetImage`, so it only works for X11-style
+  windows (and some compositors refuse it entirely). Native Wayland windows,
+  and XWayland windows on compositors without readback support, return a
+  structured `unsupported`/`screenshot_failed` error; use `get_ui_tree`,
+  `get_ui_state` and the desktop's own screenshot tool there.
+- The Add Video dialog is a modal with its own `Dialog` key context: `escape`
+  closes it and `enter` submits whatever is in the link field. The player's
+  `escape` (leave fullscreen) only applies on the Player screen.
+- Player state overlays drawn on the video (opening/buffering/seeking/finished)
+  exist only on the Wayland software-render path and are intentionally not
+  annotated for accessibility, because `player.status` already exposes the
+  state; on X11 the mpv child window covers that area.
 
 [← Back to README](../README.md)

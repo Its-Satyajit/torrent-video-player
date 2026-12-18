@@ -302,3 +302,69 @@ fn torrent_playback_restores_on_start_after_metadata_ready() {
     coord.execute(Command::Shutdown);
     seeder.stop();
 }
+
+/// A torrent with exactly one video must go resolve -> download -> playback with
+/// no selection screen in between: this is the "straightforward torrent"
+/// acceptance criterion for the redesign.
+#[test]
+fn single_video_torrent_auto_selects_and_starts_playback() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("src");
+    generate_large_video(&source_dir, "solo.mp4", 6.0);
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("solo.torrent"),
+        Some(32 * 1024),
+    );
+    let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("dl");
+
+    let mut coord = AppCoordinator::new_local_test(data_dir, download_dir.clone()).unwrap();
+    coord.set_initial_peers_for_test(vec![seeder.addr]);
+    coord.ensure_headless_player_for_test().unwrap();
+    coord.execute(Command::AddTorrent {
+        reference: fixture.torrent_path.to_string_lossy().to_string(),
+        download_dir: Some(download_dir),
+    });
+
+    wait_until(
+        || {
+            coord.process_events();
+            let p = &coord.state().player;
+            matches!(
+                p.status,
+                PlaybackStatus::Playing | PlaybackStatus::Buffering
+            ) && p.torrent_id.is_some()
+                && p.duration > 0.0
+        },
+        Duration::from_secs(30),
+        "single-video torrent reaches playback without a selection step",
+    );
+
+    // The resolved torrent is downloading (not waiting for a manual choice) and
+    // its only video file was selected automatically.
+    let view = coord
+        .state()
+        .torrents
+        .iter()
+        .find(|t| t.info_hash == fixture.info_hash)
+        .expect("resolved torrent");
+    assert_ne!(
+        view.status,
+        TorrentStatus::AwaitingSelection,
+        "a single-video torrent must not wait for manual file selection"
+    );
+    let videos: Vec<_> = view.files.iter().filter(|f| f.is_video).collect();
+    assert_eq!(videos.len(), 1, "fixture has one video file");
+    assert!(videos[0].selected, "the only video is selected");
+    assert_eq!(
+        coord.state().screen,
+        torrent_video_player::core::state::Screen::Player,
+        "playback opens without an intermediate screen"
+    );
+
+    coord.execute(Command::PlaybackPause);
+    coord.execute(Command::Shutdown);
+    seeder.stop();
+}

@@ -55,7 +55,10 @@ impl Mpv {
                 ("input-default-bindings", "no"),
                 ("input-vo-keyboard", "no"),
                 ("idle", "yes"),
-                ("keep-open", "no"),
+                // Keep the last frame (and the file seekable) after playback
+                // reaches its end, so the player can replay without re-opening
+                // the source and the video area does not go blank.
+                ("keep-open", "yes"),
                 ("osd-level", "0"),
             ];
             for (name, value) in defaults {

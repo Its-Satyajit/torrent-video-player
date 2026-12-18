@@ -23,7 +23,16 @@ pub const SUCCESS: u32 = 0x6EE7B7;
 pub const DANGER_BG: u32 = 0x5B1F24;
 pub const DANGER_HOVER: u32 = 0x743038;
 pub const DANGER_TEXT: u32 = 0xFCA5A5;
+pub const WARNING_BG: u32 = 0x4A3A16;
+pub const WARNING: u32 = 0xFCD34D;
+pub const OVERLAY: u32 = 0x0B0E14;
 pub const INK: u32 = 0x0B0E14;
+
+/// Corner radius scale (logical pixels).
+pub const RADIUS_SM: f32 = 6.0;
+pub const RADIUS_MD: f32 = 10.0;
+pub const RADIUS_LG: f32 = 14.0;
+pub const RADIUS_XL: f32 = 18.0;
 
 pub const FONT_UI: &str = "Inter";
 pub const FONT_MONO: &str = "IBM Plex Mono";

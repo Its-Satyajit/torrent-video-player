@@ -2,6 +2,8 @@
 
 Status as of 2026-12-17. This document records the visual direction, design
 tokens, bundled assets, implemented GPUI shell, and the remaining UI gaps.
+It is being superseded screen by screen by the premium streaming redesign in
+[`UX_REDESIGN.md`](UX_REDESIGN.md) (audit, design system, slice plan).
 
 ## Direction
 

@@ -3,7 +3,7 @@ use crate::core::commands::Command;
 use crate::core::state::{AppSettings, Screen};
 use crate::logging::log;
 use crate::ui::player_controls::PlayerControlsState;
-use crate::ui::widgets::{self, TextInput, button};
+use crate::ui::widgets::{self, TextInput};
 use gpui::{
     AnyElement, App, Context, DragMoveEvent, Entity, ExternalPaths, FileDropEvent, FocusHandle,
     KeyBinding, PathPromptOptions, Render, SharedString, Subscription, Task, Window, actions, div,
@@ -51,7 +51,9 @@ actions!(
         ToggleFullscreen,
         LeaveFullscreen,
         StopPlayback,
-        ToggleDebugOverlay
+        ToggleDebugOverlay,
+        CloseDialog,
+        ConfirmAddVideo
     ]
 );
 
@@ -65,6 +67,9 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new("f", ToggleFullscreen, Some("Player")),
         KeyBinding::new("escape", LeaveFullscreen, Some("Player")),
         KeyBinding::new("s", StopPlayback, Some("Player")),
+        KeyBinding::new("escape", CloseDialog, None),
+        KeyBinding::new("escape", CloseDialog, Some("Dialog")),
+        KeyBinding::new("enter", ConfirmAddVideo, Some("Dialog")),
         KeyBinding::new("backspace", widgets::Backspace, Some("TextInput")),
         KeyBinding::new("delete", widgets::Delete, Some("TextInput")),
         KeyBinding::new("left", widgets::Left, Some("TextInput")),
@@ -80,14 +85,25 @@ pub fn register_keybindings(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("ctrl-shift-d", ToggleDebugOverlay, None)]);
 }
 
+/// A plugin install waiting for the user's explicit trust confirmation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PluginInstallTarget {
+    Url(String),
+    File(PathBuf),
+}
+
 pub struct AppView {
     pub(crate) coordinator: AppCoordinator,
     pub(crate) torrent_input: Entity<TextInput>,
-    pub(crate) local_path_input: Entity<TextInput>,
+    pub(crate) add_video_open: bool,
+    pub(crate) search_input: Entity<TextInput>,
+    pub(crate) plugin_url_input: Entity<TextInput>,
+    pub(crate) pending_plugin_install: Option<PluginInstallTarget>,
     pub(crate) settings_download_dir: Entity<TextInput>,
     pub(crate) settings_max_concurrent: Entity<TextInput>,
     pub(crate) settings_dl_limit: Entity<TextInput>,
     pub(crate) settings_ul_limit: Entity<TextInput>,
+    pub(crate) settings_video_extensions: Entity<TextInput>,
     pub(crate) settings_draft: AppSettings,
     pub(crate) is_fullscreen: bool,
     pub(crate) pending_auto_open: Option<PathBuf>,
@@ -97,6 +113,12 @@ pub struct AppView {
     pub(crate) player_controls: PlayerControlsState,
     pub(crate) library_filter: crate::ui::library::LibraryFilter,
     pub(crate) library_sort: crate::ui::library::LibrarySort,
+    pub(crate) player_info_open: bool,
+    pub(crate) notification_seen: Option<(String, Instant)>,
+    pub(crate) downloads_advanced: std::collections::HashSet<String>,
+    pub(crate) details_torrent_id: Option<String>,
+    pub(crate) details_show_technical: bool,
+    pub(crate) details_show_other_files: bool,
     pub(crate) drag_overlay: bool,
     #[cfg(debug_assertions)]
     pub(crate) debug_overlay: bool,
@@ -131,17 +153,14 @@ impl AppView {
         let torrent_input = cx.new(|cx| {
             TextInput::new(
                 cx,
-                "home.torrent_input",
-                "magnet:?xt=..., /path/to/file.torrent, or https://...torrent",
+                "add_video.input",
+                "Paste a magnet link, .torrent path, or HTTP(S) URL",
             )
         });
-        let local_path_input = cx.new(|cx| {
-            TextInput::new(
-                cx,
-                "home.local_path_input",
-                "or type a local video path and click Open Local",
-            )
-        });
+        let search_input =
+            cx.new(|cx| TextInput::new(cx, "search.query_input", "Search torrents…"));
+        let plugin_url_input =
+            cx.new(|cx| TextInput::new(cx, "plugins.url_input", "https://example.org/plugin.py"));
         let settings_download_dir =
             cx.new(|cx| TextInput::new(cx, "settings.download_dir_input", "Download directory"));
         let settings_download_dir = {
@@ -160,13 +179,8 @@ impl AppView {
         settings_max_concurrent.update(cx, |i, cx| {
             i.set_text(settings.max_concurrent_downloads.to_string(), cx)
         });
-        let settings_dl_limit = cx.new(|cx| {
-            TextInput::new(
-                cx,
-                "settings.dl_limit_input",
-                "Download limit KB/s (empty = unlimited)",
-            )
-        });
+        let settings_dl_limit =
+            cx.new(|cx| TextInput::new(cx, "settings.dl_limit_input", "Unlimited"));
         settings_dl_limit.update(cx, |i, cx| {
             i.set_text(
                 settings
@@ -176,13 +190,8 @@ impl AppView {
                 cx,
             )
         });
-        let settings_ul_limit = cx.new(|cx| {
-            TextInput::new(
-                cx,
-                "settings.ul_limit_input",
-                "Upload limit KB/s (empty = unlimited)",
-            )
-        });
+        let settings_ul_limit =
+            cx.new(|cx| TextInput::new(cx, "settings.ul_limit_input", "Unlimited"));
         settings_ul_limit.update(cx, |i, cx| {
             i.set_text(
                 settings
@@ -192,6 +201,16 @@ impl AppView {
                 cx,
             )
         });
+        let settings_video_extensions = cx.new(|cx| {
+            TextInput::new(
+                cx,
+                "settings.video_extensions_input",
+                "mkv, mp4, avi, mov, wmv, webm, m4v, mpg, mpeg, ts, m2ts, ogv, 3gp, vob, flv",
+            )
+        });
+        settings_video_extensions.update(cx, |i, cx| {
+            i.set_text(settings.video_extensions.clone().unwrap_or_default(), cx)
+        });
 
         let tick_task = cx.spawn(async move |view, cx| {
             let mut interval = Duration::from_millis(100);
@@ -199,6 +218,37 @@ impl AppView {
                 cx.background_executor().timer(interval).await;
                 let updated = view.update(cx, |view, cx| {
                     let mut changed = view.coordinator.process_events();
+                    // Track new notices so informational toasts auto-dismiss.
+                    let current = view
+                        .coordinator
+                        .state()
+                        .notification
+                        .as_ref()
+                        .map(|n| (n.message.clone(), n.is_error));
+                    match &current {
+                        Some((message, _))
+                            if view
+                                .notification_seen
+                                .as_ref()
+                                .map(|(seen, _)| seen != message)
+                                .unwrap_or(true) =>
+                        {
+                            view.notification_seen = Some((message.clone(), Instant::now()));
+                        }
+                        None => view.notification_seen = None,
+                        _ => {}
+                    }
+                    if let Some((_, is_error)) = &current
+                        && !is_error
+                        && view
+                            .notification_seen
+                            .as_ref()
+                            .is_some_and(|(_, at)| at.elapsed() >= Duration::from_secs(4))
+                    {
+                        view.coordinator.clear_notification();
+                        view.notification_seen = None;
+                        changed = true;
+                    }
                     let is_player = view.coordinator.state().screen == Screen::Player;
                     if is_player {
                         let now = Instant::now();
@@ -276,11 +326,15 @@ impl AppView {
         Self {
             coordinator,
             torrent_input,
-            local_path_input,
+            add_video_open: false,
+            search_input,
+            plugin_url_input,
+            pending_plugin_install: None,
             settings_download_dir,
             settings_max_concurrent,
             settings_dl_limit,
             settings_ul_limit,
+            settings_video_extensions,
             settings_draft: settings,
             is_fullscreen: false,
             pending_auto_open: auto_open,
@@ -290,6 +344,12 @@ impl AppView {
             player_controls: PlayerControlsState::default(),
             library_filter: crate::ui::library::LibraryFilter::All,
             library_sort: crate::ui::library::LibrarySort::Recent,
+            player_info_open: false,
+            notification_seen: None,
+            downloads_advanced: std::collections::HashSet::new(),
+            details_torrent_id: None,
+            details_show_technical: false,
+            details_show_other_files: false,
             drag_overlay: false,
             #[cfg(debug_assertions)]
             debug_overlay: false,
@@ -372,13 +432,26 @@ impl AppView {
             return;
         }
         let viewport = window.viewport_size();
+        let controls_height = if self.player_controls.is_visible() {
+            let player = &self.coordinator.state().player;
+            let has_subtitles = !player.subtitle_tracks.is_empty();
+            let has_subtitle_assets = !player.available_subtitles.is_empty();
+            crate::ui::layout::player_panel_height(crate::ui::layout::PlayerPanelRows {
+                tracks: player.audio_tracks.len() > 1 || has_subtitles,
+                files: has_subtitle_assets,
+                timing: has_subtitles || has_subtitle_assets,
+                info: self.player_info_open,
+            })
+        } else {
+            0.0
+        };
         let bounds = crate::playback::render_surface::compute_surface_bounds(
             viewport.width.as_f32(),
             viewport.height.as_f32(),
             window.scale_factor(),
             !window.is_fullscreen(),
-            self.coordinator.state().notification.is_some(),
-            self.player_controls.is_visible(),
+            false,
+            controls_height,
         );
         self.coordinator.player_mut().set_surface_bounds(
             bounds.x,
@@ -420,6 +493,7 @@ impl AppView {
         log("ui", format!("submit torrent input reference={reference}"));
         self.torrent_input
             .update(cx, |input, cx| input.set_text("", cx));
+        self.add_video_open = false;
         self.coordinator.execute(Command::AddTorrent {
             reference,
             download_dir: None,
@@ -436,6 +510,7 @@ impl AppView {
     /// video locally, and report unsupported files.
     pub fn handle_dropped_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         self.drag_overlay = false;
+        self.add_video_open = false;
         let dropped = classify_dropped_paths(paths);
         log(
             "ui",
@@ -503,6 +578,301 @@ impl AppView {
         cx.notify();
     }
 
+    pub(crate) fn prompt_open_torrent_file(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(SharedString::from("Open .torrent file")),
+        });
+        cx.spawn(async move |view, cx| match receiver.await {
+            Ok(Ok(Some(paths))) => {
+                if let Some(path) = paths.into_iter().next() {
+                    let _ = view.update(cx, |view, cx| {
+                        view.add_video_open = false;
+                        view.coordinator.execute(Command::AddTorrent {
+                            reference: path.to_string_lossy().to_string(),
+                            download_dir: None,
+                        });
+                        cx.notify();
+                    });
+                }
+            }
+            Ok(Ok(None)) => {}
+            Ok(Err(e)) => {
+                let _ = view.update(cx, |view, cx| {
+                    view.coordinator.report_error(format!(
+                        "File dialog unavailable: {e}. Drag a file onto the window or type its path."
+                    ));
+                    cx.notify();
+                });
+            }
+            Err(_) => {}
+        })
+        .detach();
+    }
+
+    fn render_add_video_dialog(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        use crate::ui::theme;
+        div()
+            .id("add_video.overlay")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p_6()
+            .bg(gpui::rgba(0x0B0E14E6))
+            .occlude()
+            .child(
+                div()
+                    .id("add_video.dialog")
+                    .key_context("Dialog")
+                    .role(gpui::Role::Dialog)
+                    .aria_label("Add Video")
+                    .aria_modal(true)
+                    .accessibility_id("add_video.dialog")
+                    .debug_selector(|| "add_video.dialog".to_string())
+                    .occlude()
+                    .w_full()
+                    .max_w(px(560.0))
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .p_6()
+                    .rounded(px(theme::RADIUS_XL))
+                    .bg(rgb(theme::SURFACE))
+                    .border_1()
+                    .border_color(rgb(theme::ELEVATED))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_xl()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT))
+                                    .child("Add Video"),
+                            )
+                            .child(
+                                widgets::button("add_video.close", "Close")
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        view.close_add_video(cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Paste a magnet link, a .torrent file path or URL. Torrents stream while they download, so playback can start before the download finishes."),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .items_center()
+                            .child(div().flex_1().min_w_0().child(self.torrent_input.clone()))
+                            .child(
+                                widgets::primary_button("add_video.submit", "Add").on_click(
+                                    cx.listener(|view, _, _, cx| view.submit_torrent_input(cx)),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                widgets::button("add_video.open_video_file", "Open video file...")
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        view.prompt_open_file(cx);
+                                    })),
+                            )
+                            .child(
+                                widgets::button(
+                                    "add_video.open_torrent_file",
+                                    "Open .torrent file...",
+                                )
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.prompt_open_torrent_file(cx);
+                                })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Tip: drag and drop a .torrent or video file anywhere on the window. Press Enter to add, Escape to close."),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// Show the trust confirmation for a plugin URL. Nothing is downloaded or
+    /// executed until the user confirms.
+    pub(crate) fn request_plugin_install_url(&mut self, url: String, cx: &mut Context<Self>) {
+        let url = url.trim().to_string();
+        if url.is_empty() {
+            self.coordinator
+                .report_error("Enter a plugin URL or choose a plugin file");
+            cx.notify();
+            return;
+        }
+        self.pending_plugin_install = Some(PluginInstallTarget::Url(url));
+        cx.notify();
+    }
+
+    /// Pick a local plugin file, then show the trust confirmation.
+    pub(crate) fn prompt_install_plugin_file(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(SharedString::from("Choose a search plugin (.py)")),
+        });
+        cx.spawn(async move |view, cx| match receiver.await {
+            Ok(Ok(Some(paths))) => {
+                if let Some(path) = paths.into_iter().next() {
+                    let _ = view.update(cx, |view, cx| {
+                        view.pending_plugin_install = Some(PluginInstallTarget::File(path));
+                        cx.notify();
+                    });
+                }
+            }
+            Ok(Ok(None)) => {}
+            Ok(Err(e)) => {
+                let _ = view.update(cx, |view, cx| {
+                    view.coordinator.report_error(format!(
+                        "File dialog unavailable: {e}. Download the plugin and copy it into the engines folder."
+                    ));
+                    cx.notify();
+                });
+            }
+            Err(_) => {}
+        })
+        .detach();
+    }
+
+    fn confirm_plugin_install(&mut self, cx: &mut Context<Self>) {
+        let Some(target) = self.pending_plugin_install.take() else {
+            return;
+        };
+        match target {
+            PluginInstallTarget::Url(url) => {
+                self.coordinator
+                    .execute(Command::SearchInstallPluginFromUrl { url });
+            }
+            PluginInstallTarget::File(path) => {
+                self.coordinator
+                    .execute(Command::SearchInstallPluginFromFile { path });
+            }
+        }
+        cx.notify();
+    }
+
+    fn render_plugin_trust_dialog(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        use crate::ui::theme;
+        let target_text = match &self.pending_plugin_install {
+            Some(PluginInstallTarget::Url(url)) => url.clone(),
+            Some(PluginInstallTarget::File(path)) => path.display().to_string(),
+            None => String::new(),
+        };
+        div()
+            .id("plugin_trust.overlay")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p_6()
+            .bg(gpui::rgba(0x0B0E14E6))
+            .occlude()
+            .child(
+                div()
+                    .id("plugin_trust.dialog")
+                    .key_context("Dialog")
+                    .role(gpui::Role::Dialog)
+                    .aria_label("Install search plugin")
+                    .aria_modal(true)
+                    .accessibility_id("plugin_trust.dialog")
+                    .debug_selector(|| "plugin_trust.dialog".to_string())
+                    .occlude()
+                    .w_full()
+                    .max_w(px(560.0))
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .p_6()
+                    .rounded(px(theme::RADIUS_XL))
+                    .bg(rgb(theme::SURFACE))
+                    .border_1()
+                    .border_color(rgb(theme::ELEVATED))
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::TEXT))
+                            .child("Install this plugin?"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(theme::TEXT))
+                            .child("Search plugins are third-party Python code. Once installed, a plugin runs with your user permissions: it can read files you can read and make network requests."),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Plugins run in a separate process with a timeout, a private working directory and a minimal environment, but that is process isolation, not a sandbox. Only continue if you trust the source."),
+                    )
+                    .child(
+                        div()
+                            .px_3()
+                            .py_2()
+                            .rounded(px(theme::RADIUS_MD))
+                            .bg(rgb(theme::BG))
+                            .text_xs()
+                            .font_family(theme::FONT_MONO)
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(target_text),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                widgets::button("plugin_trust.cancel", "Cancel").on_click(
+                                    cx.listener(|view, _, _, cx| {
+                                        view.pending_plugin_install = None;
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::primary_button(
+                                    "plugin_trust.confirm",
+                                    "I trust this plugin — Install",
+                                )
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.confirm_plugin_install(cx);
+                                })),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn render_drop_overlay(&self) -> AnyElement {
         div()
             .id("dropped.overlay")
@@ -530,20 +900,25 @@ impl AppView {
             .into_any_element()
     }
 
-    pub(crate) fn submit_local_path(&mut self, cx: &mut Context<Self>) {
-        let path = self.local_path_input.read(cx).text().trim().to_string();
-        if path.is_empty() {
-            self.coordinator.report_error("Enter a local video path");
-            cx.notify();
-            return;
-        }
-        log("ui", format!("submit local path input path={path}"));
-        self.local_path_input
+    /// Open the global Add Video dialog and focus its input.
+    pub fn open_add_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.add_video_open = true;
+        self.torrent_input
             .update(cx, |input, cx| input.set_text("", cx));
-        self.coordinator.execute(Command::OpenLocalFile {
-            path: PathBuf::from(path),
-        });
+        self.torrent_input
+            .update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
+    }
+
+    /// Close the Add Video dialog without adding anything.
+    pub fn close_add_video(&mut self, cx: &mut Context<Self>) {
+        self.add_video_open = false;
+        cx.notify();
+    }
+
+    /// Whether the Add Video dialog is currently open.
+    pub fn add_video_visible(&self) -> bool {
+        self.add_video_open
     }
 
     pub(crate) fn prompt_open_file(&mut self, cx: &mut Context<Self>) {
@@ -557,6 +932,7 @@ impl AppView {
             Ok(Ok(Some(paths))) => {
                 if let Some(path) = paths.into_iter().next() {
                     let _ = view.update(cx, |view, cx| {
+                        view.add_video_open = false;
                         view.coordinator.execute(Command::OpenLocalFile { path });
                         cx.notify();
                     });
@@ -566,7 +942,7 @@ impl AppView {
             Ok(Err(e)) => {
                 let _ = view.update(cx, |view, cx| {
                     view.coordinator.report_error(format!(
-                        "File dialog unavailable: {e}. Use the path field instead."
+                        "File dialog unavailable: {e}. Drag a file onto the window or type its path."
                     ));
                     cx.notify();
                 });
@@ -663,6 +1039,17 @@ impl AppView {
                 return;
             }
         }
+        let extensions = self
+            .settings_video_extensions
+            .read(cx)
+            .text()
+            .trim()
+            .to_string();
+        settings.video_extensions = if extensions.is_empty() {
+            None
+        } else {
+            Some(extensions)
+        };
         self.settings_draft = settings.clone();
         self.coordinator.execute(Command::SaveSettings { settings });
         cx.notify();
@@ -686,10 +1073,16 @@ impl AppView {
 
     fn render_notification(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let notification = self.coordinator.state().notification.clone()?;
+        use crate::ui::theme;
         let bg = if notification.is_error {
-            rgb(crate::ui::theme::DANGER_BG)
+            rgb(theme::DANGER_BG)
         } else {
-            rgb(crate::ui::theme::SELECTED_BG)
+            rgb(theme::SELECTED_BG)
+        };
+        let border = if notification.is_error {
+            rgb(theme::DANGER_TEXT)
+        } else {
+            rgb(theme::ACCENT)
         };
         Some(
             div()
@@ -698,24 +1091,32 @@ impl AppView {
                 .aria_label(notification.message.clone())
                 .accessibility_id("notification.banner")
                 .debug_selector(|| "notification.banner".to_string())
+                .absolute()
+                .top(px(16.0))
+                .right(px(16.0))
+                .w(px(420.0))
                 .flex()
                 .items_center()
                 .justify_between()
                 .gap_3()
-                .w_full()
-                .h(px(crate::ui::layout::NOTIFICATION_HEIGHT))
-                .px_4()
+                .p_3()
+                .rounded(px(theme::RADIUS_LG))
                 .bg(bg)
+                .border_1()
+                .border_color(border)
                 .child(
                     div()
-                        .text_color(rgb(crate::ui::theme::TEXT))
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(rgb(theme::TEXT))
                         .text_sm()
                         .child(notification.message),
                 )
                 .child(
-                    button("notification.dismiss", "Dismiss").on_click(cx.listener(
+                    widgets::ghost_button("notification.dismiss", "Dismiss").on_click(cx.listener(
                         |view, _, _, cx| {
                             view.coordinator.clear_notification();
+                            view.notification_seen = None;
                             cx.notify();
                         },
                     )),
@@ -738,6 +1139,8 @@ impl Render for AppView {
         let notification = self.render_notification(cx);
         let content: AnyElement = match current {
             Screen::Home => self.render_home(window, cx),
+            Screen::Search => self.render_search(window, cx),
+            Screen::SearchPlugins => self.render_search_plugins(window, cx),
             Screen::TorrentDetails => self.render_torrent_details(window, cx),
             Screen::Downloads => self.render_downloads(window, cx),
             Screen::Library => self.render_library(window, cx),
@@ -788,6 +1191,28 @@ impl Render for AppView {
             .on_action(cx.listener(|view, _: &StopPlayback, _window, cx| {
                 view.handle_command(Command::StopPlayback, cx);
             }))
+            .on_action(cx.listener(|view, _: &CloseDialog, _window, cx| {
+                if view.pending_plugin_install.take().is_some() {
+                    cx.notify();
+                    return;
+                }
+                let search = &mut view.coordinator.state_mut().search;
+                if search.details_item.take().is_some()
+                    || search.details_series_key.take().is_some()
+                    || search.details_key.take().is_some()
+                {
+                    cx.notify();
+                    return;
+                }
+                if view.add_video_open {
+                    view.close_add_video(cx);
+                }
+            }))
+            .on_action(cx.listener(|view, _: &ConfirmAddVideo, _window, cx| {
+                if view.add_video_open {
+                    view.submit_torrent_input(cx);
+                }
+            }))
             .on_action(cx.listener(|view, _: &ToggleDebugOverlay, _window, cx| {
                 view.toggle_debug_overlay(cx);
             }))
@@ -822,9 +1247,18 @@ impl Render for AppView {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .when_some(notification, |root, notif| root.child(notif))
                     .child(div().flex_1().min_h_0().w_full().child(content)),
-            );
+            )
+            .when_some(notification, |root, notif| root.child(notif));
+        if self.add_video_open {
+            root = root.child(self.render_add_video_dialog(cx));
+        }
+        if self.pending_plugin_install.is_some() {
+            root = root.child(self.render_plugin_trust_dialog(cx));
+        }
+        if let Some(dialog) = self.render_media_details_overlay(cx) {
+            root = root.child(dialog);
+        }
         if self.drag_overlay {
             root = root.child(self.render_drop_overlay());
         }

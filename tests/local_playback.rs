@@ -301,3 +301,55 @@ fn open_without_backend_returns_error() {
         .unwrap_err();
     assert!(err.to_string().contains("not initialized"));
 }
+
+#[test]
+fn player_speed_audio_and_subtitle_controls_via_libmpv() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mp4 = generate_video(tmp.path(), "tracks.mp4", "mp4", 2.0, None);
+    let mut player = PlayerController::new();
+    player.ensure_headless_backend(80.0).unwrap();
+    player.open_local(&mp4).unwrap();
+    player.play().unwrap();
+    pump_player(&mut player, Duration::from_secs(8), |p| {
+        p.state().duration > 0.0
+            && matches!(
+                p.state().status,
+                PlaybackStatus::Playing | PlaybackStatus::Buffering
+            )
+    });
+
+    // The generated fixture has one audio track (sine) and no subtitles.
+    assert_eq!(
+        player.state().audio_tracks.len(),
+        1,
+        "state={:?}",
+        player.state()
+    );
+    assert!(player.state().subtitle_tracks.is_empty());
+    let audio_id = player.state().audio_tracks[0].id;
+
+    // Speed changes are applied and reported.
+    player.set_speed(1.5).unwrap();
+    assert_eq!(player.state().speed, 1.5);
+    player.set_speed(99.0).unwrap();
+    assert_eq!(player.state().speed, 4.0);
+    let start = std::time::Instant::now();
+    let initial_pos = player.state().position;
+    pump_player(&mut player, Duration::from_secs(5), |p| {
+        p.state().position > initial_pos + 0.1
+    });
+    assert!(start.elapsed() < Duration::from_secs(5));
+
+    // Audio track selection succeeds for the reported track.
+    player.select_audio_track(audio_id).unwrap();
+    assert!(player.state().audio_tracks.iter().any(|t| t.selected));
+
+    // Disabling subtitles with no subtitle track present is a no-op success.
+    player.select_subtitle_track(None).unwrap();
+    assert!(player.state().subtitle_tracks.is_empty());
+
+    // Stop resets the speed and clears the track lists.
+    player.stop().unwrap();
+    assert_eq!(player.state().speed, 1.0);
+    assert!(player.state().audio_tracks.is_empty());
+}

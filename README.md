@@ -7,7 +7,7 @@ arrived yet. Playback runs in-process via libmpv; no external player is
 launched.
 
 Stack: Rust · [GPUI-CE](https://docs.rs/gpui-ce/0.3.0/gpui/) · [librqbit](https://docs.rs/librqbit/9.1.0/librqbit/) · libmpv.
-The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md).
+The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md). The premium streaming UX redesign (audit, design system, implemented screens) is documented in [`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md). qBittorrent Nova 3 search plugin support is documented in [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md); video-only Discover, classification, subtitles and artwork are documented in [`docs/MEDIA.md`](docs/MEDIA.md).
 
 ## Prerequisites (Linux, current supported platform)
 
@@ -16,12 +16,23 @@ The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs
   - Debian/Ubuntu: `sudo apt install libmpv-dev mpv`
   - Fedora: `sudo dnf install mpv-libs-devel`
   - Arch: `sudo pacman -S mpv`
-- Linux display server: X11/XWayland is preferred when `DISPLAY` is set
-  (native mpv `wid` embedding). Native Wayland is also supported: libmpv
-  renders frames through its software render API (`MPV_RENDER_API_TYPE_SW`,
-  tested with mpv 0.42) and GPUI paints them inside the window; the software
-  path is CPU-bound and capped at 960 px on the longest side.
-  `TVP_FORCE_WAYLAND=1` forces the native Wayland path.
+- Linux display server: **native Wayland first, X11 as the fallback**
+  ([ADR 0006](docs/adr/0006-windowing-wayland-first.md)).
+  - Wayland: libmpv renders frames through its software render API
+    (`MPV_RENDER_API_TYPE_SW`, tested with mpv 0.42) and GPUI paints them
+    inside the window, which also allows state overlays on the video. The
+    software path is CPU-bound and capped at 960 px on the longest side.
+  - X11/XWayland: native mpv `wid` embedding into a dedicated child window.
+  - `TVP_WINDOWING=wayland|x11` (or `TVP_FORCE_WAYLAND=1` / `TVP_FORCE_X11=1`)
+  - `TVP_VIDEO_EXTENSIONS=mkv,mp4,...` overrides the video extension list
+    (the persisted Settings value takes precedence when set)
+  - `TVP_TMDB_API_KEY`, `TVP_TMDB_BASE_URL`, `TVP_TMDB_IMAGE_BASE` configure the
+    optional external metadata provider (off unless enabled in Settings)
+    forces one backend.
+- Python **3.13+** (CPython) for qBittorrent search plugins. Upstream Nova 3
+  declares `requires-python = ">=3.13"`; the app detects `TVP_PYTHON`, then
+  `python3`, `python3.14`, `python3.13`. Without a suitable Python the rest of
+  the app works and the Search screen explains what to install.
 - `ffmpeg` is only needed to generate media fixtures for tests, not at runtime.
 
 ## Build and run
@@ -65,7 +76,19 @@ test coverage.
 
 ```sh
 cargo test
-cargo test --test debug_ui   # GPUI interaction tests (debug bridge/overlay)
+cargo test --test debug_ui        # GPUI interaction tests (debug bridge/overlay)
+cargo test --test search_plugins  # qBittorrent Nova plugin compatibility
+cargo test --test search_handoff  # search result -> torrent engine -> playback
+cargo test --test media_pipeline   # video-only Discover, classification, subtitles, artwork
+cargo test --test external_metadata # optional external metadata flow against a mock TMDB server
+TVP_VOBSUB_SAMPLE_IDX=/path/to/sample.idx cargo test --test media_pipeline real_vobsub -- --ignored
+```
+
+Community plugin smoke test (needs network and downloaded plugin `.py` files):
+
+```sh
+TVP_REAL_PLUGIN_DIR=/path/to/plugins TVP_REAL_PLUGIN_QUERY=ubuntu \
+  cargo test --test search_plugins real_community_plugins -- --ignored --nocapture
 ```
 
 Tests generate small MP4/MKV/WebM fixtures with `ffmpeg` and seed torrents on
@@ -75,30 +98,84 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
 
 ## Using the app
 
-- **Home**: paste (`Ctrl/Cmd+V`) a magnet link, `.torrent` path, or HTTP(S)
-  `.torrent` URL, or open a local video path; text fields support caret
-  editing, selection, Backspace/Delete and navigation keys.
-- **Torrent details**: inspect the file tree, select one or more files with
-  Select/Deselect, choose the primary video and play any selected video, choose
-  a download directory, start or pause.
-- **Downloads**: progress, speeds, peers, pause/resume/remove, retry,
-  Prioritize/Normal priority for the download queue, and video thumbnails.
-- **Library**: wrapping media-card grid for torrents and local files with
-  thumbnails, status badges, progress and actions.
-- **History**: recent playback with saved positions and Continue actions.
-- **Player**: Space play/pause, Left/Right seek, Up/Down volume, `f` fullscreen,
-  Escape leave fullscreen, `s` stop. Controls auto-hide after 3 s while playing
-  and stay visible when paused or not playing; move the pointer over the video
-  or window, or press a playback key, to show them. On startup the most recent
-  playback is restored (position and autoplay follow Settings).
-- **Settings**: download directory, max concurrent downloads, upload/download
-  rate limits, resume/restore/autoplay toggles.
+- **Add Video** (always in the sidebar, and on Home): paste a magnet link,
+  a `.torrent` path or HTTP(S) `.torrent` URL and press Enter or **Add**, or use
+  **Open video file…** / **Open .torrent file…**, or drop a file anywhere on the
+  window. Escape closes the dialog. Press `Ctrl/Cmd+V` to paste into fields;
+  text fields support caret editing, selection, Backspace/Delete and navigation.
+- **Home**: Continue Watching hero for the most recent video, plus Recently
+  watched, Downloading and Your Library shelves. With nothing added yet it
+  shows a guided empty state.
+- **Torrent details**: for multi-video torrents, a simplified list of the video
+  files with Play per file and **Select all videos**; non-video files and
+  technical data (info hash, file sizes, peer stats) sit behind **Technical
+  details**. Single-video torrents skip this screen: the video is selected and
+  played automatically.
+- **Downloads**: progress, pause/resume, play as soon as enough data is
+  available, retry after failure, and remove. Queue priority, delete-files and
+  raw stats live behind the row's **More** disclosure.
+- **Library**: media items organized as Movies & Videos, TV Shows & Anime
+  (grouped by season with episode rows) and Other videos, with portrait poster
+  artwork, subtitles detected per item and Details for correcting the category,
+  choosing or resetting the poster, attaching/detaching subtitles and setting a
+  preferred subtitle. Below that, the raw torrent and local-file sections keep
+  their filter (all/torrents/local) and sort (recent/name/size) chips.
+- **History**: full recently-watched list with saved positions, reached from
+  Home (**See all**).
+- **Player**: Space play/pause (replay at the end), Left/Right seek, Up/Down
+  volume, `f` fullscreen, Escape leave fullscreen, `s` stop. Speed, audio-track
+  and subtitle pickers, volume level, mute, and a technical **Info** panel with
+  peers, pieces and rates. Embedded subtitle tracks and external subtitle files
+  are listed separately; external files are fetched from the torrent only when
+  selected (with VobSub `.idx/.sub` companions), and subtitle delay (±0.5 s)
+  and font size are adjustable. The Info panel also shows the media poster and
+  classification when available. Controls auto-hide after 3 s while playing and stay
+  visible when paused or not playing; move the pointer over the video or window,
+  or press a playback key, to show them. On startup the most recent playback is
+  restored (position and autoplay follow Settings).
+- **Discover (Search)**: qBittorrent-compatible search plugins shown as a
+  video-only streaming view. Query field, Nova "Ask for" category chips,
+  source chips, progress and per-source errors. Every result is checked against
+  its actual torrent file list (magnets resolved metadata-only through the
+  existing engine; torrent links fetched through the plugin's own download
+  handler and reused for handoff) and only confirmed video torrents appear by
+  default, with clear *checking… / video detected / no supported video /
+  metadata unavailable* states. Content filter chips (All Videos, Movie, TV
+  Show, Anime, Music Video, Concert, Sports, Documentary, Educational, Adult
+  only when enabled, Other), sort (Seeders, Size, Newest, Relevance, Title), a
+  *Video torrents only* toggle and remembered filter preferences. Cards show
+  the cleaned title, category with uncertainty note, format, year, resolution,
+  size, seeds/leechers, date, provider(s), detected subtitle languages, cached
+  poster artwork and actions **Play / Stream**, **Add to Library**,
+  **View Details**, **Description**. Duplicates across providers are merged by
+  infohash while keeping every provider link. **Manage plugins** opens the
+  plugin screen (runtime status, third-party-code warning, install from URL or
+  local `.py` file behind a trust confirmation, installed list with
+  enable/disable and remove). See [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md)
+  and [`docs/MEDIA.md`](docs/MEDIA.md).
+- **Settings**: Playback, Downloads, Network, Search, Content & Subtitles and
+  About groups — download directory, max concurrent downloads, rate limits,
+  resume/restore/autoplay toggles, default search category, plugin management
+  shortcut, Show adult content (off by default), Auto-select subtitles,
+  Preferred subtitle language, the video extension list, and optional external
+  metadata (TMDB-compatible, needs `TVP_TMDB_API_KEY`). Unsaved edits are
+  called out next to **Save changes**.
 
 ## Data locations
 
 - Metadata database: `~/.local/share/torrent-video-player/library.sqlite3`
+- Search plugins: `~/.local/share/torrent-video-player/search/` (`nova3/` =
+  vendored Nova runtime + `engines/`, `plugin-home/` = the `$HOME` plugin
+  processes see, `work/` = per-run scratch directories, `torrents/` =
+  torrents downloaded through plugin handlers)
 - Torrent resume state: `~/.local/share/torrent-video-player/torrent-state/`
 - Thumbnails: `~/.local/share/torrent-video-player/thumbnails/`
+- Cached artwork: `~/.local/share/torrent-video-player/artwork/` (validated
+  poster renderings + preserved original images)
+- Retrieved subtitle files: `~/.local/share/torrent-video-player/subtitles/`
+- Metadata inspections and media-library items (classification, subtitle and
+  artwork associations) live in SQLite tables `media_inspections` and
+  `media_items`
 - Lifecycle log: `~/.local/share/torrent-video-player/app.log` (replaced on each boot)
 - Debug bridge socket (debug builds): `$XDG_RUNTIME_DIR/torrent-video-player/debug.sock`
   or `~/.local/share/torrent-video-player/debug/debug.sock`
@@ -127,7 +204,10 @@ release archive with:
 Modular monolith: `src/core` (commands/events/state), `src/torrent`
 (librqbit), `src/streaming` (mpv custom protocol + `VideoSource`),
 `src/playback` (player controller), `src/persistence` (SQLite), `src/library`,
-`src/ui` (including component registry and debug overlay), `src/debug`
-(development-only snapshot/bridge/actions/screenshot), coordinated by
-`src/coordinator.rs`. Feature specs and tickets live in `.scratch/`; see
+`src/search` (qBittorrent Nova 3 plugin manager, result parser, isolated
+Python worker runner; vendored runtime in `assets/nova3/`), `src/media` (asset
+rules, classification, subtitles, artwork validation, media items, optional
+external metadata), `src/ui` (including
+component registry and debug overlay), `src/debug` (development-only
+snapshot/bridge/actions/screenshot), coordinated by `src/coordinator.rs`. Feature specs and tickets live in `.scratch/`; see
 [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md).

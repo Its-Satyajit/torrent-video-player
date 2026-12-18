@@ -13,6 +13,7 @@ impl AppView {
     ) -> AnyElement {
         let nav_items = [
             (Screen::Home, "Home", "icons/house.svg", "nav.home"),
+            (Screen::Search, "Search", "icons/search.svg", "nav.search"),
             (
                 Screen::Library,
                 "Library",
@@ -24,12 +25,6 @@ impl AppView {
                 "Downloads",
                 "icons/download.svg",
                 "nav.downloads",
-            ),
-            (
-                Screen::History,
-                "History",
-                "icons/history.svg",
-                "nav.history",
             ),
         ];
 
@@ -56,14 +51,14 @@ impl AppView {
                     .items_center()
                     .gap_3()
                     .px_2()
-                    .pb_5()
+                    .pb_4()
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .justify_center()
                             .size(px(32.0))
-                            .rounded_lg()
+                            .rounded(px(theme::RADIUS_MD))
                             .bg(rgb(theme::ACCENT))
                             .child(
                                 svg()
@@ -90,6 +85,32 @@ impl AppView {
                                     .child("Stream while downloading"),
                             ),
                     ),
+            )
+            // Prominent, always-available primary action.
+            .child(
+                div()
+                    .id("shell.add_video")
+                    .role(gpui::Role::Button)
+                    .aria_label("Add Video")
+                    .accessibility_id("shell.add_video")
+                    .debug_selector(|| "shell.add_video".to_string())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .w_full()
+                    .mb_3()
+                    .py_2()
+                    .rounded(px(theme::RADIUS_MD))
+                    .bg(rgb(theme::ACCENT))
+                    .text_color(rgb(theme::INK))
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+                    .active(|style| style.bg(rgb(theme::ACCENT_ACTIVE)))
+                    .child("+  Add Video")
+                    .on_click(cx.listener(|view, _, window, cx| view.open_add_video(window, cx))),
             );
 
         for (screen, label, icon_path, id) in nav_items {
@@ -128,7 +149,9 @@ impl AppView {
         current: Screen,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let selected = current == screen;
+        let selected = current == screen
+            || (screen == Screen::Home && current == Screen::History)
+            || (screen == Screen::Search && current == Screen::SearchPlugins);
         let fg = if selected {
             theme::ACCENT
         } else {
@@ -147,7 +170,7 @@ impl AppView {
             .w_full()
             .px_3()
             .py_2()
-            .rounded_md()
+            .rounded(px(theme::RADIUS_MD))
             .cursor_pointer()
             .text_sm()
             .text_color(rgb(fg))

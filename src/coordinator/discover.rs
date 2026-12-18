@@ -1,0 +1,1934 @@
+//! Discover and media-library integration for the coordinator:
+//! metadata inspection queue, video-only Discover results, media items with
+//! subtitles/artwork, artwork fetching, external metadata and subtitle
+//! retrieval for playback.
+
+use super::{AppCoordinator, PendingOpen};
+use crate::core::errors::redact_sensitive;
+use crate::core::events::{AppEvent, ArtworkResult, InspectionOutcome};
+use crate::core::state::{
+    AvailableSubtitle, ResultInspection, Screen, SearchSort, SubtitleFetchStatus, TorrentFileEntry,
+};
+use crate::logging::log;
+use crate::media::artwork::{
+    ArtworkType, ImageLimits, aspect_adjusted_role, store_artwork, validate_and_process,
+};
+use crate::media::classify::VideoCategory;
+use crate::media::external::{ExternalConfig, ExternalMatch, ExternalQuery};
+use crate::media::inspect::Inspection;
+use crate::media::kinds::extension_of;
+use crate::media::model::{MediaItem, MediaLibraryView, group_media_items};
+use crate::media::{MediaFile, infohash_from_magnet};
+use crate::search::organize::{self, DiscoverFilters, DiscoverSummary};
+use crate::search::{SearchPluginManager, SearchResult, is_magnet};
+use crate::torrent::inspect::{InspectOptions, inspect_list_only_blocking};
+use crate::torrent::metadata::TorrentInput;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// Maximum number of results inspected automatically after one search; the
+/// rest stay "Not checked yet" and can be checked on demand.
+pub const MAX_AUTO_INSPECTIONS: usize = 120;
+/// How many deferred results "Check more" queues at once.
+pub const INSPECT_MORE_BATCH: usize = 60;
+/// Concurrent inspection workers (never blocks the UI thread).
+pub const MAX_INSPECTION_WORKERS: usize = 4;
+/// Cached inspections kept in SQLite.
+pub const MAX_CACHED_INSPECTIONS: usize = 500;
+/// Artwork index used for external-provider posters (no torrent file index).
+pub const EXTERNAL_ARTWORK_INDEX: usize = usize::MAX;
+const INSPECTION_TIMEOUT: Duration = Duration::from_secs(25);
+const FETCH_ARTWORK_TIMEOUT: Duration = Duration::from_secs(45);
+const FETCH_SUBTITLE_TIMEOUT: Duration = Duration::from_secs(90);
+const MAX_SUBTITLE_BYTES: u64 = 5 * 1024 * 1024;
+
+#[derive(Clone, Debug)]
+struct InspectJob {
+    key: String,
+    link: String,
+    engine: String,
+}
+
+fn sanitize_component(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .take(64)
+        .collect()
+}
+
+/// Light text sanity check for subtitle files (binary garbage in a `.srt`
+/// must not be treated as a usable subtitle).
+fn validate_subtitle_bytes(
+    format: crate::media::SubtitleFormat,
+    bytes: &[u8],
+) -> Result<(), String> {
+    if bytes.is_empty() {
+        return Err("subtitle file is empty".to_string());
+    }
+    let text_format = matches!(
+        format,
+        crate::media::SubtitleFormat::Srt
+            | crate::media::SubtitleFormat::Ass
+            | crate::media::SubtitleFormat::Ssa
+            | crate::media::SubtitleFormat::Vtt
+            | crate::media::SubtitleFormat::Sub
+            | crate::media::SubtitleFormat::Smi
+            | crate::media::SubtitleFormat::Ttml
+            | crate::media::SubtitleFormat::Dfxp
+    );
+    if text_format {
+        let sample = &bytes[..bytes.len().min(4096)];
+        // UTF-16 subtitle files start with a BOM and naturally contain NUL bytes.
+        if sample.starts_with(&[0xFF, 0xFE]) || sample.starts_with(&[0xFE, 0xFF]) {
+            return Ok(());
+        }
+        let nuls = sample.iter().filter(|b| **b == 0).count();
+        if nuls > sample.len() / 20 {
+            return Err("subtitle file is not valid text".to_string());
+        }
+        if std::str::from_utf8(sample).is_err() {
+            return Err("subtitle file is not valid text".into());
+        }
+    }
+    Ok(())
+}
+
+impl AppCoordinator {
+    // ---------------------------------------------------------------------
+    // Media library housekeeping
+    // ---------------------------------------------------------------------
+
+    /// Load persisted media items from SQLite into state.
+    pub fn load_media_library(&mut self) {
+        let Some(db) = self.library.db() else {
+            return;
+        };
+        match db.load_media_items() {
+            Ok(items) => {
+                log("media", format!("loaded {} media items", items.len()));
+                self.state.media_items = items;
+            }
+            Err(e) => log("media", format!("failed to load media items: {e}")),
+        }
+    }
+
+    /// Recompute asset rules and external metadata configuration from the
+    /// current settings/environment.
+    pub fn refresh_media_config(&mut self) {
+        let rules = crate::media::MediaRules::from_settings(
+            self.state.settings.video_extensions.as_deref(),
+        );
+        self.state.media_rules = rules.clone();
+        self.media_rules = rules;
+        self.external_config =
+            ExternalConfig::from_env(self.state.settings.external_metadata_enabled);
+    }
+
+    pub fn media_items(&self) -> &[MediaItem] {
+        &self.state.media_items
+    }
+
+    pub fn media_item(&self, id: &str) -> Option<&MediaItem> {
+        self.state.media_items.iter().find(|item| item.id == id)
+    }
+
+    /// Library content grouped into movies and TV/anime series.
+    pub fn media_library_view(&self) -> MediaLibraryView {
+        group_media_items(
+            &self.state.media_items,
+            self.state.settings.show_adult_content,
+        )
+    }
+
+    fn upsert_media_item(&mut self, item: MediaItem) {
+        if let Some(existing) = self
+            .state
+            .media_items
+            .iter_mut()
+            .find(|existing| existing.id == item.id)
+        {
+            *existing = item.clone();
+        } else {
+            self.state.media_items.push(item.clone());
+        }
+        if let Some(db) = self.library.db()
+            && let Err(e) = db.save_media_item(&item)
+        {
+            log(
+                "media",
+                format!("failed to persist media item {}: {e}", item.id),
+            );
+        }
+    }
+
+    fn persist_media_item(&mut self, item: &MediaItem) {
+        if let Some(db) = self.library.db()
+            && let Err(e) = db.save_media_item(item)
+        {
+            log(
+                "media",
+                format!("failed to persist media item {}: {e}", item.id),
+            );
+        }
+    }
+
+    /// Cached poster for a torrent, when artwork has been validated and cached.
+    pub fn poster_for_info_hash(&self, info_hash: &str) -> Option<PathBuf> {
+        self.state
+            .media_items
+            .iter()
+            .filter(|item| item.info_hash == info_hash)
+            .filter_map(|item| item.poster_path.as_deref())
+            .map(PathBuf::from)
+            .find(|path| path.is_file())
+    }
+
+    /// Validated artwork display path for one artwork file of a torrent.
+    pub fn artwork_display_path(&self, info_hash: &str, file_index: usize) -> Option<PathBuf> {
+        self.state
+            .media_items
+            .iter()
+            .filter(|item| item.info_hash == info_hash)
+            .flat_map(|item| item.artwork.iter())
+            .find(|art| art.torrent_file_index == file_index && art.available())
+            .and_then(|art| art.display_path.clone())
+            .map(PathBuf::from)
+    }
+
+    // ---------------------------------------------------------------------
+    // Discover organization
+    // ---------------------------------------------------------------------
+
+    pub fn discover_filters(&self) -> DiscoverFilters {
+        DiscoverFilters {
+            content_category: self.state.search.content_category.clone(),
+            sort: self.state.search.sort,
+            show_adult: self.state.settings.show_adult_content,
+            engine: self.state.search.engine.clone(),
+            show_all: self.state.search.show_all,
+        }
+    }
+
+    /// Current Discover view computed from raw results + inspection state.
+    pub fn discover_summary(&self) -> DiscoverSummary {
+        let filters = self.discover_filters();
+        let items = &self.state.media_items;
+        organize::organize_results(
+            &self.state.search.results,
+            &self.state.search.inspections,
+            &filters,
+            |hash| {
+                items
+                    .iter()
+                    .filter(|item| item.info_hash == hash)
+                    .filter_map(|item| item.poster_path.as_deref())
+                    .map(PathBuf::from)
+                    .find(|path| path.is_file())
+            },
+        )
+    }
+
+    pub(crate) fn set_content_category(&mut self, category: String) {
+        let valid = if category == "all" {
+            true
+        } else if let Some(parsed) = VideoCategory::parse(&category) {
+            parsed != VideoCategory::Adult || self.state.settings.show_adult_content
+        } else {
+            false
+        };
+        if !valid {
+            return;
+        }
+        self.state.search.content_category = category.clone();
+        self.state.settings.search_content_category = category;
+        if let Err(e) = self.library.save_settings(&self.state.settings) {
+            log("media", format!("failed to persist search filters: {e}"));
+        }
+    }
+
+    pub(crate) fn set_search_sort(&mut self, sort: String) {
+        let Some(parsed) = SearchSort::parse(&sort) else {
+            return;
+        };
+        self.state.search.sort = parsed;
+        self.state.settings.search_sort = parsed.as_str().to_string();
+        if let Err(e) = self.library.save_settings(&self.state.settings) {
+            log("media", format!("failed to persist search filters: {e}"));
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Inspection workflow
+    // ---------------------------------------------------------------------
+
+    fn inspect_options(&self) -> InspectOptions {
+        let local_test = self.test_initial_peers.is_some();
+        InspectOptions {
+            timeout: INSPECTION_TIMEOUT,
+            initial_peers: self.test_initial_peers.clone(),
+            disable_trackers: local_test,
+        }
+    }
+
+    fn cached_inspection(&mut self, info_hash: &str) -> Option<Inspection> {
+        if let Some(cached) = self.inspections.get(info_hash) {
+            return Some(cached.clone());
+        }
+        let db = self.library.db()?.clone();
+        match db.load_inspection(info_hash, &self.media_rules) {
+            Ok(Some(inspection)) => {
+                self.inspections
+                    .insert(info_hash.to_string(), inspection.clone());
+                Some(inspection)
+            }
+            Ok(None) => None,
+            Err(e) => {
+                log("media", format!("failed to read cached inspection: {e}"));
+                None
+            }
+        }
+    }
+
+    fn cache_inspection(&mut self, inspection: &Inspection) {
+        let is_new = !self.inspections.contains_key(&inspection.info_hash);
+        self.inspections
+            .insert(inspection.info_hash.clone(), inspection.clone());
+        if let Some(db) = self.library.db() {
+            if let Err(e) = db.save_inspection(inspection) {
+                log("media", format!("failed to cache inspection: {e}"));
+            } else if is_new {
+                let _ = db.prune_inspections(MAX_CACHED_INSPECTIONS);
+            }
+        }
+    }
+
+    fn state_for_inspection(inspection: &Inspection) -> ResultInspection {
+        let arc = Arc::new(inspection.clone());
+        if inspection.has_video() {
+            ResultInspection::Confirmed(arc)
+        } else {
+            ResultInspection::NoVideo(arc)
+        }
+    }
+
+    fn insert_inspection_for_key(&mut self, key: &str, inspection: &Inspection) {
+        self.state
+            .search
+            .inspections
+            .insert(key.to_string(), Self::state_for_inspection(inspection));
+    }
+
+    /// Run after a plugin search finished: reuse cached metadata or torrent
+    /// file lists where available, then inspect pending results in parallel.
+    pub(crate) fn after_search_finished(&mut self) {
+        if let Some(flag) = self.inspect_cancel.take() {
+            flag.store(true, Ordering::Relaxed);
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.inspect_cancel = Some(cancel.clone());
+        self.pending_open = None;
+
+        let request_id = self.state.search.request_id;
+        let results = self.state.search.results.clone();
+        let mut jobs: Vec<InspectJob> = Vec::new();
+        self.state.search.inspect_done = 0;
+        self.state.search.inspections.clear();
+
+        for (index, result) in results.iter().enumerate() {
+            let key = organize::result_key(result);
+            if self.state.search.inspections.contains_key(&key) {
+                continue;
+            }
+            // 1. Cached inspection for this infohash?
+            if let Some(hash) = result.infohash() {
+                if let Some(inspection) = self.cached_inspection(&hash) {
+                    self.insert_inspection_for_key(&key, &inspection);
+                    continue;
+                }
+                // 2. Torrent already in downloads with files known?
+                if let Some(view) = self
+                    .state
+                    .torrents
+                    .iter()
+                    .find(|t| t.info_hash == hash && !t.files.is_empty())
+                    .cloned()
+                {
+                    let media_files: Vec<MediaFile> = view
+                        .files
+                        .iter()
+                        .map(|f| MediaFile::new(f.file_index, f.relative_path.clone(), f.size))
+                        .collect();
+                    let inspection = Inspection::from_files(
+                        &view.info_hash,
+                        &view.name,
+                        &media_files,
+                        &self.media_rules,
+                    );
+                    self.cache_inspection(&inspection);
+                    self.insert_inspection_for_key(&key, &inspection);
+                    continue;
+                }
+            }
+            if index < MAX_AUTO_INSPECTIONS {
+                self.state
+                    .search
+                    .inspections
+                    .insert(key.clone(), ResultInspection::Resolving);
+                jobs.push(InspectJob {
+                    key,
+                    link: result.link.clone(),
+                    engine: result.engine.clone(),
+                });
+            } else {
+                self.state
+                    .search
+                    .inspections
+                    .insert(key, ResultInspection::Deferred);
+            }
+        }
+        self.state.search.inspect_total = jobs.len();
+        log(
+            "search",
+            format!(
+                "inspection queue request_id={request_id} jobs={} cached={}",
+                jobs.len(),
+                self.state
+                    .search
+                    .inspections
+                    .len()
+                    .saturating_sub(jobs.len())
+            ),
+        );
+        self.spawn_inspection_workers(request_id, jobs, cancel);
+    }
+
+    fn spawn_inspection_workers(
+        &mut self,
+        request_id: u64,
+        jobs: Vec<InspectJob>,
+        cancel: Arc<AtomicBool>,
+    ) {
+        if jobs.is_empty() {
+            return;
+        }
+        let queue = Arc::new(Mutex::new(VecDeque::from(jobs)));
+        let worker_count = MAX_INSPECTION_WORKERS.min(queue.lock().map(|q| q.len()).unwrap_or(0));
+        for _ in 0..worker_count {
+            let queue = queue.clone();
+            let cancel = cancel.clone();
+            let tx = self.event_tx.clone();
+            let session = self.manager.session().clone();
+            let opts = self.inspect_options();
+            let rules = self.media_rules.clone();
+            let data_dir = self.search_data_dir.clone();
+            let db = self.search_db.clone();
+            std::thread::spawn(move || {
+                loop {
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let job = match queue.lock() {
+                        Ok(mut guard) => guard.pop_front(),
+                        Err(_) => None,
+                    };
+                    let Some(job) = job else {
+                        break;
+                    };
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let (outcome, prefetched) =
+                        run_inspection_job(&session, &opts, &data_dir, db.clone(), &rules, &job);
+                    let _ = tx.send(AppEvent::InspectionFinished {
+                        request_id,
+                        key: job.key,
+                        outcome,
+                        prefetched_torrent: prefetched,
+                    });
+                }
+            });
+        }
+    }
+
+    /// Inspect one result on demand (e.g. a Deferred result or a "Play" click
+    /// on a result that is still queued).
+    pub(crate) fn inspect_result_now(&mut self, link: String, engine: String) {
+        let key = organize::link_key(&link);
+        match self.state.search.inspections.get(&key) {
+            Some(ResultInspection::Confirmed(_))
+            | Some(ResultInspection::NoVideo(_))
+            | Some(ResultInspection::Resolving)
+            | Some(ResultInspection::Pending) => return,
+            _ => {}
+        }
+        self.state
+            .search
+            .inspections
+            .insert(key.clone(), ResultInspection::Resolving);
+        let cancel = match &self.inspect_cancel {
+            Some(flag) => flag.clone(),
+            None => {
+                let flag = Arc::new(AtomicBool::new(false));
+                self.inspect_cancel = Some(flag.clone());
+                flag
+            }
+        };
+        self.state.search.inspect_total += 1;
+        let request_id = self.state.search.request_id;
+        self.spawn_inspection_workers(request_id, vec![InspectJob { key, link, engine }], cancel);
+    }
+
+    /// Queue the next batch of deferred results.
+    pub(crate) fn inspect_more(&mut self) {
+        let mut jobs = Vec::new();
+        for result in self.state.search.results.clone() {
+            if jobs.len() >= INSPECT_MORE_BATCH {
+                break;
+            }
+            let key = organize::result_key(&result);
+            if matches!(
+                self.state.search.inspections.get(&key),
+                Some(ResultInspection::Deferred) | None
+            ) {
+                self.state
+                    .search
+                    .inspections
+                    .insert(key.clone(), ResultInspection::Resolving);
+                jobs.push(InspectJob {
+                    key,
+                    link: result.link,
+                    engine: result.engine,
+                });
+            }
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        let cancel = match &self.inspect_cancel {
+            Some(flag) => flag.clone(),
+            None => {
+                let flag = Arc::new(AtomicBool::new(false));
+                self.inspect_cancel = Some(flag.clone());
+                flag
+            }
+        };
+        self.state.search.inspect_total += jobs.len();
+        let request_id = self.state.search.request_id;
+        self.spawn_inspection_workers(request_id, jobs, cancel);
+    }
+
+    /// Stop running inspection workers; queued results become unavailable.
+    pub(crate) fn cancel_inspections(&mut self) {
+        if let Some(flag) = self.inspect_cancel.take() {
+            flag.store(true, Ordering::Relaxed);
+        }
+        for state in self.state.search.inspections.values_mut() {
+            if matches!(
+                state,
+                ResultInspection::Resolving | ResultInspection::Pending
+            ) {
+                *state = ResultInspection::Unavailable("cancelled".to_string());
+            }
+        }
+        if let Some(pending) = self.pending_open.take() {
+            self.state
+                .error("Cancelled while checking this torrent's contents");
+            let _ = pending;
+        }
+    }
+
+    pub(crate) fn handle_inspection_finished(
+        &mut self,
+        request_id: u64,
+        key: String,
+        outcome: InspectionOutcome,
+        prefetched_torrent: Option<PathBuf>,
+    ) {
+        if request_id != self.state.search.request_id {
+            return;
+        }
+        if let Some(path) = prefetched_torrent {
+            self.prefetched_torrents.insert(key.clone(), path);
+        }
+        let was_queued = matches!(
+            self.state.search.inspections.get(&key),
+            Some(ResultInspection::Resolving) | Some(ResultInspection::Pending)
+        );
+        if was_queued {
+            self.state.search.inspect_done =
+                (self.state.search.inspect_done + 1).min(self.state.search.inspect_total);
+        }
+        match outcome {
+            InspectionOutcome::Video(inspection) => {
+                let inspection = *inspection;
+                log(
+                    "media",
+                    format!(
+                        "inspection confirmed key={key} hash={} category={} videos={}",
+                        inspection.info_hash,
+                        inspection.classification.primary_category.as_str(),
+                        inspection.videos.len()
+                    ),
+                );
+                self.cache_inspection(&inspection);
+                self.insert_inspection_for_key(&key, &inspection);
+            }
+            InspectionOutcome::NoVideo(inspection) => {
+                let inspection = *inspection;
+                log(
+                    "media",
+                    format!(
+                        "inspection found no supported video key={key} hash={}",
+                        inspection.info_hash
+                    ),
+                );
+                self.cache_inspection(&inspection);
+                self.insert_inspection_for_key(&key, &inspection);
+            }
+            InspectionOutcome::Unavailable(message) => {
+                log(
+                    "media",
+                    format!("inspection unavailable key={key}: {message}"),
+                );
+                self.state
+                    .search
+                    .inspections
+                    .insert(key.clone(), ResultInspection::Unavailable(message));
+            }
+        }
+        if let Some(pending) = self.pending_open.clone()
+            && pending.key == key
+        {
+            self.pending_open = None;
+            match self.state.search.inspections.get(&key).cloned() {
+                Some(ResultInspection::Confirmed(_)) => {
+                    self.complete_handoff(&pending.link, &pending.engine, pending.autoplay, &key)
+                }
+                Some(ResultInspection::NoVideo(_)) => {
+                    self.state.error("No supported video found in this torrent")
+                }
+                Some(ResultInspection::Unavailable(message)) => self.state.error(format!(
+                    "Could not check this torrent's contents: {message}"
+                )),
+                _ => {}
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Handoff
+    // ---------------------------------------------------------------------
+
+    /// Entry point from `Command::SearchOpenResult`: only confirmed video
+    /// torrents are handed to the torrent engine.
+    pub(crate) fn open_search_result_with_inspection(
+        &mut self,
+        link: String,
+        engine: String,
+        autoplay: bool,
+    ) {
+        let key = organize::link_key(&link);
+        match self.state.search.inspections.get(&key).cloned() {
+            Some(ResultInspection::Confirmed(_)) => {
+                self.complete_handoff(&link, &engine, autoplay, &key)
+            }
+            Some(ResultInspection::NoVideo(_)) => {
+                self.state.error("No supported video found in this torrent");
+            }
+            Some(ResultInspection::Unavailable(message)) => {
+                self.state.error(format!(
+                    "Could not check this torrent's contents: {message}"
+                ));
+            }
+            Some(ResultInspection::Deferred) | None => {
+                // Cached inspection for this magnet?
+                if let Some(hash) = infohash_from_magnet(&link)
+                    && let Some(inspection) = self.cached_inspection(&hash)
+                {
+                    self.insert_inspection_for_key(&key, &inspection);
+                    self.complete_handoff(&link, &engine, autoplay, &key);
+                    return;
+                }
+                self.pending_open = Some(PendingOpen {
+                    link: link.clone(),
+                    engine: engine.clone(),
+                    autoplay,
+                    key: key.clone(),
+                });
+                self.inspect_result_now(link, engine);
+                self.state.notify("Checking video contents…");
+            }
+            Some(ResultInspection::Pending) | Some(ResultInspection::Resolving) => {
+                self.pending_open = Some(PendingOpen {
+                    link,
+                    engine,
+                    autoplay,
+                    key,
+                });
+                self.state.notify("Checking video contents…");
+            }
+        }
+    }
+
+    pub(crate) fn complete_handoff(&mut self, link: &str, engine: &str, autoplay: bool, key: &str) {
+        if is_magnet(link) {
+            if let Some(hash) = infohash_from_magnet(link)
+                && let Some(existing) = self
+                    .state
+                    .torrents
+                    .iter()
+                    .find(|t| t.info_hash == hash && !t.files.is_empty())
+                    .cloned()
+            {
+                // Never create a duplicate torrent in the session; reuse it.
+                log(
+                    "search",
+                    format!(
+                        "handoff reuses existing torrent id={} autoplay={autoplay}",
+                        existing.id
+                    ),
+                );
+                self.state
+                    .notify("This torrent is already in your downloads");
+                let video_index = existing
+                    .files
+                    .iter()
+                    .find(|f| {
+                        f.is_video && !f.relative_path.to_ascii_lowercase().contains("sample")
+                    })
+                    .or_else(|| existing.files.iter().find(|f| f.is_video))
+                    .map(|f| f.file_index);
+                if autoplay && let Some(index) = video_index {
+                    self.play_torrent(&existing.id, index, None);
+                } else {
+                    self.select_torrent(existing.id);
+                }
+                return;
+            }
+            log(
+                "search",
+                format!("handoff magnet engine={engine} autoplay={autoplay}"),
+            );
+            self.submit_torrent_with(link.to_string(), None, Some(autoplay));
+            return;
+        }
+        // Torrent links fetched through the plugin handler during inspection
+        // are reused directly.
+        if let Some(path) = self.prefetched_torrents.get(key).cloned()
+            && path.is_file()
+        {
+            let engine_name = self
+                .search
+                .plugins()
+                .iter()
+                .find(|plugin| plugin.engine == engine)
+                .map(|plugin| plugin.name.clone())
+                .unwrap_or_else(|| engine.to_string());
+            log(
+                "search",
+                format!(
+                    "handoff prefetched torrent engine={engine} autoplay={autoplay} path={}",
+                    path.display()
+                ),
+            );
+            self.submit_torrent_with(path.to_string_lossy().to_string(), None, Some(autoplay));
+            self.state
+                .notify(format!("Added torrent from {engine_name}"));
+            return;
+        }
+        let engine_name = self
+            .search
+            .plugins()
+            .iter()
+            .find(|plugin| plugin.engine == engine)
+            .map(|plugin| plugin.name.clone())
+            .unwrap_or_else(|| engine.to_string());
+        self.state.search.handoff_pending = Some(engine_name.clone());
+        log(
+            "search",
+            format!("handoff torrent link engine={engine} autoplay={autoplay}"),
+        );
+        let data_dir = self.search_data_dir.clone();
+        let db = self.search_db.clone();
+        let tx = self.event_tx.clone();
+        let engine_for_thread = engine.to_string();
+        let link = link.to_string();
+        std::thread::spawn(move || {
+            let manager = SearchPluginManager::new(&data_dir, db);
+            match manager.download_torrent(&engine_for_thread, &link) {
+                Ok(torrent_path) => {
+                    let _ = tx.send(AppEvent::SearchHandoffReady {
+                        engine: engine_for_thread,
+                        engine_name,
+                        torrent_path,
+                        autoplay,
+                    });
+                }
+                Err(message) => {
+                    let _ = tx.send(AppEvent::SearchHandoffFailed {
+                        engine: engine_for_thread,
+                        engine_name,
+                        message,
+                    });
+                }
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------------
+    // Media registration for resolved torrents
+    // ---------------------------------------------------------------------
+
+    /// Called when torrent metadata resolves: recompute the inspection from
+    /// the actual file list, create/merge media items, and start artwork and
+    /// optional metadata enrichment in the background.
+    pub(crate) fn register_media_for_torrent(
+        &mut self,
+        torrent_id: &str,
+        name: &str,
+        files: &[TorrentFileEntry],
+    ) {
+        let media_files: Vec<MediaFile> = files
+            .iter()
+            .filter(|f| !f.relative_path.is_empty())
+            .map(|f| MediaFile::new(f.file_index, f.relative_path.clone(), f.size))
+            .collect();
+        let inspection = Inspection::from_files(torrent_id, name, &media_files, &self.media_rules);
+        self.cache_inspection(&inspection);
+        let hash = inspection.info_hash.clone();
+
+        // Keep any Discover result state in sync with the torrent metadata.
+        let btih_key = format!("btih:{hash}");
+        if self.state.search.inspections.contains_key(&btih_key) {
+            self.insert_inspection_for_key(&btih_key, &inspection);
+        }
+        let matching_keys: Vec<String> = self
+            .state
+            .search
+            .inspections
+            .iter()
+            .filter_map(|(key, state)| match state {
+                ResultInspection::Confirmed(existing) | ResultInspection::NoVideo(existing)
+                    if existing.info_hash == hash =>
+                {
+                    Some(key.clone())
+                }
+                ResultInspection::Resolving
+                | ResultInspection::Pending
+                | ResultInspection::Deferred
+                    if self.state.search.results.iter().any(|r| {
+                        r.dedupe_key() == *key && r.infohash().as_deref() == Some(hash.as_str())
+                    }) =>
+                {
+                    Some(key.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        for key in matching_keys {
+            self.insert_inspection_for_key(&key, &inspection);
+        }
+
+        let fresh_items = MediaItem::from_inspection(&inspection, torrent_id);
+        for fresh in fresh_items {
+            let merged = match self
+                .state
+                .media_items
+                .iter()
+                .find(|existing| existing.id == fresh.id)
+            {
+                Some(existing) => MediaItem::merge_with_existing(existing, fresh),
+                None => fresh,
+            };
+            self.upsert_media_item(merged);
+        }
+        log(
+            "media",
+            format!(
+                "registered torrent media id={torrent_id} category={} format={} items={} videos={} subtitles={} artwork_candidates={}",
+                inspection.classification.primary_category.as_str(),
+                inspection.classification.format.as_str(),
+                self.state
+                    .media_items
+                    .iter()
+                    .filter(|item| item.info_hash == hash)
+                    .count(),
+                inspection.videos.len(),
+                inspection.subtitles.len() + inspection.unassociated_subtitles.len(),
+                inspection.artwork.len()
+            ),
+        );
+        self.spawn_artwork_for_inspection(torrent_id, &inspection);
+        if self.external_config.active() && !self.external_inflight.contains(&hash) {
+            self.spawn_external_lookup(&inspection);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Artwork fetching
+    // ---------------------------------------------------------------------
+
+    pub(crate) fn spawn_artwork_for_inspection(
+        &mut self,
+        torrent_id: &str,
+        inspection: &Inspection,
+    ) {
+        if self.manager.handle(torrent_id).is_none() {
+            return;
+        }
+        let hash = inspection.info_hash.clone();
+        let mut wanted: Vec<(usize, ArtworkType)> = Vec::new();
+        if let Some(poster) = inspection.poster_candidate() {
+            wanted.push((poster.torrent_file_index, poster.role));
+        }
+        if let Some(backdrop) = inspection.artwork_for_role(ArtworkType::Backdrop) {
+            wanted.push((backdrop.torrent_file_index, backdrop.role));
+        }
+        if let Some(thumbnail) = inspection
+            .artwork
+            .iter()
+            .find(|c| c.role == ArtworkType::EpisodeThumbnail)
+        {
+            wanted.push((thumbnail.torrent_file_index, thumbnail.role));
+        }
+        for (file_index, role) in wanted {
+            let artwork_id = format!("{hash}:art:{file_index}");
+            if self.artwork_inflight.contains(&artwork_id) {
+                continue;
+            }
+            let already_validated = self.state.media_items.iter().any(|item| {
+                item.info_hash == hash
+                    && item
+                        .artwork
+                        .iter()
+                        .any(|art| art.torrent_file_index == file_index && art.available())
+            });
+            if already_validated {
+                continue;
+            }
+            let ext = inspection
+                .files
+                .iter()
+                .find(|file| file.index == file_index)
+                .and_then(|file| extension_of(&file.path));
+            self.artwork_inflight.insert(artwork_id.clone());
+            let manager = self.manager.clone();
+            let torrent_id = torrent_id.to_string();
+            let hash_for_thread = hash.clone();
+            let tx = self.event_tx.clone();
+            let artwork_dir = self.artwork_dir.clone();
+            let limits = ImageLimits::default();
+            std::thread::spawn(move || {
+                let outcome = fetch_and_store_artwork(
+                    &manager,
+                    &torrent_id,
+                    &hash_for_thread,
+                    file_index,
+                    ext.as_deref(),
+                    role,
+                    &artwork_dir,
+                    &limits,
+                );
+                let _ = tx.send(AppEvent::ArtworkReady {
+                    info_hash: hash_for_thread,
+                    artwork_id,
+                    file_index: Some(file_index),
+                    outcome,
+                });
+            });
+        }
+    }
+
+    pub(crate) fn handle_artwork_ready(
+        &mut self,
+        info_hash: &str,
+        artwork_id: &str,
+        file_index: Option<usize>,
+        outcome: std::result::Result<ArtworkResult, String>,
+    ) {
+        self.artwork_inflight.remove(artwork_id);
+        match outcome {
+            Ok(result) => {
+                log(
+                    "media",
+                    format!(
+                        "artwork cached info_hash={info_hash} artwork={artwork_id} {}x{} role={} mismatch={}",
+                        result.width,
+                        result.height,
+                        result.role.as_str(),
+                        result.extension_mismatch
+                    ),
+                );
+                let mut changed_items = Vec::new();
+                for item in self
+                    .state
+                    .media_items
+                    .iter_mut()
+                    .filter(|item| item.info_hash == info_hash)
+                {
+                    let mut touched = false;
+                    for art in &mut item.artwork {
+                        let matches = art.id == artwork_id
+                            || (file_index.is_some()
+                                && art.torrent_file_index == file_index.unwrap_or(usize::MAX));
+                        if !matches {
+                            continue;
+                        }
+                        art.display_path = Some(result.display_path.display().to_string());
+                        art.original_path = Some(result.original_path.display().to_string());
+                        art.width = Some(result.width);
+                        art.height = Some(result.height);
+                        art.validated = true;
+                        art.role = result.role;
+                        touched = true;
+                    }
+                    if touched {
+                        item.apply_automatic_poster();
+                        changed_items.push(item.clone());
+                    }
+                }
+                for item in changed_items {
+                    self.persist_media_item(&item);
+                }
+            }
+            Err(message) => {
+                log(
+                    "media",
+                    format!(
+                        "artwork unavailable info_hash={info_hash} artwork={artwork_id}: {message}"
+                    ),
+                );
+            }
+        }
+    }
+
+    /// Retry fetching artwork for an item (e.g. after a network hiccup).
+    pub(crate) fn refresh_media_artwork(&mut self, item_id: &str) {
+        let Some(item) = self.media_item(item_id).cloned() else {
+            self.state.error("Media item not found");
+            return;
+        };
+        let inspection = self.cached_inspection(&item.info_hash).or_else(|| {
+            self.manager.file_entries(&item.torrent_id).map(|entries| {
+                let media_files: Vec<MediaFile> = entries
+                    .iter()
+                    .map(|f| MediaFile::new(f.file_index, f.relative_path.clone(), f.size))
+                    .collect();
+                Inspection::from_files(
+                    &item.info_hash,
+                    &item.torrent_name,
+                    &media_files,
+                    &self.media_rules,
+                )
+            })
+        });
+        let Some(inspection) = inspection else {
+            self.state
+                .error("Artwork unavailable: metadata is not available anymore");
+            return;
+        };
+        if self.manager.handle(&item.torrent_id).is_none() {
+            self.state
+                .error("Artwork unavailable until the torrent is added again");
+            return;
+        }
+        for art in &item.artwork {
+            if art.validated {
+                continue;
+            }
+            let candidate = inspection.artwork.iter().find(|c| {
+                c.torrent_file_index == art.torrent_file_index && c.role != ArtworkType::Unknown
+            });
+            let Some(candidate) = candidate else { continue };
+            let ext = inspection
+                .files
+                .iter()
+                .find(|file| file.index == art.torrent_file_index)
+                .and_then(|file| extension_of(&file.path));
+            let artwork_id = art.id.clone();
+            let hash = item.info_hash.clone();
+            let torrent_id = item.torrent_id.clone();
+            let manager = self.manager.clone();
+            let tx = self.event_tx.clone();
+            let artwork_dir = self.artwork_dir.clone();
+            let limits = ImageLimits::default();
+            let role = candidate.role;
+            let file_index = art.torrent_file_index;
+            self.artwork_inflight.insert(artwork_id.clone());
+            std::thread::spawn(move || {
+                let outcome = fetch_and_store_artwork(
+                    &manager,
+                    &torrent_id,
+                    &hash,
+                    file_index,
+                    ext.as_deref(),
+                    role,
+                    &artwork_dir,
+                    &limits,
+                );
+                let _ = tx.send(AppEvent::ArtworkReady {
+                    info_hash: hash,
+                    artwork_id,
+                    file_index: Some(file_index),
+                    outcome,
+                });
+            });
+        }
+        self.state.notify("Fetching artwork…");
+    }
+
+    // ---------------------------------------------------------------------
+    // Optional external metadata
+    // ---------------------------------------------------------------------
+
+    fn spawn_external_lookup(&mut self, inspection: &Inspection) {
+        let Some(title) = inspection.classification.title.clone() else {
+            return;
+        };
+        let config = self.external_config.clone();
+        if !config.active() {
+            return;
+        }
+        let info_hash = inspection.info_hash.clone();
+        if !self.external_inflight.insert(info_hash.clone()) {
+            return;
+        }
+        let query = ExternalQuery {
+            title,
+            year: inspection.classification.year,
+            category: inspection.classification.primary_category,
+            format: inspection.classification.format,
+            season: inspection.classification.season,
+            episode: inspection.classification.episode,
+        };
+        log(
+            "media",
+            format!(
+                "external metadata lookup info_hash={info_hash} title={:?}",
+                query.title
+            ),
+        );
+        let tx = self.event_tx.clone();
+        let client = reqwest::Client::new();
+        self.manager.session().runtime_handle().spawn(async move {
+            let outcome = crate::media::external::lookup(&client, &config, &query).await;
+            let _ = tx.send(AppEvent::ExternalMetadataFinished { info_hash, outcome });
+        });
+    }
+
+    pub(crate) fn handle_external_metadata_finished(
+        &mut self,
+        info_hash: &str,
+        outcome: std::result::Result<Option<ExternalMatch>, String>,
+    ) {
+        self.external_inflight.remove(info_hash);
+        match outcome {
+            Ok(Some(matched)) => {
+                log(
+                    "media",
+                    format!(
+                        "external metadata accepted info_hash={info_hash} provider={} id={} confidence={:.2}",
+                        matched.provider, matched.external_id, matched.confidence
+                    ),
+                );
+                let mut changed = Vec::new();
+                let poster_url = matched.poster_url.clone();
+                let poster_role = if matched.kind == crate::media::external::ExternalKind::Tv {
+                    ArtworkType::SeriesPoster
+                } else {
+                    ArtworkType::MoviePoster
+                };
+                for item in self
+                    .state
+                    .media_items
+                    .iter_mut()
+                    .filter(|item| item.info_hash == info_hash)
+                {
+                    if !item.user_corrected {
+                        if matched.kind == crate::media::external::ExternalKind::Tv {
+                            item.series_title = Some(matched.title.clone());
+                            if item.is_series() && item.category == VideoCategory::Unknown {
+                                item.category = VideoCategory::TvShow;
+                            }
+                        } else {
+                            item.title = matched.title.clone();
+                            if item.category == VideoCategory::Unknown {
+                                item.category = VideoCategory::Movie;
+                            }
+                        }
+                        if item.year.is_none() {
+                            item.year = matched.year;
+                        }
+                        if !matched.genres.is_empty() {
+                            item.genres = matched.genres.clone();
+                        }
+                        item.overview = matched.overview.clone();
+                    }
+                    item.external_provider = Some(matched.provider.clone());
+                    item.external_id = Some(matched.external_id.clone());
+                    item.updated_at = crate::core::state::now_unix();
+                    if let Some(url) = &poster_url {
+                        let external_id = format!("{info_hash}:art:external");
+                        let role = poster_role;
+                        let exists = item.artwork.iter().any(|art| art.id == external_id);
+                        if !exists {
+                            item.artwork.push(crate::media::model::ArtworkAssetRecord {
+                                id: external_id,
+                                torrent_file_index: EXTERNAL_ARTWORK_INDEX,
+                                relative_path: format!("external:{url}"),
+                                role,
+                                season: item.season,
+                                episode: None,
+                                display_path: None,
+                                original_path: None,
+                                width: None,
+                                height: None,
+                                validated: false,
+                                user_selected: false,
+                                external_url: Some(url.clone()),
+                            });
+                        }
+                    }
+                    changed.push(item.clone());
+                }
+                for item in changed {
+                    self.persist_media_item(&item);
+                }
+                if let Some(url) = poster_url {
+                    self.spawn_external_poster_fetch(info_hash, &url, poster_role);
+                }
+            }
+            Ok(None) => {
+                log(
+                    "media",
+                    format!("no confident external metadata match for {info_hash}"),
+                );
+            }
+            Err(message) => {
+                log(
+                    "media",
+                    format!("external metadata lookup failed for {info_hash}: {message}"),
+                );
+            }
+        }
+    }
+
+    fn spawn_external_poster_fetch(&mut self, info_hash: &str, url: &str, role: ArtworkType) {
+        let artwork_id = format!("{info_hash}:art:external");
+        if self.artwork_inflight.contains(&artwork_id) {
+            return;
+        }
+        self.artwork_inflight.insert(artwork_id.clone());
+        let hash = info_hash.to_string();
+        let url = url.to_string();
+        let tx = self.event_tx.clone();
+        let artwork_dir = self.artwork_dir.clone();
+        let limits = ImageLimits::default();
+        let runtime = self.manager.session().runtime_handle();
+        std::thread::spawn(move || {
+            let fetched = runtime.block_on(async {
+                let client = reqwest::Client::builder()
+                    .timeout(Duration::from_secs(15))
+                    .build()
+                    .map_err(|e| format!("cannot build HTTP client: {e}"))?;
+                let response = client
+                    .get(&url)
+                    .send()
+                    .await
+                    .map_err(|e| format!("poster download failed: {e}"))?;
+                if !response.status().is_success() {
+                    return Err(format!(
+                        "poster download returned HTTP {}",
+                        response.status()
+                    ));
+                }
+                let bytes = response
+                    .bytes()
+                    .await
+                    .map_err(|e| format!("poster download unreadable: {e}"))?;
+                Ok::<Vec<u8>, String>(bytes.to_vec())
+            });
+            let outcome = (|| -> std::result::Result<ArtworkResult, String> {
+                let bytes = fetched?;
+                if bytes.len() as u64 > limits.max_bytes {
+                    return Err("poster image is too large".to_string());
+                }
+                let ext = url
+                    .rsplit('.')
+                    .next()
+                    .map(|e| e.split('?').next().unwrap_or(e).to_ascii_lowercase());
+                let processed = validate_and_process(&bytes, ext.as_deref(), &limits)
+                    .map_err(|e| e.to_string())?;
+                let (display_path, original_path) = store_artwork(
+                    &artwork_dir,
+                    &hash,
+                    EXTERNAL_ARTWORK_INDEX,
+                    ext.as_deref(),
+                    &processed,
+                )
+                .map_err(|e| format!("cannot cache poster: {e}"))?;
+                let adjusted = aspect_adjusted_role(
+                    role,
+                    processed.validated.width,
+                    processed.validated.height,
+                );
+                Ok(ArtworkResult {
+                    display_path,
+                    original_path,
+                    width: processed.validated.width,
+                    height: processed.validated.height,
+                    format: processed.validated.format.to_string(),
+                    role: adjusted,
+                    extension_mismatch: processed.validated.extension_mismatch,
+                })
+            })();
+            let _ = tx.send(AppEvent::ArtworkReady {
+                info_hash: hash,
+                artwork_id,
+                file_index: None,
+                outcome,
+            });
+        });
+    }
+
+    // ---------------------------------------------------------------------
+    // Library corrections (classification, poster, subtitles)
+    // ---------------------------------------------------------------------
+
+    pub(crate) fn set_media_category(&mut self, item_id: &str, category: &str) {
+        let Some(category) = VideoCategory::parse(category) else {
+            return;
+        };
+        let Some(index) = self
+            .state
+            .media_items
+            .iter()
+            .position(|item| item.id == item_id)
+        else {
+            self.state.error("Media item not found");
+            return;
+        };
+        self.state.media_items[index].apply_user_category(category);
+        let item = self.state.media_items[index].clone();
+        self.persist_media_item(&item);
+        self.state
+            .notify(format!("Category set to {}", category.label()));
+    }
+
+    pub(crate) fn set_media_poster(&mut self, item_id: &str, artwork_id: &str) {
+        let Some(item) = self
+            .state
+            .media_items
+            .iter_mut()
+            .find(|item| item.id == item_id)
+        else {
+            self.state.error("Media item not found");
+            return;
+        };
+        let poster_ready = item
+            .artwork
+            .iter()
+            .find(|art| art.id == artwork_id)
+            .is_some_and(|art| art.display_path.is_some());
+        if !poster_ready {
+            self.state
+                .error("Artwork is not available yet — use Refresh artwork first");
+            return;
+        }
+        if !item.set_user_poster(artwork_id) {
+            self.state.error("Artwork not found for this item");
+            return;
+        }
+        let info_hash = item.info_hash.clone();
+        let poster_path = item.poster_path.clone();
+        let poster_index = item.poster_torrent_file_index;
+        // Keep all items sharing this torrent's poster in sync (episodes).
+        for other in self
+            .state
+            .media_items
+            .iter_mut()
+            .filter(|other| other.info_hash == info_hash && other.id != item_id)
+        {
+            other.set_user_poster(artwork_id);
+            other.poster_path = poster_path.clone();
+            other.poster_torrent_file_index = poster_index;
+        }
+        let changed: Vec<MediaItem> = self
+            .state
+            .media_items
+            .iter()
+            .filter(|other| other.info_hash == info_hash)
+            .cloned()
+            .collect();
+        for item in changed {
+            self.persist_media_item(&item);
+        }
+        self.state.notify("Poster updated");
+    }
+
+    pub(crate) fn reset_media_poster(&mut self, item_id: &str) {
+        let Some(index) = self
+            .state
+            .media_items
+            .iter()
+            .position(|item| item.id == item_id)
+        else {
+            self.state.error("Media item not found");
+            return;
+        };
+        let info_hash = self.state.media_items[index].info_hash.clone();
+        for item in self
+            .state
+            .media_items
+            .iter_mut()
+            .filter(|item| item.info_hash == info_hash)
+        {
+            item.reset_user_poster();
+            item.poster_path = None;
+            item.poster_torrent_file_index = None;
+            item.apply_automatic_poster();
+        }
+        let changed: Vec<MediaItem> = self
+            .state
+            .media_items
+            .iter()
+            .filter(|item| item.info_hash == info_hash)
+            .cloned()
+            .collect();
+        for item in changed {
+            self.persist_media_item(&item);
+        }
+        self.state.notify("Poster reset to automatic selection");
+    }
+
+    pub(crate) fn set_preferred_subtitle(&mut self, item_id: &str, subtitle_id: Option<String>) {
+        let Some(item) = self
+            .state
+            .media_items
+            .iter_mut()
+            .find(|item| item.id == item_id)
+        else {
+            self.state.error("Media item not found");
+            return;
+        };
+        if !item.set_preferred_subtitle(subtitle_id.clone()) {
+            self.state.error("Subtitle not found for this item");
+            return;
+        }
+        let item = item.clone();
+        self.persist_media_item(&item);
+        for available in &mut self.state.player.available_subtitles {
+            available.preferred = Some(&available.id) == subtitle_id.as_ref();
+        }
+        match subtitle_id {
+            Some(_) => self.state.notify("Preferred subtitle saved"),
+            None => self.state.notify("Subtitle set to automatic"),
+        }
+    }
+
+    pub(crate) fn reassign_subtitle(&mut self, item_id: &str, subtitle_id: &str, assigned: bool) {
+        let Some(item) = self
+            .state
+            .media_items
+            .iter_mut()
+            .find(|item| item.id == item_id)
+        else {
+            self.state.error("Media item not found");
+            return;
+        };
+        if !item.reassign_subtitle(subtitle_id, assigned) {
+            self.state.error("Subtitle not found for this item");
+            return;
+        }
+        let item = item.clone();
+        self.persist_media_item(&item);
+        self.state.notify(if assigned {
+            "Subtitle attached to this video"
+        } else {
+            "Subtitle detached from this video"
+        });
+    }
+
+    pub(crate) fn delete_media_item(&mut self, item_id: &str) {
+        let Some(index) = self
+            .state
+            .media_items
+            .iter()
+            .position(|item| item.id == item_id)
+        else {
+            self.state.error("Media item not found");
+            return;
+        };
+        self.state.media_items.remove(index);
+        if let Some(db) = self.library.db() {
+            let _ = db.delete_media_item(item_id);
+        }
+        if self.state.search.details_item.as_deref() == Some(item_id) {
+            self.state.search.details_item = None;
+        }
+        self.state.notify("Removed from the media library");
+    }
+
+    // ---------------------------------------------------------------------
+    // Playback subtitles
+    // ---------------------------------------------------------------------
+
+    /// Populate the external subtitle list for the video about to play.
+    pub(crate) fn prepare_playback_subtitles(&mut self, torrent_id: &str, file_index: usize) {
+        let item = self
+            .state
+            .media_items
+            .iter()
+            .find(|item| {
+                item.info_hash == torrent_id && item.video.torrent_file_index == file_index
+            })
+            .cloned();
+        let mut available = Vec::new();
+        if let Some(item) = &item {
+            for subtitle in &item.subtitles {
+                let local_ready = subtitle
+                    .local_path
+                    .as_deref()
+                    .is_some_and(|path| Path::new(path).is_file());
+                available.push(AvailableSubtitle {
+                    id: subtitle.id.clone(),
+                    label: subtitle.display_label(),
+                    language: subtitle.language.clone(),
+                    format: subtitle.format.as_str().to_string(),
+                    relative_path: subtitle.relative_path.clone(),
+                    status: if local_ready {
+                        SubtitleFetchStatus::Ready
+                    } else {
+                        SubtitleFetchStatus::Available
+                    },
+                    preferred: item.preferred_subtitle_id.as_deref() == Some(subtitle.id.as_str()),
+                });
+            }
+        }
+        self.state.player.available_subtitles = available;
+        self.auto_subtitle_done = false;
+    }
+
+    /// Called once the stream is open: automatically pick the preferred
+    /// subtitle (per-item choice first, then the global preferred language).
+    pub(crate) fn maybe_auto_select_subtitles(&mut self, torrent_id: &str, file_index: usize) {
+        if !self.state.settings.auto_subtitles {
+            self.auto_subtitle_done = true;
+            return;
+        }
+        let Some(item) = self
+            .state
+            .media_items
+            .iter()
+            .find(|item| {
+                item.info_hash == torrent_id && item.video.torrent_file_index == file_index
+            })
+            .cloned()
+        else {
+            return;
+        };
+        let preferred = self.state.settings.preferred_subtitle_language.clone();
+        let Some(subtitle) = item.preferred_subtitle(preferred.as_deref()) else {
+            return;
+        };
+        let subtitle_id = subtitle.id.clone();
+        self.auto_subtitle_done = true;
+        log(
+            "player",
+            format!(
+                "auto subtitle selection item={} subtitle={} ({})",
+                item.id,
+                subtitle.relative_path,
+                subtitle.display_label()
+            ),
+        );
+        self.play_subtitle_asset(torrent_id, &subtitle_id);
+    }
+
+    /// Select an embedded subtitle track matching the preferred language once
+    /// the media engine reports the track list.
+    pub(crate) fn maybe_auto_select_embedded_subtitle(&mut self) -> bool {
+        if !self.state.settings.auto_subtitles || self.auto_subtitle_done {
+            return false;
+        }
+        if self.state.player.torrent_id.is_none()
+            || !matches!(
+                self.state.player.status,
+                crate::core::state::PlaybackStatus::Playing
+                    | crate::core::state::PlaybackStatus::Paused
+                    | crate::core::state::PlaybackStatus::Buffering
+            )
+        {
+            return false;
+        }
+        let tracks = self.state.player.subtitle_tracks.clone();
+        if tracks.is_empty() {
+            return false;
+        }
+        if tracks.iter().any(|track| track.selected) {
+            self.auto_subtitle_done = true;
+            return false;
+        }
+        self.auto_subtitle_done = true;
+        let Some(language) = self.state.settings.preferred_subtitle_language.clone() else {
+            return false;
+        };
+        let matching = tracks.iter().find(|track| {
+            !track.external
+                && track.lang.as_deref().is_some_and(|lang| {
+                    let lang = lang.to_ascii_lowercase();
+                    crate::media::subtitles::language_code_from_token(&lang)
+                        .is_some_and(|code| code == language)
+                        || lang == language
+                        || lang.starts_with(&format!("{language}-"))
+                        || lang.starts_with(&format!("{language}_"))
+                })
+        });
+        if let Some(track) = matching {
+            log(
+                "player",
+                format!(
+                    "auto selected embedded subtitle track id={} lang={:?}",
+                    track.id, track.lang
+                ),
+            );
+            let _ = self.player.select_subtitle_track(Some(track.id));
+            self.sync_player_state();
+            return true;
+        }
+        false
+    }
+
+    /// Fetch (when needed) and select an external subtitle asset.
+    pub(crate) fn play_subtitle_asset(&mut self, torrent_id: &str, subtitle_id: &str) {
+        let Some(item) = self
+            .state
+            .media_items
+            .iter()
+            .find(|item| item.subtitles.iter().any(|s| s.id == subtitle_id))
+            .cloned()
+        else {
+            self.state.error("Subtitle not found for this item");
+            return;
+        };
+        let Some(record) = item.subtitles.iter().find(|s| s.id == subtitle_id).cloned() else {
+            return;
+        };
+        let label = record.display_label();
+        if let Some(local) = &record.local_path
+            && Path::new(local).is_file()
+        {
+            self.use_external_subtitle_file(Path::new(local), &label);
+            return;
+        }
+        if self.subtitle_inflight.contains(subtitle_id) {
+            return;
+        }
+        if self.manager.handle(torrent_id).is_none() {
+            self.state
+                .error("Subtitle unavailable: the torrent is not in your downloads");
+            return;
+        }
+        self.subtitle_inflight.insert(subtitle_id.to_string());
+        if let Some(available) = self
+            .state
+            .player
+            .available_subtitles
+            .iter_mut()
+            .find(|a| a.id == subtitle_id)
+        {
+            available.status = SubtitleFetchStatus::Fetching;
+        }
+        log(
+            "player",
+            format!(
+                "fetching subtitle file '{label}' index={} for {torrent_id}",
+                record.torrent_file_index
+            ),
+        );
+        let manager = self.manager.clone();
+        let tx = self.event_tx.clone();
+        let dir = self.subtitle_dir.clone();
+        let hash = item.info_hash.clone();
+        let torrent_id = torrent_id.to_string();
+        let subtitle_id_owned = subtitle_id.to_string();
+        let file_index = record.torrent_file_index;
+        let companion = record.companion_file_index;
+        let format = record.format;
+        let relative_path = record.relative_path.clone();
+        std::thread::spawn(move || {
+            let result = (|| -> std::result::Result<PathBuf, String> {
+                std::fs::create_dir_all(&dir)
+                    .map_err(|e| format!("cannot create subtitle directory: {e}"))?;
+                let ext =
+                    extension_of(&relative_path).unwrap_or_else(|| format.as_str().to_string());
+                let path = dir.join(format!(
+                    "{}-{}.{}",
+                    sanitize_component(&hash),
+                    file_index,
+                    ext
+                ));
+                let bytes = manager
+                    .fetch_file_bytes_blocking(
+                        &torrent_id,
+                        file_index,
+                        MAX_SUBTITLE_BYTES,
+                        FETCH_SUBTITLE_TIMEOUT,
+                    )
+                    .map_err(|e| redact_sensitive(&e.to_string()))?;
+                validate_subtitle_bytes(format, &bytes)?;
+                std::fs::write(&path, &bytes)
+                    .map_err(|e| format!("cannot store subtitle file: {e}"))?;
+                if let Some(companion_index) = companion {
+                    let companion_bytes = manager
+                        .fetch_file_bytes_blocking(
+                            &torrent_id,
+                            companion_index,
+                            MAX_SUBTITLE_BYTES,
+                            FETCH_SUBTITLE_TIMEOUT,
+                        )
+                        .map_err(|e| redact_sensitive(&e.to_string()))?;
+                    if companion_bytes.is_empty() {
+                        return Err("VobSub companion file is empty".to_string());
+                    }
+                    let companion_path = path.with_extension("sub");
+                    std::fs::write(&companion_path, &companion_bytes)
+                        .map_err(|e| format!("cannot store VobSub companion file: {e}"))?;
+                }
+                Ok(path)
+            })();
+            match result {
+                Ok(path) => {
+                    let _ = tx.send(AppEvent::SubtitleReady {
+                        torrent_id,
+                        subtitle_id: subtitle_id_owned,
+                        label,
+                        path: Some(path),
+                        error: None,
+                    });
+                }
+                Err(error) => {
+                    let _ = tx.send(AppEvent::SubtitleReady {
+                        torrent_id,
+                        subtitle_id: subtitle_id_owned,
+                        label,
+                        path: None,
+                        error: Some(error),
+                    });
+                }
+            }
+        });
+    }
+
+    fn use_external_subtitle_file(&mut self, path: &Path, label: &str) {
+        let existing = self
+            .state
+            .player
+            .subtitle_tracks
+            .iter()
+            .find(|track| track.external && track.title == label)
+            .map(|track| track.id);
+        if let Some(track_id) = existing {
+            if let Err(e) = self.player.select_subtitle_track(Some(track_id)) {
+                self.state.error(e.to_string());
+            }
+        } else if let Err(e) = self.player.add_external_subtitle(path, label) {
+            self.state.error(format!("Cannot load subtitle file: {e}"));
+        }
+        self.sync_player_state();
+    }
+
+    pub(crate) fn handle_subtitle_ready(
+        &mut self,
+        _torrent_id: &str,
+        subtitle_id: &str,
+        label: &str,
+        path: Option<PathBuf>,
+        error: Option<String>,
+    ) {
+        self.subtitle_inflight.remove(subtitle_id);
+        if let Some(message) = error {
+            log(
+                "player",
+                format!("subtitle fetch failed id={subtitle_id}: {message}"),
+            );
+            if let Some(available) = self
+                .state
+                .player
+                .available_subtitles
+                .iter_mut()
+                .find(|a| a.id == subtitle_id)
+            {
+                available.status = SubtitleFetchStatus::Available;
+            }
+            self.state
+                .error(format!("Could not fetch subtitle '{label}': {message}"));
+            return;
+        }
+        let Some(path) = path else { return };
+        let mut changed: Option<MediaItem> = None;
+        for item in &mut self.state.media_items {
+            if let Some(subtitle) = item.subtitles.iter_mut().find(|s| s.id == subtitle_id) {
+                subtitle.local_path = Some(path.display().to_string());
+                changed = Some(item.clone());
+                break;
+            }
+        }
+        if let Some(item) = changed {
+            self.persist_media_item(&item);
+        }
+        if let Some(available) = self
+            .state
+            .player
+            .available_subtitles
+            .iter_mut()
+            .find(|a| a.id == subtitle_id)
+        {
+            available.status = SubtitleFetchStatus::Ready;
+        }
+        self.use_external_subtitle_file(&path, label);
+    }
+}
+
+/// Worker-thread inspection: resolve metadata (magnet via list_only, torrent
+/// link via the plugin's download handler) and derive the media inspection.
+fn run_inspection_job(
+    session: &crate::torrent::TorrentSession,
+    opts: &InspectOptions,
+    data_dir: &Path,
+    db: Option<Arc<crate::persistence::Database>>,
+    rules: &crate::media::MediaRules,
+    job: &InspectJob,
+) -> (InspectionOutcome, Option<PathBuf>) {
+    let mut prefetched = None;
+    let input = if is_magnet(&job.link) {
+        TorrentInput::Magnet(job.link.clone())
+    } else {
+        let manager = SearchPluginManager::new(data_dir, db);
+        match manager.download_torrent(&job.engine, &job.link) {
+            Ok(path) => {
+                prefetched = Some(path.clone());
+                TorrentInput::TorrentFile(path)
+            }
+            Err(message) => {
+                return (
+                    InspectionOutcome::Unavailable(redact_sensitive(&message)),
+                    None,
+                );
+            }
+        }
+    };
+    match inspect_list_only_blocking(session, &input, opts.clone()) {
+        Ok(raw) => {
+            let inspection = Inspection::from_files(&raw.info_hash, &raw.name, &raw.files, rules);
+            if inspection.has_video() {
+                (InspectionOutcome::Video(Box::new(inspection)), prefetched)
+            } else {
+                (InspectionOutcome::NoVideo(Box::new(inspection)), prefetched)
+            }
+        }
+        Err(error) => (
+            InspectionOutcome::Unavailable(redact_sensitive(&error.to_string())),
+            prefetched,
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fetch_and_store_artwork(
+    manager: &crate::torrent::TorrentManager,
+    torrent_id: &str,
+    info_hash: &str,
+    file_index: usize,
+    ext: Option<&str>,
+    role: ArtworkType,
+    artwork_dir: &Path,
+    limits: &ImageLimits,
+) -> std::result::Result<ArtworkResult, String> {
+    let bytes = manager
+        .fetch_file_bytes_blocking(
+            torrent_id,
+            file_index,
+            limits.max_bytes,
+            FETCH_ARTWORK_TIMEOUT,
+        )
+        .map_err(|e| redact_sensitive(&e.to_string()))?;
+    let processed = validate_and_process(&bytes, ext, limits).map_err(|e| e.to_string())?;
+    let (display_path, original_path) =
+        store_artwork(artwork_dir, info_hash, file_index, ext, &processed)
+            .map_err(|e| format!("cannot cache artwork: {e}"))?;
+    let adjusted =
+        aspect_adjusted_role(role, processed.validated.width, processed.validated.height);
+    Ok(ArtworkResult {
+        display_path,
+        original_path,
+        width: processed.validated.width,
+        height: processed.validated.height,
+        format: processed.validated.format.to_string(),
+        role: adjusted,
+        extension_mismatch: processed.validated.extension_mismatch,
+    })
+}
+
+// Keep unused imports referenced for clarity of the module contract.
+#[allow(dead_code)]
+fn _screen_type(_: Screen, _: &SearchResult, _: &Inspection) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::torrent::session::{SessionConfig, TorrentSession};
+    use std::time::Duration;
+
+    #[test]
+    fn subtitle_text_validation_rejects_garbage_and_accepts_text() {
+        let srt = b"1\n00:00:00,500 --> 00:00:02,000\nHello\n";
+        assert!(validate_subtitle_bytes(crate::media::SubtitleFormat::Srt, srt).is_ok());
+        assert!(validate_subtitle_bytes(crate::media::SubtitleFormat::Srt, b"").is_err());
+        let binary: Vec<u8> = (0..512).map(|i| (i % 7) as u8).collect();
+        assert!(
+            validate_subtitle_bytes(crate::media::SubtitleFormat::Srt, &binary).is_err(),
+            "binary garbage with a .srt extension is rejected"
+        );
+        // VobSub index/sub files are binary containers; only non-empty is required.
+        assert!(validate_subtitle_bytes(crate::media::SubtitleFormat::Idx, &binary).is_ok());
+        // UTF-16 subtitle files are accepted.
+        let utf16: Vec<u8> = vec![0xFF, 0xFE, b'1', 0, b'\n', 0];
+        assert!(validate_subtitle_bytes(crate::media::SubtitleFormat::Srt, &utf16).is_ok());
+    }
+
+    #[test]
+    fn unavailable_magnet_inspection_reports_unavailable_without_blocking() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut config =
+            SessionConfig::local_test(tmp.path().join("dl"), Some(([127, 0, 0, 1], 0).into()));
+        config.enable_dht = false;
+        let session = TorrentSession::new(config).unwrap();
+        let opts = InspectOptions {
+            timeout: Duration::from_millis(400),
+            initial_peers: Some(vec![]),
+            disable_trackers: true,
+        };
+        let job = InspectJob {
+            key: "btih:0000000000000000000000000000000000000002".into(),
+            link: "magnet:?xt=urn:btih:0000000000000000000000000000000000000002&dn=Missing".into(),
+            engine: "demo".into(),
+        };
+        let start = std::time::Instant::now();
+        let (outcome, prefetched) = run_inspection_job(
+            &session,
+            &opts,
+            tmp.path(),
+            None,
+            &crate::media::MediaRules::default(),
+            &job,
+        );
+        assert!(matches!(outcome, InspectionOutcome::Unavailable(_)));
+        assert!(prefetched.is_none());
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+}

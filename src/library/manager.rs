@@ -52,6 +52,43 @@ impl LibraryManager {
         if let Some(v) = get("volume").and_then(|v| v.parse().ok()) {
             settings.volume = v;
         }
+        if let Some(v) = get("search_default_category")
+            && crate::search::is_known_category(&v)
+        {
+            settings.search_default_category = v;
+        }
+        if let Some(v) = get("show_adult_content").and_then(|v| v.parse().ok()) {
+            settings.show_adult_content = v;
+        }
+        if let Some(v) = get("auto_subtitles").and_then(|v| v.parse().ok()) {
+            settings.auto_subtitles = v;
+        }
+        if let Some(v) = get("preferred_subtitle_language")
+            && !v.trim().is_empty()
+        {
+            settings.preferred_subtitle_language = Some(v.trim().to_string());
+        }
+        if let Some(v) = get("external_metadata_enabled").and_then(|v| v.parse().ok()) {
+            settings.external_metadata_enabled = v;
+        }
+        if let Some(v) = get("video_extensions")
+            && !v.trim().is_empty()
+        {
+            settings.video_extensions = Some(v.trim().to_string());
+        }
+        if let Some(v) = get("search_content_category")
+            && (v == "all" || crate::media::VideoCategory::parse(&v).is_some())
+        {
+            settings.search_content_category = v;
+        }
+        if let Some(v) = get("search_sort")
+            && matches!(
+                v.as_str(),
+                "seeds" | "size" | "date" | "relevance" | "title"
+            )
+        {
+            settings.search_sort = v;
+        }
         settings
     }
 
@@ -84,6 +121,29 @@ impl LibraryManager {
         )?;
         db.set_setting("autoplay_on_open", &settings.autoplay_on_open.to_string())?;
         db.set_setting("volume", &settings.volume.to_string())?;
+        db.set_setting("search_default_category", &settings.search_default_category)?;
+        db.set_setting(
+            "show_adult_content",
+            &settings.show_adult_content.to_string(),
+        )?;
+        db.set_setting("auto_subtitles", &settings.auto_subtitles.to_string())?;
+        db.set_setting(
+            "preferred_subtitle_language",
+            settings
+                .preferred_subtitle_language
+                .as_deref()
+                .unwrap_or(""),
+        )?;
+        db.set_setting(
+            "external_metadata_enabled",
+            &settings.external_metadata_enabled.to_string(),
+        )?;
+        db.set_setting(
+            "video_extensions",
+            settings.video_extensions.as_deref().unwrap_or(""),
+        )?;
+        db.set_setting("search_content_category", &settings.search_content_category)?;
+        db.set_setting("search_sort", &settings.search_sort)?;
         Ok(())
     }
 

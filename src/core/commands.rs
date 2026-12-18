@@ -61,6 +61,15 @@ pub enum Command {
     SetVolume {
         volume: f64,
     },
+    SetPlaybackSpeed {
+        speed: f64,
+    },
+    SelectAudioTrack {
+        track_id: i64,
+    },
+    SelectSubtitleTrack {
+        track_id: Option<i64>,
+    },
     AdjustVolume {
         delta: f64,
     },
@@ -68,6 +77,100 @@ pub enum Command {
     StopPlayback,
     SaveSettings {
         settings: crate::core::state::AppSettings,
+    },
+    // --- qBittorrent search plugins -----------------------------------------
+    SearchSetQuery {
+        query: String,
+    },
+    SearchSetCategory {
+        category: String,
+    },
+    /// `None` searches every enabled plugin.
+    SearchSetEngine {
+        engine: Option<String>,
+    },
+    SearchRun,
+    SearchCancel,
+    /// Open a result: magnet results go straight to the torrent engine, other
+    /// links go through the plugin's download handler first.
+    SearchOpenResult {
+        link: String,
+        engine: String,
+        autoplay: bool,
+    },
+    SearchInstallPluginFromUrl {
+        url: String,
+    },
+    SearchInstallPluginFromFile {
+        path: PathBuf,
+    },
+    SearchRemovePlugin {
+        engine: String,
+    },
+    SearchSetPluginEnabled {
+        engine: String,
+        enabled: bool,
+    },
+    SearchRefreshPlugins,
+    // --- Discover media organization ----------------------------------------
+    SearchSetContentCategory {
+        category: String,
+    },
+    SearchSetSort {
+        sort: String,
+    },
+    SearchSetShowAll {
+        show_all: bool,
+    },
+    /// Queue an on-demand inspection for a deferred/unavailable result.
+    SearchInspectResult {
+        link: String,
+        engine: String,
+    },
+    /// Queue the next batch of deferred results.
+    SearchInspectMore,
+    SearchCloseDetails,
+    // --- Media library items (classification, subtitles, artwork) ------------
+    MediaSetCategory {
+        item_id: String,
+        category: String,
+    },
+    MediaSetPoster {
+        item_id: String,
+        artwork_id: String,
+    },
+    MediaResetPoster {
+        item_id: String,
+    },
+    MediaRefreshArtwork {
+        item_id: String,
+    },
+    MediaSetPreferredSubtitle {
+        item_id: String,
+        subtitle_id: Option<String>,
+    },
+    MediaReassignSubtitle {
+        item_id: String,
+        subtitle_id: String,
+        assigned: bool,
+    },
+    MediaDeleteItem {
+        item_id: String,
+    },
+    // --- Subtitles in the player --------------------------------------------
+    /// Fetch (when needed) and select an external subtitle asset.
+    PlaySubtitleAsset {
+        torrent_id: String,
+        subtitle_id: String,
+    },
+    SetSubtitleDelay {
+        seconds: f64,
+    },
+    AdjustSubtitleDelay {
+        delta: f64,
+    },
+    SetSubtitleFontSize {
+        size: f64,
     },
     Shutdown,
 }
