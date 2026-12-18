@@ -14,18 +14,13 @@ impl AppView {
         let history = self.coordinator.state().history.clone();
 
         let has_history = !history.is_empty();
-        let mut root = div()
-            .id("history.screen")
-            .role(gpui::Role::Group)
-            .aria_label("History")
-            .accessibility_id("history.screen")
-            .debug_selector(|| "history.screen".to_string())
-            .size_full()
-            .overflow_y_scroll()
+        let content = div()
             .p_6()
             .flex()
             .flex_col()
             .gap_4()
+            .w_full()
+            .flex_shrink_0()
             .child(
                 div()
                     .flex()
@@ -63,31 +58,29 @@ impl AppView {
             );
 
         if history.is_empty() {
-            return root
-                .child(
-                    card()
-                        .child(
-                            div()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(theme::TEXT))
-                                .child("Nothing played yet"),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(rgb(theme::TEXT_MUTED))
-                                .child("Open a local video or play a torrent, and it will appear here with its saved position."),
-                        )
-                        .child(
-                            primary_button("history.browse_library", "Browse Library").on_click(
-                                cx.listener(|view, _, _, cx| {
-                                    view.coordinator.navigate(Screen::Library);
-                                    cx.notify();
-                                }),
-                            ),
+            return history_scroll(content.child(
+                card()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(theme::TEXT))
+                            .child("Nothing played yet"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Open a local video or play a torrent, and it will appear here with its saved position."),
+                    )
+                    .child(
+                        primary_button("history.browse_library", "Browse Library").on_click(
+                            cx.listener(|view, _, _, cx| {
+                                view.coordinator.navigate(Screen::Library);
+                                cx.notify();
+                            }),
                         ),
-                )
-                .into_any_element();
+                    ),
+            ));
         }
 
         let mut list = card().child(
@@ -194,16 +187,27 @@ impl AppView {
             );
         }
 
-        root = root.child(list);
-
-        root.child(div().flex().gap_2().child(
+        history_scroll(content.child(list).child(div().flex().gap_2().child(
             button("history.open_library", "Open Library").on_click(cx.listener(
                 |view, _, _, cx| {
                     view.coordinator.navigate(Screen::Library);
                     cx.notify();
                 },
             )),
-        ))
-        .into_any_element()
+        )))
     }
+}
+
+fn history_scroll(content: impl IntoElement) -> AnyElement {
+    div()
+        .id("history.screen")
+        .role(gpui::Role::Group)
+        .aria_label("History")
+        .accessibility_id("history.screen")
+        .debug_selector(|| "history.screen".to_string())
+        .size_full()
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis()
+        .child(content)
+        .into_any_element()
 }

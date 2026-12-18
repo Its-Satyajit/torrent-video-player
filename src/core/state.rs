@@ -174,6 +174,10 @@ pub struct MediaTrack {
     /// True for subtitle files added at runtime (external files), false for
     /// tracks embedded in the video container.
     pub external: bool,
+    /// Codec reported by the media engine, when available.
+    pub codec: Option<String>,
+    /// True when the media engine marks the track as forced.
+    pub forced: bool,
 }
 
 /// Status of an external subtitle asset attached to the current playback.

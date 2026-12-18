@@ -1,100 +1,176 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
-use crate::core::state::{TorrentStatus, format_bytes};
+use crate::core::state::{TorrentStatus, TorrentView, format_bytes};
+use crate::ui::components;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button, card, chip, danger_button, empty_state, ghost_button, primary_button, progress_bar,
+    button, danger_button, empty_state, ghost_button, icon, primary_button, progress_bar,
 };
-use gpui::{AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb};
+use gpui::{
+    AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb, rgba,
+};
+use gpui_icons::LucideIcon;
+
+/// Status filter for the Downloads page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum DownloadsFilter {
+    #[default]
+    All,
+    Downloading,
+    Queued,
+    Completed,
+    Paused,
+    Failed,
+}
+
+impl DownloadsFilter {
+    pub fn matches(self, status: TorrentStatus) -> bool {
+        match self {
+            Self::All => true,
+            Self::Downloading => status == TorrentStatus::Downloading,
+            Self::Queued => matches!(
+                status,
+                TorrentStatus::Queued
+                    | TorrentStatus::ResolvingMetadata
+                    | TorrentStatus::AwaitingSelection
+            ),
+            Self::Completed => status == TorrentStatus::Completed,
+            Self::Paused => status == TorrentStatus::Paused,
+            Self::Failed => status == TorrentStatus::Failed,
+        }
+    }
+
+    pub fn tabs() -> &'static [(Self, &'static str, &'static str)] {
+        &[
+            (Self::All, "downloads.filter.all", "All"),
+            (
+                Self::Downloading,
+                "downloads.filter.downloading",
+                "Downloading",
+            ),
+            (Self::Queued, "downloads.filter.queued", "Queued"),
+            (Self::Completed, "downloads.filter.completed", "Completed"),
+            (Self::Paused, "downloads.filter.paused", "Paused"),
+            (Self::Failed, "downloads.filter.failed", "Failed"),
+        ]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Downloading => "downloading",
+            Self::Queued => "queued",
+            Self::Completed => "completed",
+            Self::Paused => "paused",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+fn status_priority(status: TorrentStatus) -> u8 {
+    match status {
+        TorrentStatus::Downloading => 0,
+        TorrentStatus::Queued => 1,
+        TorrentStatus::ResolvingMetadata => 2,
+        TorrentStatus::AwaitingSelection => 3,
+        TorrentStatus::Paused => 4,
+        TorrentStatus::Failed => 5,
+        TorrentStatus::Completed => 6,
+    }
+}
+
+fn format_eta(remaining_bytes: u64, bytes_per_sec: u64) -> Option<String> {
+    if bytes_per_sec == 0 || remaining_bytes == 0 {
+        return None;
+    }
+    let seconds = remaining_bytes / bytes_per_sec;
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    let secs = seconds % 60;
+    if hours > 0 {
+        Some(format!("{hours}h {minutes}m"))
+    } else if minutes > 0 {
+        Some(format!("{minutes}m {secs}s"))
+    } else {
+        Some(format!("{secs}s"))
+    }
+}
+
+fn downloads_scroll(content: impl IntoElement) -> AnyElement {
+    div()
+        .id("downloads.screen")
+        .role(gpui::Role::Group)
+        .aria_label("Downloads")
+        .accessibility_id("downloads.screen")
+        .debug_selector(|| "downloads.screen".to_string())
+        .size_full()
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis()
+        .child(content)
+        .into_any_element()
+}
 
 impl AppView {
     pub(crate) fn render_downloads(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let viewport_width = window.viewport_size().width.as_f32();
+        let compact = viewport_width < 720.0;
         let state = self.coordinator.state().clone();
-        let torrents = state.torrents.clone();
-        let mut root =
-            div()
-                .id("downloads.screen")
-                .role(gpui::Role::Group)
-                .aria_label("Downloads")
-                .accessibility_id("downloads.screen")
-                .debug_selector(|| "downloads.screen".to_string())
-                .size_full()
-                .overflow_y_scroll()
-                .p_6()
-                .flex()
-                .flex_col()
-                .gap_5()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_3xl()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(theme::TEXT))
-                                .child("Downloads"),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .items_end()
-                                .gap_2()
-                                .child(div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
-                                    format!(
-                                        "{} torrents  •  up to {} downloading at once",
-                                        torrents.len(),
-                                        state.settings.max_concurrent_downloads
-                                    ),
-                                ))
-                                .when(!torrents.is_empty(), |el| {
-                                    el.child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .child(
-                                                chip(
-                                                    "downloads.density.comfortable",
-                                                    "Comfortable",
-                                                    !self.downloads_compact,
-                                                )
-                                                .on_click(cx.listener(|view, _, _, cx| {
-                                                    view.downloads_compact = false;
-                                                    cx.notify();
-                                                })),
-                                            )
-                                            .child(
-                                                chip(
-                                                    "downloads.density.compact",
-                                                    "Compact",
-                                                    self.downloads_compact,
-                                                )
-                                                .on_click(cx.listener(|view, _, _, cx| {
-                                                    view.downloads_compact = true;
-                                                    cx.notify();
-                                                })),
-                                            ),
-                                    )
-                                }),
-                        ),
-                );
-        if torrents.is_empty() {
-            // Centre the empty state in the space the list would occupy instead
-            // of leaving it pinned under the header.
-            root = root.child(
+        let all_torrents = state.torrents.clone();
+        let filter = self.downloads_filter;
+        let mut visible: Vec<TorrentView> = all_torrents
+            .iter()
+            .filter(|t| filter.matches(t.status))
+            .cloned()
+            .collect();
+        visible.sort_by_key(|t| (status_priority(t.status), t.name.to_lowercase()));
+        let active: Vec<TorrentView> = visible
+            .iter()
+            .filter(|t| t.status != TorrentStatus::Completed)
+            .cloned()
+            .collect();
+        let completed: Vec<TorrentView> = visible
+            .iter()
+            .filter(|t| t.status == TorrentStatus::Completed)
+            .cloned()
+            .collect();
+
+        let header_action = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                primary_button("downloads.add_video", "Add Video")
+                    .on_click(cx.listener(|view, _, window, cx| view.open_add_video(window, cx))),
+            )
+            .into_any_element();
+
+        let mut content = div()
+            .when(compact, |el| el.p_4().gap_5())
+            .when(!compact, |el| el.px(px(36.0)).py(px(30.0)).gap(px(24.0)))
+            .flex()
+            .flex_col()
+            .w_full()
+            .flex_shrink_0()
+            .child(components::page_header(
+                "downloads.heading",
+                "Downloads",
+                "Manage your active and completed transfers.",
+                Some(header_action),
+            ));
+
+        if all_torrents.is_empty() {
+            content = content.child(
                 div()
                     .flex_1()
                     .min_h_0()
                     .flex()
                     .items_center()
                     .justify_center()
+                    .py(px(24.0))
                     .child(empty_state(
                         "downloads.empty",
                         "Nothing downloading",
@@ -108,304 +184,676 @@ impl AppView {
                         ),
                     )),
             );
-            return root.into_any_element();
+            return downloads_scroll(content);
         }
-        for t in torrents {
-            let id_details = t.id.clone();
-            let id_pause = t.id.clone();
-            let id_resume = t.id.clone();
-            let id_remove = t.id.clone();
-            let id_delete = t.id.clone();
-            let id_play = t.id.clone();
-            let id_priority = t.id.clone();
-            let id_advanced = t.id.clone();
-            let priority = t.priority;
-            let play_file = t.selected_file;
-            let selected_indices = t.selected_file_indices();
-            let selected_count = selected_indices.len();
-            let can_pause = matches!(t.status, TorrentStatus::Downloading | TorrentStatus::Queued);
-            let can_resume = matches!(
-                t.status,
-                TorrentStatus::Paused | TorrentStatus::Failed | TorrentStatus::AwaitingSelection
-            ) && selected_count > 0;
-            let can_play = t.selected_file.is_some()
-                && !matches!(
-                    t.status,
-                    TorrentStatus::ResolvingMetadata | TorrentStatus::Failed
-                );
-            let selected_name = if selected_count > 1 {
-                format!("{selected_count} files selected")
-            } else {
-                t.selected_file_entry()
-                    .map(|f| f.relative_path.clone())
-                    .unwrap_or_else(|| "No file selected".to_string())
-            };
-            let thumbnail = t
-                .selected_file
-                .and_then(|fi| self.coordinator.thumbnail_for_torrent(&t.info_hash, fi));
-            let advanced = self.downloads_advanced.contains(&t.id);
-            let subtitle = if t.status == TorrentStatus::ResolvingMetadata {
-                "Resolving metadata...".to_string()
-            } else {
-                format!(
-                    "{}  •  {} / {}",
-                    selected_name,
-                    format_bytes(t.stats.progress_bytes),
-                    format_bytes(t.stats.total_bytes.max(t.stats.progress_bytes))
-                )
-            };
-            let compact = self.downloads_compact;
-            let mut item = card()
-                .when(compact, |el| el.p_3().gap_2())
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_3()
-                                .min_w_0()
-                                .when(!compact && thumbnail.is_some(), |el| {
-                                    let thumb = thumbnail.clone().unwrap();
-                                    el.child(
-                                        img(thumb)
-                                            .w(px(120.0))
-                                            .h(px(68.0))
-                                            .rounded(px(theme::RADIUS_MD))
-                                            .object_fit(ObjectFit::Cover),
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_1()
-                                        .min_w_0()
-                                        .child(
-                                            div()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(rgb(theme::TEXT))
-                                                .truncate()
-                                                .child(t.name.clone()),
-                                        )
-                                        .when(!compact, |el| {
-                                            el.child(
-                                                div()
-                                                    .text_sm()
-                                                    .text_color(rgb(theme::TEXT_MUTED))
-                                                    .truncate()
-                                                    .child(subtitle),
-                                            )
-                                        }),
-                                ),
+
+        // Status tabs + density view control
+        let toolbar_right = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child(format!(
+                        "{} / {} downloading at once",
+                        all_torrents
+                            .iter()
+                            .filter(|t| matches!(
+                                t.status,
+                                TorrentStatus::Downloading | TorrentStatus::Queued
+                            ))
+                            .count(),
+                        state.settings.max_concurrent_downloads
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .p(px(2.0))
+                    .rounded(px(theme::RADIUS_MD))
+                    .bg(rgb(theme::SURFACE))
+                    .border_1()
+                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .child(
+                        components::segmented_option(
+                            "downloads.density.comfortable",
+                            "Comfortable",
+                            !self.downloads_compact,
                         )
-                        .child(
-                            div()
-                                .px_2()
-                                .py_1()
-                                .rounded(px(theme::RADIUS_SM))
-                                .bg(rgb(theme::ELEVATED))
-                                .text_sm()
-                                .text_color(rgb(theme::TEXT))
-                                .child(t.status.label()),
-                        ),
-                )
-                .child(progress_bar(t.stats.progress_fraction()))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_family(theme::FONT_MONO)
-                                .text_color(rgb(theme::TEXT_MUTED))
-                                .child(format!("↓ {}/s", format_bytes(t.stats.download_bps))),
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.downloads_compact = false;
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        components::segmented_option(
+                            "downloads.density.compact",
+                            "Compact",
+                            self.downloads_compact,
                         )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
-                                .when(can_play, |el| {
-                                    el.child(
-                                        primary_button(
-                                            format!("downloads.torrent.{}.play", t.id.clone()),
-                                            "Play",
-                                        )
-                                        .on_click(
-                                            cx.listener(move |view, _, _, cx| {
-                                                if let Some(fi) = play_file {
-                                                    view.handle_command(
-                                                        Command::PlayTorrent {
-                                                            torrent_id: id_play.clone(),
-                                                            file_index: fi,
-                                                        },
-                                                        cx,
-                                                    );
-                                                }
-                                            }),
-                                        ),
-                                    )
-                                })
-                                .when(can_pause, |el| {
-                                    el.child(
-                                        button(
-                                            format!("downloads.torrent.{}.pause", t.id.clone()),
-                                            "Pause",
-                                        )
-                                        .on_click(
-                                            cx.listener(move |view, _, _, cx| {
-                                                view.handle_command(
-                                                    Command::PauseDownload {
-                                                        torrent_id: id_pause.clone(),
-                                                    },
-                                                    cx,
-                                                );
-                                            }),
-                                        ),
-                                    )
-                                })
-                                .when(can_resume, |el| {
-                                    el.child(
-                                        button(
-                                            format!("downloads.torrent.{}.resume", t.id.clone()),
-                                            "Resume",
-                                        )
-                                        .on_click(
-                                            cx.listener(move |view, _, _, cx| {
-                                                view.handle_command(
-                                                    Command::ResumeDownload {
-                                                        torrent_id: id_resume.clone(),
-                                                    },
-                                                    cx,
-                                                );
-                                            }),
-                                        ),
-                                    )
-                                })
-                                .child(
-                                    ghost_button(
-                                        format!("downloads.torrent.{}.details", t.id.clone()),
-                                        "Details",
-                                    )
-                                    .on_click(cx.listener(
-                                        move |view, _, _, cx| {
-                                            view.coordinator.select_torrent(id_details.clone());
-                                            cx.notify();
-                                        },
-                                    )),
-                                )
-                                .child(
-                                    ghost_button(
-                                        format!("downloads.torrent.{}.advanced", t.id.clone()),
-                                        if advanced { "Hide options" } else { "More" },
-                                    )
-                                    .on_click(cx.listener(
-                                        move |view, _, _, cx| {
-                                            if !view.downloads_advanced.remove(&id_advanced) {
-                                                view.downloads_advanced.insert(id_advanced.clone());
-                                            }
-                                            cx.notify();
-                                        },
-                                    )),
-                                ),
-                        ),
-                );
-            if advanced {
-                item = item
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.downloads_compact = true;
+                            cx.notify();
+                        })),
+                    ),
+            );
+
+        content = content.child(
+            div()
+                .flex()
+                .when(compact, |el| el.flex_col().items_start().gap_3())
+                .when(!compact, |el| el.items_center().justify_between())
+                .gap_4()
+                .w_full()
+                .child(div().flex().flex_wrap().items_center().gap_3().children(
+                    DownloadsFilter::tabs().iter().map(|(option, id, label)| {
+                        let count = if *option == DownloadsFilter::All {
+                            all_torrents.len()
+                        } else {
+                            all_torrents
+                                .iter()
+                                .filter(|t| option.matches(t.status))
+                                .count()
+                        };
+                        components::underline_tab(*id, *label, filter == *option, None)
+                            .child(
+                                div()
+                                    .px(px(5.0))
+                                    .py(px(1.0))
+                                    .rounded(px(theme::RADIUS_SM))
+                                    .bg(rgb(theme::ELEVATED))
+                                    .text_xs()
+                                    .font_family(theme::FONT_MONO)
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(count.to_string()),
+                            )
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.downloads_filter = *option;
+                                cx.notify();
+                            }))
+                    }),
+                ))
+                .child(toolbar_right),
+        );
+
+        let visible_total = active.len() + completed.len();
+        if visible_total == 0 {
+            content = content.child(
+                div()
+                    .id("downloads.empty_filter")
+                    .role(gpui::Role::Group)
+                    .aria_label("No matching downloads")
+                    .accessibility_id("downloads.empty_filter")
+                    .debug_selector(|| "downloads.empty_filter".to_string())
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_3()
+                    .py(px(44.0))
+                    .rounded(px(theme::RADIUS_LG))
+                    .bg(rgb(theme::SURFACE))
+                    .border_1()
+                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(42.0))
+                            .rounded_full()
+                            .bg(rgba(0x8B5CF626))
+                            .child(
+                                icon(LucideIcon::Download)
+                                    .size(px(19.0))
+                                    .text_color(rgb(theme::ACCENT_SOFT)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(theme::TEXT))
+                            .child(format!("No {} downloads", filter.label())),
+                    )
                     .child(
                         div()
                             .text_xs()
-                            .font_family(theme::FONT_MONO)
                             .text_color(rgb(theme::TEXT_MUTED))
-                            .child(format!(
-                                "{}  •  ↑ {}/s  •  ↑ {}  •  {} peers",
-                                t.stats.engine_state,
-                                format_bytes(t.stats.upload_bps),
-                                format_bytes(t.stats.progress_bytes),
-                                t.stats.peers
+                            .child("No transfers match this status right now."),
+                    )
+                    .child(
+                        ghost_button("downloads.filter_reset", "Show all downloads").on_click(
+                            cx.listener(|view, _, _, cx| {
+                                view.downloads_filter = DownloadsFilter::All;
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .into_any_element(),
+            );
+            return downloads_scroll(content);
+        }
+
+        if !active.is_empty() {
+            let rows: Vec<AnyElement> = active
+                .iter()
+                .map(|t| self.render_download_row(t, false, compact, cx))
+                .collect();
+            content = content.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT))
+                                    .child("Active"),
+                            )
+                            .child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
+                                format!(
+                                    "{} transfer{}",
+                                    active.len(),
+                                    if active.len() == 1 { "" } else { "s" }
+                                ),
                             )),
                     )
                     .child(
                         div()
                             .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                button(
-                                    format!("downloads.torrent.{}.priority", t.id.clone()),
-                                    if priority > 0 {
-                                        "Normal priority"
-                                    } else {
-                                        "Prioritize"
-                                    },
-                                )
-                                .on_click(cx.listener(
-                                    move |view, _, _, cx| {
-                                        view.handle_command(
-                                            Command::SetTorrentPriority {
-                                                torrent_id: id_priority.clone(),
-                                                priority: if priority > 0 { 0 } else { 1 },
-                                            },
-                                            cx,
-                                        );
-                                    },
-                                )),
-                            )
-                            .child(
-                                button(
-                                    format!("downloads.torrent.{}.remove", t.id.clone()),
-                                    "Remove",
-                                )
-                                .on_click(cx.listener(
-                                    move |view, _, _, cx| {
-                                        view.handle_command(
-                                            Command::RemoveTorrent {
-                                                torrent_id: id_remove.clone(),
-                                                delete_files: false,
-                                            },
-                                            cx,
-                                        );
-                                    },
-                                )),
-                            )
-                            .child(
-                                danger_button(
-                                    format!("downloads.torrent.{}.delete", t.id.clone()),
-                                    "Remove + delete files",
-                                )
-                                .on_click(cx.listener(
-                                    move |view, _, _, cx| {
-                                        view.handle_command(
-                                            Command::RemoveTorrent {
-                                                torrent_id: id_delete.clone(),
-                                                delete_files: true,
-                                            },
-                                            cx,
-                                        );
-                                    },
-                                )),
-                            ),
-                    );
-            }
-            if let Some(err) = &t.error {
-                item = item.child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(theme::DANGER_TEXT))
-                        .child(err.clone()),
-                );
-            }
-            root = root.child(item);
+                            .flex_col()
+                            .rounded(px(theme::RADIUS_LG))
+                            .bg(rgb(theme::SURFACE))
+                            .border_1()
+                            .border_color(rgba(theme::SUBTLE_BORDER))
+                            .overflow_hidden()
+                            .children(rows.into_iter().enumerate().map(|(index, row)| {
+                                div()
+                                    .when(index > 0, |el| {
+                                        el.border_t_1().border_color(rgba(theme::SUBTLE_BORDER))
+                                    })
+                                    .child(row)
+                            })),
+                    ),
+            );
         }
-        root.into_any_element()
+
+        if !completed.is_empty() {
+            let rows: Vec<AnyElement> = completed
+                .iter()
+                .map(|t| self.render_download_row(t, true, compact, cx))
+                .collect();
+            content = content.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT))
+                                    .child("Completed"),
+                            )
+                            .child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
+                                format!(
+                                    "{} finished transfer{}",
+                                    completed.len(),
+                                    if completed.len() == 1 { "" } else { "s" }
+                                ),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .rounded(px(theme::RADIUS_LG))
+                            .bg(rgb(theme::SURFACE))
+                            .border_1()
+                            .border_color(rgba(theme::SUBTLE_BORDER))
+                            .overflow_hidden()
+                            .children(rows.into_iter().enumerate().map(|(index, row)| {
+                                div()
+                                    .when(index > 0, |el| {
+                                        el.border_t_1().border_color(rgba(theme::SUBTLE_BORDER))
+                                    })
+                                    .child(row)
+                            })),
+                    ),
+            );
+        }
+
+        downloads_scroll(content)
+    }
+
+    fn render_download_row(
+        &self,
+        t: &TorrentView,
+        completed: bool,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id_details = t.id.clone();
+        let id_pause = t.id.clone();
+        let id_resume = t.id.clone();
+        let id_remove = t.id.clone();
+        let id_delete = t.id.clone();
+        let id_play = t.id.clone();
+        let id_priority = t.id.clone();
+        let id_advanced = t.id.clone();
+        let priority = t.priority;
+        let play_file = t.selected_file;
+        let selected_indices = t.selected_file_indices();
+        let selected_count = selected_indices.len();
+        let can_pause = matches!(t.status, TorrentStatus::Downloading | TorrentStatus::Queued);
+        let can_resume = matches!(
+            t.status,
+            TorrentStatus::Paused | TorrentStatus::Failed | TorrentStatus::AwaitingSelection
+        ) && selected_count > 0;
+        let can_play = t.selected_file.is_some()
+            && !matches!(
+                t.status,
+                TorrentStatus::ResolvingMetadata | TorrentStatus::Failed
+            );
+        let selected_name = if selected_count > 1 {
+            format!("{selected_count} files selected")
+        } else {
+            t.selected_file_entry()
+                .map(|f| f.relative_path.clone())
+                .unwrap_or_else(|| "No file selected".to_string())
+        };
+        let thumbnail = t
+            .selected_file
+            .and_then(|fi| self.coordinator.thumbnail_for_torrent(&t.info_hash, fi));
+        let advanced = self.downloads_advanced.contains(&t.id);
+        let compact_mode = self.downloads_compact;
+        let total = t.stats.total_bytes.max(t.stats.progress_bytes);
+        let remaining = total.saturating_sub(t.stats.progress_bytes);
+        let fraction = t.stats.progress_fraction();
+        let percent = format!("{:.0}%", fraction * 100.0);
+        let eta = if completed {
+            None
+        } else {
+            format_eta(remaining, t.stats.download_bps)
+        };
+        let status_text = if t.status == TorrentStatus::ResolvingMetadata {
+            "Resolving metadata".to_string()
+        } else {
+            t.status.label().to_string()
+        };
+        let thumb: AnyElement = if compact || compact_mode {
+            div().into_any_element()
+        } else {
+            match thumbnail {
+                Some(path) => img(path)
+                    .w(px(116.0))
+                    .h(px(66.0))
+                    .rounded(px(theme::RADIUS_MD))
+                    .object_fit(ObjectFit::Cover)
+                    .into_any_element(),
+                None => div()
+                    .w(px(116.0))
+                    .h(px(66.0))
+                    .rounded(px(theme::RADIUS_MD))
+                    .overflow_hidden()
+                    .child(components::poster_placeholder(
+                        &t.name,
+                        LucideIcon::Film,
+                        false,
+                    ))
+                    .into_any_element(),
+            }
+        };
+
+        let preview_block = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .when(!compact && !compact_mode, |el| el.child(thumb))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .min_w_0()
+                            .flex_1()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(theme::TEXT))
+                                            .truncate()
+                                            .child(t.name.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .px(px(7.0))
+                                            .py(px(2.0))
+                                            .rounded(px(theme::RADIUS_SM))
+                                            .bg(match t.status {
+                                                TorrentStatus::Completed => rgb(theme::SUCCESS_BG),
+                                                TorrentStatus::Failed => rgb(theme::DANGER_BG),
+                                                TorrentStatus::Paused => rgb(theme::WARNING_BG),
+                                                _ => rgb(theme::ELEVATED),
+                                            })
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(match t.status {
+                                                TorrentStatus::Completed => rgb(theme::SUCCESS),
+                                                TorrentStatus::Failed => rgb(theme::DANGER_TEXT),
+                                                TorrentStatus::Paused => rgb(theme::WARNING),
+                                                _ => rgb(theme::TEXT_MUTED),
+                                            })
+                                            .child(status_text),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .text_xs()
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(div().truncate().child(if selected_count > 1 {
+                                        selected_name.clone()
+                                    } else {
+                                        t.selected_file_entry()
+                                            .map(|f| f.relative_path.clone())
+                                            .unwrap_or_else(|| "No file selected".to_string())
+                                    }))
+                                    .child("·")
+                                    .child(format!(
+                                        "{} / {}",
+                                        format_bytes(t.stats.progress_bytes),
+                                        format_bytes(total)
+                                    )),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(div().flex_1().min_w_0().child(progress_bar(fraction)))
+                    .when(!completed || !compact_mode, |el| {
+                        el.child(
+                            div()
+                                .w(px(42.0))
+                                .text_right()
+                                .text_xs()
+                                .font_family(theme::FONT_MONO)
+                                .text_color(rgb(theme::TEXT))
+                                .child(percent),
+                        )
+                    }),
+            )
+            .when(!completed && !compact_mode, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_4()
+                        .text_xs()
+                        .font_family(theme::FONT_MONO)
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    icon(LucideIcon::ArrowDown)
+                                        .size(px(13.0))
+                                        .text_color(rgb(theme::ACCENT_SOFT)),
+                                )
+                                .child(format!("{}/s", format_bytes(t.stats.download_bps))),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    icon(LucideIcon::ArrowUp)
+                                        .size(px(13.0))
+                                        .text_color(rgb(theme::ACCENT_SOFT)),
+                                )
+                                .child(format!("{}/s", format_bytes(t.stats.upload_bps))),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(icon(LucideIcon::Users).size(px(13.0)))
+                                .child(format!("{} peers", t.stats.peers)),
+                        )
+                        .when_some(eta.clone(), |el, eta| {
+                            el.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(icon(LucideIcon::Clock).size(px(13.0)))
+                                    .child(format!("{eta} left")),
+                            )
+                        }),
+                )
+            });
+
+        let actions = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .when(can_play, |el| {
+                        el.child(
+                            primary_button(
+                                format!("downloads.torrent.{}.play", t.id),
+                                if completed { "Play" } else { "Stream" },
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    if let Some(fi) = play_file {
+                                        view.handle_command(
+                                            Command::PlayTorrent {
+                                                torrent_id: id_play.clone(),
+                                                file_index: fi,
+                                            },
+                                            cx,
+                                        );
+                                    }
+                                },
+                            )),
+                        )
+                    })
+                    .when(can_pause, |el| {
+                        el.child(
+                            button(format!("downloads.torrent.{}.pause", t.id), "Pause").on_click(
+                                cx.listener(move |view, _, _, cx| {
+                                    view.handle_command(
+                                        Command::PauseDownload {
+                                            torrent_id: id_pause.clone(),
+                                        },
+                                        cx,
+                                    );
+                                }),
+                            ),
+                        )
+                    })
+                    .when(can_resume, |el| {
+                        el.child(
+                            button(format!("downloads.torrent.{}.resume", t.id), "Resume")
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.handle_command(
+                                        Command::ResumeDownload {
+                                            torrent_id: id_resume.clone(),
+                                        },
+                                        cx,
+                                    );
+                                })),
+                        )
+                    })
+                    .child(
+                        ghost_button(format!("downloads.torrent.{}.details", t.id), "Details")
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.coordinator.select_torrent(id_details.clone());
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                ghost_button(
+                    format!("downloads.torrent.{}.advanced", t.id),
+                    if advanced { "Hide options" } else { "More" },
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if !view.downloads_advanced.remove(&id_advanced) {
+                        view.downloads_advanced.insert(id_advanced.clone());
+                    }
+                    cx.notify();
+                })),
+            );
+
+        let mut row = div()
+            .flex()
+            .when(compact, |el| el.flex_col().items_start().gap_3())
+            .when(!compact, |el| el.flex_col().gap_3())
+            .p(px(if compact { 14.0 } else { 18.0 }))
+            .child(
+                div()
+                    .flex()
+                    .when(compact, |el| el.flex_col().items_start().gap_3())
+                    .when(!compact, |el| el.items_center().justify_between())
+                    .gap_4()
+                    .w_full()
+                    .child(preview_block)
+                    .child(div().flex_shrink_0().child(actions)),
+            );
+
+        if advanced {
+            row = row
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_4()
+                        .p_3()
+                        .rounded(px(theme::RADIUS_MD))
+                        .bg(rgb(theme::ELEVATED))
+                        .text_xs()
+                        .font_family(theme::FONT_MONO)
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child(format!("state {}", t.stats.engine_state))
+                        .child(format!("uploaded {}", format_bytes(t.stats.progress_bytes)))
+                        .child(format!("peers {}", t.stats.peers))
+                        .child(format!(
+                            "priority {}",
+                            if priority > 0 { "high" } else { "normal" }
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(
+                            button(
+                                format!("downloads.torrent.{}.priority", t.id),
+                                if priority > 0 {
+                                    "Normal priority"
+                                } else {
+                                    "Prioritize"
+                                },
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.handle_command(
+                                        Command::SetTorrentPriority {
+                                            torrent_id: id_priority.clone(),
+                                            priority: if priority > 0 { 0 } else { 1 },
+                                        },
+                                        cx,
+                                    );
+                                },
+                            )),
+                        )
+                        .child(
+                            button(format!("downloads.torrent.{}.remove", t.id), "Remove")
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.handle_command(
+                                        Command::RemoveTorrent {
+                                            torrent_id: id_remove.clone(),
+                                            delete_files: false,
+                                        },
+                                        cx,
+                                    );
+                                })),
+                        )
+                        .child(
+                            danger_button(
+                                format!("downloads.torrent.{}.delete", t.id),
+                                "Remove + delete files",
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.handle_command(
+                                        Command::RemoveTorrent {
+                                            torrent_id: id_delete.clone(),
+                                            delete_files: true,
+                                        },
+                                        cx,
+                                    );
+                                },
+                            )),
+                        ),
+                );
+        }
+        if let Some(err) = &t.error {
+            row = row.child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(theme::DANGER_TEXT))
+                    .child(err.clone()),
+            );
+        }
+        row.into_any_element()
     }
 }

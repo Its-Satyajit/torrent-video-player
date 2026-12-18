@@ -439,7 +439,8 @@ impl Render for TextInput {
             .rounded_lg()
             .border_1()
             .border_color(rgb(theme::BORDER))
-            .bg(rgb(theme::BG))
+            .bg(rgb(theme::ELEVATED))
+            .focus(|style| style.border_color(rgb(theme::FOCUS)))
             .cursor_text();
         if large {
             field = field
@@ -512,23 +513,33 @@ pub fn button(
     let id_string = id.to_string();
     let label = label.into();
     let debug_id = id_string.clone();
-    div()
+    let el = div()
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
         .accessibility_id(id_string)
         .debug_selector(move || debug_id)
-        .px_3()
-        .py_1()
-        .rounded_md()
-        .bg(rgb(theme::ELEVATED))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(6.0))
+        .h(px(34.0))
+        .px(px(13.0))
+        .rounded(px(theme::RADIUS_MD))
+        .bg(rgb(theme::SURFACE_ELEVATED))
         .text_color(rgb(theme::TEXT))
         .border_1()
-        .border_color(rgb(theme::BORDER))
+        .border_color(rgba(theme::SUBTLE_BORDER))
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(theme::SURFACE)))
+        .hover(|s| {
+            s.bg(rgb(theme::SURFACE_HOVER))
+                .border_color(rgba(0xFFFFFF24))
+        })
         .active(|s| s.bg(rgb(theme::BORDER)))
-        .child(label)
+        .child(label);
+    crate::ui::components::focusable(el)
 }
 
 pub fn primary_button(
@@ -539,21 +550,33 @@ pub fn primary_button(
     let id_string = id.to_string();
     let label = label.into();
     let debug_id = id_string.clone();
-    div()
+    let el = div()
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
         .accessibility_id(id_string)
         .debug_selector(move || debug_id)
-        .px_3()
-        .py_1()
-        .rounded_md()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(6.0))
+        .h(px(34.0))
+        .px(px(14.0))
+        .rounded(px(theme::RADIUS_MD))
         .bg(rgb(theme::ACCENT))
         .text_color(rgb(theme::INK))
+        .border_1()
+        .border_color(rgb(theme::ACCENT))
+        .text_sm()
+        .font_weight(FontWeight::SEMIBOLD)
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(theme::ACCENT_HOVER)))
+        .hover(|s| {
+            s.bg(rgb(theme::ACCENT_HOVER))
+                .border_color(rgb(theme::ACCENT_HOVER))
+        })
         .active(|s| s.bg(rgb(theme::ACCENT_ACTIVE)))
-        .child(label)
+        .child(label);
+    crate::ui::components::focusable(el)
 }
 
 pub fn danger_button(
@@ -564,20 +587,28 @@ pub fn danger_button(
     let id_string = id.to_string();
     let label = label.into();
     let debug_id = id_string.clone();
-    div()
+    let el = div()
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
         .accessibility_id(id_string)
         .debug_selector(move || debug_id)
-        .px_3()
-        .py_1()
-        .rounded_md()
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(34.0))
+        .px(px(13.0))
+        .rounded(px(theme::RADIUS_MD))
         .bg(rgb(theme::DANGER_BG))
         .text_color(rgb(theme::TEXT))
+        .border_1()
+        .border_color(rgba(0xFCA5A533))
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .hover(|s| s.bg(rgb(theme::DANGER_HOVER)))
-        .child(label)
+        .child(label);
+    crate::ui::components::focusable(el)
 }
 
 /// Progress bar exposed as an accessibility node with a stable ID.
@@ -604,14 +635,14 @@ pub fn accessible_progress_bar(
 pub fn progress_bar(fraction: f32) -> impl IntoElement {
     div()
         .w_full()
-        .h(px(8.))
+        .h(px(6.0))
         .rounded_full()
-        .bg(rgb(theme::ELEVATED))
+        .bg(rgb(theme::BORDER))
         .child(
             div()
                 .h_full()
                 .rounded_full()
-                .bg(rgb(theme::ACCENT))
+                .bg(rgb(theme::ACCENT_SOFT))
                 .w(relative(fraction.clamp(0.0, 1.0))),
         )
 }
@@ -622,10 +653,10 @@ pub fn card() -> Div {
         .flex_col()
         .gap_3()
         .p_4()
-        .rounded_lg()
+        .rounded(px(theme::RADIUS_LG))
         .bg(rgb(theme::SURFACE))
         .border_1()
-        .border_color(rgb(theme::ELEVATED))
+        .border_color(rgba(theme::SUBTLE_BORDER))
 }
 
 /// Poster-style media card used by the Library grid.
@@ -856,19 +887,30 @@ pub fn ghost_button(
     let id_string = id.to_string();
     let label = label.into();
     let debug_id = id_string.clone();
-    div()
+    let el = div()
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
         .accessibility_id(id_string)
         .debug_selector(move || debug_id)
-        .px_3()
-        .py_1()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(6.0))
+        .h(px(34.0))
+        .px(px(10.0))
         .rounded(px(theme::RADIUS_MD))
+        .border_1()
+        .border_color(rgba(0x00000000))
+        .text_sm()
         .text_color(rgb(theme::TEXT_MUTED))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT)))
-        .child(label)
+        .hover(|s| {
+            s.bg(rgb(theme::SURFACE_ELEVATED))
+                .text_color(rgb(theme::TEXT))
+        })
+        .child(label);
+    crate::ui::components::focusable(el)
 }
 
 /// Section heading row used on Home, Library and Downloads.
@@ -976,9 +1018,11 @@ pub fn chip(
         .aria_toggled(gpui::Toggled::from(active))
         .accessibility_id(id_string)
         .debug_selector(move || debug_id)
-        .px_3()
-        .py_1()
-        .rounded_full()
+        .flex()
+        .items_center()
+        .h(px(30.0))
+        .px(px(11.0))
+        .rounded(px(theme::RADIUS_MD))
         .text_sm()
         .cursor_pointer()
         .child(label);
@@ -990,11 +1034,11 @@ pub fn chip(
             .border_color(rgb(theme::ACCENT));
     } else {
         el = el
-            .bg(rgb(theme::ELEVATED))
+            .bg(rgb(theme::SURFACE_ELEVATED))
             .text_color(rgb(theme::TEXT_MUTED))
             .border_1()
-            .border_color(rgb(theme::BORDER))
-            .hover(|s| s.bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT)));
+            .border_color(rgba(theme::SUBTLE_BORDER))
+            .hover(|s| s.bg(rgb(theme::SURFACE_HOVER)).text_color(rgb(theme::TEXT)));
     }
-    el
+    crate::ui::components::focusable(el)
 }

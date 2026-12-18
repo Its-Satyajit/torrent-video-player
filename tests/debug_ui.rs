@@ -385,7 +385,7 @@ fn debug_gpui_player_controls_shortcut_and_seek_bar() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(snap["screen"], "player");
     let seek = component(&snap, "player.seek_bar");
-    assert_eq!(seek["role"], "ProgressIndicator");
+    assert_eq!(seek["role"], "Slider");
     assert_eq!(seek["registered"], true);
     assert!(seek["numeric_value"].as_f64().unwrap() >= 0.0);
     assert_eq!(component(&snap, "player.play_pause")["label"], "Pause");
@@ -423,27 +423,56 @@ fn debug_gpui_player_controls_shortcut_and_seek_bar() {
     });
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "player.play_pause")["label"], "Pause");
-    assert!(component(&snap, "player.back_10").is_object());
-    assert!(component(&snap, "player.forward_10").is_object());
-    assert!(component(&snap, "player.stop").is_object());
+    for id in [
+        "player.back_10",
+        "player.forward_10",
+        "player.mute",
+        "player.volume_slider",
+        "player.subtitles",
+        "player.audio",
+        "player.settings",
+        "player.fullscreen",
+    ] {
+        assert!(
+            component(&snap, id).is_object(),
+            "missing player control {id}"
+        );
+    }
 
-    // Playback speed control cycles through the supported speeds.
-    assert_eq!(component(&snap, "player.speed")["label"], "1x");
+    // Speed lives in a dedicated menu and updates the active speed on selection.
+    assert_eq!(
+        component(&snap, "player.speed")["label"],
+        "Playback speed 1x"
+    );
     click(&mut vcx, "player.speed");
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "player.speed")["label"], "1.25x");
+    assert!(component(&snap, "player.menu").is_object());
+    assert!(component(&snap, "player.speed.option.3").is_object());
+    click(&mut vcx, "player.speed.option.3");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "player.menu"));
+    assert_eq!(
+        component(&snap, "player.speed")["label"],
+        "Playback speed 1.25x"
+    );
     vcx.read_entity(&root, |view, _| {
         assert_eq!(view.coordinator().state().player.speed, 1.25)
     });
 
-    // The optional technical Info panel toggles open and closed.
-    assert_eq!(component(&snap, "player.info")["label"], "Info");
-    click(&mut vcx, "player.info");
+    // Diagnostics moved from the ordinary chrome into the More menu and can
+    // be opened and dismissed without disturbing playback state.
+    assert!(!has_component(&snap, "player.diagnostics"));
+    click(&mut vcx, "player.more");
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "player.info")["label"], "Hide info");
-    click(&mut vcx, "player.info");
+    assert!(component(&snap, "player.more.diagnostics").is_object());
+    assert!(component(&snap, "player.stop").is_object());
+    click(&mut vcx, "player.more.diagnostics");
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "player.info")["label"], "Info");
+    assert!(component(&snap, "player.diagnostics").is_object());
+    assert!(!has_component(&snap, "player.menu"));
+    click(&mut vcx, "player.diagnostics.close");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "player.diagnostics"));
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut().execute(Command::Shutdown);
     });
@@ -659,7 +688,11 @@ fn drag_and_drop_overlay_and_torrent_drop_work() {
         ));
     });
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(snap["screen"], "torrent_details");
+    assert!(
+        snap["screen"] == "torrent_details" || snap["screen"] == "player",
+        "unexpected screen after auto-play drop: {}",
+        snap["screen"]
+    );
     assert!(!has_component(&snap, "dropped.overlay"));
 
     // Dropping an unsupported file reports an error notification.
@@ -681,8 +714,23 @@ fn drag_and_drop_overlay_and_torrent_drop_work() {
         );
     });
     // Downloads density chips work with a real torrent present.
+    if root.read_with(&vcx, |view, _| view.coordinator().state().screen) == Screen::Player {
+        root.update(&mut vcx, |view, _| {
+            view.coordinator_mut()
+                .execute(torrent_video_player::core::commands::Command::StopPlayback);
+        });
+        refresh(&mut vcx);
+    }
     click(&mut vcx, "nav.downloads");
     let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "downloads.filter.all").is_object());
+    assert_eq!(component(&snap, "downloads.filter.all")["toggled"], "True");
+    click(&mut vcx, "downloads.filter.completed");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "downloads.empty_filter").is_object());
+    click(&mut vcx, "downloads.filter_reset");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "downloads.filter.all")["toggled"], "True");
     assert_eq!(
         component(&snap, "downloads.density.comfortable")["toggled"],
         "True"
@@ -1000,6 +1048,13 @@ fn add_video_paste_history_remove_and_clear() {
     let mut vcx = vcx.clone();
     vcx.update(|window, _| window.set_a11y_forced(true));
     refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "home");
+    assert!(component(&snap, "home.heading").is_object());
+    assert!(component(&snap, "home.continue_hero").is_object());
+    assert!(component(&snap, "home.hero.resume").is_object());
+    assert!(component(&snap, "home.section.recent").is_object());
+    assert!(component(&snap, "home.history_see_all").is_object());
 
     // Add Video has an explicit clipboard paste button.
     click(&mut vcx, "shell.add_video");
@@ -1042,6 +1097,125 @@ fn add_video_paste_history_remove_and_clear() {
     assert_eq!(remaining, 0);
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut().execute(Command::Shutdown);
+    });
+}
+
+#[test]
+fn redesigned_home_and_library_shelves_do_not_overlap() {
+    use torrent_video_player::persistence::Database;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        for index in 0..4 {
+            let hash = format!("{:040x}", index + 1);
+            db.save_torrent(
+                &hash,
+                &format!("magnet:?xt=urn:btih:{hash}"),
+                &format!("Torrent Clip {index}"),
+                download_dir.to_str().unwrap(),
+                "completed",
+                Some(0),
+                0,
+                &[(0, format!("clip-{index}.mp4"), 1_048_576, true, true)],
+                1_700_000_000 + index,
+                1_700_000_000 + index,
+            )
+            .unwrap();
+            db.record_playback(
+                Some(&hash),
+                Some(0),
+                &format!("History Clip {index}"),
+                None,
+                5.0,
+                30.0,
+            )
+            .unwrap();
+        }
+    }
+    let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    let mut cx = TestAppContext::single();
+    cx.update(register_keybindings);
+    let (root, vcx) =
+        cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
+    let mut vcx = vcx.clone();
+    vcx.update(|window, _| window.set_a11y_forced(true));
+    refresh(&mut vcx);
+
+    let bounds = |snap: &Value, id: &str| -> (f64, f64, f64, f64) {
+        let bounds = &component(snap, id)["bounds"];
+        (
+            bounds["x"].as_f64().unwrap(),
+            bounds["y"].as_f64().unwrap(),
+            bounds["width"].as_f64().unwrap(),
+            bounds["height"].as_f64().unwrap(),
+        )
+    };
+    let overlaps = |a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)| {
+        a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
+    };
+
+    // Home: the Continue watching hero is laid out above the recently watched
+    // shelf, and history cards in the wrapped shelf occupy distinct rows.
+    let snap = ui_snapshot(&root, &mut vcx);
+    let hero = bounds(&snap, "home.continue_hero");
+    let recent_heading = bounds(&snap, "home.section.recent");
+    assert!(hero.1 + hero.3 <= recent_heading.1);
+    let history_ids: Vec<String> = snap["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry["id"].as_str())
+        .filter(|id| id.starts_with("home.history.") && id.ends_with(".card"))
+        .map(str::to_string)
+        .collect();
+    assert_eq!(history_ids.len(), 3);
+    let history_bounds: Vec<_> = history_ids.iter().map(|id| bounds(&snap, id)).collect();
+    for (index, a) in history_bounds.iter().enumerate() {
+        for b in history_bounds.iter().skip(index + 1) {
+            assert!(!overlaps(*a, *b), "history cards overlap: {a:?} vs {b:?}");
+        }
+    }
+
+    // Library: torrent cards wrap into rows without overlapping each other or
+    // later sections.
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "library.section.torrents").is_object());
+    let card_ids: Vec<String> = snap["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry["id"].as_str())
+        .filter(|id| id.starts_with("library.torrent.") && id.ends_with(".card"))
+        .map(str::to_string)
+        .collect();
+    assert_eq!(card_ids.len(), 4);
+    let card_bounds: Vec<_> = card_ids.iter().map(|id| bounds(&snap, id)).collect();
+    for (index, a) in card_bounds.iter().enumerate() {
+        assert!(
+            a.1 >= component(&snap, "library.section.torrents")["bounds"]["y"]
+                .as_f64()
+                .unwrap()
+        );
+        for b in card_bounds.iter().skip(index + 1) {
+            assert!(!overlaps(*a, *b), "library cards overlap: {a:?} vs {b:?}");
+        }
+    }
+    let local = bounds(&snap, "library.section.local");
+    for card in &card_bounds {
+        assert!(
+            card.1 + card.3 <= local.1,
+            "library card {card:?} overlaps local section start {}",
+            local.1
+        );
+    }
+
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
     });
 }
 
@@ -1135,4 +1309,132 @@ fn top_navigation_profile_and_compact_menus_work() {
         view.coordinator_mut()
             .execute(torrent_video_player::core::commands::Command::Shutdown);
     });
+}
+
+#[test]
+fn redesign_pages_have_search_filters_and_keyboard_tab_activation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+    let plugin_engine = root.read_with(&vcx, |view, _| {
+        view.coordinator()
+            .search_plugins()
+            .first()
+            .map(|plugin| plugin.engine.clone())
+            .expect("test plugin")
+    });
+
+    // Home has a clear heading and accessible Add Video action.
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "home.heading").is_object());
+    assert!(component(&snap, "home.subtitle").is_object());
+
+    // Global keyboard traversal: Tab reaches navigation items and Enter opens
+    // the focused destination. Text inputs keep their own editing context.
+    let mut reached_settings = false;
+    for _ in 0..24 {
+        let snap = ui_snapshot(&root, &mut vcx);
+        if snap["focused"]["element_id"].as_str() == Some("nav.settings") {
+            reached_settings = true;
+            break;
+        }
+        vcx.simulate_keystrokes("tab");
+        refresh(&mut vcx);
+    }
+    assert!(reached_settings, "Tab traversal never reached nav.settings");
+    vcx.simulate_keystrokes("enter");
+    vcx.update(|window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent {
+                keystroke: gpui::Keystroke::parse("enter").unwrap(),
+            }),
+            cx,
+        );
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "settings");
+
+    // Settings search and category tabs filter sections without losing controls.
+    assert!(component(&snap, "settings.heading").is_object());
+    assert!(component(&snap, "settings.search_input").is_object());
+    assert!(component(&snap, "settings.category.playback").is_object());
+    click(&mut vcx, "settings.category.about");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.section.about").is_object());
+    assert!(!has_component(&snap, "settings.section.playback"));
+    click(&mut vcx, "settings.category.all");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.section.playback").is_object());
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("settings.search_input"), "subtitle").unwrap();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.section.content").is_object());
+    assert!(component(&snap, "settings.auto_subtitles_toggle").is_object());
+    assert!(!has_component(&snap, "settings.section.playback"));
+    assert!(!has_component(&snap, "settings.section.about"));
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("settings.search_input"), "zzzzzz").unwrap();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.no_matches").is_object());
+    click(&mut vcx, "settings.category.all");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.section.playback").is_object());
+
+    // Library has search, category tabs, sort and grid/list view controls.
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "library.heading").is_object());
+    assert!(component(&snap, "library.search_input").is_object());
+    assert_eq!(component(&snap, "library.view.grid")["toggled"], "True");
+    click(&mut vcx, "library.view.list");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "library.view.list")["toggled"], "True");
+    assert_eq!(component(&snap, "library.view.grid")["toggled"], "False");
+    click(&mut vcx, "library.filter.movies");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "library.filter.movies")["toggled"], "True");
+    assert!(!has_component(&snap, "library.section.torrents"));
+    assert!(!has_component(&snap, "library.section.local"));
+    click(&mut vcx, "library.filter.all");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "library.section.torrents").is_object());
+    assert!(component(&snap, "library.section.local").is_object());
+
+    // Plugins marketplace: heading, trust warning, install panel, filters and
+    // real installed-plugin card with actions.
+    click(&mut vcx, "nav.plugins");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "search_plugins");
+    assert_eq!(component(&snap, "nav.plugins")["toggled"], "True");
+    assert!(component(&snap, "plugins.heading").is_object());
+    assert!(component(&snap, "plugins.trust_warning").is_object());
+    assert!(component(&snap, "plugins.install_panel").is_object());
+    assert!(component(&snap, &format!("plugins.{plugin_engine}.card")).is_object());
+    assert!(component(&snap, &format!("plugins.{plugin_engine}.toggle")).is_object());
+    click(&mut vcx, "plugins.filter.disabled");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "plugins.no_matches").is_object());
+    click(&mut vcx, "plugins.filter_reset");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, &format!("plugins.{plugin_engine}.card")).is_object());
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("plugins.search_input"), "no-such-plugin").unwrap();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "plugins.no_matches").is_object());
+    click(&mut vcx, "plugins.filter_reset");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, &format!("plugins.{plugin_engine}.card")).is_object());
+
+    // Downloads page header and subtitle are present with the empty state.
+    click(&mut vcx, "nav.downloads");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "downloads.heading").is_object());
+    assert!(component(&snap, "downloads.add_video").is_object());
+    assert!(component(&snap, "downloads.empty").is_object());
 }

@@ -1,0 +1,495 @@
+//! Video canvas, top overlay, loading/error states and optional diagnostics.
+
+use super::controls::{PlayerButtonSize, player_icon_button};
+use super::{PlayerAction, format_speed};
+use crate::app::AppView;
+use crate::core::state::{PlaybackStatus, PlayerState, TorrentView, format_bytes, format_time};
+use crate::media::model::MediaItem;
+use crate::ui::{theme, widgets::icon};
+use gpui::{
+    AnyElement, Context, FontWeight, ObjectFit, Window, div, img, linear_color_stop,
+    linear_gradient, prelude::*, px, relative, rgb, rgba,
+};
+use gpui_icons::LucideIcon;
+use std::sync::Arc;
+
+/// Transient/empty state label for the video canvas.
+pub fn overlay_label(status: PlaybackStatus) -> Option<&'static str> {
+    match status {
+        PlaybackStatus::Opening => Some("Opening video…"),
+        PlaybackStatus::Buffering => Some("Buffering…"),
+        PlaybackStatus::Seeking => Some("Seeking…"),
+        PlaybackStatus::Ended => Some("Playback finished"),
+        _ => None,
+    }
+}
+
+fn top_gradient() -> gpui::Background {
+    linear_gradient(
+        180.0,
+        linear_color_stop(rgba(0x08080CEB), 0.0),
+        linear_color_stop(rgba(0x08080C00), 1.0),
+    )
+}
+
+impl AppView {
+    pub(crate) fn set_player_pointer_over_controls(&mut self, over: bool, cx: &mut Context<Self>) {
+        let now = std::time::Instant::now();
+        let mut changed = self.player_controls.set_pointer_over_controls(over, now);
+        if over {
+            changed |= self.player_controls.record_activity(now);
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn render_video_canvas(
+        &mut self,
+        player: &PlayerState,
+        media_item: Option<&MediaItem>,
+        software_frame: Option<Arc<gpui::RenderImage>>,
+        has_software_frame: bool,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let state_overlay = render_state_overlay(player, media_item, has_software_frame);
+        let mut canvas = div()
+            .id("player.video_canvas")
+            .role(gpui::Role::Group)
+            .aria_label("Video canvas")
+            .accessibility_id("player.video_canvas")
+            .debug_selector(|| "player.video_canvas".to_string())
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .bg(rgb(theme::PLAYER_BG))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .on_click(cx.listener(|view, _, window, cx| {
+                view.perform_player_action(PlayerAction::CanvasClick, window, cx);
+            }));
+        if let Some(frame) = software_frame {
+            canvas = canvas.child(
+                img(frame)
+                    .size_full()
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element(),
+            );
+        }
+        if let Some(overlay) = state_overlay {
+            canvas = canvas.child(overlay);
+        }
+        canvas.into_any_element()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_top_overlay(
+        &mut self,
+        _player: &PlayerState,
+        title: &str,
+        subtitle: &str,
+        accessible_title: &str,
+        torrent_progress: Option<u32>,
+        opacity: f32,
+        _is_fullscreen: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let back = player_icon_button(
+            self,
+            cx,
+            "player.back",
+            "Back",
+            LucideIcon::ChevronLeft,
+            PlayerButtonSize::Lg,
+            false,
+            false,
+            PlayerAction::Back,
+        );
+        let more = player_icon_button(
+            self,
+            cx,
+            "player.more",
+            "More options",
+            LucideIcon::Ellipsis,
+            PlayerButtonSize::Lg,
+            self.player_menu == Some(super::PlayerMenu::More),
+            false,
+            PlayerAction::More,
+        );
+        let mut meta = div().flex().items_center().gap(px(8.0));
+        if !subtitle.is_empty() {
+            meta = meta.child(
+                div()
+                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .text_size(px(12.5))
+                    .child(subtitle.to_string()),
+            );
+        }
+        if let Some(percent) = torrent_progress {
+            meta = meta.child(
+                div()
+                    .id("player.torrent_progress")
+                    .role(gpui::Role::Status)
+                    .aria_label(format!("Torrent download progress {percent} percent"))
+                    .accessibility_id("player.torrent_progress")
+                    .debug_selector(|| "player.torrent_progress".to_string())
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .px(px(8.0))
+                    .py(px(2.0))
+                    .rounded_full()
+                    .bg(rgba(0xFFFFFF14))
+                    .text_size(px(11.0))
+                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .child(
+                        icon(LucideIcon::Download)
+                            .size(px(11.0))
+                            .text_color(rgb(theme::PLAYER_PROGRESS_FILL)),
+                    )
+                    .child(format!("Streaming {percent}%")),
+            );
+        }
+        let title_block = div()
+            .id("player.title")
+            .role(gpui::Role::Group)
+            .aria_label(accessible_title.to_string())
+            .accessibility_id("player.title")
+            .debug_selector(|| "player.title".to_string())
+            .flex()
+            .flex_col()
+            .gap(px(3.0))
+            .min_w_0()
+            .max_w(px(660.0))
+            .child(
+                div()
+                    .text_color(rgb(theme::PLAYER_TEXT))
+                    .text_size(px(16.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .truncate()
+                    .child(title.to_string()),
+            )
+            .when(!subtitle.is_empty() || torrent_progress.is_some(), |el| {
+                el.child(meta)
+            });
+
+        let row = div()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(back)
+            .child(title_block)
+            .child(div().flex_1())
+            .child(more);
+
+        div()
+            .id("player.top_overlay")
+            .role(gpui::Role::Group)
+            .aria_label("Player header")
+            .accessibility_id("player.top_overlay")
+            .debug_selector(|| "player.top_overlay".to_string())
+            .occlude()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .pt(px(18.0))
+            .pb(px(34.0))
+            .px(px(20.0))
+            .bg(top_gradient())
+            .opacity(opacity)
+            .on_hover(cx.listener(|view, hovered: &bool, _window, cx| {
+                view.set_player_pointer_over_controls(*hovered, cx);
+            }))
+            .child(row)
+            .into_any_element()
+    }
+
+    pub(crate) fn render_diagnostics(
+        &mut self,
+        player: &PlayerState,
+        media_item: Option<&MediaItem>,
+        torrent: Option<&TorrentView>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let close = player_icon_button(
+            self,
+            cx,
+            "player.diagnostics.close",
+            "Close diagnostics",
+            LucideIcon::X,
+            PlayerButtonSize::Sm,
+            false,
+            false,
+            PlayerAction::CloseDiagnostics,
+        );
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .text_size(px(12.0))
+            .font_family(theme::FONT_MONO)
+            .text_color(rgb(theme::PLAYER_TEXT_MUTED));
+        if let Some(item) = media_item {
+            let mut meta = format!("{}  ·  {}", item.title, item.category.label());
+            if let Some(episode) = item.episode_label() {
+                meta.push_str(&format!("  ·  {episode}"));
+            }
+            if let Some(year) = item.year {
+                meta.push_str(&format!("  ·  {year}"));
+            }
+            if let Some(resolution) = &item.resolution {
+                meta.push_str(&format!("  ·  {resolution}"));
+            }
+            let subtitle_line = if item.subtitles.is_empty() {
+                "No external subtitles detected".to_string()
+            } else {
+                format!(
+                    "{} subtitle file(s): {}",
+                    item.subtitles.len(),
+                    item.subtitles
+                        .iter()
+                        .map(|subtitle| subtitle.display_label())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
+            body = body
+                .child(
+                    div()
+                        .id("player.diagnostics.media")
+                        .role(gpui::Role::Group)
+                        .aria_label(meta.clone())
+                        .accessibility_id("player.diagnostics.media")
+                        .debug_selector(|| "player.diagnostics.media".to_string())
+                        .text_color(rgb(theme::PLAYER_TEXT))
+                        .child(meta),
+                )
+                .child(subtitle_line);
+        }
+        body = body.child(format!(
+            "{}  ·  {} / {}  ·  speed {}  ·  volume {:.0}%{}",
+            player.status.label(),
+            format_time(player.position),
+            format_time(player.duration),
+            format_speed(player.speed),
+            player.volume,
+            if player.muted { " (muted)" } else { "" }
+        ));
+        if let Some(t) = torrent {
+            body = body
+                .child(format!(
+                    "Torrent {}  ·  {}  ·  {} / {}  ·  down {}/s  ·  up {}/s  ·  {} peer(s)",
+                    t.name,
+                    t.status.label(),
+                    format_bytes(t.stats.progress_bytes),
+                    format_bytes(t.stats.total_bytes.max(t.stats.progress_bytes)),
+                    format_bytes(t.stats.download_bps),
+                    format_bytes(t.stats.upload_bps),
+                    t.stats.peers
+                ))
+                .child(
+                    "Peer connections are direct: your IP address is visible to peers you connect to.",
+                );
+        } else if let Some(label) = &player.source_label {
+            body = body.child(format!("Local playback source: {label}"));
+        }
+        if let Some(error) = &player.error {
+            body = body.child(format!("Last error: {error}"));
+        }
+
+        let panel = div()
+            .id("player.diagnostics")
+            .role(gpui::Role::Group)
+            .aria_label("Diagnostics")
+            .accessibility_id("player.diagnostics")
+            .debug_selector(|| "player.diagnostics".to_string())
+            .occlude()
+            .absolute()
+            .top(px(68.0))
+            .right(px(20.0))
+            .w(px(360.0))
+            .max_h(relative(0.72))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .p(px(16.0))
+            .rounded(px(16.0))
+            .bg(rgb(theme::PLAYER_SURFACE))
+            .border_1()
+            .border_color(rgba(theme::PLAYER_BORDER))
+            .shadow_lg()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(14.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::PLAYER_TEXT))
+                            .child("Diagnostics"),
+                    )
+                    .child(close),
+            )
+            .child(
+                div()
+                    .id("player.diagnostics.body")
+                    .overflow_y_scroll()
+                    .child(body),
+            );
+        Some(panel.into_any_element())
+    }
+}
+
+fn render_state_overlay(
+    player: &PlayerState,
+    media_item: Option<&MediaItem>,
+    has_software_frame: bool,
+) -> Option<AnyElement> {
+    match player.status {
+        PlaybackStatus::Idle => Some(
+            div()
+                .id("player.state_overlay")
+                .role(gpui::Role::Status)
+                .aria_label("No video loaded")
+                .accessibility_id("player.state_overlay")
+                .debug_selector(|| "player.state_overlay".to_string())
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(12.0))
+                .child(
+                    icon(LucideIcon::Film)
+                        .size(px(32.0))
+                        .text_color(rgb(theme::PLAYER_TEXT_MUTED)),
+                )
+                .child(
+                    div()
+                        .text_size(px(16.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::PLAYER_TEXT))
+                        .child("No video loaded"),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                        .child("Choose something from your library to start watching."),
+                )
+                .into_any_element(),
+        ),
+        PlaybackStatus::Failed => {
+            let message = player
+                .error
+                .clone()
+                .unwrap_or_else(|| "Unknown playback error".into());
+            Some(
+                div()
+                    .id("player.state_overlay")
+                    .role(gpui::Role::Status)
+                    .aria_label(format!("Playback failed: {message}"))
+                    .accessibility_id("player.state_overlay")
+                    .debug_selector(|| "player.state_overlay".to_string())
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(10.0))
+                    .max_w(px(480.0))
+                    .px(px(24.0))
+                    .py(px(20.0))
+                    .rounded(px(16.0))
+                    .bg(rgba(0x191920E6))
+                    .border_1()
+                    .border_color(rgba(theme::PLAYER_BORDER))
+                    .child(
+                        icon(LucideIcon::CircleAlert)
+                            .size(px(28.0))
+                            .text_color(rgb(theme::DANGER_TEXT)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(16.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::PLAYER_TEXT))
+                            .child("Playback failed"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                            .text_center()
+                            .child(message),
+                    )
+                    .into_any_element(),
+            )
+        }
+        status if !has_software_frame => overlay_label(status).map(|label| {
+            let icon_kind = if status == PlaybackStatus::Ended {
+                LucideIcon::CircleCheck
+            } else {
+                LucideIcon::LoaderCircle
+            };
+            div()
+                .id("player.state_overlay")
+                .role(gpui::Role::Status)
+                .aria_label(label)
+                .accessibility_id("player.state_overlay")
+                .debug_selector(|| "player.state_overlay".to_string())
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .px(px(16.0))
+                .py(px(10.0))
+                .rounded(px(14.0))
+                .bg(rgba(0x111116E6))
+                .border_1()
+                .border_color(rgba(theme::PLAYER_BORDER))
+                .child(
+                    icon(icon_kind)
+                        .size(px(16.0))
+                        .text_color(rgb(theme::PLAYER_PROGRESS_FILL)),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::PLAYER_TEXT))
+                        .child(label),
+                )
+                .into_any_element()
+        }),
+        _ => {
+            let _ = media_item;
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlay_only_covers_transient_and_end_states() {
+        assert_eq!(overlay_label(PlaybackStatus::Buffering), Some("Buffering…"));
+        assert_eq!(
+            overlay_label(PlaybackStatus::Opening),
+            Some("Opening video…")
+        );
+        assert_eq!(overlay_label(PlaybackStatus::Seeking), Some("Seeking…"));
+        assert_eq!(
+            overlay_label(PlaybackStatus::Ended),
+            Some("Playback finished")
+        );
+        assert_eq!(overlay_label(PlaybackStatus::Playing), None);
+        assert_eq!(overlay_label(PlaybackStatus::Paused), None);
+        assert_eq!(overlay_label(PlaybackStatus::Idle), None);
+    }
+}

@@ -1,0 +1,688 @@
+//! Cinematic player shell: video canvas, overlays, menus, focus and actions.
+//!
+//! gpuicn's generated component source targets `gpui-kit`/upstream `gpui` and
+//! cannot link against this app's `gpui-ce` runtime; the components here are
+//! project-owned GPUI-CE implementations of gpuicn's Nova/shadcn layout and
+//! tokens, with every icon drawn from `gpui-icons` (see ADR 0007).
+
+pub mod chrome;
+pub mod controls;
+pub mod menus;
+
+use crate::app::AppView;
+use crate::core::commands::Command;
+use crate::core::state::{PlaybackStatus, TorrentStatus};
+use crate::media::model::MediaItem;
+use crate::ui::theme;
+use gpui::{AnyElement, Context, FocusHandle, Window, div, prelude::*, px, rgb};
+use std::time::Instant;
+
+/// Selectable playback speeds shown by the speed control and settings menu.
+pub(crate) const SPEED_STEPS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+pub(crate) fn format_speed(speed: f64) -> String {
+    if (speed - speed.round()).abs() < 0.001 {
+        format!("{:.0}x", speed)
+    } else {
+        format!("{speed}x")
+    }
+}
+
+/// The active player popover/menu. Only one can be open at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlayerMenu {
+    Subtitles,
+    Audio,
+    Speed,
+    Settings,
+    More,
+}
+
+impl PlayerMenu {
+    pub(crate) fn trigger_id(self) -> &'static str {
+        match self {
+            PlayerMenu::Subtitles => "player.subtitles",
+            PlayerMenu::Audio => "player.audio",
+            PlayerMenu::Speed => "player.speed",
+            PlayerMenu::Settings => "player.settings",
+            PlayerMenu::More => "player.more",
+        }
+    }
+
+    pub(crate) fn trigger_tab_index(self) -> isize {
+        match self {
+            PlayerMenu::More => 2,
+            PlayerMenu::Subtitles => 16,
+            PlayerMenu::Audio => 17,
+            PlayerMenu::Speed => 18,
+            PlayerMenu::Settings => 19,
+        }
+    }
+}
+
+/// Actions shared by pointer clicks and keyboard activation.
+#[derive(Clone, Debug)]
+pub(crate) enum PlayerAction {
+    Back,
+    More,
+    TogglePlay,
+    SeekBy(f64),
+    ToggleMute,
+    AdjustVolume(f64),
+    OpenMenu(PlayerMenu),
+    SetSpeed(f64),
+    SelectAudio(i64),
+    SelectSubtitle(Option<i64>),
+    PlaySubtitleAsset {
+        torrent_id: String,
+        subtitle_id: String,
+    },
+    AdjustSubDelay(f64),
+    SetSubFontSize(f64),
+    ToggleDiagnostics,
+    CloseDiagnostics,
+    ToggleFullscreen,
+    StopPlayback,
+    CanvasClick,
+}
+
+/// Formats the subtitle delay as a compact signed value.
+pub(crate) fn format_delay(seconds: f64) -> String {
+    let sign = if seconds > 0.001 {
+        "+"
+    } else if seconds < -0.001 {
+        "-"
+    } else {
+        ""
+    };
+    format!("{sign}{:.1}s", seconds.abs())
+}
+
+pub(crate) fn media_item_for_player(
+    media_items: &[MediaItem],
+    torrent_id: Option<&str>,
+    file_index: Option<usize>,
+) -> Option<MediaItem> {
+    torrent_id
+        .zip(file_index)
+        .and_then(|(torrent_id, file_index)| {
+            media_items
+                .iter()
+                .find(|item| {
+                    item.info_hash == torrent_id && item.video.torrent_file_index == file_index
+                })
+                .cloned()
+        })
+}
+
+/// Title, episode/metadata subtitle and accessible summary for the top overlay.
+pub(crate) fn title_for_player(
+    source_label: Option<&str>,
+    media_item: Option<&MediaItem>,
+) -> (String, String, String) {
+    let Some(item) = media_item else {
+        let title = source_label.unwrap_or("No media loaded").to_string();
+        return (title.clone(), String::new(), title);
+    };
+    let title = if item.is_series() {
+        item.series_display_title()
+    } else {
+        item.title.clone()
+    };
+    let mut details: Vec<String> = Vec::new();
+    if let Some(episode) = item.episode_label() {
+        details.push(episode);
+    }
+    if let Some(year) = item.year {
+        details.push(year.to_string());
+    }
+    details.push(item.category.label().to_string());
+    if let Some(resolution) = &item.resolution {
+        details.push(resolution.clone());
+    }
+    let subtitle = details.join("  ·  ");
+    let accessible = if subtitle.is_empty() {
+        title.clone()
+    } else {
+        format!("{title}, {subtitle}")
+    };
+    (title, subtitle, accessible)
+}
+
+pub(crate) fn status_label_and_color(player: &crate::core::state::PlayerState) -> (String, u32) {
+    match player.status {
+        PlaybackStatus::Buffering => ("Buffering...".to_string(), theme::PLAYER_PROGRESS_FILL),
+        PlaybackStatus::Opening => ("Opening...".to_string(), theme::PLAYER_PROGRESS_FILL),
+        PlaybackStatus::Seeking => ("Seeking...".to_string(), theme::PLAYER_PROGRESS_FILL),
+        PlaybackStatus::Failed => (
+            format!(
+                "Playback failed: {}",
+                player
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "unknown error".into())
+            ),
+            theme::DANGER_TEXT,
+        ),
+        PlaybackStatus::Playing => ("Playing".to_string(), theme::PLAYER_TEXT_MUTED),
+        PlaybackStatus::Paused => ("Paused".to_string(), theme::PLAYER_TEXT_MUTED),
+        PlaybackStatus::Ended => ("Finished".to_string(), theme::PLAYER_TEXT_MUTED),
+        PlaybackStatus::Idle => ("No media loaded".to_string(), theme::PLAYER_TEXT_MUTED),
+    }
+}
+
+impl AppView {
+    /// Persistent focus handle for a player control or menu item.
+    pub(crate) fn player_focus_handle(
+        &mut self,
+        cx: &mut Context<Self>,
+        key: &str,
+        tab_index: isize,
+    ) -> FocusHandle {
+        if let Some(handle) = self.player_focus_handles.get(key) {
+            return handle.clone();
+        }
+        let handle = cx.focus_handle().tab_index(tab_index).tab_stop(true);
+        self.player_focus_handles
+            .insert(key.to_string(), handle.clone());
+        handle
+    }
+
+    /// True when keyboard focus sits on any player control or menu item.
+    pub(crate) fn update_player_focus_within(&mut self, window: &Window, now: Instant) -> bool {
+        let within = self
+            .player_focus_handles
+            .values()
+            .any(|handle| handle.is_focused(window));
+        self.player_controls.set_focus_within(within, now)
+    }
+
+    pub(crate) fn open_player_menu(
+        &mut self,
+        menu: PlayerMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.player_menu == Some(menu) {
+            self.close_player_menu(window, cx);
+            return;
+        }
+        self.player_menu = Some(menu);
+        self.player_diagnostics_open = false;
+        let now = Instant::now();
+        self.player_controls.set_menu_open(true, now);
+        self.player_controls.record_activity(now);
+        let first_key = self.first_menu_focus_key(menu);
+        if let Some(key) = first_key {
+            let handle = self.player_focus_handle(cx, &key, 100);
+            window.focus(&handle, cx);
+        }
+        cx.notify();
+    }
+
+    fn first_menu_focus_key(&self, menu: PlayerMenu) -> Option<String> {
+        let player = &self.coordinator.state().player;
+        match menu {
+            PlayerMenu::Subtitles => Some("player.menu.000.player.subtitle.off".to_string()),
+            PlayerMenu::Audio => player
+                .audio_tracks
+                .first()
+                .map(|track| format!("player.menu.000.player.audio.{}", track.id)),
+            PlayerMenu::Speed => {
+                let index = SPEED_STEPS
+                    .iter()
+                    .position(|speed| (player.speed - speed).abs() < 0.001)
+                    .unwrap_or(0);
+                Some(format!(
+                    "player.menu.{index:03}.player.speed.option.{index}"
+                ))
+            }
+            PlayerMenu::Settings => {
+                let index = SPEED_STEPS
+                    .iter()
+                    .position(|speed| (player.speed - speed).abs() < 0.001)
+                    .unwrap_or(0);
+                Some(format!(
+                    "player.menu.{index:03}.player.settings.speed.{index}"
+                ))
+            }
+            PlayerMenu::More => Some("player.menu.000.player.more.settings".to_string()),
+        }
+    }
+
+    pub(crate) fn close_player_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.player_menu.take() else {
+            return;
+        };
+        let now = Instant::now();
+        self.player_controls.set_menu_open(false, now);
+        self.player_controls.record_activity(now);
+        let trigger = self.player_focus_handle(cx, menu.trigger_id(), menu.trigger_tab_index());
+        window.focus(&trigger, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_player_overlays(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.player_menu.is_some() {
+            self.close_player_menu(window, cx);
+            return true;
+        }
+        if self.player_diagnostics_open {
+            self.player_diagnostics_open = false;
+            let now = Instant::now();
+            self.player_controls.set_menu_open(false, now);
+            self.player_controls.record_activity(now);
+            let trigger = self.player_focus_handle(cx, "player.more", 2);
+            window.focus(&trigger, cx);
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn player_menu_has_focus(&self, window: &Window) -> bool {
+        self.player_focus_handles
+            .iter()
+            .any(|(key, handle)| key.starts_with("player.menu.") && handle.is_focused(window))
+    }
+
+    /// Move focus between menu items with the Up/Down arrows while a menu is
+    /// open. Returns true when focus moved inside the menu.
+    pub(crate) fn move_player_menu_focus(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.player_menu.is_none() || !self.player_menu_has_focus(window) {
+            return false;
+        }
+        let mut keys: Vec<String> = self
+            .player_focus_handles
+            .keys()
+            .filter(|key| key.starts_with("player.menu."))
+            .cloned()
+            .collect();
+        keys.sort();
+        if keys.is_empty() {
+            return false;
+        }
+        let current = keys
+            .iter()
+            .position(|key| self.player_focus_handles[key].is_focused(window))
+            .unwrap_or(0);
+        let next = if forward {
+            (current + 1) % keys.len()
+        } else if current == 0 {
+            keys.len() - 1
+        } else {
+            current - 1
+        };
+        let handle = self.player_focus_handles[&keys[next]].clone();
+        window.focus(&handle, cx);
+        self.player_controls.record_activity(Instant::now());
+        cx.notify();
+        true
+    }
+
+    /// Tab/Shift+Tab traversal with controls revealed first when hidden.
+    pub(crate) fn player_focus_step(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let now = Instant::now();
+        let was_visible = self.player_controls.is_visible();
+        self.player_controls.record_activity(now);
+        if !was_visible {
+            let first = self.player_focus_handle(cx, "player.seek_bar", 10);
+            window.focus(&first, cx);
+            cx.notify();
+            return;
+        }
+        if forward {
+            window.focus_next(cx);
+        } else {
+            window.focus_prev(cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_player_subtitles(&mut self, cx: &mut Context<Self>) {
+        let player = self.coordinator.state().player.clone();
+        if player.subtitle_tracks.iter().any(|track| track.selected) {
+            self.handle_command(Command::SelectSubtitleTrack { track_id: None }, cx);
+            return;
+        }
+        if let Some(track) = player.subtitle_tracks.first() {
+            self.handle_command(
+                Command::SelectSubtitleTrack {
+                    track_id: Some(track.id),
+                },
+                cx,
+            );
+            return;
+        }
+        let preferred = player
+            .available_subtitles
+            .iter()
+            .find(|sub| sub.preferred)
+            .or_else(|| player.available_subtitles.first());
+        if let (Some(torrent_id), Some(subtitle)) = (player.torrent_id.clone(), preferred) {
+            self.handle_command(
+                Command::PlaySubtitleAsset {
+                    torrent_id,
+                    subtitle_id: subtitle.id.clone(),
+                },
+                cx,
+            );
+        }
+    }
+
+    /// Perform a player action from a pointer click or keyboard activation.
+    pub(crate) fn perform_player_action(
+        &mut self,
+        action: PlayerAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let now = Instant::now();
+        self.player_controls.record_activity(now);
+        match action {
+            PlayerAction::Back | PlayerAction::StopPlayback => {
+                self.handle_command(Command::StopPlayback, cx);
+            }
+            PlayerAction::More => self.open_player_menu(PlayerMenu::More, window, cx),
+            PlayerAction::TogglePlay => self.handle_command(Command::PlaybackToggle, cx),
+            PlayerAction::SeekBy(delta) => {
+                self.handle_command(Command::PlaybackSeekBy { delta }, cx);
+            }
+            PlayerAction::ToggleMute => self.handle_command(Command::ToggleMute, cx),
+            PlayerAction::AdjustVolume(delta) => {
+                self.handle_command(Command::AdjustVolume { delta }, cx);
+            }
+            PlayerAction::OpenMenu(menu) => self.open_player_menu(menu, window, cx),
+            PlayerAction::SetSpeed(speed) => {
+                self.handle_command(Command::SetPlaybackSpeed { speed }, cx);
+            }
+            PlayerAction::SelectAudio(track_id) => {
+                self.handle_command(Command::SelectAudioTrack { track_id }, cx);
+            }
+            PlayerAction::SelectSubtitle(track_id) => {
+                self.handle_command(Command::SelectSubtitleTrack { track_id }, cx);
+            }
+            PlayerAction::PlaySubtitleAsset {
+                torrent_id,
+                subtitle_id,
+            } => {
+                self.handle_command(
+                    Command::PlaySubtitleAsset {
+                        torrent_id,
+                        subtitle_id,
+                    },
+                    cx,
+                );
+            }
+            PlayerAction::AdjustSubDelay(delta) => {
+                self.handle_command(Command::AdjustSubtitleDelay { delta }, cx);
+            }
+            PlayerAction::SetSubFontSize(size) => {
+                self.handle_command(Command::SetSubtitleFontSize { size }, cx);
+            }
+            PlayerAction::ToggleDiagnostics => {
+                self.close_player_overlays(window, cx);
+                self.player_diagnostics_open = !self.player_diagnostics_open;
+                self.player_controls.set_menu_open(
+                    self.player_menu.is_some() || self.player_diagnostics_open,
+                    now,
+                );
+                if self.player_diagnostics_open {
+                    let close = self.player_focus_handle(cx, "player.diagnostics.close", 21);
+                    window.focus(&close, cx);
+                } else {
+                    let trigger = self.player_focus_handle(cx, "player.more", 2);
+                    window.focus(&trigger, cx);
+                }
+                cx.notify();
+            }
+            PlayerAction::CloseDiagnostics => {
+                self.player_diagnostics_open = false;
+                self.player_controls
+                    .set_menu_open(self.player_menu.is_some(), now);
+                let trigger = self.player_focus_handle(cx, "player.more", 2);
+                window.focus(&trigger, cx);
+                cx.notify();
+            }
+            PlayerAction::ToggleFullscreen => {
+                window.toggle_fullscreen();
+                self.is_fullscreen = window.is_fullscreen();
+                cx.notify();
+            }
+            PlayerAction::CanvasClick => {
+                if !self.player_controls.is_visible() {
+                    self.player_controls.record_activity(now);
+                    window.focus(&self.focus_handle, cx);
+                    cx.notify();
+                } else {
+                    window.focus(&self.focus_handle, cx);
+                    self.handle_command(Command::PlaybackToggle, cx);
+                }
+            }
+        }
+    }
+
+    /// Player screen compositor: full-window video canvas with top/bottom
+    /// overlays, popover menu, optional diagnostics and hidden status node.
+    pub(crate) fn render_player(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let player = self.coordinator.state().player.clone();
+        let media_item = media_item_for_player(
+            self.coordinator.media_items(),
+            player.torrent_id.as_deref(),
+            player.file_index,
+        );
+        let (title, subtitle, accessible_title) =
+            title_for_player(player.source_label.as_deref(), media_item.as_ref());
+        let (status_text, status_color) = status_label_and_color(&player);
+        let is_fullscreen = window.is_fullscreen();
+        let software_frame = self.coordinator.player().software_frame();
+        let has_software_frame = software_frame.is_some();
+        let streaming_torrent = player
+            .torrent_id
+            .as_ref()
+            .and_then(|id| self.coordinator.state().torrent(id))
+            .cloned();
+        let torrent_progress = streaming_torrent.as_ref().and_then(|torrent| {
+            if torrent.status == TorrentStatus::Completed || torrent.stats.total_bytes == 0 {
+                return None;
+            }
+            Some(
+                (torrent.stats.progress_fraction() * 100.0)
+                    .round()
+                    .clamp(0.0, 100.0) as u32,
+            )
+        });
+        let now = Instant::now();
+        if self.update_player_focus_within(window, now) {
+            cx.notify();
+        }
+        if window.focused(cx).is_none() {
+            window.focus(&self.focus_handle, cx);
+        }
+        let viewport = window.viewport_size();
+        let opacity = self.player_controls.opacity();
+        let show_chrome = self.player_controls.is_rendered() && opacity > 0.001;
+
+        let mut root = div()
+            .id("player.screen")
+            .role(gpui::Role::Group)
+            .aria_label("Player")
+            .accessibility_id("player.screen")
+            .debug_selector(|| "player.screen".to_string())
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .bg(rgb(theme::PLAYER_BG))
+            .text_color(rgb(theme::PLAYER_TEXT))
+            .font_family(theme::FONT_UI)
+            .child(self.render_video_canvas(
+                &player,
+                media_item.as_ref(),
+                software_frame,
+                has_software_frame,
+                window,
+                cx,
+            ));
+
+        if show_chrome {
+            root = root.child(self.render_top_overlay(
+                &player,
+                &title,
+                &subtitle,
+                &accessible_title,
+                torrent_progress,
+                opacity,
+                is_fullscreen,
+                cx,
+            ));
+            root = root.child(self.render_bottom_overlay(
+                &player,
+                opacity,
+                is_fullscreen,
+                viewport.width.as_f32(),
+                cx,
+            ));
+        }
+
+        if let Some(menu) = self.player_menu
+            && let Some(panel) = self.render_player_menu(
+                menu,
+                &player,
+                media_item.as_ref(),
+                viewport.width.as_f32(),
+                window,
+                cx,
+            )
+        {
+            root = root.child(panel);
+        }
+        if self.player_diagnostics_open
+            && let Some(panel) = self.render_diagnostics(
+                &player,
+                media_item.as_ref(),
+                streaming_torrent.as_ref(),
+                window,
+                cx,
+            )
+        {
+            root = root.child(panel);
+        }
+
+        // Screen-reader status remains available even when controls are hidden.
+        root = root.child(
+            div()
+                .id("player.status")
+                .role(gpui::Role::Status)
+                .aria_label(status_text.clone())
+                .accessibility_id("player.status")
+                .debug_selector(|| "player.status".to_string())
+                .absolute()
+                .top(px(1.0))
+                .left(px(1.0))
+                .size(px(0.0))
+                .overflow_hidden()
+                .text_color(rgb(status_color))
+                .child(status_text),
+        );
+        root.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::state::format_time;
+    use crate::media::classify::VideoFormat;
+    use crate::media::model::{MediaItem, VideoFileAsset};
+    use crate::media::{ClassificationSource, VideoCategory};
+
+    #[test]
+    fn speed_labels_and_delay_formatting() {
+        assert_eq!(format_speed(1.0), "1x");
+        assert_eq!(format_speed(0.5), "0.5x");
+        assert_eq!(format_speed(1.25), "1.25x");
+        assert_eq!(format_delay(0.0), "0.0s");
+        assert_eq!(format_delay(0.5), "+0.5s");
+        assert_eq!(format_delay(-1.25), "-1.2s");
+    }
+
+    #[test]
+    fn title_falls_back_to_source_and_uses_media_metadata_when_available() {
+        let (title, subtitle, accessible) = title_for_player(Some("clip.mp4"), None);
+        assert_eq!(title, "clip.mp4");
+        assert_eq!(subtitle, "");
+        assert_eq!(accessible, "clip.mp4");
+
+        let item = MediaItem {
+            id: "hash:0".into(),
+            info_hash: "hash".into(),
+            torrent_id: "t".into(),
+            torrent_name: "t".into(),
+            title: "Pilot".into(),
+            series_title: Some("The Show".into()),
+            category: VideoCategory::TvShow,
+            format: VideoFormat::TvEpisode,
+            tags: vec![],
+            genres: vec![],
+            confidence: 1.0,
+            source: ClassificationSource::Filename,
+            overview: None,
+            external_provider: None,
+            external_id: None,
+            year: Some(2024),
+            resolution: Some("1080p".into()),
+            season: Some(1),
+            episode: Some(2),
+            user_corrected: false,
+            poster_path: None,
+            poster_torrent_file_index: None,
+            user_poster_path: None,
+            user_poster_file_index: None,
+            preferred_subtitle_id: None,
+            backdrop_path: None,
+            video: VideoFileAsset {
+                id: "hash:0".into(),
+                torrent_file_index: 0,
+                relative_path: "show.mkv".into(),
+                size: 10,
+                resolution: Some("1080p".into()),
+                season: Some(1),
+                episode: Some(2),
+                sample: false,
+            },
+            subtitles: vec![],
+            artwork: vec![],
+            created_at: 0,
+            updated_at: 0,
+        };
+        let (title, subtitle, _) = title_for_player(Some("ignored.mkv"), Some(&item));
+        assert_eq!(title, "The Show");
+        assert!(subtitle.contains("S01E02"));
+        assert!(subtitle.contains("2024"));
+        assert!(subtitle.contains("1080p"));
+    }
+
+    #[test]
+    fn timer_label_formats_current_and_total() {
+        assert_eq!(format_time(0.0), "00:00");
+        assert_eq!(format_time(65.0), "01:05");
+    }
+}

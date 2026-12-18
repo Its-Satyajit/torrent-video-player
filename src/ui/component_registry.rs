@@ -248,13 +248,6 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
-        id: "home.empty_add_video",
-        component_type: "button",
-        screen: "home",
-        description: "Add Video from the empty state",
-        shortcut: None,
-    },
-    ComponentSpec {
         id: "home.empty_open_video",
         component_type: "button",
         screen: "home",
@@ -566,28 +559,77 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "player.screen",
         component_type: "screen",
         screen: "player",
-        description: "Player screen root",
+        description: "Cinematic player screen root",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.video_canvas",
+        component_type: "group",
+        screen: "player",
+        description: "Video canvas with aspect-preserving playback frames",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.top_overlay",
+        component_type: "group",
+        screen: "player",
+        description: "Translucent top overlay with back control, title and more menu",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.title",
+        component_type: "group",
+        screen: "player",
+        description: "Media title and episode/year/quality metadata",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.back",
+        component_type: "button",
+        screen: "player",
+        description: "Leave the player and stop playback",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.more",
+        component_type: "button",
+        screen: "player",
+        description: "Open the player more-options menu",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.bottom_overlay",
+        component_type: "group",
+        screen: "player",
+        description: "Bottom playback overlay with seek, transport and menus",
         shortcut: None,
     },
     ComponentSpec {
         id: "player.seek_bar",
-        component_type: "progress",
+        component_type: "slider",
         screen: "player",
-        description: "Playback position progress indicator",
+        description: "Interactive playback position slider",
+        shortcut: Some("left/right"),
+    },
+    ComponentSpec {
+        id: "player.time",
+        component_type: "status",
+        screen: "player",
+        description: "Current playback time and total duration",
         shortcut: None,
     },
     ComponentSpec {
         id: "player.status",
         component_type: "status",
         screen: "player",
-        description: "Playback status text",
+        description: "Accessible playback status (available when overlays hide)",
         shortcut: None,
     },
     ComponentSpec {
         id: "player.torrent_progress",
         component_type: "status",
         screen: "player",
-        description: "Torrent download progress while streaming in the player",
+        description: "Subtle torrent streaming progress in the top overlay",
         shortcut: None,
     },
     ComponentSpec {
@@ -601,7 +643,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "player.play_pause",
         component_type: "button",
         screen: "player",
-        description: "Toggle play/pause",
+        description: "Prominent play/pause or replay control",
         shortcut: Some("space"),
     },
     ComponentSpec {
@@ -615,7 +657,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "player.stop",
         component_type: "button",
         screen: "player",
-        description: "Stop playback",
+        description: "Stop playback from the more menu",
         shortcut: Some("s"),
     },
     ComponentSpec {
@@ -623,41 +665,55 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "button",
         screen: "player",
         description: "Toggle mute",
-        shortcut: None,
+        shortcut: Some("m"),
     },
     ComponentSpec {
-        id: "player.volume_down",
-        component_type: "button",
+        id: "player.volume_slider",
+        component_type: "slider",
         screen: "player",
-        description: "Decrease volume",
-        shortcut: Some("down"),
-    },
-    ComponentSpec {
-        id: "player.volume_up",
-        component_type: "button",
-        screen: "player",
-        description: "Increase volume",
-        shortcut: Some("up"),
+        description: "Interactive volume slider (keyboard up/down adjusts volume)",
+        shortcut: Some("up/down"),
     },
     ComponentSpec {
         id: "player.fullscreen",
         component_type: "button",
         screen: "player",
-        description: "Toggle fullscreen",
+        description: "Enter or exit fullscreen",
         shortcut: Some("f"),
     },
     ComponentSpec {
         id: "player.speed",
         component_type: "button",
         screen: "player",
-        description: "Cycle playback speed",
+        description: "Open the playback speed menu",
         shortcut: None,
     },
     ComponentSpec {
-        id: "player.info",
+        id: "player.subtitles",
         component_type: "button",
         screen: "player",
-        description: "Toggle the technical information panel",
+        description: "Open the subtitles menu",
+        shortcut: Some("c"),
+    },
+    ComponentSpec {
+        id: "player.audio",
+        component_type: "button",
+        screen: "player",
+        description: "Open the audio track menu",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.settings",
+        component_type: "button",
+        screen: "player",
+        description: "Open the playback settings menu",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.menu",
+        component_type: "menu",
+        screen: "player",
+        description: "Active player popover menu (subtitles, audio, speed, settings or more)",
         shortcut: None,
     },
     ComponentSpec {
@@ -665,6 +721,104 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "button",
         screen: "player",
         description: "Disable subtitles",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.more.settings",
+        component_type: "button",
+        screen: "player",
+        description: "Open playback settings from the more menu",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.more.diagnostics",
+        component_type: "button",
+        screen: "player",
+        description: "Toggle the optional diagnostics panel",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.diagnostics",
+        component_type: "group",
+        screen: "player",
+        description: "Optional technical diagnostics panel",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.diagnostics.close",
+        component_type: "button",
+        screen: "player",
+        description: "Close the diagnostics panel",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.diagnostics.media",
+        component_type: "group",
+        screen: "player",
+        description: "Technical media classification summary in diagnostics",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.media_info",
+        component_type: "group",
+        screen: "player",
+        description: "Poster, title and metadata shown in settings video information",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_delay_minus",
+        component_type: "button",
+        screen: "player",
+        description: "Decrease subtitle delay",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_delay_label",
+        component_type: "status",
+        screen: "player",
+        description: "Subtitle delay value",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_delay_plus",
+        component_type: "button",
+        screen: "player",
+        description: "Increase subtitle delay",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_size_down",
+        component_type: "button",
+        screen: "player",
+        description: "Decrease subtitle font size",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_size_label",
+        component_type: "status",
+        screen: "player",
+        description: "Subtitle font size value",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_size_up",
+        component_type: "button",
+        screen: "player",
+        description: "Increase subtitle font size",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.diagnostics.body",
+        component_type: "container",
+        screen: "player",
+        description: "Scrollable diagnostics content",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.state_overlay",
+        component_type: "status",
+        screen: "player",
+        description: "Opening, buffering, seeking, finished or error state on the canvas",
         shortcut: None,
     },
     ComponentSpec {
@@ -1158,62 +1312,6 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
-        id: "player.controls",
-        component_type: "group",
-        screen: "player",
-        description: "Player control panel below the video surface",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "player.media_info",
-        component_type: "group",
-        screen: "player",
-        description: "Poster, classification and subtitle summary for the playing video",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "player.sub_delay_minus",
-        component_type: "button",
-        screen: "player",
-        description: "Decrease subtitle delay",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "player.sub_delay_label",
-        component_type: "status",
-        screen: "player",
-        description: "Subtitle delay value",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "player.sub_delay_plus",
-        component_type: "button",
-        screen: "player",
-        description: "Increase subtitle delay",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "player.sub_size_down",
-        component_type: "button",
-        screen: "player",
-        description: "Decrease subtitle font size",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "player.sub_size_label",
-        component_type: "status",
-        screen: "player",
-        description: "Subtitle font size value",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "player.sub_size_up",
-        component_type: "button",
-        screen: "player",
-        description: "Increase subtitle font size",
-        shortcut: None,
-    },
-    ComponentSpec {
         id: "settings.section.content",
         component_type: "container",
         screen: "settings",
@@ -1253,6 +1351,335 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "text_input",
         screen: "settings",
         description: "Configured video file extensions",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.heading",
+        component_type: "heading",
+        screen: "home",
+        description: "Home page title",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.subtitle",
+        component_type: "text",
+        screen: "home",
+        description: "Home page introduction",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.featured_hero",
+        component_type: "container",
+        screen: "home",
+        description: "Featured real library item hero",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.featured.play",
+        component_type: "button",
+        screen: "home",
+        description: "Play the featured library item",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.featured.details",
+        component_type: "button",
+        screen: "home",
+        description: "Open featured item details",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.heading",
+        component_type: "heading",
+        screen: "library",
+        description: "Library page title",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.search_input",
+        component_type: "input",
+        screen: "library",
+        description: "Search the library collection",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.view.grid",
+        component_type: "button",
+        screen: "library",
+        description: "Show library as poster grid",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.view.list",
+        component_type: "button",
+        screen: "library",
+        description: "Show library as list",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.filter.movies",
+        component_type: "button",
+        screen: "library",
+        description: "Filter library to movies",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.filter.tvshows",
+        component_type: "button",
+        screen: "library",
+        description: "Filter library to TV shows",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.filter.anime",
+        component_type: "button",
+        screen: "library",
+        description: "Filter library to anime",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.filter.other",
+        component_type: "button",
+        screen: "library",
+        description: "Filter library to other media",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.empty_add_video",
+        component_type: "button",
+        screen: "library",
+        description: "Add Video from the library empty state",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.empty_discover",
+        component_type: "button",
+        screen: "library",
+        description: "Browse Discover from the library empty state",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.section.movies",
+        component_type: "container",
+        screen: "library",
+        description: "Movie group in the library",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.heading",
+        component_type: "heading",
+        screen: "downloads",
+        description: "Downloads page title",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.add_video",
+        component_type: "button",
+        screen: "downloads",
+        description: "Add Video from Downloads",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.filter.all",
+        component_type: "button",
+        screen: "downloads",
+        description: "Show all downloads",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.filter.downloading",
+        component_type: "button",
+        screen: "downloads",
+        description: "Show downloading transfers",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.filter.queued",
+        component_type: "button",
+        screen: "downloads",
+        description: "Show queued transfers",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.filter.completed",
+        component_type: "button",
+        screen: "downloads",
+        description: "Show completed transfers",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.filter.paused",
+        component_type: "button",
+        screen: "downloads",
+        description: "Show paused transfers",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.filter.failed",
+        component_type: "button",
+        screen: "downloads",
+        description: "Show failed transfers",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.filter_reset",
+        component_type: "button",
+        screen: "downloads",
+        description: "Show all downloads from a filtered empty state",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "downloads.empty_filter",
+        component_type: "container",
+        screen: "downloads",
+        description: "Empty state for a status filter with no matches",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.heading",
+        component_type: "heading",
+        screen: "plugins",
+        description: "Plugins page title",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.search_input",
+        component_type: "input",
+        screen: "plugins",
+        description: "Search installed plugins",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.filter.all",
+        component_type: "button",
+        screen: "plugins",
+        description: "Show all plugins",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.filter.enabled",
+        component_type: "button",
+        screen: "plugins",
+        description: "Show enabled plugins",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.filter.disabled",
+        component_type: "button",
+        screen: "plugins",
+        description: "Show disabled plugins",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.filter_reset",
+        component_type: "button",
+        screen: "plugins",
+        description: "Clear plugin search and filters",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.install_panel",
+        component_type: "container",
+        screen: "plugins",
+        description: "Install a search plugin panel",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.runtime_error",
+        component_type: "status",
+        screen: "plugins",
+        description: "Search runtime unavailable notice",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.no_matches",
+        component_type: "container",
+        screen: "plugins",
+        description: "No plugins match the current filters",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.empty_discover",
+        component_type: "button",
+        screen: "plugins",
+        description: "Browse Discover from an empty Plugins page",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "nav.plugins",
+        component_type: "button",
+        screen: "*",
+        description: "Open Plugins from the top navigation",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.heading",
+        component_type: "heading",
+        screen: "settings",
+        description: "Settings page title",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.search_input",
+        component_type: "input",
+        screen: "settings",
+        description: "Search settings by name and description",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.category.all",
+        component_type: "button",
+        screen: "settings",
+        description: "Show all settings categories",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.category.playback",
+        component_type: "button",
+        screen: "settings",
+        description: "Show playback settings",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.category.downloads",
+        component_type: "button",
+        screen: "settings",
+        description: "Show download settings",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.category.network",
+        component_type: "button",
+        screen: "settings",
+        description: "Show network settings",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.category.search",
+        component_type: "button",
+        screen: "settings",
+        description: "Show search settings",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.category.content",
+        component_type: "button",
+        screen: "settings",
+        description: "Show content and subtitle settings",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.category.about",
+        component_type: "button",
+        screen: "settings",
+        description: "Show about settings",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.no_matches",
+        component_type: "container",
+        screen: "settings",
+        description: "No settings match the current search",
         shortcut: None,
     },
 ];
@@ -1348,10 +1775,22 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if suffix_after(&id, "player.audio.", "").is_some_and(|rest| rest.parse::<i64>().is_ok())
     {
         dynamic(&id, "button", "player", "Select audio track")
+    } else if suffix_after(&id, "player.settings.audio.", "")
+        .is_some_and(|rest| rest.parse::<i64>().is_ok())
+    {
+        dynamic(&id, "button", "player", "Select audio track in settings")
     } else if suffix_after(&id, "player.subtitle.", "")
         .is_some_and(|rest| rest.parse::<i64>().is_ok())
     {
         dynamic(&id, "button", "player", "Select subtitle track")
+    } else if suffix_after(&id, "player.speed.option.", "")
+        .is_some_and(|rest| rest.parse::<usize>().is_ok())
+    {
+        dynamic(&id, "button", "player", "Select playback speed")
+    } else if suffix_after(&id, "player.settings.speed.", "")
+        .is_some_and(|rest| rest.parse::<usize>().is_ok())
+    {
+        dynamic(&id, "button", "player", "Select playback speed in settings")
     } else if suffix_after(&id, "library.torrent.", ".card").is_some() {
         dynamic(&id, "card", "library", "Torrent library card")
     } else if suffix_after(&id, "library.torrent.", ".details").is_some() {
@@ -1492,7 +1931,43 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "button", "library", "Open episode details")
     } else if let Some(rest) = suffix_after(&id, "player.subfile.", "") {
         rest.parse::<usize>().ok()?;
-        dynamic(&id, "chip", "player", "Use this external subtitle file")
+        dynamic(&id, "button", "player", "Use this external subtitle file")
+    } else if let Some(rest) = suffix_after(&id, "library.item.", ".row") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "row", "library", "Media library item row")
+    } else if let Some(rest) = suffix_after(&id, "library.series.", ".row") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "row", "library", "Series row")
+    } else if let Some(rest) = suffix_after(&id, "library.torrent.", ".row") {
+        if rest.is_empty() {
+            return None;
+        }
+        dynamic(&id, "row", "library", "Torrent library row")
+    } else if let Some(rest) = suffix_after(&id, "library.local.", ".row") {
+        if rest.is_empty() {
+            return None;
+        }
+        dynamic(&id, "row", "library", "Local library row")
+    } else if let Some(rest) = suffix_after(&id, "home.media.", ".card") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "card", "home", "Recently added media card")
+    } else if let Some(rest) = suffix_after(&id, "home.media.", ".play") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "home", "Play a recently added media item")
+    } else if let Some(rest) = suffix_after(&id, "home.media.", ".details") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "home", "Open recently added media details")
+    } else if let Some(rest) = suffix_after(&id, "home.series.", ".card") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "card", "home", "Recently added series card")
+    } else if let Some(rest) = suffix_after(&id, "home.series.", ".details") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "home", "Open recently added series episodes")
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".card") {
+        if rest.is_empty() || rest.contains('.') {
+            return None;
+        }
+        dynamic(&id, "card", "plugins", "Installed plugin card")
     } else if let Some(rest) = suffix_after(&id, "library.item.", ".card") {
         rest.parse::<usize>().ok()?;
         dynamic(&id, "card", "library", "Media library item card")

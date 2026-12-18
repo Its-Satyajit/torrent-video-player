@@ -7,19 +7,24 @@
 use gpui::App;
 use std::borrow::Cow;
 
-// Streaming palette shared across the shell and Discover.
+// Application-wide streaming palette shared by the shell, pages and Discover.
 pub const BG: u32 = 0x0B0B0F;
-pub const SURFACE: u32 = 0x14141B;
-pub const ELEVATED: u32 = 0x1C1C25;
+pub const ELEVATED: u32 = 0x111116;
+pub const SURFACE: u32 = 0x18181F;
+pub const SURFACE_ELEVATED: u32 = 0x202029;
+pub const SURFACE_HOVER: u32 = 0x262632;
 pub const ACCENT: u32 = 0x8B5CF6;
 pub const ACCENT_HOVER: u32 = 0x9D74F8;
 pub const ACCENT_ACTIVE: u32 = 0x7C4DE8;
+pub const ACCENT_SOFT: u32 = 0xA78BFA;
+pub const FOCUS: u32 = 0xA78BFA;
 pub const TEXT: u32 = 0xF5F5F7;
 pub const TEXT_MUTED: u32 = 0x92929F;
 pub const BORDER: u32 = 0x26262F;
 /// Subtle 8% white border: `rgba(255,255,255,0.08)`.
 pub const SUBTLE_BORDER: u32 = 0xFFFFFF14;
 pub const SELECTED_BG: u32 = 0x241C3A;
+pub const ACCENT_TINT: u32 = 0x8B5CF626;
 pub const SUCCESS_BG: u32 = 0x143326;
 pub const SUCCESS: u32 = 0x6EE7B7;
 pub const DANGER_BG: u32 = 0x3A1A21;
@@ -29,6 +34,22 @@ pub const WARNING_BG: u32 = 0x3A2E16;
 pub const WARNING: u32 = 0xFCD34D;
 pub const OVERLAY: u32 = 0x08080C;
 pub const INK: u32 = 0x0B0B0F;
+
+/// Corner radius scale (logical pixels).
+// Cinematic player tokens (mirrors gpuicn's shadcn/Nova surface hierarchy in
+// the project's GPUI-CE theme; see docs/adr/0007-player-overlays-and-gpuicn.md).
+pub const PLAYER_BG: u32 = 0x08080C;
+pub const PLAYER_ELEVATED: u32 = 0x111116;
+pub const PLAYER_SURFACE: u32 = 0x191920;
+pub const PLAYER_TEXT: u32 = 0xF5F5F7;
+pub const PLAYER_TEXT_MUTED: u32 = 0x92929F;
+pub const PLAYER_ACCENT: u32 = 0x8B5CF6;
+pub const PLAYER_PROGRESS_TRACK: u32 = 0x44444E;
+pub const PLAYER_PROGRESS_FILL: u32 = 0xA78BFA;
+pub const PLAYER_FOCUS: u32 = 0xA78BFA;
+pub const PLAYER_BORDER: u32 = 0xFFFFFF14;
+pub const PLAYER_HOVER: u32 = 0xFFFFFF1A;
+pub const PLAYER_SELECTED: u32 = 0x8B5CF626;
 
 /// Corner radius scale (logical pixels).
 pub const RADIUS_SM: f32 = 6.0;
@@ -86,7 +107,7 @@ mod tests {
 
     #[test]
     fn palette_meets_wcag_aa_contrast() {
-        for background in [BG, SURFACE] {
+        for background in [BG, ELEVATED, SURFACE, SURFACE_ELEVATED] {
             assert!(
                 contrast(TEXT, background) >= 7.0,
                 "primary text on {background:#x} should exceed AAA"
@@ -103,6 +124,20 @@ mod tests {
         assert!(
             contrast(TEXT, DANGER_BG) >= 4.5,
             "danger button text should meet AA"
+        );
+        for background in [PLAYER_BG, PLAYER_ELEVATED, PLAYER_SURFACE] {
+            assert!(
+                contrast(PLAYER_TEXT, background) >= 7.0,
+                "player primary text on {background:#x} should exceed AAA"
+            );
+            assert!(
+                contrast(PLAYER_TEXT_MUTED, background) >= 4.5,
+                "player secondary text on {background:#x} should meet AA"
+            );
+        }
+        assert!(
+            contrast(PLAYER_PROGRESS_FILL, PLAYER_BG) >= 4.5,
+            "player progress fill should be visible on the canvas"
         );
     }
 }

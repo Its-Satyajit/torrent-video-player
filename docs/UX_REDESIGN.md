@@ -262,3 +262,14 @@ iterations were removed):
 | `v5-04-settings.png` | Settings: Playback / Downloads / Network / About |
 | `v5-01-player-paused.png`, `v5-02-player-info.png` | Player controls and the technical Info panel |
 | `v8-03-player-finished-fullscreen-wayland.png` | End of playback with the centred "Playback finished" overlay (Wayland software render, fullscreen) |
+
+## Phase 2 — application-wide premium redesign (2026-12-18, in progress)
+
+The follow-up brief expands the redesign to the whole application: shell,
+Home, Discover audit, Library, Downloads, Plugins, Settings and the cinematic
+player. The compatibility audit (GPUI-CE 0.3.0 vs gpuicn's gpui-kit target),
+design tokens, component plan and page briefs are recorded in
+[`UI_DESIGN.md`](UI_DESIGN.md), [`adr/0008-app-wide-design-system.md`](adr/0008-app-wide-design-system.md),
+`.scratch/app-wide-redesign/spec.md` and
+`.scratch/player-redesign/spec.md`. All work preserves the existing backend,
+persistence, plugin runner, playback engine and real-data contracts.

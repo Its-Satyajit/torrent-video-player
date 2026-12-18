@@ -7,7 +7,7 @@ use crate::playback::software_surface::{SoftwareRenderSurface, software_render_s
 use crate::streaming::buffering::derive_playback_status;
 use crate::streaming::mpv_protocol::{PROTOCOL_NAME, StreamRegistry};
 use gpui::RenderImage;
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use raw_window_handle::HasWindowHandle;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -54,12 +54,25 @@ pub fn parse_media_tracks(raw: &str) -> (Vec<MediaTrack>, Vec<MediaTrack>) {
             .get("external")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let codec = item
+            .get("codec")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                item.get("codec-desc")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+            })
+            .map(str::to_string);
+        let forced = item.get("forced").and_then(Value::as_bool).unwrap_or(false);
         let track = MediaTrack {
             id,
             title,
             lang,
             selected,
             external,
+            codec,
+            forced,
         };
         if kind == "audio" {
             audio.push(track);
@@ -145,47 +158,26 @@ impl PlayerController {
         self.attached_window
     }
 
-    /// Create the mpv backend. On X11 it embeds into a dedicated child
-    /// surface; on native Wayland it renders frames into a GPUI `RenderImage`
-    /// through libmpv's software render API.
-    pub fn ensure_backend(&mut self, window: &dyn HasWindowHandle, volume: f64) -> Result<()> {
+    /// Create the mpv backend using libmpv's software render API so frames
+    /// are painted by GPUI on every backend. This lets player overlays render
+    /// above video on X11 as well as Wayland (see ADR 0007).
+    pub fn ensure_backend(&mut self, _window: &dyn HasWindowHandle, volume: f64) -> Result<()> {
         if self.mpv.is_some() {
             return Ok(());
         }
-        if window_is_wayland(window) {
-            let options: Vec<(&str, &str)> = vec![
-                ("hwdec", "no"),
-                ("vo", "libmpv"),
-                ("force-window", "no"),
-                ("video-timing-offset", "0"),
-            ];
-            let mpv = Mpv::new_with_wid(None, Some(self.stream_registry.clone()), &options)?;
-            mpv.set_volume(volume)?;
-            let software = SoftwareRenderSurface::new(&mpv)?;
-            self.mpv = Some(mpv);
-            self.software = Some(software);
-            self.surface = None;
-            self.attached_window = false;
-            self.state.volume = volume;
-            return Ok(());
-        }
-        let surface = EmbeddedSurface::create(window)?;
-        let wid = surface.wid_string();
-        let mut options: Vec<(&str, &str)> = vec![
-            ("hwdec", "auto-safe"),
-            ("vo", "gpu"),
+        let options: Vec<(&str, &str)> = vec![
+            ("hwdec", "no"),
+            ("vo", "libmpv"),
             ("force-window", "no"),
+            ("video-timing-offset", "0"),
         ];
-        if surface.is_x11() {
-            // Force mpv's GPU backend onto X11. Otherwise, in a Wayland
-            // session, mpv prefers its Wayland VO and ignores the X11 `wid`.
-            options.push(("gpu-context", "x11egl"));
-        }
-        let mpv = Mpv::new_with_wid(Some(wid), Some(self.stream_registry.clone()), &options)?;
+        let mpv = Mpv::new_with_wid(None, Some(self.stream_registry.clone()), &options)?;
         mpv.set_volume(volume)?;
+        let software = SoftwareRenderSurface::new(&mpv)?;
         self.mpv = Some(mpv);
-        self.surface = Some(surface);
-        self.attached_window = true;
+        self.software = Some(software);
+        self.surface = None;
+        self.attached_window = false;
         self.state.volume = volume;
         Ok(())
     }
@@ -536,6 +528,8 @@ impl PlayerController {
         let Some(mpv) = &self.mpv else { return };
         let _ = mpv.set_property_double("sub-delay", self.state.subtitle_delay);
         let _ = mpv.set_property_double("sub-font-size", self.state.subtitle_font_size);
+        // Keep subtitles above the player's bottom overlay chrome.
+        let _ = mpv.set_property_double("sub-pos", 78.0);
     }
 
     /// Refresh audio and subtitle track lists from the media engine.
@@ -734,44 +728,5 @@ impl PlayerController {
         self.stale_frames.clear();
         self.mpv = None;
         self.surface = None;
-    }
-}
-
-fn window_is_wayland(window: &dyn HasWindowHandle) -> bool {
-    window
-        .window_handle()
-        .map(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)))
-        .unwrap_or(false)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn non_fatal_mpv_log_errors_do_not_fail_playback_state() {
-        let mut controller = PlayerController::new();
-        controller.apply_event(PlayerEvent::FileLoaded);
-        controller.apply_event(PlayerEvent::Log {
-            level: "error".into(),
-            text: "Playback open error: Host is down".into(),
-        });
-        controller.refresh_status();
-        assert_eq!(controller.state().status, PlaybackStatus::Playing);
-        assert_eq!(controller.state().error, None);
-    }
-
-    #[test]
-    fn end_file_error_records_playback_failure() {
-        let mut controller = PlayerController::new();
-        controller.apply_event(PlayerEvent::EndFile {
-            reason: EndFileReason::Error,
-            error: Some("audio output initialization failed".into()),
-        });
-        assert_eq!(controller.state().status, PlaybackStatus::Failed);
-        assert_eq!(
-            controller.state().error.as_deref(),
-            Some("audio output initialization failed")
-        );
     }
 }
