@@ -31,13 +31,14 @@ Reference: https://github.com/mpv-player/mpv/blob/master/Copyright
 
 | Asset | Licence | Files |
 |---|---|---|
-| Inter (Regular, Medium, SemiBold) | SIL Open Font License 1.1 | `assets/fonts/Inter-*.ttf`, `assets/fonts/OFL-Inter.txt` |
-| IBM Plex Mono (Regular, Medium, SemiBold) | SIL Open Font License 1.1 | `assets/fonts/IBMPlexMono-*.ttf`, `assets/fonts/OFL-IBMPlexMono.txt` |
-| Lucide outline icons | ISC | `assets/icons/*.svg`, `assets/icons/LICENSE` |
+| Geist (Regular, Medium, SemiBold) | SIL Open Font License 1.1 | `assets/fonts/Geist-*.ttf`, `assets/fonts/OFL.txt` |
+| Geist Mono (Regular) | SIL Open Font License 1.1 | `assets/fonts/GeistMono-Regular.ttf`, `assets/fonts/OFL.txt` |
+| Lucide icons via `gpui-icons` 0.11.0 | ISC; Feather-derived icons MIT | Embedded crate assets served by `src/assets.rs`; `assets/licenses/gpui-icons-LICENSE.txt`, `assets/licenses/gpui-icons-MIT.txt` |
 
-The fonts are embedded into the binary with `include_bytes!` and the icons
-through `src/assets.rs`. The packaging script copies the licence notices into
-the release archive under `share/licenses/`.
+The fonts are embedded into the binary with `include_bytes!` and the icons are
+embedded from the `gpui-icons` crate at compile time through `src/assets.rs`.
+The packaging script copies the licence notices into the release archive under
+`share/licenses/`.
 
 ## Evaluated native backend (not adopted)
 

@@ -126,8 +126,9 @@ All audit tickets 01–11 are resolved. Release verification confirmed archive
 install/upgrade, X11 audio output and resizing/fullscreen; native Wayland now
 renders libmpv software frames into GPUI images (X11/XWayland remains preferred
 when `DISPLAY` is set). Project licence settled as GPL-2.0-or-later. The UI shell refresh adds the
-permanent sidebar, History screen, design tokens, bundled Inter/IBM Plex Mono
-fonts and Lucide icons (see [`UI_DESIGN.md`](UI_DESIGN.md) and
+top navigation, History screen, design tokens, bundled Geist / Geist Mono
+fonts and embedded Lucide icons via `gpui-icons` (see
+[`UI_DESIGN.md`](UI_DESIGN.md) and
 [`roadmap/audits/2026-12-17-master-prompt-reconciliation.md`](roadmap/audits/2026-12-17-master-prompt-reconciliation.md)).
 WebTorrent WebRTC support was evaluated with a controlled prototype: libtorrent
 with the `webtorrent` feature seeded a local video to a browser WebTorrent

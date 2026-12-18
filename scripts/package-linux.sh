@@ -22,9 +22,9 @@ install -m755 target/release/torrent-video-player "$STAGE/bin/torrent-video-play
 cp README.md "$STAGE/README.md"
 cp LICENSE "$STAGE/LICENSE"
 cp docs/PACKAGING.md docs/LICENSE-AUDIT.md "$STAGE/docs/"
-cp assets/fonts/OFL-Inter.txt "$STAGE/share/licenses/OFL-Inter.txt"
-cp assets/fonts/OFL-IBMPlexMono.txt "$STAGE/share/licenses/OFL-IBMPlexMono.txt"
-cp assets/icons/LICENSE "$STAGE/share/licenses/ISC-Lucide.txt"
+cp assets/fonts/OFL.txt "$STAGE/share/licenses/OFL-Geist.txt"
+cp assets/licenses/gpui-icons-LICENSE.txt "$STAGE/share/licenses/Lucide-ISC.txt"
+cp assets/licenses/gpui-icons-MIT.txt "$STAGE/share/licenses/Lucide-Feather-MIT.txt"
 
 cat > "$STAGE/share/applications/torrent-video-player.desktop" <<'EOF'
 [Desktop Entry]

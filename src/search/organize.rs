@@ -2,7 +2,7 @@
 //! deduplication by torrent identity, video-only filtering, content-category
 //! views, adult visibility, provider filtering and sorting.
 
-use crate::core::state::{ResultInspection, SearchSort};
+use crate::core::state::{DiscoverSizeFilter, ResultInspection, SearchSort};
 use crate::media::VideoCategory;
 use crate::search::SearchResult;
 use std::collections::HashMap;
@@ -31,6 +31,10 @@ pub struct DiscoverFilters {
     pub show_adult: bool,
     /// Limit to one provider (engine id).
     pub engine: Option<String>,
+    /// Minimum seeder count (`0` = any).
+    pub min_seeders: i64,
+    /// File-size range filter.
+    pub size_filter: DiscoverSizeFilter,
     /// Include non-video, unavailable and not-yet-checked results.
     pub show_all: bool,
 }
@@ -42,6 +46,8 @@ impl Default for DiscoverFilters {
             sort: SearchSort::Seeds,
             show_adult: false,
             engine: None,
+            min_seeders: 0,
+            size_filter: DiscoverSizeFilter::Any,
             show_all: false,
         }
     }
@@ -207,6 +213,20 @@ pub fn organize_results(
                 _ => false,
             };
             if !matches {
+                continue;
+            }
+        }
+        if filters.min_seeders > 0 && entry.result.seeds < filters.min_seeders {
+            continue;
+        }
+        if filters.size_filter != DiscoverSizeFilter::Any {
+            let bytes = entry
+                .inspection
+                .inspection()
+                .map(|inspection| inspection.total_size as i64)
+                .filter(|size| *size > 0)
+                .unwrap_or(entry.result.size_bytes);
+            if !filters.size_filter.matches(bytes) {
                 continue;
             }
         }
@@ -594,5 +614,61 @@ mod tests {
         let summary = organize_results(&results, &HashMap::new(), &filters, |_| None);
         assert_eq!(summary.hidden_adult, 0);
         assert_eq!(summary.entries.len(), 2);
+    }
+    #[test]
+    fn applies_minimum_seeders_and_file_size_filters() {
+        let small = result(
+            "magnet:?xt=urn:btih:7777777777777777777777777777777777777777|Small.720p|104857600|5|1|e1||-1",
+            "e1",
+        );
+        let big = result(
+            "magnet:?xt=urn:btih:8888888888888888888888888888888888888888|Big.1080p|3221225472|40|2|e1||-1",
+            "e1",
+        );
+        let results = vec![small, big];
+        let inspections = HashMap::new();
+        let seeds = DiscoverFilters {
+            min_seeders: 10,
+            show_all: true,
+            ..Default::default()
+        };
+        let summary = organize_results(&results, &inspections, &seeds, |_| None);
+        assert_eq!(summary.entries.len(), 1);
+        assert_eq!(summary.entries[0].result.seeds, 40);
+
+        let under = DiscoverFilters {
+            size_filter: DiscoverSizeFilter::Under500Mb,
+            show_all: true,
+            ..Default::default()
+        };
+        let summary = organize_results(&results, &inspections, &under, |_| None);
+        assert_eq!(summary.entries.len(), 1);
+        assert_eq!(summary.entries[0].result.seeds, 5);
+
+        let large = DiscoverFilters {
+            size_filter: DiscoverSizeFilter::From2GbTo10Gb,
+            show_all: true,
+            ..Default::default()
+        };
+        let summary = organize_results(&results, &inspections, &large, |_| None);
+        assert_eq!(summary.entries.len(), 1);
+        assert_eq!(summary.entries[0].result.seeds, 40);
+
+        // Specific size ranges exclude results with unknown (-1) size.
+        let unknown = result(
+            "magnet:?xt=urn:btih:9999999999999999999999999999999999999999|Unknown|-1|50|1|e1||-1",
+            "e1",
+        );
+        let summary = organize_results(
+            &[unknown],
+            &HashMap::new(),
+            &DiscoverFilters {
+                size_filter: DiscoverSizeFilter::Under500Mb,
+                show_all: true,
+                ..Default::default()
+            },
+            |_| None,
+        );
+        assert!(summary.entries.is_empty());
     }
 }

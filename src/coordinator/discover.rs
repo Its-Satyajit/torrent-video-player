@@ -209,6 +209,8 @@ impl AppCoordinator {
             sort: self.state.search.sort,
             show_adult: self.state.settings.show_adult_content,
             engine: self.state.search.engine.clone(),
+            min_seeders: self.state.search.min_seeders,
+            size_filter: self.state.search.size_filter,
             show_all: self.state.search.show_all,
         }
     }

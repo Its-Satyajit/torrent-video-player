@@ -2,9 +2,10 @@ use crate::ui::theme;
 use gpui::{
     AnyElement, App, Bounds, Context, Div, ElementInputHandler, EntityInputHandler, FocusHandle,
     FontWeight, IntoElement, ObjectFit, Pixels, Point, Render, Role, SharedString, Stateful,
-    Styled, UTF16Selection, Window, actions, canvas, div, img, prelude::*, px, relative, rgb, svg,
-    utf8_to_utf16_offset, utf16_to_utf8_offset,
+    Styled, UTF16Selection, Window, actions, canvas, div, img, prelude::*, px, relative, rgb, rgba,
+    svg, utf8_to_utf16_offset, utf16_to_utf8_offset,
 };
+use gpui_icons::LucideIcon;
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -34,6 +35,14 @@ pub struct TextInput {
     cursor: usize,
     /// Selection anchor (UTF-8 byte offset); `None` when there is no selection.
     selection_anchor: Option<usize>,
+    leading_icon: Option<LucideIcon>,
+    large: bool,
+    trailing_hint: Option<&'static str>,
+}
+
+/// Render one Lucide icon through the embedded gpui-icons asset source.
+pub fn icon(icon: LucideIcon) -> gpui::Svg {
+    svg().path(icon.asset_path())
 }
 
 fn sanitize_single_line(text: &str) -> String {
@@ -49,7 +58,28 @@ impl TextInput {
             placeholder,
             cursor: 0,
             selection_anchor: None,
+            leading_icon: None,
+            large: false,
+            trailing_hint: None,
         }
+    }
+
+    /// Render a leading icon inside the field and use the large Discover style.
+    pub fn with_leading_icon(mut self, icon: LucideIcon) -> Self {
+        self.leading_icon = Some(icon);
+        self
+    }
+
+    /// Use the taller, roomier field style used by Discover search.
+    pub fn with_large_style(mut self) -> Self {
+        self.large = true;
+        self
+    }
+
+    /// Show a subtle keyboard hint at the trailing edge of the field.
+    pub fn with_trailing_hint(mut self, hint: &'static str) -> Self {
+        self.trailing_hint = Some(hint);
+        self
     }
 
     pub fn text(&self) -> &str {
@@ -372,8 +402,11 @@ impl Render for TextInput {
             rgb(theme::TEXT)
         };
         let id = self.id;
+        let large = self.large;
+        let leading_icon = self.leading_icon;
+        let trailing_hint = self.trailing_hint;
 
-        div()
+        let mut field = div()
             .id(id)
             .role(Role::TextInput)
             .aria_label(self.placeholder)
@@ -399,6 +432,7 @@ impl Render for TextInput {
             .relative()
             .flex()
             .items_center()
+            .gap_2()
             .w_full()
             .h(px(34.))
             .px_3()
@@ -406,30 +440,66 @@ impl Render for TextInput {
             .border_1()
             .border_color(rgb(theme::BORDER))
             .bg(rgb(theme::BG))
-            .cursor_text()
-            .child(
-                canvas(
-                    |_, _, _| {},
-                    move |bounds, _, window, cx| {
-                        window.handle_input(
-                            &focus_for_paint,
-                            ElementInputHandler::new(bounds, view),
-                            cx,
-                        );
-                    },
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
+            .cursor_text();
+        if large {
+            field = field
+                .h(px(52.0))
+                .px_4()
+                .rounded(px(14.0))
+                .bg(rgb(theme::SURFACE))
+                .border_color(rgba(theme::SUBTLE_BORDER));
+        }
+        field = field.child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, cx| {
+                    window.handle_input(
+                        &focus_for_paint,
+                        ElementInputHandler::new(bounds, view),
+                        cx,
+                    );
+                },
             )
-            .child(
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        );
+        if let Some(leading_icon) = leading_icon {
+            field = field.child(
+                svg()
+                    .path(leading_icon.asset_path())
+                    .size(px(20.0))
+                    .flex_none()
+                    .text_color(rgb(theme::TEXT_MUTED)),
+            );
+        }
+        let mut text = div()
+            .flex_1()
+            .min_w_0()
+            .text_color(text_color)
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .child(display_text);
+        if large {
+            text = text.text_base();
+        }
+        field = field.child(text);
+        if let Some(hint) = trailing_hint {
+            field = field.child(
                 div()
-                    .text_color(text_color)
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .child(display_text),
-            )
+                    .flex_none()
+                    .px_2()
+                    .py_0p5()
+                    .rounded(px(theme::RADIUS_SM))
+                    .border_1()
+                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .text_xs()
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child(hint),
+            );
+        }
+        field
     }
 }
 
@@ -586,10 +656,9 @@ pub fn media_card(
             .justify_center()
             .gap_1()
             .child(
-                svg()
-                    .path("icons/play.svg")
-                    .size_6()
-                    .text_color(rgb(theme::BORDER)),
+                icon(LucideIcon::Image)
+                    .size(px(22.0))
+                    .text_color(rgb(theme::TEXT_MUTED)),
             )
             .child(
                 div()
@@ -694,10 +763,9 @@ pub fn poster_card(
             .justify_center()
             .gap_1()
             .child(
-                svg()
-                    .path("icons/play.svg")
-                    .size_6()
-                    .text_color(rgb(theme::BORDER)),
+                icon(LucideIcon::Image)
+                    .size(px(22.0))
+                    .text_color(rgb(theme::TEXT_MUTED)),
             )
             .child(
                 div()
@@ -855,7 +923,23 @@ pub fn empty_state(
         .rounded(px(theme::RADIUS_XL))
         .bg(rgb(theme::SURFACE))
         .border_1()
-        .border_color(rgb(theme::ELEVATED))
+        .border_color(rgba(theme::SUBTLE_BORDER))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(48.0))
+                .rounded_full()
+                .bg(rgba(0x8B5CF61A))
+                .border_1()
+                .border_color(rgba(0x8B5CF64D))
+                .child(
+                    icon(LucideIcon::Clapperboard)
+                        .size(px(21.0))
+                        .text_color(rgb(theme::ACCENT)),
+                ),
+        )
         .child(
             div()
                 .text_xl()

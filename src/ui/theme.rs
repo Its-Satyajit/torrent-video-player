@@ -7,25 +7,28 @@
 use gpui::App;
 use std::borrow::Cow;
 
-pub const BG: u32 = 0x101319;
-pub const SURFACE: u32 = 0x1D2430;
-pub const ELEVATED: u32 = 0x293343;
-pub const ACCENT: u32 = 0x8998FF;
-pub const ACCENT_HOVER: u32 = 0xA3AEFF;
-pub const ACCENT_ACTIVE: u32 = 0x7484E8;
-pub const TEXT: u32 = 0xE7EBF3;
-pub const TEXT_MUTED: u32 = 0xA0A8B7;
-pub const BORDER: u32 = 0x2A3342;
-pub const SELECTED_BG: u32 = 0x24304A;
-pub const SUCCESS_BG: u32 = 0x1F3D33;
+// Streaming palette shared across the shell and Discover.
+pub const BG: u32 = 0x0B0B0F;
+pub const SURFACE: u32 = 0x14141B;
+pub const ELEVATED: u32 = 0x1C1C25;
+pub const ACCENT: u32 = 0x8B5CF6;
+pub const ACCENT_HOVER: u32 = 0x9D74F8;
+pub const ACCENT_ACTIVE: u32 = 0x7C4DE8;
+pub const TEXT: u32 = 0xF5F5F7;
+pub const TEXT_MUTED: u32 = 0x92929F;
+pub const BORDER: u32 = 0x26262F;
+/// Subtle 8% white border: `rgba(255,255,255,0.08)`.
+pub const SUBTLE_BORDER: u32 = 0xFFFFFF14;
+pub const SELECTED_BG: u32 = 0x241C3A;
+pub const SUCCESS_BG: u32 = 0x143326;
 pub const SUCCESS: u32 = 0x6EE7B7;
-pub const DANGER_BG: u32 = 0x5B1F24;
-pub const DANGER_HOVER: u32 = 0x743038;
+pub const DANGER_BG: u32 = 0x3A1A21;
+pub const DANGER_HOVER: u32 = 0x4D222C;
 pub const DANGER_TEXT: u32 = 0xFCA5A5;
-pub const WARNING_BG: u32 = 0x4A3A16;
+pub const WARNING_BG: u32 = 0x3A2E16;
 pub const WARNING: u32 = 0xFCD34D;
-pub const OVERLAY: u32 = 0x0B0E14;
-pub const INK: u32 = 0x0B0E14;
+pub const OVERLAY: u32 = 0x08080C;
+pub const INK: u32 = 0x0B0B0F;
 
 /// Corner radius scale (logical pixels).
 pub const RADIUS_SM: f32 = 6.0;
@@ -33,8 +36,8 @@ pub const RADIUS_MD: f32 = 10.0;
 pub const RADIUS_LG: f32 = 14.0;
 pub const RADIUS_XL: f32 = 18.0;
 
-pub const FONT_UI: &str = "Inter";
-pub const FONT_MONO: &str = "IBM Plex Mono";
+pub const FONT_UI: &str = "Geist";
+pub const FONT_MONO: &str = "Geist Mono";
 
 /// Register the locally bundled UI and monospace fonts with GPUI.
 ///
@@ -42,12 +45,10 @@ pub const FONT_MONO: &str = "IBM Plex Mono";
 /// platform fallback fonts in that case.
 pub fn load_fonts(cx: &App) -> bool {
     let fonts: Vec<Cow<'static, [u8]>> = vec![
-        Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-Regular.ttf").as_slice()),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-Medium.ttf").as_slice()),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-SemiBold.ttf").as_slice()),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/IBMPlexMono-Regular.ttf").as_slice()),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/IBMPlexMono-Medium.ttf").as_slice()),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/IBMPlexMono-SemiBold.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../../assets/fonts/Geist-Regular.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../../assets/fonts/Geist-Medium.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../../assets/fonts/Geist-SemiBold.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../../assets/fonts/GeistMono-Regular.ttf").as_slice()),
     ];
     match cx.text_system().add_fonts(fonts) {
         Ok(()) => true,

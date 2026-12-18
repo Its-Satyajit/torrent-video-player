@@ -53,7 +53,8 @@ actions!(
         StopPlayback,
         ToggleDebugOverlay,
         CloseDialog,
-        ConfirmAddVideo
+        ConfirmAddVideo,
+        FocusDiscoverSearch
     ]
 );
 
@@ -70,6 +71,7 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new("escape", CloseDialog, None),
         KeyBinding::new("escape", CloseDialog, Some("Dialog")),
         KeyBinding::new("enter", ConfirmAddVideo, Some("Dialog")),
+        KeyBinding::new("secondary-k", FocusDiscoverSearch, None),
         KeyBinding::new("backspace", widgets::Backspace, Some("TextInput")),
         KeyBinding::new("delete", widgets::Delete, Some("TextInput")),
         KeyBinding::new("left", widgets::Left, Some("TextInput")),
@@ -117,6 +119,7 @@ pub struct AppView {
     pub(crate) notification_seen: Option<(String, Instant)>,
     pub(crate) downloads_advanced: std::collections::HashSet<String>,
     pub(crate) downloads_compact: bool,
+    pub(crate) discover_filters_open: bool,
     pub(crate) topnav_menu_open: bool,
     pub(crate) profile_menu_open: bool,
     pub(crate) details_torrent_id: Option<String>,
@@ -160,8 +163,16 @@ impl AppView {
                 "Paste a magnet link, .torrent path, or HTTP(S) URL",
             )
         });
-        let search_input =
-            cx.new(|cx| TextInput::new(cx, "search.query_input", "Search torrents…"));
+        let search_input = cx.new(|cx| {
+            TextInput::new(
+                cx,
+                "search.query_input",
+                "Search movies, anime, shows, torrents...",
+            )
+            .with_leading_icon(gpui_icons::LucideIcon::Search)
+            .with_large_style()
+            .with_trailing_hint("Ctrl K")
+        });
         let plugin_url_input =
             cx.new(|cx| TextInput::new(cx, "plugins.url_input", "https://example.org/plugin.py"));
         let settings_download_dir =
@@ -351,6 +362,7 @@ impl AppView {
             notification_seen: None,
             downloads_advanced: std::collections::HashSet::new(),
             downloads_compact: false,
+            discover_filters_open: false,
             topnav_menu_open: false,
             profile_menu_open: false,
             details_torrent_id: None,
@@ -1231,6 +1243,11 @@ impl Render for AppView {
                     cx.notify();
                     return;
                 }
+                if view.discover_filters_open {
+                    view.discover_filters_open = false;
+                    cx.notify();
+                    return;
+                }
                 let search = &mut view.coordinator.state_mut().search;
                 if search.details_item.take().is_some()
                     || search.details_series_key.take().is_some()
@@ -1250,6 +1267,17 @@ impl Render for AppView {
             }))
             .on_action(cx.listener(|view, _: &ToggleDebugOverlay, _window, cx| {
                 view.toggle_debug_overlay(cx);
+            }))
+            .on_action(cx.listener(|view, _: &FocusDiscoverSearch, window, cx| {
+                if view.coordinator.state().screen != Screen::Search {
+                    view.coordinator.navigate(Screen::Search);
+                }
+                view.profile_menu_open = false;
+                view.topnav_menu_open = false;
+                view.discover_filters_open = false;
+                view.search_input
+                    .update(cx, |input, cx| input.focus(window, cx));
+                cx.notify();
             }))
             .on_drag_move::<ExternalPaths>(cx.listener(
                 |view, _: &DragMoveEvent<ExternalPaths>, _window, cx| {

@@ -1,38 +1,61 @@
 //! Embedded UI assets for the GPUI asset source.
+//!
+//! Icons come from the embedded `gpui-icons` Lucide set so every icon is the
+//! upstream SVG with no separate asset files to maintain.
 
 use gpui::{AssetSource, SharedString};
+use gpui_icons::{LUCIDE_ASSET_NAMESPACE, LucideIcon};
 use std::borrow::Cow;
 
 pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
-        let bytes: Option<&'static [u8]> = match path {
-            "icons/house.svg" => Some(include_bytes!("../assets/icons/house.svg")),
-            "icons/library.svg" => Some(include_bytes!("../assets/icons/library.svg")),
-            "icons/download.svg" => Some(include_bytes!("../assets/icons/download.svg")),
-            "icons/history.svg" => Some(include_bytes!("../assets/icons/history.svg")),
-            "icons/settings.svg" => Some(include_bytes!("../assets/icons/settings.svg")),
-            "icons/play.svg" => Some(include_bytes!("../assets/icons/play.svg")),
-            "icons/search.svg" => Some(include_bytes!("../assets/icons/search.svg")),
-            "icons/user.svg" => Some(include_bytes!("../assets/icons/user.svg")),
-            "icons/menu.svg" => Some(include_bytes!("../assets/icons/menu.svg")),
-            _ => None,
-        };
-        Ok(bytes.map(Cow::Borrowed))
+        if let Some(rest) = path.strip_prefix(LUCIDE_ASSET_NAMESPACE) {
+            let bytes = rest
+                .strip_suffix(".svg")
+                .and_then(LucideIcon::from_name)
+                .map(|icon| Cow::Borrowed(icon.svg_bytes()));
+            return Ok(bytes);
+        }
+        Ok(None)
     }
 
-    fn list(&self, _path: &str) -> anyhow::Result<Vec<SharedString>> {
-        Ok(vec![
-            "icons/house.svg".into(),
-            "icons/library.svg".into(),
-            "icons/download.svg".into(),
-            "icons/history.svg".into(),
-            "icons/settings.svg".into(),
-            "icons/play.svg".into(),
-            "icons/search.svg".into(),
-            "icons/user.svg".into(),
-            "icons/menu.svg".into(),
-        ])
+    fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
+        if path.is_empty()
+            || path == "icons"
+            || path == "icons/lucide"
+            || path == LUCIDE_ASSET_NAMESPACE
+        {
+            return Ok(LucideIcon::ALL
+                .iter()
+                .map(|icon| SharedString::from(icon.asset_path()))
+                .collect());
+        }
+        Ok(Vec::new())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serves_lucide_icons_through_the_asset_source() {
+        let assets = Assets;
+        let bytes = assets
+            .load(LucideIcon::Search.asset_path())
+            .unwrap()
+            .expect("search icon bytes");
+        assert!(bytes.starts_with(b"<svg"));
+        assert!(
+            assets
+                .load("icons/lucide/not-a-real-icon.svg")
+                .unwrap()
+                .is_none()
+        );
+        assert!(assets.load("icons/old.svg").unwrap().is_none());
+        assert!(!assets.list("").unwrap().is_empty());
+        assert!(!assets.list("icons/lucide").unwrap().is_empty());
     }
 }

@@ -4,8 +4,8 @@ use crate::core::commands::Command;
 use crate::core::errors::{AppError, Result};
 use crate::core::events::AppEvent;
 use crate::core::state::{
-    AppSettings, AppState, DownloadStats, HistoryEntry, PlaybackStatus, Screen, TorrentFileEntry,
-    TorrentStatus, TorrentView, default_download_dir, now_unix,
+    AppSettings, AppState, DiscoverSizeFilter, DownloadStats, HistoryEntry, PlaybackStatus, Screen,
+    TorrentFileEntry, TorrentStatus, TorrentView, default_download_dir, now_unix,
 };
 use crate::library::{LibraryManager, models::LibraryEntry, thumbnails};
 use crate::logging::log;
@@ -902,6 +902,14 @@ impl AppCoordinator {
                     self.set_content_category(category);
                 }
                 Command::SearchSetSort { sort } => self.set_search_sort(sort),
+                Command::SearchSetMinSeeders { min_seeders } => {
+                    self.state.search.min_seeders = min_seeders.max(0);
+                }
+                Command::SearchSetSizeFilter { filter } => {
+                    if let Some(parsed) = DiscoverSizeFilter::parse(&filter) {
+                        self.state.search.size_filter = parsed;
+                    }
+                }
                 Command::SearchSetShowAll { show_all } => {
                     self.state.search.show_all = show_all;
                 }

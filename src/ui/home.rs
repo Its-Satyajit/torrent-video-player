@@ -5,10 +5,11 @@ use crate::core::state::{
 };
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button, card, empty_state, ghost_button, media_card, primary_button, progress_bar,
+    button, card, empty_state, ghost_button, icon, media_card, primary_button, progress_bar,
     section_header,
 };
 use gpui::{AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb};
+use gpui_icons::LucideIcon;
 
 impl AppView {
     pub(crate) fn render_home(
@@ -118,10 +119,9 @@ impl AppView {
                     .items_center()
                     .justify_center()
                     .child(
-                        gpui::svg()
-                            .path("icons/play.svg")
-                            .size_8()
-                            .text_color(rgb(theme::BORDER)),
+                        icon(LucideIcon::Film)
+                            .size(px(28.0))
+                            .text_color(rgb(theme::TEXT_MUTED)),
                     )
                     .into_any_element(),
             };

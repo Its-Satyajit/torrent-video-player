@@ -39,7 +39,7 @@ Produces `dist/torrent-video-player-<version>-linux-<arch>.tar.gz` containing:
 
 - `bin/torrent-video-player`
 - `share/applications/torrent-video-player.desktop`
-- `share/licenses/` with the Inter/IBM Plex Mono OFL texts and Lucide ISC licence
+- `share/licenses/` with the Geist OFL text, Lucide ISC licence and Feather MIT notice
 - `README.md`, `LICENSE`, `docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`
 
 `Cargo.lock` is committed so the locked release build is reproducible from a
