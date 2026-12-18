@@ -12,6 +12,12 @@ accent, clear typographic hierarchy, restrained cards and borders, and a
 permanent left sidebar. The interface prioritises the video and download state
 over technical dashboards.
 
+> Superseded screen-by-screen by the premium streaming redesign in
+> [`UX_REDESIGN.md`](UX_REDESIGN.md), which also added the Discover/Search
+> screen, media library, player subtitle controls, media details dialogs and
+> the **Add Video** dialog. The gaps tracked below are kept current with the
+> code.
+
 ## Design tokens
 
 Tokens live in [`src/ui/theme.rs`](../src/ui/theme.rs) and are covered by a WCAG
@@ -90,22 +96,24 @@ No icon-font dependency is used; GPUI renders the SVGs through its asset source.
   surface expands, and reappear on pointer/keyboard activity.
 - Notifications appear above the content area inside the main column.
 - Shared layout constants live in `src/ui/layout.rs`: sidebar 216 px,
-  notification banner 44 px, player controls panel 104 px. The embedded X11
-  video child window is positioned from these constants so the sidebar and
-  player controls are never covered; fullscreen removes the sidebar but keeps
-  the controls panel visible below the video surface.
+  notification banner 44 px, player controls panel base 116 px plus rows for
+  audio/subtitle chips, subtitle files, subtitle timing and the optional Info
+  panel (`player_panel_height`). The embedded X11 video child window is
+  positioned from the same function so the sidebar and player controls are
+  never covered; fullscreen removes the sidebar but keeps the controls panel
+  visible below the video surface.
 
 ## Screens
 
 | Screen | Implemented state | Remaining design work |
 |---|---|---|
-| Home | Add magnet/path/URL input, local file open, drag-and-drop `.torrent`/video input with overlay, download directory, active/completed downloads, recently played | Clipboard paste button, richer empty states |
+| Home | Continue Watching hero, downloading/preparing row, recently watched, Library preview, guided empty state, global **Add Video** dialog with clipboard **Paste**, file pickers, drag-and-drop `.torrent`/video input with overlay | — |
 | Torrent details | Metadata info, file tree, multi-file Select/Deselect toggles, Select all videos / Deselect all, SELECTED/PRIMARY badges, per-selected-video Play, multi-file summary, progress/stats, play/pause/resume/retry, remove keep/delete | — |
-| Downloads | Per-torrent progress, speeds, peers, priority, pause/resume/play/remove | Compact/expanded density options |
-| Library | Torrent and local-file cards with thumbnails and actions, All/Torrents/Local filter chips, Recent/Name/Size sorting | — |
-| History | Dedicated playback-history list with progress, saved position/date and Continue | Clear/remove history actions |
-| Player | Video surface (X11 native child or Wayland software-rendered frames), auto-hiding status/seek/play/stop/volume/fullscreen controls, keyboard shortcuts | Separate torrent vs buffer indicators |
-| Settings | Grouped General / Downloads / Network / Playback / About sections with download directory, concurrency/speed limits, resume/restore/autoplay toggles | Appearance section (no appearance settings exist yet) |
+| Downloads | Per-torrent progress, speeds, peers, priority, pause/resume/play/remove, **Comfortable / Compact** density chips (compact hides thumbnails and filename/size details) | — |
+| Library | Media items (movies, series/seasons/episodes, other) with validated posters, plus torrent/local cards, filter chips and sorting | — |
+| History | Dedicated playback-history list with progress, saved position/date, Continue, per-entry **Remove**, and **Clear history** | — |
+| Player | Video surface (X11 native child or Wayland software-rendered frames), auto-hiding controls, keyboard shortcuts, subtitle tracks/delay/size, Info poster panel, and a separate **Torrent N%** download-progress chip while streaming | — |
+| Settings | Grouped Playback / Downloads / Network / Search / Content & Subtitles / About sections with download directory, concurrency/speed limits, subtitles, adult visibility, video extensions and optional external metadata | Appearance section (no appearance settings exist yet) |
 
 ## Components
 
@@ -121,13 +129,14 @@ Reusable primitives live in [`src/ui/widgets.rs`](../src/ui/widgets.rs):
   GPUI images and capped at 960 px longest side; GPU-accelerated libmpv Render
   API embedding on Wayland remains future work. Auto-hide is display-server
   agnostic and uses GPUI events whenever no X11 child surface exists.
-- No modal dialog system, toast stack, dropdown component, or unified
-  focus-visible ring yet.
-- Home has no clipboard-paste button and empty states are plain text.
-- Downloads has no compact/expanded density option; History has no
-  clear/remove actions; Player does not distinguish torrent download progress
-  from player buffering.
+- Modal dialogs are implemented per flow (Add Video, plugin trust, media
+  details/series/result); there is no shared reusable dialog primitive, toast
+  stack or dropdown component, and no unified focus-visible ring. Feedback uses
+  the dismissible notification banner and inline status text.
 - Torrent selection supports multiple files and bulk select-all-videos, but
   playback remains a single stream at a time.
-- Accessibility is keyboard-driven for playback shortcuts, but screen-reader
-  support through GPUI has not been verified.
+- Accessibility is keyboard-driven for playback shortcuts, with roles/labels
+  and debug-tree checks, but screen-reader support through GPUI has not been
+  verified against a real assistive technology.
+- Windows and macOS packaging and WebTorrent production support remain future
+  work (slice 7, ADR 0005).

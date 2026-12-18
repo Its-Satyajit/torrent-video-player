@@ -278,6 +278,20 @@ impl LibraryManager {
             .unwrap_or_default()
     }
 
+    pub fn remove_history(&self, id: i64) -> Result<()> {
+        if let Some(db) = &self.db {
+            db.remove_history(id)?;
+        }
+        Ok(())
+    }
+
+    pub fn clear_history(&self) -> Result<()> {
+        if let Some(db) = &self.db {
+            db.clear_history()?;
+        }
+        Ok(())
+    }
+
     pub fn history_for(&self, torrent_id: &str, file_index: usize) -> Option<HistoryEntry> {
         self.db
             .as_ref()

@@ -1,6 +1,6 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
-use crate::core::state::{PlaybackStatus, format_bytes, format_time};
+use crate::core::state::{PlaybackStatus, TorrentStatus, format_bytes, format_time};
 use crate::ui::widgets::{accessible_progress_bar, button, chip, primary_button};
 use gpui::{AnyElement, Context, ObjectFit, Window, div, img, prelude::*, px, rgb};
 
@@ -168,6 +168,24 @@ impl AppView {
         let has_subtitle_assets = !player.available_subtitles.is_empty();
         let has_tracks_row = has_audio_choice || has_subtitles;
         let has_timing_row = has_subtitles || has_subtitle_assets;
+        let streaming_torrent = player
+            .torrent_id
+            .as_ref()
+            .and_then(|id| self.coordinator.state().torrent(id))
+            .cloned();
+        let torrent_progress = streaming_torrent.as_ref().and_then(|torrent| {
+            if torrent.status == TorrentStatus::Completed {
+                return None;
+            }
+            if torrent.stats.total_bytes == 0 {
+                return None;
+            }
+            Some(
+                (torrent.stats.progress_fraction() * 100.0)
+                    .round()
+                    .clamp(0.0, 100.0) as u32,
+            )
+        });
         let panel_rows = layout::PlayerPanelRows {
             tracks: has_tracks_row,
             files: has_subtitle_assets,
@@ -203,12 +221,40 @@ impl AppView {
                         .child(div().text_color(rgb(theme::TEXT)).truncate().child(source))
                         .child(
                             div()
-                                .id("player.status")
-                                .role(gpui::Role::Status)
-                                .aria_label(status_text.clone())
-                                .accessibility_id("player.status")
-                                .text_color(rgb(status_color))
-                                .child(status_text),
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .id("player.status")
+                                        .role(gpui::Role::Status)
+                                        .aria_label(status_text.clone())
+                                        .accessibility_id("player.status")
+                                        .text_color(rgb(status_color))
+                                        .child(status_text),
+                                )
+                                .when_some(torrent_progress, |el, percent| {
+                                    el.child(
+                                        div()
+                                            .id("player.torrent_progress")
+                                            .role(gpui::Role::Status)
+                                            .aria_label(format!(
+                                                "Torrent download progress {percent} percent"
+                                            ))
+                                            .accessibility_id("player.torrent_progress")
+                                            .debug_selector(|| {
+                                                "player.torrent_progress".to_string()
+                                            })
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_full()
+                                            .bg(rgb(theme::ELEVATED))
+                                            .text_xs()
+                                            .font_family(theme::FONT_MONO)
+                                            .text_color(rgb(theme::TEXT_MUTED))
+                                            .child(format!("Torrent {percent}%")),
+                                    )
+                                }),
                         ),
                 )
                 // --- Row 2: seek bar and time -------------------------------------

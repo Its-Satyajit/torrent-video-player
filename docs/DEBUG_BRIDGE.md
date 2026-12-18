@@ -179,6 +179,10 @@ description and shortcut metadata. Dynamic list items use patterns:
 | `search.error.{engine}` | Per-engine search error |
 | `plugins.{engine}.toggle` `.remove` `.category.{category}` | Search plugin rows |
 | `search.content.{category}`, `search.sort.{sort}` | Discover content category and sort chips |
+| `history.entry.{id}.remove` | Remove one playback history entry |
+| `history.entry.{id}.continue` | Continue playback from a history entry |
+| `add_video.paste` | Paste clipboard text into the Add Video input |
+| `downloads.density.{compact,comfortable}` | Downloads row density chips |
 | `search.result.{index}.check` `.details` `.state` | Deferred check, media details, inspection state |
 | `library.item.{index}.card` `.play` `.details`, `library.series.{index}.card` `.details` | Media library cards |
 | `media_details.category.{category}`, `.subtitle.{index}.prefer`, `.subtitle.{index}.attach`, `.art.{index}.use` | Media item correction controls |
@@ -189,6 +193,10 @@ description and shortcut metadata. Dynamic list items use patterns:
 Key static IDs include `app.root`, `dropped.overlay`, `sidebar`, `nav.{home,search,library,downloads,history,settings}`,
 `search.{screen,manage_plugins,query_input,submit,cancel,engine.all,empty_plugins,empty_manage_plugins,no_results,content.all,show_all,inspect_progress,inspect_more}`,
 `library.{section.media,section.series,section.other}`,
+`add_video.{dialog,input,paste,submit,close,open_video_file,open_torrent_file}`,
+`history.{clear,browse_library,open_library}`,
+`downloads.{density.comfortable,density.compact}`,
+`player.torrent_progress`,
 `media_details.{dialog,play,delete,close,poster.reset,art.refresh}`, `series_details.dialog`, `search_details.{dialog,play,library,check,close}`,
 `player.controls` (control panel bounds/height), `player.{sub_delay_minus,sub_delay_label,sub_delay_plus,sub_size_down,sub_size_label,sub_size_up,media_info}`,
 `settings.{section.content,adult_toggle,auto_subtitles_toggle,subtitle_lang.none,external_metadata_toggle,video_extensions_input}`,

@@ -1,7 +1,8 @@
 use crate::app::AppView;
+use crate::core::commands::Command;
 use crate::core::state::{Screen, format_date, format_time};
 use crate::ui::theme;
-use crate::ui::widgets::{button, card, primary_button, progress_bar};
+use crate::ui::widgets::{button, card, danger_button, primary_button, progress_bar};
 use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
 
 impl AppView {
@@ -12,6 +13,7 @@ impl AppView {
     ) -> AnyElement {
         let history = self.coordinator.state().history.clone();
 
+        let has_history = !history.is_empty();
         let mut root = div()
             .id("history.screen")
             .role(gpui::Role::Group)
@@ -27,21 +29,37 @@ impl AppView {
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .gap_1()
+                    .items_end()
+                    .justify_between()
+                    .gap_4()
                     .child(
                         div()
-                            .text_3xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
-                            .child("Recently watched"),
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_3xl()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT))
+                                    .child("Recently watched"),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child("Resume videos you have played, including torrents that are no longer in the library."),
+                            ),
                     )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(theme::TEXT_MUTED))
-                            .child("Resume videos you have played, including torrents that are no longer in the library."),
-                    ),
+                    .when(has_history, |el| {
+                        el.child(
+                            danger_button("history.clear", "Clear history").on_click(
+                                cx.listener(|view, _, _, cx| {
+                                    view.handle_command(Command::ClearHistory, cx);
+                                }),
+                            ),
+                        )
+                    }),
             );
 
         if history.is_empty() {
@@ -102,6 +120,7 @@ impl AppView {
 
         for entry in history {
             let entry_click = entry.clone();
+            let entry_id = entry.id;
             let progress = if entry.duration > 0.0 {
                 (entry.position / entry.duration).clamp(0.0, 1.0) as f32
             } else {
@@ -146,11 +165,31 @@ impl AppView {
                             .child(progress_bar(progress)),
                     )
                     .child(
-                        primary_button(format!("history.entry.{}.continue", entry.id), "Continue")
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.coordinator.continue_history(&entry_click);
-                                cx.notify();
-                            })),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                button(format!("history.entry.{}.remove", entry.id), "Remove")
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.handle_command(
+                                            Command::RemoveHistoryEntry { id: entry_id },
+                                            cx,
+                                        );
+                                    })),
+                            )
+                            .child(
+                                primary_button(
+                                    format!("history.entry.{}.continue", entry.id),
+                                    "Continue",
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.coordinator.continue_history(&entry_click);
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
                     ),
             );
         }

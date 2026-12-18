@@ -1041,3 +1041,53 @@ fn remove_during_metadata_resolution_cancels_and_cleans_late_handle() {
     assert!(notification.message.to_lowercase().contains("cancel"));
     coordinator.execute(Command::Shutdown);
 }
+
+#[test]
+fn history_entries_can_be_removed_individually_and_cleared() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        db.record_playback(
+            Some(&"e".repeat(40)),
+            Some(0),
+            "First torrent video",
+            None,
+            5.0,
+            60.0,
+        )
+        .unwrap();
+        db.record_playback(
+            None,
+            None,
+            "Local clip",
+            Some("/tmp/local clip.mp4"),
+            10.0,
+            90.0,
+        )
+        .unwrap();
+    }
+    let mut coordinator = AppCoordinator::new_local_test(data_dir.clone(), download_dir).unwrap();
+    assert_eq!(coordinator.state().history.len(), 2);
+    let first = coordinator
+        .state()
+        .history
+        .iter()
+        .find(|entry| entry.title == "First torrent video")
+        .cloned()
+        .expect("first history entry");
+    coordinator.execute(Command::RemoveHistoryEntry { id: first.id });
+    assert_eq!(coordinator.state().history.len(), 1);
+    assert!(coordinator.state().history.iter().all(|e| e.id != first.id));
+    // Persisted in SQLite.
+    let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+    assert_eq!(db.list_history(10).unwrap().len(), 1);
+
+    coordinator.execute(Command::ClearHistory);
+    assert!(coordinator.state().history.is_empty());
+    assert!(db.list_history(10).unwrap().is_empty());
+    // Clearing again is harmless.
+    coordinator.execute(Command::ClearHistory);
+    assert!(coordinator.state().history.is_empty());
+}

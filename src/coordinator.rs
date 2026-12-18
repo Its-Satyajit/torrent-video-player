@@ -938,6 +938,26 @@ impl AppCoordinator {
                     torrent_id,
                     subtitle_id,
                 } => self.play_subtitle_asset(&torrent_id, &subtitle_id),
+                Command::RemoveHistoryEntry { id } => match self.library.remove_history(id) {
+                    Ok(()) => {
+                        self.refresh_history();
+                        log("history", format!("removed history entry id={id}"));
+                        self.state.notify("Removed from history");
+                    }
+                    Err(error) => self
+                        .state
+                        .error(format!("Could not remove history entry: {error}")),
+                },
+                Command::ClearHistory => match self.library.clear_history() {
+                    Ok(()) => {
+                        self.refresh_history();
+                        log("history", "cleared playback history");
+                        self.state.notify("History cleared");
+                    }
+                    Err(error) => self
+                        .state
+                        .error(format!("Could not clear history: {error}")),
+                },
                 Command::SetSubtitleDelay { seconds } => {
                     if let Err(e) = self.player.set_subtitle_delay(seconds) {
                         self.state.error(e.to_string());
@@ -960,6 +980,10 @@ impl AppCoordinator {
                 Command::Shutdown => self.shutdown(),
             }
         });
+    }
+
+    fn refresh_history(&mut self) {
+        self.state.history = self.library.history(100);
     }
 
     fn sync_player_state(&mut self) {

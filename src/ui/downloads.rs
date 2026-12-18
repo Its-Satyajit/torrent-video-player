@@ -3,7 +3,7 @@ use crate::core::commands::Command;
 use crate::core::state::{TorrentStatus, format_bytes};
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button, card, danger_button, empty_state, ghost_button, primary_button, progress_bar,
+    button, card, chip, danger_button, empty_state, ghost_button, primary_button, progress_bar,
 };
 use gpui::{AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb};
 
@@ -15,41 +15,76 @@ impl AppView {
     ) -> AnyElement {
         let state = self.coordinator.state().clone();
         let torrents = state.torrents.clone();
-        let mut root = div()
-            .id("downloads.screen")
-            .role(gpui::Role::Group)
-            .aria_label("Downloads")
-            .accessibility_id("downloads.screen")
-            .debug_selector(|| "downloads.screen".to_string())
-            .size_full()
-            .overflow_y_scroll()
-            .p_6()
-            .flex()
-            .flex_col()
-            .gap_5()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_3xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
-                            .child("Downloads"),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(theme::TEXT_MUTED))
-                            .child(format!(
-                                "{} torrents  •  up to {} downloading at once",
-                                torrents.len(),
-                                state.settings.max_concurrent_downloads
-                            )),
-                    ),
-            );
+        let mut root =
+            div()
+                .id("downloads.screen")
+                .role(gpui::Role::Group)
+                .aria_label("Downloads")
+                .accessibility_id("downloads.screen")
+                .debug_selector(|| "downloads.screen".to_string())
+                .size_full()
+                .overflow_y_scroll()
+                .p_6()
+                .flex()
+                .flex_col()
+                .gap_5()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_3xl()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(theme::TEXT))
+                                .child("Downloads"),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .items_end()
+                                .gap_2()
+                                .child(div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
+                                    format!(
+                                        "{} torrents  •  up to {} downloading at once",
+                                        torrents.len(),
+                                        state.settings.max_concurrent_downloads
+                                    ),
+                                ))
+                                .when(!torrents.is_empty(), |el| {
+                                    el.child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                chip(
+                                                    "downloads.density.comfortable",
+                                                    "Comfortable",
+                                                    !self.downloads_compact,
+                                                )
+                                                .on_click(cx.listener(|view, _, _, cx| {
+                                                    view.downloads_compact = false;
+                                                    cx.notify();
+                                                })),
+                                            )
+                                            .child(
+                                                chip(
+                                                    "downloads.density.compact",
+                                                    "Compact",
+                                                    self.downloads_compact,
+                                                )
+                                                .on_click(cx.listener(|view, _, _, cx| {
+                                                    view.downloads_compact = true;
+                                                    cx.notify();
+                                                })),
+                                            ),
+                                    )
+                                }),
+                        ),
+                );
         if torrents.is_empty() {
             // Centre the empty state in the space the list would occupy instead
             // of leaving it pinned under the header.
@@ -119,7 +154,9 @@ impl AppView {
                     format_bytes(t.stats.total_bytes.max(t.stats.progress_bytes))
                 )
             };
+            let compact = self.downloads_compact;
             let mut item = card()
+                .when(compact, |el| el.p_3().gap_2())
                 .child(
                     div()
                         .flex()
@@ -132,7 +169,7 @@ impl AppView {
                                 .items_center()
                                 .gap_3()
                                 .min_w_0()
-                                .when(thumbnail.is_some(), |el| {
+                                .when(!compact && thumbnail.is_some(), |el| {
                                     let thumb = thumbnail.clone().unwrap();
                                     el.child(
                                         img(thumb)
@@ -155,13 +192,15 @@ impl AppView {
                                                 .truncate()
                                                 .child(t.name.clone()),
                                         )
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .text_color(rgb(theme::TEXT_MUTED))
-                                                .truncate()
-                                                .child(subtitle),
-                                        ),
+                                        .when(!compact, |el| {
+                                            el.child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(rgb(theme::TEXT_MUTED))
+                                                    .truncate()
+                                                    .child(subtitle),
+                                            )
+                                        }),
                                 ),
                         )
                         .child(

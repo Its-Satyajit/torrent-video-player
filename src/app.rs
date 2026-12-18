@@ -116,6 +116,7 @@ pub struct AppView {
     pub(crate) player_info_open: bool,
     pub(crate) notification_seen: Option<(String, Instant)>,
     pub(crate) downloads_advanced: std::collections::HashSet<String>,
+    pub(crate) downloads_compact: bool,
     pub(crate) details_torrent_id: Option<String>,
     pub(crate) details_show_technical: bool,
     pub(crate) details_show_other_files: bool,
@@ -347,6 +348,7 @@ impl AppView {
             player_info_open: false,
             notification_seen: None,
             downloads_advanced: std::collections::HashSet::new(),
+            downloads_compact: false,
             details_torrent_id: None,
             details_show_technical: false,
             details_show_other_files: false,
@@ -479,6 +481,25 @@ impl AppView {
             self.player_controls.record_activity(Instant::now());
         }
         self.coordinator.execute(command);
+        cx.notify();
+    }
+
+    pub(crate) fn paste_add_video_input(&mut self, cx: &mut Context<Self>) {
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            self.coordinator
+                .report_error("Clipboard has no text to paste");
+            cx.notify();
+            return;
+        };
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            self.coordinator
+                .report_error("Clipboard has no text to paste");
+            cx.notify();
+            return;
+        }
+        self.torrent_input
+            .update(cx, |input, cx| input.set_text(text, cx));
         cx.notify();
     }
 
@@ -677,6 +698,11 @@ impl AppView {
                             .gap_2()
                             .items_center()
                             .child(div().flex_1().min_w_0().child(self.torrent_input.clone()))
+                            .child(
+                                widgets::button("add_video.paste", "Paste").on_click(
+                                    cx.listener(|view, _, _, cx| view.paste_add_video_input(cx)),
+                                ),
+                            )
                             .child(
                                 widgets::primary_button("add_video.submit", "Add").on_click(
                                     cx.listener(|view, _, _, cx| view.submit_torrent_input(cx)),
