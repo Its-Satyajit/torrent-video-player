@@ -58,6 +58,14 @@ impl SearchResult {
         format!("link:{}", self.link.trim())
     }
 
+    /// AiO-Free and similar Nova plugins emit notice/help rows using the
+    /// reserved all-zero BTIH magnet carrier. Those are not torrents and must
+    /// never be queued for metadata inspection or shown as video results.
+    pub fn is_plugin_notice(&self) -> bool {
+        self.infohash()
+            .is_some_and(|hash| hash.bytes().all(|byte| byte == b'0'))
+    }
+
     /// Every provider that returned this torrent (primary first).
     pub fn sources(&self) -> Vec<DuplicateSource> {
         let mut sources = vec![DuplicateSource {
@@ -173,6 +181,7 @@ pub fn parse_results(stdout: &str, engine: &str, engine_name: &str) -> (Vec<Sear
             continue;
         }
         match parse_result_line(line, engine, engine_name) {
+            Some(result) if result.is_plugin_notice() => {}
             Some(result) => results.push(result),
             None => malformed += 1,
         }
@@ -369,5 +378,19 @@ mod tests {
         assert_eq!(percent_decode("%zz"), "%zz");
         assert_eq!(percent_decode("a%20b%2Fc"), "a b/c");
         assert_eq!(percent_decode("caf%C3%A9"), "café");
+    }
+
+    #[test]
+    fn skips_plugin_notice_rows() {
+        let zero = "magnet:?xt=urn:btih:0000000000000000000000000000000000000000";
+        let real = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567";
+        let stdout = format!(
+            "{zero}|%21%20Notice|0|0|0|!%20Info|https://example/|9999999999\n{real}|Video|1%20GB|5|1|https://example/|https://example/p|1700000000\n"
+        );
+        let (results, malformed) = parse_results(&stdout, "aio_free", "AiO-Free");
+        assert_eq!(malformed, 0);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].name, "Video");
+        assert!(!results[0].is_plugin_notice());
     }
 }

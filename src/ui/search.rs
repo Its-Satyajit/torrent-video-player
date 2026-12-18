@@ -480,6 +480,17 @@ impl AppView {
                             .child("Checking the video contents of the results…"),
                     ),
                 );
+            } else if summary.hidden_adult > 0 && summary.entries.is_empty() {
+                let body = format!(
+                    "{} adult result(s) for “{query}” are hidden. Turn on “Show adult content” under Settings → Content & Subtitles to include them in Discover.",
+                    summary.hidden_adult
+                );
+                root = root.child(empty_state(
+                    "search.no_results",
+                    "Adult results hidden",
+                    body,
+                    None,
+                ));
             } else {
                 let body = if !search.results.is_empty() {
                     format!(

@@ -20,7 +20,13 @@ pub const MAX_STDOUT_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_STDERR_BYTES: usize = 1024 * 1024;
 
 /// Address-space cap for a plugin process (Linux `RLIMIT_AS`).
-pub const MEMORY_LIMIT_BYTES: u64 = 1536 * 1024 * 1024;
+///
+/// This is virtual address space, not resident memory: each Python thread
+/// reserves an 8 MiB stack and glibc can reserve per-thread arenas. Plugins
+/// that fan out over dozens of trackers (AiO-Free runs ~67 at once) need
+/// headroom for those reservations; with `MALLOC_ARENA_MAX=2` set below,
+/// 2 GiB keeps such plugins working while still bounding runaway processes.
+pub const MEMORY_LIMIT_BYTES: u64 = 2048 * 1024 * 1024;
 
 /// Upstream runtime files: (file name, contents). Contents are verbatim from
 /// qBittorrent `release-5.3.1` (commit f3cfbccd42dc07e7aa174b525f6d6dfd2d0595a0),
@@ -240,6 +246,9 @@ fn base_command(python: &Path, workspace: Workspace<'_>, memory_bytes: Option<u6
         .env("TMPDIR", workspace.workdir)
         .env("LANG", "C.UTF-8")
         .env("LC_ALL", "C.UTF-8")
+        // Keep glibc from reserving a 64 MiB malloc arena per plugin thread,
+        // which otherwise exhausts RLIMIT_AS for multi-threaded plugins.
+        .env("MALLOC_ARENA_MAX", "2")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -476,6 +485,7 @@ mod tests {
             "XDG_DATA_HOME",
             "XDG_CACHE_HOME",
             "LC_CTYPE",
+            "MALLOC_ARENA_MAX",
         ];
         for entry in outcome.stdout.split('|').filter(|e| !e.trim().is_empty()) {
             let (name, value) = entry.split_once('=').unwrap_or((entry, ""));

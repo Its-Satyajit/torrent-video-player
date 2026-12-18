@@ -86,7 +86,8 @@ What the app does:
   `.pyc`, no user site, no `PYTHON*` environment), argument arrays only (no
   shell), private per-run working directory, own process group so timeouts and
   cancels kill `multiprocessing` children too, `RLIMIT_AS` memory cap
-  (1.5 GiB, Linux), stdout/stderr caps (4 MiB / 1 MiB), 45 s search timeout
+  (2 GiB virtual address space, Linux), `MALLOC_ARENA_MAX=2` to stop glibc
+  reserving a large arena per plugin thread, stdout/stderr caps (4 MiB / 1 MiB), 45 s search timeout
   (20 s for capability/import checks, 60 s for a torrent download).
 - **Scrubbed environment**: only `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_ALL`,
   `XDG_DATA_HOME`, `XDG_CACHE_HOME` are set. `HOME` is a plugin home owned by
@@ -138,17 +139,18 @@ and run through the shipped runtime on Python 3.14.10:
 | Plugin | Install / discovery | Search | Notes |
 |---|---|---|---|
 | `academictorrents.py` (AcademicTorrents, v1.4, LightDestory) | Installs, `name`, `version`, `url` reported | **Works**: 3 results for "ubuntu", 543 for "one piece" (size/seeds/leech/desc/date parsed) | Non-magnet results fetched through `nova2dl.py` → `helpers.download_file()`, resolved by the torrent engine (4 files) |
-| `site_97d.py` (97D, v1.0) | Installs; categories `anime books games pictures` | 0 results, no error, ~1.4 s | Site returned no parsable matches for the test queries |
+| `site_97d.py` (97D, v1.0) | Installs; categories `anime books games pictures` | **Works**: 5 results for "agent", 17 for "test", ~1.3 s, no error | Adult site: results are classified Adult and hidden in Discover unless **Show adult content** is enabled; queries with no site matches (e.g. "ubuntu") legitimately return 0 |
+| `aio_free.py` (AiO-Free, v1.0.0, Alexey Efimov) | Installs; `name`, `version`, `author`; no categories declared (serves all) | **Works**: 303 results for "ubuntu", 555 for "agent", ~20 s, no error | Fans out over ~67 trackers in threads; fixed by raising the plugin virtual-address cap to 2 GiB with `MALLOC_ARENA_MAX=2`. Its reserved all-zero-BTIH notice rows are skipped (not torrents) |
 | `solidtorrents.py` (Solid Torrents, v1.0) | Installs, `version`, `url` | 0 results, no error, ~0.6 s | Site appears to answer without usable results from here |
 | `mikanani.py` (mikanani, v1.2) | Installs, `version`, `url` | One query returned 0 results; another hit the 25 s timeout | Slow/unreachable site from this network; timeout reported per engine |
 | `animetosho.py` (Anime Tosho, v1.00) | Installs; category `anime` | Fails: `json.decoder.JSONDecodeError` | The plugin fetches `https://feed.animetosho.org/json`, a host that no longer resolves; site/plugin-side |
 | `onlinefix.py` (Online-Fix, v1.0) | Installs, `version`, `url` | Fails: `json.decoder.JSONDecodeError` | `hydralinks.cloud` returns a non-JSON (challenge) response; site-side |
 
-All six were discovered and identified by Nova's own import and capabilities
+All seven were discovered and identified by Nova's own import and capabilities
 code; failures were attributed per engine with no crash and no blocked UI.
-Only AcademicTorrents was observed returning real results end to end from
-this environment. Other plugins on the list were not tested and are not
-claimed as compatible.
+AcademicTorrents, 97D and AiO-Free were observed returning real results end to
+end from this environment (97D content is adult and hidden by default). Other
+plugins on the list were not tested and are not claimed as compatible.
 
 ## Using it
 

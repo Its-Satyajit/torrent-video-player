@@ -154,22 +154,20 @@ pub fn organize_results(
     let mut summary = DiscoverSummary::default();
     let mut kept: Vec<DiscoverEntry> = Vec::new();
     for mut entry in entries {
-        let is_adult = entry
-            .inspection
-            .inspection()
-            .is_some_and(|inspection| inspection.classification.is_adult())
-            || entry.result.name.to_ascii_lowercase().contains("xxx");
-        // Adult filtering only applies to results we know about; adult
-        // classification comes from the deterministic classifier first.
+        // Confirmed results use the deterministic inspection classifier;
+        // pending/resolving results fall back to the same conservative adult
+        // tokens on the title so explicit Adult/NSFW rows are never shown
+        // while their metadata is still being resolved.
         let classified_adult = entry
             .inspection
             .inspection()
             .is_some_and(|inspection| inspection.classification.is_adult());
-        if classified_adult && !filters.show_adult {
+        let title_adult = entry.inspection.inspection().is_none()
+            && crate::media::classify::text_looks_adult(&entry.result.name);
+        if (classified_adult || title_adult) && !filters.show_adult {
             summary.hidden_adult += 1;
             continue;
         }
-        let _ = is_adult;
         if let Some(engine) = &filters.engine
             && &entry.result.engine != engine
             && !entry
@@ -569,6 +567,32 @@ mod tests {
             ..Default::default()
         };
         let summary = organize_results(&[a, b], &inspections, &by_size, |_| None);
+        assert_eq!(summary.entries.len(), 2);
+    }
+
+    #[test]
+    fn hides_obvious_adult_titles_while_pending() {
+        let results = vec![
+            result(
+                "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567|PublicAgent%20XXX%201080p|-1|5|1|u||-1",
+                "aio_free",
+            ),
+            result(
+                "magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01|The%20Night%20Agent%20S03E01|-1|5|1|u||-1",
+                "aio_free",
+            ),
+        ];
+        let mut filters = DiscoverFilters {
+            sort: SearchSort::Relevance,
+            ..Default::default()
+        };
+        let summary = organize_results(&results, &HashMap::new(), &filters, |_| None);
+        assert_eq!(summary.hidden_adult, 1);
+        assert_eq!(summary.entries.len(), 1);
+        assert_eq!(summary.entries[0].result.name, "The Night Agent S03E01");
+        filters.show_adult = true;
+        let summary = organize_results(&results, &HashMap::new(), &filters, |_| None);
+        assert_eq!(summary.hidden_adult, 0);
         assert_eq!(summary.entries.len(), 2);
     }
 }

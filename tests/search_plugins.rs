@@ -575,6 +575,23 @@ class echo:
 /// It never asserts that a third-party site answers; it asserts that every
 /// plugin either works or produces a clear, attributed failure.
 #[test]
+fn multi_threaded_plugin_with_many_workers_runs_under_memory_cap() {
+    let mut h = Harness::new();
+    let engine = h.install("threads.py");
+    let (results, reports, cancelled) = h.search("fixture", "all", &[]);
+    assert!(!cancelled);
+    assert_eq!(results.len(), 1, "reports: {reports:?}");
+    assert_eq!(results[0].name, "Thread Fixture Release");
+    let report = reports.iter().find(|r| r.engine == engine).unwrap();
+    assert_eq!(report.result_count, 1);
+    assert_eq!(report.malformed, 0);
+    assert_eq!(
+        report.error, None,
+        "80 Python threads must fit the plugin address-space cap"
+    );
+}
+
+#[test]
 #[ignore = "needs network and downloaded community plugins"]
 fn real_community_plugins_smoke() {
     let dir = std::env::var("TVP_REAL_PLUGIN_DIR")

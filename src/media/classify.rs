@@ -527,6 +527,15 @@ const EDUCATIONAL_TOKENS: &[&str] = &[
 ];
 const EDUCATIONAL_PHRASES: &[&str] = &["crash course", "how to", "step by step", "e-learning"];
 
+/// Conservative adult check for a bare title/name (before a torrent's actual
+/// file list is known). Uses the same unambiguous token/phrase set as the
+/// full classifier.
+pub fn text_looks_adult(text: &str) -> bool {
+    let tokens = cleaned_tokens(text);
+    let lower = text.to_lowercase();
+    detect_adult(&tokens, &lower) >= CONFIDENCE_MEDIUM
+}
+
 fn detect_adult(tokens: &[String], lower: &str) -> f32 {
     let mut score: f32 = 0.0;
     if has_token(tokens, ADULT_TOKENS) || has_phrase(lower, &["18+", "r-18"]) {
