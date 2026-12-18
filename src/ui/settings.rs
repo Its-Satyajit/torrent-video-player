@@ -1,42 +1,60 @@
 use crate::app::AppView;
-use crate::ui::widgets::{button, card, chip, primary_button};
-use gpui::{AnyElement, Context, FontWeight, Stateful, Window, div, prelude::*, px, rgb};
-
+use crate::ui::components;
 use crate::ui::theme;
+use crate::ui::widgets::{button, chip, primary_button};
+use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb, rgba};
 
-/// Labelled Settings group carrying a stable debug/accessibility ID.
-fn settings_section(id: &'static str, title: &'static str) -> Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .role(gpui::Role::Group)
-        .aria_label(title)
-        .accessibility_id(id)
-        .debug_selector(move || id.to_string())
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(
-            div()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::TEXT_MUTED))
-                .child(title),
-        )
+/// Settings category navigation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SettingsCategory {
+    #[default]
+    All,
+    Playback,
+    Downloads,
+    Network,
+    Search,
+    Content,
+    About,
 }
 
-/// A setting row: label and one-line explanation on the left, control on the
-/// right.
+impl SettingsCategory {
+    pub fn tabs() -> &'static [(Self, &'static str, &'static str)] {
+        &[
+            (Self::All, "settings.category.all", "All"),
+            (Self::Playback, "settings.category.playback", "Playback"),
+            (Self::Downloads, "settings.category.downloads", "Downloads"),
+            (Self::Network, "settings.category.network", "Network"),
+            (Self::Search, "settings.category.search", "Search"),
+            (
+                Self::Content,
+                "settings.category.content",
+                "Content & Subtitles",
+            ),
+            (Self::About, "settings.category.about", "About"),
+        ]
+    }
+}
+
+fn matches_query(query: &str, values: &[&str]) -> bool {
+    query.is_empty()
+        || values
+            .iter()
+            .any(|value| value.to_lowercase().contains(query))
+}
+
+/// A setting row: label and one-line explanation on the left, control on the right.
 fn setting_row(label: &'static str, description: &'static str, control: AnyElement) -> AnyElement {
     div()
         .flex()
         .items_center()
         .justify_between()
-        .gap_4()
+        .gap_6()
+        .py(px(4.0))
         .child(
             div()
                 .flex()
                 .flex_col()
-                .gap_0p5()
+                .gap(px(1.0))
                 .flex_1()
                 .min_w_0()
                 .child(
@@ -57,57 +75,157 @@ fn setting_row(label: &'static str, description: &'static str, control: AnyEleme
         .into_any_element()
 }
 
+fn section_panel(
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    rows: Vec<AnyElement>,
+) -> AnyElement {
+    div()
+        .id(id)
+        .role(gpui::Role::Group)
+        .aria_label(title)
+        .accessibility_id(id)
+        .debug_selector(move || id.to_string())
+        .flex()
+        .flex_col()
+        .gap_2()
+        .w_full()
+        .flex_shrink_0()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .min_w_0()
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::TEXT))
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .truncate()
+                        .child(description),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .px(px(16.0))
+                .py(px(1.0))
+                .rounded(px(theme::RADIUS_LG))
+                .bg(rgb(theme::SURFACE))
+                .border_1()
+                .border_color(rgba(theme::SUBTLE_BORDER))
+                .children(rows.into_iter().enumerate().map(|(index, row)| {
+                    div()
+                        .when(index > 0, |el| {
+                            el.border_t_1().border_color(rgba(theme::SUBTLE_BORDER))
+                        })
+                        .child(row)
+                })),
+        )
+        .into_any_element()
+}
+
+fn settings_scroll(content: impl IntoElement) -> AnyElement {
+    div()
+        .id("settings.screen")
+        .role(gpui::Role::Group)
+        .aria_label("Settings")
+        .accessibility_id("settings.screen")
+        .debug_selector(|| "settings.screen".to_string())
+        .size_full()
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis()
+        .child(content)
+        .into_any_element()
+}
+
 impl AppView {
     pub(crate) fn render_settings(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let compact = window.viewport_size().width.as_f32() < 720.0;
         let draft = self.settings_draft.clone();
+        let query = self
+            .settings_search_input
+            .read(cx)
+            .text()
+            .trim()
+            .to_lowercase();
+        let category = self.settings_category;
+        let effective_category = if query.is_empty() {
+            category
+        } else {
+            SettingsCategory::All
+        };
 
-        // The row label already names the setting, so the control shows only
-        // its state. Assistive tech still reads the full label.
-        let toggle_button = |id: &'static str,
-                             label: &'static str,
-                             value: bool,
-                             field: fn(&mut crate::core::state::AppSettings) -> &mut bool,
-                             cx: &mut Context<Self>| {
-            let text = if value { "On" } else { "Off" };
-            let mut el = button(id, text)
-                .aria_label(format!("{label}: {text}"))
-                .aria_toggled(gpui::Toggled::from(value));
-            if value {
-                el = el
-                    .bg(rgb(theme::SUCCESS_BG))
-                    .border_color(rgb(theme::SUCCESS));
-            }
-            el.on_click(cx.listener(move |view, _, _, cx| {
+        let toggle = |id: &'static str,
+                      label: &'static str,
+                      value: bool,
+                      field: fn(&mut crate::core::state::AppSettings) -> &mut bool,
+                      cx: &mut Context<Self>| {
+            components::switch(id, label, value).on_click(cx.listener(move |view, _, _, cx| {
                 let v = field(&mut view.settings_draft);
                 *v = !*v;
                 cx.notify();
             }))
         };
 
-        let playback_section = settings_section("settings.section.playback", "Playback").child(
-            card()
-                .child(setting_row(
-                    "Restore playback position",
-                    "Resume from where you left off when reopening the app or a video.",
+        let section_selected = |cat: SettingsCategory| {
+            effective_category == SettingsCategory::All || effective_category == cat
+        };
+        let show_category = |cat: SettingsCategory| -> bool {
+            if query.is_empty() {
+                section_selected(cat)
+            } else {
+                true
+            }
+        };
+        let include_section_all = |title: &str, description: &str| {
+            !query.is_empty() && matches_query(&query, &[title, description])
+        };
+
+        // --- Playback ---------------------------------------------------------------
+        let playback_desc = "Control how playback starts, resumes and restores your position.";
+        let playback_section_match = include_section_all("Playback", playback_desc);
+        let mut playback_rows: Vec<AnyElement> = Vec::new();
+        {
+            let label = "Restore playback position";
+            let desc = "Resume from where you left off when reopening the app or a video.";
+            if playback_section_match || matches_query(&query, &[label, desc]) {
+                playback_rows.push(setting_row(
+                    label,
+                    desc,
                     div()
-                        .child(toggle_button(
+                        .child(toggle(
                             "settings.restore_pos_toggle",
-                            "Restore playback position",
+                            label,
                             draft.restore_playback_position,
                             |s| &mut s.restore_playback_position,
                             cx,
                         ))
                         .into_any_element(),
-                ))
-                .child(setting_row(
-                    "Autoplay",
-                    "Start playing as soon as a video opens.",
+                ));
+            }
+            let label = "Autoplay";
+            let desc = "Start playing as soon as a video opens.";
+            if playback_section_match || matches_query(&query, &[label, desc]) {
+                playback_rows.push(setting_row(
+                    label,
+                    desc,
                     div()
-                        .child(toggle_button(
+                        .child(toggle(
                             "settings.autoplay_toggle",
                             "Autoplay on open",
                             draft.autoplay_on_open,
@@ -115,110 +233,143 @@ impl AppView {
                             cx,
                         ))
                         .into_any_element(),
-                )),
-        );
+                ));
+            }
+        }
 
-        let downloads_section =
-            settings_section("settings.section.downloads", "Downloads").child(
-                card()
-                    .child(setting_row(
-                        "Download folder",
-                        "Where downloaded videos are saved.",
-                        div()
-                            .flex()
-                            .gap_2()
-                            .items_center()
-                            .child(div().w(px(260.0)).child(self.settings_download_dir.clone()))
-                            .child(button("settings.choose_dir", "Choose...").on_click(
+        // --- Downloads --------------------------------------------------------------
+        let downloads_desc = "Choose where downloads are saved and how many run at once.";
+        let downloads_section_match = include_section_all("Downloads", downloads_desc);
+        let mut downloads_rows: Vec<AnyElement> = Vec::new();
+        {
+            let label = "Download folder";
+            let desc = "Where downloaded videos are saved.";
+            if downloads_section_match || matches_query(&query, &[label, desc]) {
+                downloads_rows.push(setting_row(
+                    label,
+                    desc,
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .w(px(if compact { 160.0 } else { 260.0 }))
+                                .child(self.settings_download_dir.clone()),
+                        )
+                        .child(
+                            button("settings.choose_dir", "Choose...").on_click(
                                 cx.listener(|view, _, _, cx| view.prompt_download_dir(cx)),
-                            ))
-                            .into_any_element(),
-                    ))
-                    .child(setting_row(
-                        "Simultaneous downloads",
-                        "How many torrents download at the same time.",
-                        div()
-                            .w(px(96.0))
-                            .child(self.settings_max_concurrent.clone())
-                            .into_any_element(),
-                    ))
-                    .child(setting_row(
-                        "Resume unfinished downloads",
-                        "Continue unfinished downloads when the app opens.",
-                        div()
-                            .child(toggle_button(
-                                "settings.resume_toggle",
-                                "Resume downloads on start",
-                                draft.resume_downloads_on_start,
-                                |s| &mut s.resume_downloads_on_start,
-                                cx,
-                            ))
-                            .into_any_element(),
-                    )),
-            );
+                            ),
+                        )
+                        .into_any_element(),
+                ));
+            }
+            let label = "Simultaneous downloads";
+            let desc = "How many torrents download at the same time.";
+            if downloads_section_match || matches_query(&query, &[label, desc]) {
+                downloads_rows.push(setting_row(
+                    label,
+                    desc,
+                    div()
+                        .w(px(96.0))
+                        .child(self.settings_max_concurrent.clone())
+                        .into_any_element(),
+                ));
+            }
+            let label = "Resume unfinished downloads";
+            let desc = "Continue unfinished downloads when the app opens.";
+            if downloads_section_match || matches_query(&query, &[label, desc]) {
+                downloads_rows.push(setting_row(
+                    label,
+                    desc,
+                    div()
+                        .child(toggle(
+                            "settings.resume_toggle",
+                            "Resume downloads on start",
+                            draft.resume_downloads_on_start,
+                            |s| &mut s.resume_downloads_on_start,
+                            cx,
+                        ))
+                        .into_any_element(),
+                ));
+            }
+        }
 
-        let network_section = settings_section("settings.section.network", "Network").child(
-            card()
-                .child(setting_row(
-                    "Download speed limit (KB/s)",
-                    "Leave empty for unlimited. Applied when a torrent is added.",
+        // --- Network ----------------------------------------------------------------
+        let network_desc = "Limit transfer bandwidth. Leave a field empty for unlimited.";
+        let network_section_match = include_section_all("Network", network_desc);
+        let mut network_rows: Vec<AnyElement> = Vec::new();
+        {
+            let label = "Download speed limit (KB/s)";
+            let desc = "Leave empty for unlimited. Applied when a torrent is added.";
+            if network_section_match || matches_query(&query, &[label, desc]) {
+                network_rows.push(setting_row(
+                    label,
+                    desc,
                     div()
                         .w(px(140.0))
                         .child(self.settings_dl_limit.clone())
                         .into_any_element(),
-                ))
-                .child(setting_row(
-                    "Upload speed limit (KB/s)",
-                    "Leave empty for unlimited. Applied when a torrent is added.",
+                ));
+            }
+            let label = "Upload speed limit (KB/s)";
+            let desc = "Leave empty for unlimited. Applied when a torrent is added.";
+            if network_section_match || matches_query(&query, &[label, desc]) {
+                network_rows.push(setting_row(
+                    label,
+                    desc,
                     div()
                         .w(px(140.0))
                         .child(self.settings_ul_limit.clone())
                         .into_any_element(),
-                )),
-        );
-
-        // Search: default category for the Search screen and a shortcut to
-        // plugin management (plugins themselves live on their own screen).
-        let mut category_chips = div().flex().flex_wrap().items_center().gap_2();
-        for category in crate::search::CATEGORIES {
-            let active = draft.search_default_category == category;
-            let label = match category {
-                "all" => "All",
-                "anime" => "Anime",
-                "books" => "Books",
-                "games" => "Games",
-                "movies" => "Movies",
-                "music" => "Music",
-                "pictures" => "Pictures",
-                "software" => "Software",
-                "tv" => "TV",
-                other => other,
-            };
-            category_chips = category_chips.child(
-                chip(
-                    format!("settings.search_category.{category}"),
-                    label,
-                    active,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.settings_draft.search_default_category = category.to_string();
-                    cx.notify();
-                })),
-            );
+                ));
+            }
         }
-        let search_section = settings_section("settings.section.search", "Search").child(
-            card()
-                .child(setting_row(
-                    "Default search category",
-                    "Pre-selected category on the Search screen.",
-                    category_chips.into_any_element(),
-                ))
-                .child(setting_row(
-                    "Search plugins",
-                    "Install, enable and remove qBittorrent-compatible search plugins.",
+
+        // --- Search -----------------------------------------------------------------
+        let search_desc = "Defaults for Discover and management of search plugins.";
+        let search_section_match = include_section_all("Search", search_desc);
+        let mut search_rows: Vec<AnyElement> = Vec::new();
+        {
+            let label = "Default search category";
+            let desc = "Pre-selected category on the Discover screen.";
+            if search_section_match || matches_query(&query, &[label, desc]) {
+                let mut category_chips = div().flex().flex_wrap().items_center().gap_2();
+                for cat in crate::search::CATEGORIES {
+                    let active = draft.search_default_category == cat;
+                    let display = match cat {
+                        "all" => "All",
+                        "anime" => "Anime",
+                        "books" => "Books",
+                        "games" => "Games",
+                        "movies" => "Movies",
+                        "music" => "Music",
+                        "pictures" => "Pictures",
+                        "software" => "Software",
+                        "tv" => "TV",
+                        other => other,
+                    };
+                    category_chips = category_chips.child(
+                        chip(format!("settings.search_category.{cat}"), display, active).on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                view.settings_draft.search_default_category = cat.to_string();
+                                cx.notify();
+                            }),
+                        ),
+                    );
+                }
+                search_rows.push(setting_row(label, desc, category_chips.into_any_element()));
+            }
+            let label = "Search plugins";
+            let desc = "Install, enable and remove qBittorrent-compatible search plugins.";
+            if search_section_match || matches_query(&query, &[label, desc]) {
+                search_rows.push(setting_row(
+                    label,
+                    desc,
                     div()
                         .child(
-                            button("settings.manage_plugins", "Manage plugins…").on_click(
+                            button("settings.manage_plugins", "Manage plugins").on_click(
                                 cx.listener(|view, _, _, cx| {
                                     view.coordinator
                                         .navigate(crate::core::state::Screen::SearchPlugins);
@@ -227,133 +378,146 @@ impl AppView {
                             ),
                         )
                         .into_any_element(),
-                )),
-        );
-
-        // Content: adult visibility, subtitles, artwork rules and metadata enrichment.
-        let mut language_chips = div().flex().flex_wrap().items_center().gap_2().child(
-            chip(
-                "settings.subtitle_lang.none",
-                "No preference",
-                draft.preferred_subtitle_language.is_none(),
-            )
-            .on_click(cx.listener(|view, _, _, cx| {
-                view.settings_draft.preferred_subtitle_language = None;
-                cx.notify();
-            })),
-        );
-        for (code, name) in [
-            ("en", "English"),
-            ("hi", "Hindi"),
-            ("ja", "Japanese"),
-            ("es", "Spanish"),
-            ("fr", "French"),
-            ("de", "German"),
-            ("ko", "Korean"),
-            ("zh", "Chinese"),
-            ("bn", "Bengali"),
-        ] {
-            let active = draft.preferred_subtitle_language.as_deref() == Some(code);
-            language_chips = language_chips.child(
-                chip(format!("settings.subtitle_lang.{code}"), name, active).on_click(cx.listener(
-                    move |view, _, _, cx| {
-                        view.settings_draft.preferred_subtitle_language = Some(code.to_string());
-                        cx.notify();
-                    },
-                )),
-            );
+                ));
+            }
         }
-        let external_status =
-            crate::media::external::ExternalConfig::from_env(draft.external_metadata_enabled)
-                .status_line();
-        let content_section = settings_section("settings.section.content", "Content & Subtitles")
-            .child(
-                card()
-                    .child(setting_row(
-                        "Show adult content",
-                        "Include Adult / NSFW classified results in Discover. Hidden by default.",
-                        div()
-                            .child(toggle_button(
-                                "settings.adult_toggle",
-                                "Show adult content",
-                                draft.show_adult_content,
-                                |s| &mut s.show_adult_content,
-                                cx,
-                            ))
-                            .into_any_element(),
-                    ))
-                    .child(setting_row(
-                        "Auto-select subtitles",
-                        "Pick the preferred subtitle language automatically when a video plays.",
-                        div()
-                            .child(toggle_button(
-                                "settings.auto_subtitles_toggle",
-                                "Auto-select subtitles",
-                                draft.auto_subtitles,
-                                |s| &mut s.auto_subtitles,
-                                cx,
-                            ))
-                            .into_any_element(),
-                    ))
-                    .child(setting_row(
-                        "Preferred subtitle language",
-                        "Used for embedded and external subtitle tracks when subtitles are selected automatically.",
-                        language_chips.into_any_element(),
-                    ))
-                    .child(setting_row(
-                        "Video extensions",
-                        "Comma-separated list of extensions treated as video files. Leave empty for the defaults.",
-                        div()
-                            .w(px(360.0))
-                            .child(self.settings_video_extensions.clone())
-                            .into_any_element(),
-                    ))
-                    .child(setting_row(
-                        "External metadata",
-                        "Optional TMDB-compatible lookup for titles, descriptions and posters. Requires TVP_TMDB_API_KEY; disabled by default and never blocks searching.",
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(theme::TEXT_MUTED))
-                                    .child(external_status),
-                            )
-                            .child(toggle_button(
-                                "settings.external_metadata_toggle",
-                                "External metadata",
-                                draft.external_metadata_enabled,
-                                |s| &mut s.external_metadata_enabled,
-                                cx,
-                            ))
-                            .into_any_element(),
-                    )),
-            );
 
-        let about_section = settings_section("settings.section.about", "About").child(
-            card()
-                .child(
+        // --- Content & Subtitles ----------------------------------------------------
+        let content_desc =
+            "Control adult visibility, subtitle selection, video extensions and metadata.";
+        let content_section_match = include_section_all("Content & Subtitles", content_desc);
+        let mut content_rows: Vec<AnyElement> = Vec::new();
+        {
+            let label = "Show adult content";
+            let desc = "Include Adult / NSFW classified results in Discover. Hidden by default.";
+            if content_section_match || matches_query(&query, &[label, desc]) {
+                content_rows.push(setting_row(
+                    label,
+                    desc,
                     div()
-                        .text_sm()
-                        .font_family(theme::FONT_MONO)
-                        .text_color(rgb(theme::TEXT))
-                        .child(format!(
-                            "Torrent Video Player {}  •  GPL-2.0-or-later",
-                            env!("CARGO_PKG_VERSION")
-                        )),
+                        .child(toggle(
+                            "settings.adult_toggle",
+                            "Show adult content",
+                            draft.show_adult_content,
+                            |s| &mut s.show_adult_content,
+                            cx,
+                        ))
+                        .into_any_element(),
+                ));
+            }
+            let label = "Auto-select subtitles";
+            let desc = "Pick the preferred subtitle language automatically when a video plays.";
+            if content_section_match || matches_query(&query, &[label, desc]) {
+                content_rows.push(setting_row(
+                    label,
+                    desc,
+                    div()
+                        .child(toggle(
+                            "settings.auto_subtitles_toggle",
+                            "Auto-select subtitles",
+                            draft.auto_subtitles,
+                            |s| &mut s.auto_subtitles,
+                            cx,
+                        ))
+                        .into_any_element(),
+                ));
+            }
+            let label = "Preferred subtitle language";
+            let desc = "Used for embedded and external subtitle tracks when subtitles are selected automatically.";
+            if content_section_match || matches_query(&query, &[label, desc]) {
+                let mut language_chips = div().flex().flex_wrap().items_center().gap_2().child(
+                    chip(
+                        "settings.subtitle_lang.none",
+                        "No preference",
+                        draft.preferred_subtitle_language.is_none(),
+                    )
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.settings_draft.preferred_subtitle_language = None;
+                        cx.notify();
+                    })),
+                );
+                for (code, name) in [
+                    ("en", "English"),
+                    ("hi", "Hindi"),
+                    ("ja", "Japanese"),
+                    ("es", "Spanish"),
+                    ("fr", "French"),
+                    ("de", "German"),
+                    ("ko", "Korean"),
+                    ("zh", "Chinese"),
+                    ("bn", "Bengali"),
+                ] {
+                    let active = draft.preferred_subtitle_language.as_deref() == Some(code);
+                    language_chips = language_chips.child(
+                        chip(format!("settings.subtitle_lang.{code}"), name, active).on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                view.settings_draft.preferred_subtitle_language =
+                                    Some(code.to_string());
+                                cx.notify();
+                            }),
+                        ),
+                    );
+                }
+                content_rows.push(setting_row(label, desc, language_chips.into_any_element()));
+            }
+            let label = "Video extensions";
+            let desc = "Comma-separated list of extensions treated as video files. Leave empty for the defaults.";
+            if content_section_match || matches_query(&query, &[label, desc]) {
+                content_rows.push(setting_row(
+                    label,
+                    desc,
+                    div()
+                        .w(px(if compact { 220.0 } else { 360.0 }))
+                        .child(self.settings_video_extensions.clone())
+                        .into_any_element(),
+                ));
+            }
+            let label = "External metadata";
+            let desc = "Optional TMDB-compatible lookup for titles, descriptions and posters. Requires TVP_TMDB_API_KEY; disabled by default and never blocks searching.";
+            if content_section_match || matches_query(&query, &[label, desc]) {
+                let external_status = crate::media::external::ExternalConfig::from_env(
+                    draft.external_metadata_enabled,
                 )
-                .child(
+                .status_line();
+                content_rows.push(setting_row(
+                    label,
+                    desc,
                     div()
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child("Uses system libmpv; no separate player process. Peer connections are direct, so your IP address is visible to peers."),
-                ),
-        );
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            div()
+                                .max_w(px(220.0))
+                                .text_xs()
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child(external_status),
+                        )
+                        .child(toggle(
+                            "settings.external_metadata_toggle",
+                            "External metadata",
+                            draft.external_metadata_enabled,
+                            |s| &mut s.external_metadata_enabled,
+                            cx,
+                        ))
+                        .into_any_element(),
+                ));
+            }
+        }
 
-        // Changes edit a draft; say so instead of leaving the Save button's
-        // effect ambiguous.
+        // --- About ------------------------------------------------------------------
+        let about_desc = "Application version, license and privacy facts.";
+        let about_row_match = matches_query(
+            &query,
+            &["version", "license", "privacy", "torrent video player"],
+        );
+        let about_visible = if !query.is_empty() {
+            matches_query(&query, &["About", about_desc]) || about_row_match
+        } else {
+            section_selected(SettingsCategory::About)
+        };
+
+        // --- Build page -------------------------------------------------------------
         let dirty = draft != self.coordinator.state().settings;
         let save_area =
             if dirty {
@@ -364,6 +528,7 @@ impl AppView {
                     .child(
                         div()
                             .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(theme::WARNING))
                             .child("Unsaved changes"),
                     )
@@ -382,44 +547,165 @@ impl AppView {
                     .into_any_element()
             };
 
-        let body = div()
+        let mut body = div()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(
+            .gap(px(12.0))
+            .w_full()
+            .flex_shrink_0()
+            .child(components::page_header(
+                "settings.heading",
+                "Settings",
+                "Customize your application and playback experience.",
+                Some(save_area),
+            ));
+
+        // Search and category navigation
+        body = body.child(
+            div()
+                .flex()
+                .when(compact, |el| el.flex_col().items_start().gap_2())
+                .when(!compact, |el| el.items_center().gap_5())
+                .w_full()
+                .child(
+                    div()
+                        .when(compact, |el| el.w_full())
+                        .when(!compact, |el| el.w(px(280.0)).flex_shrink_0())
+                        .child(self.settings_search_input.clone()),
+                )
+                .child(div().flex().flex_wrap().items_center().gap_3().children(
+                    SettingsCategory::tabs().iter().map(|(option, id, label)| {
+                        components::underline_tab(
+                            *id,
+                            *label,
+                            self.settings_category == *option && query.is_empty(),
+                            None,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.settings_category = *option;
+                            view.settings_search_input.update(cx, |input, cx| {
+                                input.set_text("", cx);
+                            });
+                            cx.notify();
+                        }))
+                    }),
+                )),
+        );
+
+        let mut sections: Vec<AnyElement> = Vec::new();
+        if show_category(SettingsCategory::Playback) && !playback_rows.is_empty() {
+            sections.push(section_panel(
+                "settings.section.playback",
+                "Playback",
+                playback_desc,
+                playback_rows,
+            ));
+        }
+        if show_category(SettingsCategory::Downloads) && !downloads_rows.is_empty() {
+            sections.push(section_panel(
+                "settings.section.downloads",
+                "Downloads",
+                downloads_desc,
+                downloads_rows,
+            ));
+        }
+        if show_category(SettingsCategory::Network) && !network_rows.is_empty() {
+            sections.push(section_panel(
+                "settings.section.network",
+                "Network",
+                network_desc,
+                network_rows,
+            ));
+        }
+        if show_category(SettingsCategory::Search) && !search_rows.is_empty() {
+            sections.push(section_panel(
+                "settings.section.search",
+                "Search",
+                search_desc,
+                search_rows,
+            ));
+        }
+        if show_category(SettingsCategory::Content) && !content_rows.is_empty() {
+            sections.push(section_panel(
+                "settings.section.content",
+                "Content & Subtitles",
+                content_desc,
+                content_rows,
+            ));
+        }
+        if about_visible {
+            sections.push(section_panel(
+                "settings.section.about",
+                "About",
+                about_desc,
+                vec![
+                    setting_row(
+                        "Version & license",
+                        "Torrent Video Player · GPL-2.0-or-later",
+                        div()
+                            .text_sm()
+                            .font_family(theme::FONT_MONO)
+                            .text_color(rgb(theme::TEXT))
+                            .child(format!("v{}", env!("CARGO_PKG_VERSION")))
+                            .into_any_element(),
+                    ),
+                    setting_row(
+                        "Playback & privacy",
+                        "Uses system libmpv; no separate player process. Peer connections are direct, so your IP address is visible to peers.",
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Local-first")
+                            .into_any_element(),
+                    ),
+                ],
+            ));
+        }
+
+        if sections.is_empty() {
+            body = body.child(
                 div()
+                    .id("settings.no_matches")
+                    .role(gpui::Role::Group)
+                    .aria_label("No matching settings")
+                    .accessibility_id("settings.no_matches")
                     .flex()
+                    .flex_col()
                     .items_center()
-                    .justify_between()
+                    .justify_center()
+                    .gap_2()
+                    .py(px(36.0))
+                    .rounded(px(theme::RADIUS_LG))
+                    .bg(rgb(theme::SURFACE))
+                    .border_1()
+                    .border_color(rgba(theme::SUBTLE_BORDER))
                     .child(
                         div()
-                            .text_3xl()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(theme::TEXT))
-                            .child("Settings"),
+                            .child(format!("No settings match \"{}\"", query)),
                     )
-                    .child(save_area),
-            )
-            .child(playback_section)
-            .child(downloads_section)
-            .child(network_section)
-            .child(search_section)
-            .child(content_section)
-            .child(about_section);
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Try a different search or clear the search field."),
+                    ),
+            );
+        } else {
+            body = body.children(sections);
+        }
 
-        div()
-            .id("settings.screen")
-            .role(gpui::Role::Group)
-            .aria_label("Settings")
-            .accessibility_id("settings.screen")
-            .debug_selector(|| "settings.screen".to_string())
-            .size_full()
-            .overflow_y_scroll()
-            .p_6()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(body)
-            .into_any_element()
+        settings_scroll(
+            div()
+                .when(compact, |el| el.p_4())
+                .when(!compact, |el| el.px(px(36.0)).py(px(18.0)))
+                .flex()
+                .flex_col()
+                .w_full()
+                .flex_shrink_0()
+                .child(body),
+        )
     }
 }

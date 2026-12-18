@@ -1,9 +1,13 @@
 use crate::app::AppView;
 use crate::core::state::Screen;
+use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::icon;
-use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb, rgba};
+use gpui::{
+    AnyElement, Context, FontWeight, Role, Stateful, Toggled, Window, div, prelude::*, px, rgb,
+    rgba,
+};
 use gpui_icons::LucideIcon;
 
 const COMPACT_NAV_BREAKPOINT: f32 = 720.0;
@@ -35,6 +39,18 @@ impl AppView {
                 "Downloads",
                 "nav.downloads",
                 LucideIcon::Download,
+            ),
+            (
+                Screen::SearchPlugins,
+                "Plugins",
+                "nav.plugins",
+                LucideIcon::Plug,
+            ),
+            (
+                Screen::Settings,
+                "Settings",
+                "nav.settings",
+                LucideIcon::Settings,
             ),
         ];
 
@@ -77,7 +93,7 @@ impl AppView {
                 .flex_1()
                 .items_center()
                 .justify_center()
-                .gap_1()
+                .gap(px(2.0))
                 .children(nav_items.into_iter().map(|(screen, label, id, icon_kind)| {
                     self.top_nav_link(screen, label, id, icon_kind, current, cx)
                 }))
@@ -85,7 +101,7 @@ impl AppView {
 
         let add_video = div()
             .id("shell.add_video")
-            .role(gpui::Role::Button)
+            .role(Role::Button)
             .aria_label("Add Video")
             .accessibility_id("shell.add_video")
             .debug_selector(|| "shell.add_video".to_string())
@@ -98,6 +114,8 @@ impl AppView {
             .when(!compact, |el| el.px(px(12.0)))
             .rounded(px(theme::RADIUS_MD))
             .bg(rgb(theme::ACCENT))
+            .border_1()
+            .border_color(rgb(theme::ACCENT))
             .text_color(rgb(theme::INK))
             .text_sm()
             .font_weight(FontWeight::SEMIBOLD)
@@ -115,6 +133,7 @@ impl AppView {
                 view.topnav_menu_open = false;
                 view.open_add_video(window, cx);
             }));
+        let add_video = components::focusable(add_video);
 
         let search_action = self
             .top_nav_icon_button(
@@ -127,19 +146,6 @@ impl AppView {
                 view.profile_menu_open = false;
                 view.topnav_menu_open = false;
                 view.coordinator.navigate(Screen::Search);
-                cx.notify();
-            }));
-        let settings_action = self
-            .top_nav_icon_button(
-                "nav.settings",
-                "Settings",
-                LucideIcon::Settings,
-                current == Screen::Settings,
-            )
-            .on_click(cx.listener(|view, _, _, cx| {
-                view.profile_menu_open = false;
-                view.topnav_menu_open = false;
-                view.coordinator.navigate(Screen::Settings);
                 cx.notify();
             }));
         let profile_action = self
@@ -162,9 +168,6 @@ impl AppView {
             .flex_shrink_0()
             .child(add_video)
             .child(search_action);
-        if !compact {
-            right = right.child(settings_action);
-        }
         right = right.child(profile_action);
         if compact {
             let menu_button = self
@@ -184,7 +187,7 @@ impl AppView {
 
         div()
             .id("topnav")
-            .role(gpui::Role::Navigation)
+            .role(Role::Navigation)
             .aria_label("Primary navigation")
             .accessibility_id("topnav")
             .debug_selector(|| "topnav".to_string())
@@ -196,10 +199,10 @@ impl AppView {
             .w_full()
             .h(px(layout::TOP_NAV_HEIGHT))
             .flex_shrink_0()
-            .px_5()
-            .bg(gpui::rgba(0x0B0B0FF2))
+            .px(px(if compact { 14.0 } else { 20.0 }))
+            .bg(gpui::rgba(0x0B0B0FF5))
             .border_b_1()
-            .border_color(rgb(theme::BORDER))
+            .border_color(rgba(theme::SUBTLE_BORDER))
             .child(brand)
             .child(center)
             .child(right)
@@ -219,24 +222,30 @@ impl AppView {
             || (screen == Screen::Home && current == Screen::History)
             || (screen == Screen::Search && current == Screen::SearchPlugins);
         let fg = if selected {
-            theme::ACCENT
+            theme::TEXT
         } else {
             theme::TEXT_MUTED
         };
-        div()
+        let el = div()
             .id(id)
-            .role(gpui::Role::Button)
+            .role(Role::Button)
             .aria_label(label)
             .aria_selected(selected)
-            .aria_toggled(gpui::Toggled::from(selected))
+            .aria_toggled(Toggled::from(selected))
             .accessibility_id(id)
             .debug_selector(move || id.to_string())
             .flex()
             .items_center()
             .gap(px(7.0))
-            .px(px(13.0))
-            .py(px(7.0))
+            .h(px(36.0))
+            .px(px(11.0))
             .rounded(px(theme::RADIUS_MD))
+            .border_1()
+            .border_color(if selected {
+                rgba(0x8B5CF64D)
+            } else {
+                rgba(0x00000000)
+            })
             .text_sm()
             .font_weight(if selected {
                 FontWeight::MEDIUM
@@ -245,21 +254,25 @@ impl AppView {
             })
             .text_color(rgb(fg))
             .cursor_pointer()
-            .hover(|style| style.bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT)))
-            .when(selected, |el| {
-                el.bg(rgb(theme::SELECTED_BG))
-                    .border_1()
-                    .border_color(rgba(0x8B5CF666))
+            .hover(|style| {
+                style
+                    .bg(rgb(theme::SURFACE_ELEVATED))
+                    .text_color(rgb(theme::TEXT))
             })
-            .child(icon(icon_kind).size(px(15.0)).text_color(rgb(fg)))
+            .when(selected, |el| el.bg(rgb(theme::SELECTED_BG)))
+            .child(icon(icon_kind).size(px(15.0)).text_color(rgb(if selected {
+                theme::ACCENT_SOFT
+            } else {
+                theme::TEXT_MUTED
+            })))
             .child(label)
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.profile_menu_open = false;
                 view.topnav_menu_open = false;
                 view.coordinator.navigate(screen);
                 cx.notify();
-            }))
-            .into_any_element()
+            }));
+        components::focusable(el).into_any_element()
     }
 
     fn top_nav_icon_button(
@@ -268,37 +281,16 @@ impl AppView {
         label: &'static str,
         icon_kind: LucideIcon,
         selected: bool,
-    ) -> gpui::Stateful<gpui::Div> {
-        let fg = if selected {
-            theme::ACCENT
-        } else {
-            theme::TEXT_MUTED
-        };
-        div()
-            .id(id)
-            .role(gpui::Role::Button)
-            .aria_label(label)
-            .aria_selected(selected)
-            .aria_toggled(gpui::Toggled::from(selected))
-            .accessibility_id(id)
+    ) -> Stateful<gpui::Div> {
+        components::icon_button(id, label, icon_kind, selected)
             .debug_selector(move || id.to_string())
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(34.0))
-            .rounded(px(theme::RADIUS_MD))
-            .cursor_pointer()
-            .text_color(rgb(fg))
-            .hover(|style| style.bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT)))
-            .when(selected, |el| el.bg(rgb(theme::SELECTED_BG)))
-            .child(icon(icon_kind).size(px(17.0)).text_color(rgb(fg)))
     }
 
     pub(crate) fn render_profile_menu(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let item = |label: &'static str, id: &'static str, icon_kind: LucideIcon| {
-            div()
+            let el = div()
                 .id(id)
-                .role(gpui::Role::Button)
+                .role(Role::Button)
                 .aria_label(label)
                 .accessibility_id(id)
                 .debug_selector(move || id.to_string())
@@ -309,10 +301,12 @@ impl AppView {
                 .px_3()
                 .py_2()
                 .rounded(px(theme::RADIUS_MD))
+                .border_1()
+                .border_color(rgba(0x00000000))
                 .text_sm()
                 .text_color(rgb(theme::TEXT))
                 .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::ELEVATED)))
+                .hover(|style| style.bg(rgb(theme::SURFACE_ELEVATED)))
                 .child(
                     div()
                         .flex()
@@ -324,18 +318,19 @@ impl AppView {
                                 .text_color(rgb(theme::TEXT_MUTED)),
                         )
                         .child(label),
-                )
+                );
+            components::focusable(el)
         };
         let mut panel = div()
             .id("topnav.profile_menu")
-            .role(gpui::Role::Group)
+            .role(Role::Menu)
             .aria_label("Local profile")
             .accessibility_id("topnav.profile_menu")
             .debug_selector(|| "topnav.profile_menu".to_string())
             .absolute()
             .top(px(layout::TOP_NAV_HEIGHT + 8.0))
             .right(px(20.0))
-            .w(px(230.0))
+            .w(px(236.0))
             .flex()
             .flex_col()
             .gap_1()
@@ -365,7 +360,7 @@ impl AppView {
                             .child(
                                 icon(LucideIcon::User)
                                     .size(px(15.0))
-                                    .text_color(rgb(theme::ACCENT)),
+                                    .text_color(rgb(theme::ACCENT_SOFT)),
                             ),
                     )
                     .child(
@@ -384,7 +379,7 @@ impl AppView {
                                 div()
                                     .text_xs()
                                     .text_color(rgb(theme::TEXT_MUTED))
-                                    .child("No account needed"),
+                                    .child("Local · no account needed"),
                             ),
                     ),
             );
@@ -420,10 +415,11 @@ impl AppView {
         panel
             .child(
                 div()
-                    .px_2()
+                    .mt_1()
                     .pt_2()
                     .border_t_1()
-                    .border_color(rgb(theme::BORDER))
+                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .px_2()
                     .text_xs()
                     .text_color(rgb(theme::TEXT_MUTED))
                     .child(format!(
@@ -473,38 +469,39 @@ impl AppView {
             ),
             (
                 Screen::SearchPlugins,
-                "Search plugins",
+                "Plugins",
                 "topnav.menu.plugins",
                 LucideIcon::Plug,
             ),
         ];
         div()
             .id("topnav.menu_panel")
-            .role(gpui::Role::Group)
+            .role(Role::Menu)
             .aria_label("Navigation menu")
             .accessibility_id("topnav.menu_panel")
             .debug_selector(|| "topnav.menu_panel".to_string())
             .absolute()
             .top(px(layout::TOP_NAV_HEIGHT))
             .left_0()
-            .w_full()
+            .right_0()
             .flex()
             .flex_col()
             .gap_1()
             .p_4()
             .bg(rgb(theme::SURFACE))
             .border_b_1()
-            .border_color(rgb(theme::BORDER))
+            .border_color(rgba(theme::SUBTLE_BORDER))
             .occlude()
             .children(nav_items.into_iter().map(|(screen, label, id, icon_kind)| {
                 let selected = current == screen
                     || (screen == Screen::Home && current == Screen::History)
                     || (screen == Screen::Search && current == Screen::SearchPlugins);
-                div()
+                let el = div()
                     .id(id)
-                    .role(gpui::Role::Button)
+                    .role(Role::Button)
                     .aria_label(label)
                     .aria_selected(selected)
+                    .aria_toggled(Toggled::from(selected))
                     .accessibility_id(id)
                     .debug_selector(move || id.to_string())
                     .flex()
@@ -514,17 +511,19 @@ impl AppView {
                     .px_3()
                     .py_2()
                     .rounded(px(theme::RADIUS_MD))
+                    .border_1()
+                    .border_color(if selected {
+                        rgba(0x8B5CF666)
+                    } else {
+                        rgba(0x00000000)
+                    })
                     .text_sm()
                     .text_color(rgb(theme::TEXT))
-                    .when(selected, |el| {
-                        el.bg(rgba(0x8B5CF624))
-                            .border_1()
-                            .border_color(rgba(0x8B5CF666))
-                    })
+                    .when(selected, |el| el.bg(rgba(0x8B5CF624)))
                     .cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme::ELEVATED)))
+                    .hover(|style| style.bg(rgb(theme::SURFACE_ELEVATED)))
                     .child(icon(icon_kind).size(px(16.0)).text_color(rgb(if selected {
-                        theme::ACCENT
+                        theme::ACCENT_SOFT
                     } else {
                         theme::TEXT_MUTED
                     })))
@@ -534,7 +533,8 @@ impl AppView {
                         view.profile_menu_open = false;
                         view.coordinator.navigate(screen);
                         cx.notify();
-                    }))
+                    }));
+                components::focusable(el)
             }))
             .into_any_element()
     }

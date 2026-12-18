@@ -1,186 +1,322 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{Screen, format_date};
+use crate::ui::components;
+use crate::ui::layout;
 use crate::ui::theme;
-use crate::ui::widgets::{button, card, chip, danger_button, empty_state, ghost_button};
-use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
+use crate::ui::widgets::{button, danger_button, empty_state, ghost_button, icon, primary_button};
+use gpui::{AnyElement, Context, FontWeight, Toggled, Window, div, prelude::*, px, rgb, rgba};
+use gpui_icons::LucideIcon;
+
+/// Plugin list filter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum PluginsFilter {
+    #[default]
+    All,
+    Enabled,
+    Disabled,
+}
+
+impl PluginsFilter {
+    pub fn matches(self, plugin: &crate::search::InstalledPlugin) -> bool {
+        match self {
+            Self::All => true,
+            Self::Enabled => plugin.enabled,
+            Self::Disabled => !plugin.enabled,
+        }
+    }
+
+    pub fn tabs() -> &'static [(Self, &'static str, &'static str)] {
+        &[
+            (Self::All, "plugins.filter.all", "All"),
+            (Self::Enabled, "plugins.filter.enabled", "Enabled"),
+            (Self::Disabled, "plugins.filter.disabled", "Disabled"),
+        ]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Enabled => "enabled",
+            Self::Disabled => "disabled",
+        }
+    }
+}
+
+fn plugins_scroll(content: impl IntoElement) -> AnyElement {
+    div()
+        .id("plugins.screen")
+        .role(gpui::Role::Group)
+        .aria_label("Plugins")
+        .accessibility_id("plugins.screen")
+        .debug_selector(|| "plugins.screen".to_string())
+        .size_full()
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis()
+        .child(content)
+        .into_any_element()
+}
+
+fn plugin_matches_query(plugin: &crate::search::InstalledPlugin, query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    [
+        Some(plugin.name.as_str()),
+        Some(plugin.engine.as_str()),
+        plugin.author.as_deref(),
+        plugin.version.as_deref(),
+        Some(plugin.site_url.as_str()),
+        plugin.source_url.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|value| value.to_lowercase().contains(query))
+        || plugin
+            .categories
+            .iter()
+            .any(|category| category.to_lowercase().contains(query))
+}
 
 impl AppView {
     pub(crate) fn render_search_plugins(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let viewport_width = window.viewport_size().width.as_f32();
+        let compact = viewport_width < 720.0;
         let plugins: Vec<crate::search::InstalledPlugin> =
             self.coordinator.search_plugins().to_vec();
         let runtime = self.coordinator.search_runtime_status();
         let message = self.coordinator.state().search.plugin_message.clone();
+        let filter = self.plugins_filter;
+        let query = self
+            .plugins_search_input
+            .read(cx)
+            .text()
+            .trim()
+            .to_lowercase();
 
-        let mut root = div()
-            .id("plugins.screen")
-            .role(gpui::Role::Group)
-            .aria_label("Search plugins")
-            .accessibility_id("plugins.screen")
-            .debug_selector(|| "plugins.screen".to_string())
-            .size_full()
-            .overflow_y_scroll()
-            .p_6()
+        let header_actions = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                ghost_button("plugins.open_search", "Browse Discover").on_click(cx.listener(
+                    |view, _, _, cx| {
+                        view.coordinator.navigate(Screen::Search);
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
+                button("plugins.refresh", "Check plugins").on_click(cx.listener(
+                    |view, _, _, cx| {
+                        view.coordinator.execute(Command::SearchRefreshPlugins);
+                        cx.notify();
+                    },
+                )),
+            )
+            .into_any_element();
+
+        let mut content = div()
+            .when(compact, |el| el.p_4().gap_5())
+            .when(!compact, |el| el.px(px(36.0)).py(px(30.0)).gap(px(24.0)))
             .flex()
             .flex_col()
-            .gap_5()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_4()
-                    .child(
-                        div()
-                            .text_3xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
-                            .child("Search plugins"),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(ghost_button("plugins.back", "Back to Search").on_click(
-                                cx.listener(|view, _, _, cx| {
-                                    view.coordinator.navigate(Screen::Search);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(button("plugins.refresh", "Check plugins").on_click(
-                                cx.listener(|view, _, _, cx| {
-                                    view.coordinator.execute(Command::SearchRefreshPlugins);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(ghost_button("plugins.open_search", "Search").on_click(
-                                cx.listener(|view, _, _, cx| {
-                                    view.coordinator.navigate(Screen::Search);
-                                    cx.notify();
-                                }),
-                            )),
-                    ),
-            );
+            .w_full()
+            .flex_shrink_0()
+            .child(components::page_header(
+                "plugins.heading",
+                "Plugins",
+                "Extend your application with additional providers and integrations.",
+                Some(header_actions),
+            ));
 
         // --- Runtime status ---------------------------------------------------
         match &runtime {
             Ok(version) => {
-                root = root.child(
+                content = content.child(
                     div()
-                        .text_sm()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_xs()
                         .text_color(rgb(theme::TEXT_MUTED))
+                        .child(
+                            icon(LucideIcon::CircleCheck)
+                                .size(px(14.0))
+                                .text_color(rgb(theme::SUCCESS)),
+                        )
                         .child(format!("qBittorrent Nova 3 search runtime · {version}")),
                 );
             }
             Err(error) => {
-                root = root.child(
+                content = content.child(
                     div()
+                        .id("plugins.runtime_error")
+                        .role(gpui::Role::Status)
+                        .aria_label("Search runtime unavailable")
+                        .accessibility_id("plugins.runtime_error")
                         .flex()
-                        .flex_col()
-                        .gap_1()
-                        .p_3()
-                        .rounded(px(theme::RADIUS_MD))
+                        .items_start()
+                        .gap_3()
+                        .p_4()
+                        .rounded(px(theme::RADIUS_LG))
                         .bg(rgb(theme::DANGER_BG))
+                        .border_1()
+                        .border_color(rgba(0xFCA5A533))
                         .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(theme::DANGER_TEXT))
-                                .child("Search plugins are unavailable"),
+                            icon(LucideIcon::CircleAlert)
+                                .size(px(18.0))
+                                .text_color(rgb(theme::DANGER_TEXT)),
                         )
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(rgb(theme::TEXT_MUTED))
-                                .child(error.clone()),
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(theme::DANGER_TEXT))
+                                        .child("Search plugins are unavailable"),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(theme::TEXT_MUTED))
+                                        .child(error.clone()),
+                                ),
                         ),
                 );
             }
         }
 
         // --- Trust warning ----------------------------------------------------
-        root = root.child(
+        content = content.child(
             div()
                 .id("plugins.trust_warning")
                 .role(gpui::Role::Status)
                 .aria_label("Third-party code warning")
                 .accessibility_id("plugins.trust_warning")
+                .debug_selector(|| "plugins.trust_warning".to_string())
                 .flex()
-                .flex_col()
-                .gap_1()
+                .items_start()
+                .gap_3()
                 .p_4()
                 .rounded(px(theme::RADIUS_LG))
                 .bg(rgb(theme::WARNING_BG))
+                .border_1()
+                .border_color(rgba(0xFCD34D33))
                 .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::WARNING))
-                        .child("Search plugins are third-party Python code"),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT))
-                        .child("Installed plugins run with your user permissions: they can read files you can read and make network requests. They run in a separate process with a timeout and a minimal environment, but this is not a sandbox. Install only plugins from sources you trust."),
-                ),
-        );
-
-        // --- Install row ------------------------------------------------------
-        root = root.child(
-            card()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT))
-                        .child("Install a plugin"),
+                    icon(LucideIcon::CircleAlert)
+                        .size(px(18.0))
+                        .text_color(rgb(theme::WARNING)),
                 )
                 .child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap_2()
+                        .flex_col()
+                        .gap_1()
+                        .min_w_0()
                         .child(
                             div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(self.plugin_url_input.clone()),
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(theme::WARNING))
+                                .child("Search plugins are third-party Python code"),
                         )
                         .child(
-                            button("plugins.install_url", "Install from URL…").on_click(
-                                cx.listener(|view, _, _, cx| {
-                                    let url = view.plugin_url_input.read(cx).text().to_string();
-                                    view.request_plugin_install_url(url, cx);
-                                }),
-                            ),
+                            div()
+                                .text_xs()
+                                .text_color(rgb(theme::TEXT))
+                                .child("Installed plugins run with your user permissions: they can read files you can read and make network requests. They run in a separate process with a timeout and a minimal environment, but this is not a sandbox. Install only plugins from sources you trust."),
+                        ),
+                ),
+        );
+
+        // --- Install panel ----------------------------------------------------
+        content = content.child(
+            div()
+                .id("plugins.install_panel")
+                .role(gpui::Role::Group)
+                .aria_label("Install a plugin")
+                .accessibility_id("plugins.install_panel")
+                .flex()
+                .flex_col()
+                .gap_3()
+                .p_4()
+                .rounded(px(theme::RADIUS_LG))
+                .bg(rgb(theme::SURFACE))
+                .border_1()
+                .border_color(rgba(theme::SUBTLE_BORDER))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(theme::TEXT))
+                                .child("Install a plugin"),
                         )
                         .child(
-                            button("plugins.install_file", "Install .py file…").on_click(
-                                cx.listener(|view, _, _, cx| {
-                                    view.prompt_install_plugin_file(cx);
-                                }),
-                            ),
+                            div()
+                                .text_xs()
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child("Paste a direct link to a plugin .py file, or choose a file you downloaded. You will be asked to confirm before anything runs."),
                         ),
                 )
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child("Paste a direct link to a plugin .py file, or choose a file you downloaded. You will be asked to confirm before anything runs."),
+                        .flex()
+                        .when(compact, |el| el.flex_col().items_start().gap_2())
+                        .when(!compact, |el| el.items_center().gap_2())
+                        .w_full()
+                        .child(
+                            div()
+                                .when(compact, |el| el.w_full())
+                                .when(!compact, |el| el.flex_1().min_w_0())
+                                .child(self.plugin_url_input.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    primary_button("plugins.install_url", "Install URL")
+                                        .on_click(cx.listener(|view, _, _, cx| {
+                                            let url =
+                                                view.plugin_url_input.read(cx).text().to_string();
+                                            view.request_plugin_install_url(url, cx);
+                                        })),
+                                )
+                                .child(
+                                    button("plugins.install_file", "Choose .py file...")
+                                        .on_click(cx.listener(|view, _, _, cx| {
+                                            view.prompt_install_plugin_file(cx);
+                                        })),
+                                ),
+                        ),
                 ),
         );
 
         if let Some((text, is_error)) = message {
-            root = root.child(
+            content = content.child(
                 div()
-                    .text_sm()
                     .id("plugins.message")
+                    .role(gpui::Role::Status)
+                    .aria_label(text.clone())
+                    .accessibility_id("plugins.message")
+                    .debug_selector(|| "plugins.message".to_string())
+                    .text_sm()
                     .text_color(rgb(if is_error {
                         theme::DANGER_TEXT
                     } else {
@@ -192,26 +328,159 @@ impl AppView {
 
         // --- Installed plugins ------------------------------------------------
         if plugins.is_empty() {
-            root = root.child(empty_state(
+            content = content.child(empty_state(
                 "plugins.empty",
                 "No plugins installed",
-                "Install a qBittorrent-compatible search plugin (.py) from a URL or from a file to start searching.",
-                None,
+                "Install a qBittorrent-compatible search plugin (.py) from a URL or from a file to start discovering results from more sources.",
+                Some(
+                    ghost_button("plugins.empty_discover", "Browse Discover")
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.coordinator.navigate(Screen::Search);
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                ),
             ));
-            return root.into_any_element();
+            return plugins_scroll(content);
         }
 
-        let mut list = div().flex().flex_col().gap_2().child(
+        let filtered: Vec<crate::search::InstalledPlugin> = plugins
+            .iter()
+            .filter(|plugin| filter.matches(plugin) && plugin_matches_query(plugin, &query))
+            .cloned()
+            .collect();
+
+        let toolbar = div()
+            .flex()
+            .when(compact, |el| el.flex_col().items_start().gap_3())
+            .when(!compact, |el| el.items_center().justify_between())
+            .gap_4()
+            .w_full()
+            .child(div().flex().flex_wrap().items_center().gap_3().children(
+                PluginsFilter::tabs().iter().map(|(option, id, label)| {
+                    let count = plugins.iter().filter(|p| option.matches(p)).count();
+                    components::underline_tab(*id, *label, filter == *option, None)
+                        .child(
+                            div()
+                                .px(px(5.0))
+                                .py(px(1.0))
+                                .rounded(px(theme::RADIUS_SM))
+                                .bg(rgb(theme::ELEVATED))
+                                .text_xs()
+                                .font_family(theme::FONT_MONO)
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child(count.to_string()),
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.plugins_filter = *option;
+                            cx.notify();
+                        }))
+                }),
+            ))
+            .when(!compact, |el| {
+                el.child(div().w(px(250.0)).child(self.plugins_search_input.clone()))
+            })
+            .when(compact, |el| {
+                el.child(div().w_full().child(self.plugins_search_input.clone()))
+            });
+
+        content = content.child(
             div()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::TEXT_MUTED))
-                .child(format!("Installed plugins ({})", plugins.len())),
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_lg()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(theme::TEXT))
+                                .child(format!("Installed plugins ({})", plugins.len())),
+                        )
+                        .when(!query.is_empty() || filter != PluginsFilter::All, |el| {
+                            el.child(
+                                ghost_button("plugins.filter_reset", "Clear filters").on_click(
+                                    cx.listener(|view, _, _, cx| {
+                                        view.plugins_filter = PluginsFilter::All;
+                                        view.plugins_search_input.update(cx, |input, cx| {
+                                            input.set_text("", cx);
+                                        });
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                        }),
+                )
+                .child(toolbar),
         );
-        for plugin in &plugins {
-            list = list.child(self.render_plugin_card(plugin, cx));
+
+        if filtered.is_empty() {
+            content = content.child(
+                div()
+                    .id("plugins.no_matches")
+                    .role(gpui::Role::Group)
+                    .aria_label("No matching plugins")
+                    .accessibility_id("plugins.no_matches")
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .py(px(34.0))
+                    .rounded(px(theme::RADIUS_LG))
+                    .bg(rgb(theme::SURFACE))
+                    .border_1()
+                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(theme::TEXT))
+                            .child(format!("No {} plugins match", filter.label())),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Try a different search or clear the filters."),
+                    ),
+            );
+            return plugins_scroll(content);
         }
-        root.child(list).into_any_element()
+
+        let content_width = viewport_width.min(layout::MAX_CONTENT_WIDTH);
+        let horizontal_padding = if compact { 32.0 } else { 72.0 };
+        let available = (content_width - horizontal_padding).max(320.0);
+        let columns = layout::responsive_columns(content_width, 360.0, 16.0, 2);
+        let gap = 16.0;
+        let card_width =
+            ((available - gap * (columns.saturating_sub(1) as f32)) / columns as f32).max(300.0);
+        let cards: Vec<AnyElement> = filtered
+            .iter()
+            .map(|plugin| {
+                div()
+                    .w(px(card_width))
+                    .flex_none()
+                    .child(self.render_plugin_card(plugin, cx))
+                    .into_any_element()
+            })
+            .collect();
+        plugins_scroll(
+            content.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_start()
+                    .gap_4()
+                    .w_full()
+                    .children(cards),
+            ),
+        )
     }
 
     fn render_plugin_card(
@@ -222,77 +491,135 @@ impl AppView {
         let engine = plugin.engine.clone();
         let engine_toggle = plugin.engine.clone();
         let healthy = plugin.last_error.is_none();
-        let mut card_el = card().child(
+        let card_id = format!("plugins.{}.card", plugin.engine);
+        let debug_id = card_id.clone();
+        let accessibility_id = card_id.clone();
+        let status = if healthy {
+            if plugin.enabled { "Ready" } else { "Disabled" }
+        } else {
+            "Load error"
+        };
+
+        let mut meta = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_3()
+            .text_xs()
+            .text_color(rgb(theme::TEXT_MUTED));
+        if let Some(author) = &plugin.author {
+            meta = meta.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(icon(LucideIcon::User).size(px(12.0)))
+                    .child(author.clone()),
+            );
+        }
+        if let Some(version) = &plugin.version {
+            meta = meta.child(format!("v{version}"));
+        }
+        if !plugin.site_url.is_empty() {
+            meta = meta.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .min_w_0()
+                    .child(icon(LucideIcon::Globe).size(px(12.0)))
+                    .child(
+                        div()
+                            .max_w(px(220.0))
+                            .truncate()
+                            .child(plugin.site_url.clone()),
+                    ),
+            );
+        }
+
+        let mut body = div().flex().flex_col().gap_3().min_w_0().flex_1().child(
             div()
                 .flex()
-                .items_center()
+                .items_start()
                 .justify_between()
                 .gap_3()
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap_3()
                         .min_w_0()
                         .child(
                             div()
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(theme::TEXT))
-                                .truncate()
-                                .child(plugin.name.clone()),
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .size(px(38.0))
+                                .flex_shrink_0()
+                                .rounded(px(theme::RADIUS_MD))
+                                .bg(rgb(theme::SELECTED_BG))
+                                .border_1()
+                                .border_color(rgba(0x8B5CF64D))
+                                .child(
+                                    icon(LucideIcon::Plug)
+                                        .size(px(18.0))
+                                        .text_color(rgb(theme::ACCENT_SOFT)),
+                                ),
                         )
                         .child(
                             div()
-                                .text_xs()
-                                .font_family(theme::FONT_MONO)
-                                .text_color(rgb(theme::TEXT_MUTED))
-                                .child(plugin.engine.clone()),
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_base()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(theme::TEXT))
+                                        .truncate()
+                                        .child(plugin.name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_family(theme::FONT_MONO)
+                                        .text_color(rgb(theme::TEXT_MUTED))
+                                        .truncate()
+                                        .child(plugin.engine.clone()),
+                                ),
                         ),
                 )
                 .child(
                     div()
                         .flex_shrink_0()
+                        .px(px(8.0))
+                        .py(px(3.0))
+                        .rounded(px(theme::RADIUS_SM))
+                        .bg(if !healthy {
+                            rgb(theme::DANGER_BG)
+                        } else if plugin.enabled {
+                            rgb(theme::SUCCESS_BG)
+                        } else {
+                            rgb(theme::ELEVATED)
+                        })
                         .text_xs()
-                        .text_color(rgb(if healthy {
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(if !healthy {
+                            theme::DANGER_TEXT
+                        } else if plugin.enabled {
                             theme::SUCCESS
                         } else {
-                            theme::DANGER_TEXT
+                            theme::TEXT_MUTED
                         }))
-                        .child(if healthy { "Ready" } else { "Load error" }),
+                        .child(status),
                 ),
         );
         if !plugin.site_url.is_empty() || plugin.version.is_some() || plugin.author.is_some() {
-            let mut meta = div().flex().flex_wrap().items_center().gap_3();
-            if let Some(version) = &plugin.version {
-                meta = meta.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child(format!("v{version}")),
-                );
-            }
-            if let Some(author) = &plugin.author {
-                meta = meta.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child(author.clone()),
-                );
-            }
-            if !plugin.site_url.is_empty() {
-                meta = meta.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .truncate()
-                        .child(plugin.site_url.clone()),
-                );
-            }
-            card_el = card_el.child(meta);
+            body = body.child(meta);
         }
         if let Some(source) = &plugin.source_url {
-            card_el = card_el.child(
+            body = body.child(
                 div()
                     .text_xs()
                     .font_family(theme::FONT_MONO)
@@ -301,98 +628,125 @@ impl AppView {
                     .child(source.clone()),
             );
         }
-        let mut categories = div().flex().flex_wrap().items_center().gap_2();
         if plugin.categories.is_empty() {
-            categories = categories.child(
+            body = body.child(
                 div()
                     .text_xs()
                     .text_color(rgb(theme::TEXT_MUTED))
                     .child("All-category searches only"),
             );
         } else {
-            for category in &plugin.categories {
-                categories = categories.child(chip(
-                    format!("plugins.{}.category.{category}", plugin.engine),
-                    category.clone(),
-                    false,
-                ));
-            }
+            body = body.child(div().flex().flex_wrap().items_center().gap_2().children(
+                plugin.categories.iter().map(|category| {
+                    let id = format!("plugins.{}.category.{category}", plugin.engine);
+                    let debug_id = id.clone();
+                    div()
+                        .id(id.clone())
+                        .role(gpui::Role::Label)
+                        .aria_label(category.clone())
+                        .accessibility_id(id)
+                        .debug_selector(move || debug_id.clone())
+                        .px(px(8.0))
+                        .py(px(3.0))
+                        .rounded(px(theme::RADIUS_SM))
+                        .bg(rgb(theme::ELEVATED))
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child(category.clone())
+                }),
+            ));
         }
-        card_el = card_el.child(categories);
         if let Some(error) = &plugin.last_error {
-            card_el = card_el.child(
+            body = body.child(
                 div()
+                    .flex()
+                    .items_start()
+                    .gap_2()
+                    .p_2()
+                    .rounded(px(theme::RADIUS_SM))
+                    .bg(rgb(theme::DANGER_BG))
                     .text_xs()
                     .font_family(theme::FONT_MONO)
                     .text_color(rgb(theme::DANGER_TEXT))
+                    .child(icon(LucideIcon::CircleAlert).size(px(13.0)))
                     .child(error.clone()),
             );
         }
-        card_el
+
+        let footer = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .pt_2()
+            .border_t_1()
+            .border_color(rgba(theme::SUBTLE_BORDER))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child(format!("Installed {}", format_date(plugin.installed_at))),
+            )
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
                     .gap_2()
                     .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
-                            .child(format!(
-                                "{} · installed {}",
-                                if plugin.enabled {
-                                    "Enabled"
-                                } else {
-                                    "Disabled"
-                                },
-                                format_date(plugin.installed_at)
-                            )),
+                        button(
+                            format!("plugins.{}.toggle", plugin.engine),
+                            if plugin.enabled { "Disable" } else { "Enable" },
+                        )
+                        .aria_label(format!(
+                            "{} {}",
+                            if plugin.enabled { "Disable" } else { "Enable" },
+                            plugin.name
+                        ))
+                        .aria_toggled(Toggled::from(plugin.enabled))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            let enabled = view
+                                .coordinator
+                                .search_plugins()
+                                .iter()
+                                .find(|p| p.engine == engine_toggle)
+                                .map(|p| !p.enabled)
+                                .unwrap_or(true);
+                            view.coordinator.execute(Command::SearchSetPluginEnabled {
+                                engine: engine_toggle.clone(),
+                                enabled,
+                            });
+                            cx.notify();
+                        })),
                     )
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                button(
-                                    format!("plugins.{}.toggle", plugin.engine),
-                                    if plugin.enabled { "Disable" } else { "Enable" },
-                                )
-                                .aria_toggled(gpui::Toggled::from(plugin.enabled))
-                                .on_click(cx.listener(
-                                    move |view, _, _, cx| {
-                                        let enabled = view
-                                            .coordinator
-                                            .search_plugins()
-                                            .iter()
-                                            .find(|p| p.engine == engine_toggle)
-                                            .map(|p| !p.enabled)
-                                            .unwrap_or(true);
-                                        view.coordinator.execute(Command::SearchSetPluginEnabled {
-                                            engine: engine_toggle.clone(),
-                                            enabled,
-                                        });
-                                        cx.notify();
-                                    },
-                                )),
-                            )
-                            .child(
-                                danger_button(
-                                    format!("plugins.{}.remove", plugin.engine),
-                                    "Remove",
-                                )
-                                .on_click(cx.listener(
-                                    move |view, _, _, cx| {
-                                        view.coordinator.execute(Command::SearchRemovePlugin {
-                                            engine: engine.clone(),
-                                        });
-                                        cx.notify();
-                                    },
-                                )),
-                            ),
+                        danger_button(format!("plugins.{}.remove", plugin.engine), "Remove")
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.coordinator.execute(Command::SearchRemovePlugin {
+                                    engine: engine.clone(),
+                                });
+                                cx.notify();
+                            })),
                     ),
-            )
+            );
+
+        div()
+            .id(card_id)
+            .role(gpui::Role::Group)
+            .aria_label(plugin.name.clone())
+            .accessibility_id(accessibility_id)
+            .debug_selector(move || debug_id.clone())
+            .flex()
+            .flex_col()
+            .gap_3()
+            .w_full()
+            .p_4()
+            .rounded(px(theme::RADIUS_LG))
+            .bg(rgb(theme::SURFACE))
+            .border_1()
+            .border_color(rgba(theme::SUBTLE_BORDER))
+            .hover(|style| style.border_color(rgba(0x8B5CF666)))
+            .child(body)
+            .child(footer)
             .into_any_element()
     }
 }

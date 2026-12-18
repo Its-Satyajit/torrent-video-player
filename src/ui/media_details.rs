@@ -38,6 +38,7 @@ fn dialog_frame(id: &'static str, title: String, body: AnyElement) -> AnyElement
                 .max_w(px(720.0))
                 .max_h(relative(0.86))
                 .overflow_y_scroll()
+                .restrict_scroll_to_axis()
                 .flex()
                 .flex_col()
                 .gap_4()

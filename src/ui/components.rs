@@ -1,0 +1,518 @@
+//! Shared GPUI-CE UI primitives for the application-wide redesign.
+//!
+//! Mirrors gpuicn/shadcn Nova token structure and component patterns in
+//! project-owned GPUI-CE elements (see docs/adr/0008-app-wide-design-system.md).
+//! Every interactive control is a keyboard tab stop with a visible focus ring
+//! and uses GPUI's built-in Enter/Space keyboard click activation.
+
+use crate::ui::theme;
+use crate::ui::widgets::icon;
+use gpui::{
+    AnyElement, FontWeight, ObjectFit, Role, SharedString, Stateful, Toggled, div,
+    linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba,
+};
+use gpui_icons::LucideIcon;
+use std::path::PathBuf;
+
+/// Make a clickable element keyboard focusable in tree order with the shared
+/// visible focus ring. Call before attaching `.on_click(...)`.
+pub fn focusable(el: Stateful<gpui::Div>) -> Stateful<gpui::Div> {
+    el.focusable()
+        .tab_stop(true)
+        .focus_visible(|style| style.border_1().border_color(rgb(theme::FOCUS)))
+}
+
+/// Underline-style category / filter tab. Never a pill: used for compact
+/// horizontal page navigation (Discover categories already follow this style).
+pub fn underline_tab(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<SharedString>,
+    selected: bool,
+    icon_kind: Option<LucideIcon>,
+) -> Stateful<gpui::Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let label = label.into();
+    let debug_id = id_string.clone();
+    let fg = if selected {
+        theme::TEXT
+    } else {
+        theme::TEXT_MUTED
+    };
+    let mut el = div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .aria_selected(selected)
+        .aria_toggled(Toggled::from(selected))
+        .accessibility_id(id_string)
+        .debug_selector(move || debug_id)
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .h(px(36.0))
+        .px(px(4.0))
+        .border_b_2()
+        .border_color(if selected {
+            rgba(theme::ACCENT)
+        } else {
+            rgba(0x00000000)
+        })
+        .text_sm()
+        .font_weight(if selected {
+            FontWeight::MEDIUM
+        } else {
+            FontWeight::NORMAL
+        })
+        .text_color(rgb(fg))
+        .cursor_pointer()
+        .hover(|style| style.text_color(rgb(theme::TEXT)));
+    if let Some(icon_kind) = icon_kind {
+        el = el.child(icon(icon_kind).size(px(14.0)).text_color(rgb(if selected {
+            theme::ACCENT_SOFT
+        } else {
+            theme::TEXT_MUTED
+        })));
+    }
+    focusable(el.child(label))
+}
+
+/// Compact segmented option used for sorting / density switches.
+pub fn segmented_option(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<SharedString>,
+    selected: bool,
+) -> Stateful<gpui::Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let label = label.into();
+    let debug_id = id_string.clone();
+    let mut el = div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .aria_selected(selected)
+        .aria_toggled(Toggled::from(selected))
+        .accessibility_id(id_string)
+        .debug_selector(move || debug_id)
+        .flex()
+        .items_center()
+        .h(px(28.0))
+        .px(px(10.0))
+        .rounded(px(theme::RADIUS_SM))
+        .border_1()
+        .text_xs()
+        .font_weight(FontWeight::MEDIUM)
+        .cursor_pointer()
+        .child(label);
+    if selected {
+        el = el
+            .bg(rgb(theme::SELECTED_BG))
+            .border_color(rgb(theme::ACCENT))
+            .text_color(rgb(theme::TEXT));
+    } else {
+        el = el
+            .border_color(rgba(0x00000000))
+            .text_color(rgb(theme::TEXT_MUTED))
+            .hover(|style| {
+                style
+                    .bg(rgb(theme::SURFACE_ELEVATED))
+                    .text_color(rgb(theme::TEXT))
+            });
+    }
+    focusable(el)
+}
+
+/// Accessible on/off switch. The caller attaches `.on_click(...)`.
+pub fn switch(id: impl Into<gpui::ElementId>, label: &str, value: bool) -> Stateful<gpui::Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let debug_id = id_string.clone();
+    let aria = format!("{label}: {}", if value { "On" } else { "Off" });
+    let track = div()
+        .flex()
+        .items_center()
+        .when(value, |el| el.justify_end())
+        .when(!value, |el| el.justify_start())
+        .w(px(38.0))
+        .h(px(22.0))
+        .p(px(3.0))
+        .rounded_full()
+        .when(value, |el| el.bg(rgb(theme::ACCENT)))
+        .when(!value, |el| {
+            el.bg(rgb(theme::SURFACE_ELEVATED))
+                .border_1()
+                .border_color(rgb(theme::BORDER))
+        })
+        .child(
+            div()
+                .size(px(if value { 16.0 } else { 14.0 }))
+                .rounded_full()
+                .when(value, |el| el.bg(rgb(theme::TEXT)))
+                .when(!value, |el| el.bg(rgb(theme::TEXT_MUTED))),
+        );
+    let el = div()
+        .id(id)
+        .role(Role::Switch)
+        .aria_label(aria)
+        .aria_toggled(Toggled::from(value))
+        .accessibility_id(id_string)
+        .debug_selector(move || debug_id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .p_1()
+        .rounded_full()
+        .border_1()
+        .border_color(rgba(0x00000000))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(theme::SURFACE_ELEVATED)))
+        .child(track);
+    focusable(el)
+}
+
+/// Page header with title, supporting sentence and optional right-side action.
+pub fn page_header(
+    title_id: &'static str,
+    title: impl Into<SharedString>,
+    subtitle: impl Into<SharedString>,
+    action: Option<AnyElement>,
+) -> AnyElement {
+    let title = title.into();
+    let subtitle = subtitle.into();
+    div()
+        .flex()
+        .items_start()
+        .justify_between()
+        .gap_4()
+        .w_full()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .id(title_id)
+                        .role(Role::Heading)
+                        .aria_label(title.clone())
+                        .accessibility_id(title_id)
+                        .debug_selector(move || title_id.to_string())
+                        .text_3xl()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::TEXT))
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child(subtitle),
+                ),
+        )
+        .when_some(action, |el, action| el.child(action))
+        .into_any_element()
+}
+
+/// Section heading row with optional supporting text and action.
+pub fn section_heading(
+    id: &'static str,
+    title: impl Into<SharedString>,
+    subtitle: Option<&'static str>,
+    action: Option<AnyElement>,
+) -> AnyElement {
+    let title = title.into();
+    div()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(title.clone())
+        .accessibility_id(id)
+        .debug_selector(move || id.to_string())
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_4()
+        .w_full()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::TEXT))
+                        .child(title),
+                )
+                .when_some(subtitle, |el, subtitle| {
+                    el.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(subtitle),
+                    )
+                }),
+        )
+        .when_some(action, |el, action| el.child(action))
+        .into_any_element()
+}
+
+/// Designed monogram gradient shown when real artwork is unavailable.
+pub fn poster_placeholder(title: &str, icon_kind: LucideIcon, large: bool) -> AnyElement {
+    let mut initials = String::new();
+    for word in title
+        .split_whitespace()
+        .filter(|word| !word.is_empty())
+        .take(2)
+    {
+        if let Some(ch) = word.chars().find(|ch| ch.is_alphanumeric()) {
+            initials.extend(ch.to_uppercase());
+        }
+    }
+    if initials.is_empty() {
+        initials.push('?');
+    }
+    let hash = title.bytes().fold(11_u32, |acc, byte| {
+        acc.wrapping_mul(33).wrapping_add(byte as u32)
+    });
+    let top = 0x1E1B2E_u32.wrapping_add((hash & 0x0F) << 12);
+    let bottom = 0x121218_u32;
+    div()
+        .size_full()
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(linear_gradient(
+            135.0,
+            linear_color_stop(rgba(top), 0.0),
+            linear_color_stop(rgba(bottom), 1.0),
+        ))
+        .child(
+            div().absolute().top(px(12.0)).left(px(12.0)).child(
+                icon(icon_kind)
+                    .size(px(if large { 18.0 } else { 14.0 }))
+                    .text_color(rgba(theme::ACCENT_SOFT)),
+            ),
+        )
+        .child(
+            div()
+                .text_color(rgba(theme::TEXT))
+                .font_weight(FontWeight::SEMIBOLD)
+                .when(large, |el| el.text_3xl())
+                .when(!large, |el| el.text_2xl())
+                .child(initials),
+        )
+        .into_any_element()
+}
+
+/// Premium poster card used by Library and Home shelves. Actions are always
+/// visible below the card metadata (never hover-only).
+#[allow(clippy::too_many_arguments)]
+pub fn media_poster_card(
+    id: impl Into<gpui::ElementId>,
+    title: impl Into<SharedString>,
+    meta: impl Into<SharedString>,
+    badge: impl Into<SharedString>,
+    poster: Option<PathBuf>,
+    width: f32,
+    poster_height: f32,
+    progress: Option<f32>,
+    actions: AnyElement,
+) -> Stateful<gpui::Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let debug_id = id_string.clone();
+    let title = title.into();
+    let card_label = title.to_string();
+    let preview: AnyElement = match poster {
+        Some(path) => div()
+            .size_full()
+            .overflow_hidden()
+            .child(
+                gpui::img(path)
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .into_any_element(),
+            )
+            .into_any_element(),
+        None => poster_placeholder(&title, LucideIcon::Film, poster_height >= 220.0),
+    };
+    let badge = badge.into();
+    let meta = meta.into();
+    div()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(card_label)
+        .accessibility_id(id_string)
+        .debug_selector(move || debug_id)
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .w(px(width))
+        .rounded(px(theme::RADIUS_LG))
+        .overflow_hidden()
+        .bg(rgb(theme::SURFACE))
+        .border_1()
+        .border_color(rgba(theme::SUBTLE_BORDER))
+        .hover(|style| {
+            style
+                .border_color(rgba(0x8B5CF666))
+                .bg(rgb(theme::SURFACE_ELEVATED))
+        })
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .h(px(poster_height))
+                .bg(rgb(theme::ELEVATED))
+                .child(preview)
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(8.0))
+                        .left(px(8.0))
+                        .px(px(7.0))
+                        .py(px(3.0))
+                        .rounded(px(theme::RADIUS_SM))
+                        .bg(rgba(0x0B0B0FD9))
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::TEXT))
+                        .child(badge.clone()),
+                )
+                .when_some(progress, |el, fraction| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .h(px(4.0))
+                            .bg(rgba(0x0B0B0FA6))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(relative(fraction.clamp(0.0, 1.0)))
+                                    .bg(rgb(theme::ACCENT_SOFT)),
+                            ),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .p(px(12.0))
+                .flex_1()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::TEXT))
+                        .truncate()
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .truncate()
+                        .child(meta),
+                )
+                .child(div().flex().flex_wrap().gap_2().pt(px(2.0)).child(actions)),
+        )
+}
+
+/// Small icon action button with an accessible label.
+pub fn icon_button(
+    id: impl Into<gpui::ElementId>,
+    label: &str,
+    icon_kind: LucideIcon,
+    selected: bool,
+) -> Stateful<gpui::Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let debug_id = id_string.clone();
+    let fg = if selected {
+        theme::ACCENT_SOFT
+    } else {
+        theme::TEXT_MUTED
+    };
+    let mut el = div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .aria_selected(selected)
+        .aria_toggled(Toggled::from(selected))
+        .accessibility_id(id_string)
+        .debug_selector(move || debug_id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(34.0))
+        .rounded(px(theme::RADIUS_MD))
+        .border_1()
+        .border_color(rgba(0x00000000))
+        .cursor_pointer()
+        .text_color(rgb(fg))
+        .hover(|style| {
+            style
+                .bg(rgb(theme::SURFACE_ELEVATED))
+                .text_color(rgb(theme::TEXT))
+        })
+        .child(icon(icon_kind).size(px(17.0)).text_color(rgb(fg)));
+    if selected {
+        el = el
+            .bg(rgb(theme::SELECTED_BG))
+            .border_color(rgba(0x8B5CF666));
+    }
+    focusable(el)
+}
+
+/// Quiet inline text action (no fill until hovered).
+pub fn text_action(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<SharedString>,
+    icon_kind: Option<LucideIcon>,
+) -> Stateful<gpui::Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let label = label.into();
+    let debug_id = id_string.clone();
+    let mut el = div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .accessibility_id(id_string)
+        .debug_selector(move || debug_id)
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .h(px(30.0))
+        .px(px(9.0))
+        .rounded(px(theme::RADIUS_MD))
+        .border_1()
+        .border_color(rgba(0x00000000))
+        .text_sm()
+        .text_color(rgb(theme::TEXT_MUTED))
+        .cursor_pointer()
+        .hover(|style| {
+            style
+                .bg(rgb(theme::SURFACE_ELEVATED))
+                .text_color(rgb(theme::TEXT))
+        });
+    if let Some(icon_kind) = icon_kind {
+        el = el.child(icon(icon_kind).size(px(14.0)));
+    }
+    focusable(el.child(label))
+}
+
+/// Dividers for grouped rows/sections.
+pub fn divider() -> impl IntoElement {
+    div().w_full().h(px(1.0)).bg(rgba(theme::SUBTLE_BORDER))
+}

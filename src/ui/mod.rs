@@ -1,4 +1,5 @@
 pub mod component_registry;
+pub mod components;
 #[cfg(debug_assertions)]
 pub mod debug_overlay;
 pub mod discover_card;

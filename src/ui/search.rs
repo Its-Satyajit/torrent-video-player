@@ -3,6 +3,7 @@ use crate::core::commands::Command;
 use crate::core::state::{DiscoverSizeFilter, Screen, SearchSort, SearchState};
 use crate::search::organize::content_categories;
 use crate::search::{DiscoverEntry, DiscoverSummary, InstalledPlugin};
+use crate::ui::components;
 use crate::ui::discover_card::render_discover_skeleton_card;
 use crate::ui::layout;
 use crate::ui::theme;
@@ -159,7 +160,7 @@ fn filter_option(id: String, label: impl Into<String>, active: bool) -> Stateful
             .hover(|style| style.bg(rgb(theme::BORDER)).text_color(rgb(theme::TEXT)))
             .child(label);
     }
-    el
+    components::focusable(el)
 }
 
 fn filter_group(title: &'static str, options: Vec<AnyElement>) -> AnyElement {
@@ -182,6 +183,20 @@ fn filter_group(title: &'static str, options: Vec<AnyElement>) -> AnyElement {
                 .gap(px(8.0))
                 .children(options),
         )
+        .into_any_element()
+}
+
+fn search_scroll(content: impl IntoElement) -> AnyElement {
+    div()
+        .id("search.screen")
+        .role(Role::Group)
+        .aria_label("Discover")
+        .accessibility_id("search.screen")
+        .debug_selector(|| "search.screen".to_string())
+        .size_full()
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis()
+        .child(content)
         .into_any_element()
 }
 
@@ -401,48 +416,48 @@ impl AppView {
             .gap(px(gap))
             .w_full()
             .overflow_x_scroll()
+            .restrict_scroll_to_axis()
             .border_b_1()
             .border_color(rgba(theme::SUBTLE_BORDER));
         for (category, label) in DISCOVER_CATEGORIES {
             let active = search.category == category;
             let id = format!("search.category.{category}");
             let debug_id = id.clone();
-            row = row.child(
-                div()
-                    .id(id.clone())
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .aria_selected(active)
-                    .aria_toggled(gpui::Toggled::from(active))
-                    .accessibility_id(id)
-                    .debug_selector(move || debug_id.clone())
-                    .flex_none()
-                    .pt(px(2.0))
-                    .pb(px(10.0))
-                    .border_b_2()
-                    .border_color(if active {
-                        rgb(theme::ACCENT)
-                    } else {
-                        rgba(0xFFFFFF00)
-                    })
-                    .text_sm()
-                    .font_weight(if active {
-                        FontWeight::MEDIUM
-                    } else {
-                        FontWeight::NORMAL
-                    })
-                    .text_color(if active {
-                        rgb(theme::TEXT)
-                    } else {
-                        rgb(theme::TEXT_MUTED)
-                    })
-                    .cursor_pointer()
-                    .hover(|style| style.text_color(rgb(theme::TEXT)))
-                    .child(label)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.select_discover_category(category, cx);
-                    })),
-            );
+            let tab = div()
+                .id(id.clone())
+                .role(Role::Button)
+                .aria_label(label)
+                .aria_selected(active)
+                .aria_toggled(gpui::Toggled::from(active))
+                .accessibility_id(id)
+                .debug_selector(move || debug_id.clone())
+                .flex_none()
+                .pt(px(2.0))
+                .pb(px(10.0))
+                .border_b_2()
+                .border_color(if active {
+                    rgb(theme::ACCENT)
+                } else {
+                    rgba(0xFFFFFF00)
+                })
+                .text_sm()
+                .font_weight(if active {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if active {
+                    rgb(theme::TEXT)
+                } else {
+                    rgb(theme::TEXT_MUTED)
+                })
+                .cursor_pointer()
+                .hover(|style| style.text_color(rgb(theme::TEXT)))
+                .child(label)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.select_discover_category(category, cx);
+                }));
+            row = row.child(components::focusable(tab));
         }
         row.into_any_element()
     }
@@ -533,6 +548,7 @@ impl AppView {
                 view.discover_filters_open = !view.discover_filters_open;
                 cx.notify();
             }));
+        let filters_button = components::focusable(filters_button);
 
         div()
             .flex()
@@ -769,6 +785,7 @@ impl AppView {
                     .execute(Command::SearchSetShowAll { show_all: false });
                 cx.notify();
             }));
+        let reset_button = components::focusable(reset_button);
 
         let close_button = div()
             .id("search.filters_close")
@@ -800,6 +817,7 @@ impl AppView {
                 view.discover_filters_open = false;
                 cx.notify();
             }));
+        let close_button = components::focusable(close_button);
 
         let groups = div()
             .grid()
@@ -877,16 +895,11 @@ impl AppView {
         let summary = self.coordinator.discover_summary();
         let entries: Vec<DiscoverEntry> = summary.entries.clone();
 
-        let mut root = div()
-            .id("search.screen")
-            .role(Role::Group)
-            .aria_label("Discover")
-            .accessibility_id("search.screen")
-            .debug_selector(|| "search.screen".to_string())
-            .size_full()
-            .overflow_y_scroll()
+        let mut content = div()
             .flex()
             .flex_col()
+            .w_full()
+            .flex_shrink_0()
             .when(compact, |el| el.p(px(16.0)).gap(px(20.0)))
             .when(!compact, |el| el.px(px(32.0)).py(px(32.0)).gap(px(24.0)));
 
@@ -928,7 +941,7 @@ impl AppView {
                     .text_color(rgb(theme::TEXT_MUTED))
                     .child(source_count_label(enabled_count, plugins.len())),
             )
-            .child(
+            .child(components::focusable(
                 div()
                     .id("search.manage_plugins")
                     .role(Role::Button)
@@ -955,8 +968,8 @@ impl AppView {
                         view.coordinator.navigate(Screen::SearchPlugins);
                         cx.notify();
                     })),
-            );
-        root = root.child(
+            ));
+        content = content.child(
             div()
                 .flex()
                 .w_full()
@@ -977,149 +990,151 @@ impl AppView {
             .w_full()
             .child(div().flex_1().min_w_0().child(self.search_input.clone()));
         if running {
-            query_row = query_row.child(
-                div()
-                    .id("search.cancel")
-                    .role(Role::Button)
-                    .aria_label("Cancel")
-                    .accessibility_id("search.cancel")
-                    .debug_selector(|| "search.cancel".to_string())
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .h(px(52.0))
-                    .px(px(20.0))
-                    .rounded(px(14.0))
-                    .bg(rgb(theme::SURFACE))
-                    .border_1()
-                    .border_color(rgba(theme::SUBTLE_BORDER))
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(theme::TEXT))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme::ELEVATED)))
-                    .child("Cancel")
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.coordinator.execute(Command::SearchCancel);
-                        cx.notify();
-                    })),
-            );
+            let cancel_button = div()
+                .id("search.cancel")
+                .role(Role::Button)
+                .aria_label("Cancel")
+                .accessibility_id("search.cancel")
+                .debug_selector(|| "search.cancel".to_string())
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(52.0))
+                .px(px(20.0))
+                .rounded(px(14.0))
+                .bg(rgb(theme::SURFACE))
+                .border_1()
+                .border_color(rgba(theme::SUBTLE_BORDER))
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(theme::TEXT))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(theme::ELEVATED)))
+                .child("Cancel")
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.coordinator.execute(Command::SearchCancel);
+                    cx.notify();
+                }));
+            query_row = query_row.child(components::focusable(cancel_button));
         } else {
-            query_row = query_row.child(
-                div()
-                    .id("search.submit")
-                    .role(Role::Button)
-                    .aria_label("Search")
-                    .accessibility_id("search.submit")
-                    .debug_selector(|| "search.submit".to_string())
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(8.0))
-                    .h(px(52.0))
-                    .px(px(22.0))
-                    .rounded(px(14.0))
-                    .bg(rgb(theme::ACCENT))
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::INK))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
-                    .active(|style| style.bg(rgb(theme::ACCENT_ACTIVE)))
-                    .child(
-                        icon(LucideIcon::Search)
-                            .size(px(16.0))
-                            .text_color(rgb(theme::INK)),
-                    )
-                    .child("Search")
-                    .on_click(cx.listener(|view, _, _, cx| view.run_discover_search(cx))),
-            );
+            let submit_button = div()
+                .id("search.submit")
+                .role(Role::Button)
+                .aria_label("Search")
+                .accessibility_id("search.submit")
+                .debug_selector(|| "search.submit".to_string())
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(8.0))
+                .h(px(52.0))
+                .px(px(22.0))
+                .rounded(px(14.0))
+                .bg(rgb(theme::ACCENT))
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::INK))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+                .active(|style| style.bg(rgb(theme::ACCENT_ACTIVE)))
+                .child(
+                    icon(LucideIcon::Search)
+                        .size(px(16.0))
+                        .text_color(rgb(theme::INK)),
+                )
+                .child("Search")
+                .on_click(cx.listener(|view, _, _, cx| view.run_discover_search(cx)));
+            query_row = query_row.child(components::focusable(submit_button));
         }
-        root = root.child(query_row);
+        content = content.child(query_row);
 
         if let Some(error) = runtime_error.clone() {
-            root = root.child(discover_alert(
+            content = content.child(discover_alert(
                 Some("search.runtime_error".to_string()),
                 "Search plugins are unavailable".to_string(),
                 error,
             ));
         }
 
-        root = root.child(self.render_discover_category_nav(&search, compact, cx));
+        content = content.child(self.render_discover_category_nav(&search, compact, cx));
 
         if plugins.is_empty() {
-            let install = div()
-                .id("search.empty_manage_plugins")
-                .role(Role::Button)
-                .aria_label("Install search plugins")
-                .accessibility_id("search.empty_manage_plugins")
-                .debug_selector(|| "search.empty_manage_plugins".to_string())
-                .flex()
-                .items_center()
-                .justify_center()
-                .px(px(16.0))
-                .py(px(8.0))
-                .rounded(px(9.0))
-                .bg(rgb(theme::ACCENT))
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::INK))
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
-                .child("Install search plugins")
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.coordinator.navigate(Screen::SearchPlugins);
-                    cx.notify();
-                }))
-                .into_any_element();
-            root = root.child(discover_empty_state(
+            let install = components::focusable(
+                div()
+                    .id("search.empty_manage_plugins")
+                    .role(Role::Button)
+                    .aria_label("Install search plugins")
+                    .accessibility_id("search.empty_manage_plugins")
+                    .debug_selector(|| "search.empty_manage_plugins".to_string())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .px(px(16.0))
+                    .py(px(8.0))
+                    .rounded(px(9.0))
+                    .bg(rgb(theme::ACCENT))
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(theme::INK))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+                    .child("Install search plugins")
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.coordinator.navigate(Screen::SearchPlugins);
+                        cx.notify();
+                    })),
+            )
+            .into_any_element();
+            content = content.child(discover_empty_state(
                 "search.empty_plugins",
                 "No sources connected",
                 "Search plugins are qBittorrent-compatible .py engines. Install one from a URL or a file, then search across your enabled sources.",
                 Some(install),
                 LucideIcon::Search,
             ));
-            return root.into_any_element();
+            return search_scroll(content);
         }
 
         if enabled_count == 0 {
-            let manage = div()
-                .id("search.empty_manage_plugins")
-                .role(Role::Button)
-                .aria_label("Manage search plugins")
-                .accessibility_id("search.empty_manage_plugins")
-                .debug_selector(|| "search.empty_manage_plugins".to_string())
-                .flex()
-                .items_center()
-                .justify_center()
-                .px(px(16.0))
-                .py(px(8.0))
-                .rounded(px(9.0))
-                .bg(rgb(theme::ACCENT))
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::INK))
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
-                .child("Manage search plugins")
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.coordinator.navigate(Screen::SearchPlugins);
-                    cx.notify();
-                }))
-                .into_any_element();
-            root = root.child(discover_empty_state(
+            let manage = components::focusable(
+                div()
+                    .id("search.empty_manage_plugins")
+                    .role(Role::Button)
+                    .aria_label("Manage search plugins")
+                    .accessibility_id("search.empty_manage_plugins")
+                    .debug_selector(|| "search.empty_manage_plugins".to_string())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .px(px(16.0))
+                    .py(px(8.0))
+                    .rounded(px(9.0))
+                    .bg(rgb(theme::ACCENT))
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(theme::INK))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+                    .child("Manage search plugins")
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.coordinator.navigate(Screen::SearchPlugins);
+                        cx.notify();
+                    })),
+            )
+            .into_any_element();
+            content = content.child(discover_empty_state(
                 "search.no_sources",
                 "No enabled sources",
                 "All installed search plugins are disabled. Enable a plugin or install another source to start searching.",
                 Some(manage),
                 LucideIcon::SlidersHorizontal,
             ));
-            return root.into_any_element();
+            return search_scroll(content);
         }
 
-        root = root.child(self.render_discover_toolbar(&search, &summary, cx));
+        content = content.child(self.render_discover_toolbar(&search, &summary, cx));
         if self.discover_filters_open {
-            root = root
+            content = content
                 .child(self.render_discover_filters(&search, &plugins, show_adult, compact, cx));
         }
 
@@ -1130,7 +1145,7 @@ impl AppView {
                 } else {
                     Some(format!("search.error.{}", report.engine))
                 };
-                root = root.child(discover_alert(
+                content = content.child(discover_alert(
                     id,
                     format!("{} failed", report.engine_name),
                     error.clone(),
@@ -1138,7 +1153,7 @@ impl AppView {
             }
         }
         if let Some(engine_name) = &search.handoff_pending {
-            root = root.child(
+            content = content.child(
                 div()
                     .flex()
                     .items_center()
@@ -1224,28 +1239,35 @@ impl AppView {
                         )),
                     )
                 });
-            root = root.child(summary_row);
+            content = content.child(summary_row);
             let cards: Vec<AnyElement> = entries
                 .iter()
                 .map(|entry| {
-                    self.render_discover_result_card(entry, &search, metrics.image_height, cx)
+                    let card =
+                        self.render_discover_result_card(entry, &search, metrics.image_height, cx);
+                    div()
+                        .w(px(metrics.card_width))
+                        .flex_none()
+                        .child(card)
+                        .into_any_element()
                 })
                 .collect();
-            root = root.child(
+            content = content.child(
                 div()
                     .id("search.results_grid")
                     .role(Role::Group)
                     .aria_label("Search results")
                     .accessibility_id("search.results_grid")
                     .debug_selector(|| "search.results_grid".to_string())
-                    .grid()
-                    .grid_cols(metrics.columns)
+                    .flex()
+                    .flex_wrap()
+                    .items_start()
                     .gap(px(metrics.gap))
                     .w_full()
                     .children(cards),
             );
         } else if running {
-            root = root.child(
+            content = content.child(
                 div()
                     .flex()
                     .flex_col()
@@ -1274,7 +1296,7 @@ impl AppView {
                 .all(|r| r.error.is_none() || r.engine.is_empty())
         {
             if summary.checking > 0 {
-                root = root.child(discover_empty_state(
+                content = content.child(discover_empty_state(
                     "search.checking",
                     "Checking video contents",
                     format!("Confirming which results for “{query}” contain playable video…"),
@@ -1286,7 +1308,7 @@ impl AppView {
                     "{} adult result(s) for “{query}” are hidden. Turn on “Show adult content” under Settings → Content & Subtitles to include them in Discover.",
                     summary.hidden_adult
                 );
-                root = root.child(discover_empty_state(
+                content = content.child(discover_empty_state(
                     "search.no_results",
                     "Adult results hidden",
                     body,
@@ -1309,7 +1331,7 @@ impl AppView {
                 } else {
                     "No results"
                 };
-                root = root.child(discover_empty_state(
+                content = content.child(discover_empty_state(
                     "search.no_results",
                     title,
                     body,
@@ -1318,7 +1340,7 @@ impl AppView {
                 ));
             }
         } else if search.last_query.is_none() {
-            root = root.child(discover_empty_state(
+            content = content.child(discover_empty_state(
                 "search.empty_initial",
                 "Find something worth watching",
                 "Search for a movie, show, anime or torrent above, or pick a category. Results are checked for playable video before they appear here.",
@@ -1327,7 +1349,7 @@ impl AppView {
             ));
         }
 
-        root.into_any_element()
+        search_scroll(content)
     }
 }
 

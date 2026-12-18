@@ -67,18 +67,13 @@ impl AppView {
             .map(|f| f.size)
             .sum();
 
-        let mut root = div()
-            .id("details.screen")
-            .role(gpui::Role::Group)
-            .aria_label("Torrent details")
-            .accessibility_id("details.screen")
-            .debug_selector(|| "details.screen".to_string())
-            .size_full()
-            .overflow_y_scroll()
+        let mut content = div()
             .p_6()
             .flex()
             .flex_col()
-            .gap_5();
+            .gap_5()
+            .w_full()
+            .flex_shrink_0();
 
         // --- Header -----------------------------------------------------------------
         let subtitle = if view.status == TorrentStatus::ResolvingMetadata {
@@ -98,7 +93,7 @@ impl AppView {
                 format_bytes(total_size)
             )
         };
-        root = root.child(
+        content = content.child(
             div()
                 .flex()
                 .items_start()
@@ -139,7 +134,7 @@ impl AppView {
         );
 
         if view.status == TorrentStatus::ResolvingMetadata {
-            root = root.child(
+            content = content.child(
                 card()
                     .child(
                         div()
@@ -155,7 +150,7 @@ impl AppView {
             );
         }
         if let Some(error) = &view.error {
-            root = root.child(
+            content = content.child(
                 card().border_color(rgb(theme::DANGER_BG)).child(
                     div()
                         .text_sm()
@@ -256,7 +251,7 @@ impl AppView {
                     }),
                 ));
             }
-            root = root.child(actions);
+            content = content.child(actions);
         }
 
         // --- Progress (only while something is downloading) ---------------------------
@@ -264,7 +259,7 @@ impl AppView {
             view.status,
             TorrentStatus::Downloading | TorrentStatus::Queued | TorrentStatus::Paused
         ) {
-            root = root.child(
+            content = content.child(
                 card()
                     .child(
                         div()
@@ -340,10 +335,10 @@ impl AppView {
                     cx,
                 ));
             }
-            root = root.child(videos_card);
+            content = content.child(videos_card);
         } else if view.status != TorrentStatus::ResolvingMetadata {
-            root =
-                root.child(card().child(
+            content =
+                content.child(card().child(
                     div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
                         "No video files found in this torrent. Other files are listed below.",
                     ),
@@ -374,7 +369,7 @@ impl AppView {
                     ));
                 }
             }
-            root = root.child(other_card);
+            content = content.child(other_card);
         }
 
         // --- Technical details (collapsed) --------------------------------------------
@@ -469,9 +464,14 @@ impl AppView {
                         ),
                 );
         }
-        root = root.child(technical);
+        content = content.child(technical);
 
-        root.into_any_element()
+        dialogs_scroll_root(
+            "details.screen",
+            "Torrent details",
+            "details.screen",
+            content,
+        )
     }
 
     fn render_file_row(
@@ -598,4 +598,23 @@ impl AppView {
         }
         item.into_any_element()
     }
+}
+
+fn dialogs_scroll_root(
+    id: &'static str,
+    label: &'static str,
+    accessibility_id: &'static str,
+    content: impl IntoElement,
+) -> AnyElement {
+    div()
+        .id(id)
+        .role(gpui::Role::Group)
+        .aria_label(label)
+        .accessibility_id(accessibility_id)
+        .debug_selector(move || accessibility_id.to_string())
+        .size_full()
+        .overflow_y_scroll()
+        .restrict_scroll_to_axis()
+        .child(content)
+        .into_any_element()
 }

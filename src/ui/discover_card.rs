@@ -5,6 +5,7 @@ use crate::core::commands::Command;
 use crate::core::state::{ResultInspection, SearchState, format_bytes};
 use crate::media::classify::{ConfidenceBand, confidence_band};
 use crate::search::DiscoverEntry;
+use crate::ui::components;
 use crate::ui::search::open_in_browser;
 use crate::ui::theme;
 use crate::ui::widgets::icon;
@@ -42,23 +43,25 @@ pub fn confidence_note(confidence: f32) -> Option<&'static str> {
 
 fn image_action(id: String, label: &'static str, icon_kind: LucideIcon) -> Stateful<Div> {
     let debug_id = id.clone();
-    div()
-        .id(id.clone())
-        .role(Role::Button)
-        .aria_label(label)
-        .accessibility_id(id)
-        .debug_selector(move || debug_id.clone())
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(26.0))
-        .rounded(px(7.0))
-        .bg(rgba(0x0B0B0FCC))
-        .border_1()
-        .border_color(rgba(theme::SUBTLE_BORDER))
-        .cursor_pointer()
-        .hover(|style| style.bg(rgb(theme::ELEVATED)))
-        .child(icon(icon_kind).size(px(13.0)).text_color(rgb(theme::TEXT)))
+    components::focusable(
+        div()
+            .id(id.clone())
+            .role(Role::Button)
+            .aria_label(label)
+            .accessibility_id(id)
+            .debug_selector(move || debug_id.clone())
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(26.0))
+            .rounded(px(7.0))
+            .bg(rgba(0x0B0B0FCC))
+            .border_1()
+            .border_color(rgba(theme::SUBTLE_BORDER))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(theme::ELEVATED)))
+            .child(icon(icon_kind).size(px(13.0)).text_color(rgb(theme::TEXT))),
+    )
 }
 
 fn skeleton_block(animation_id: String, height: f32, width: Option<f32>) -> AnyElement {
@@ -408,33 +411,35 @@ impl AppView {
             let check_id = format!("search.result.{index}.check");
             let debug_id = check_id.clone();
             Some(
-                div()
-                    .id(check_id.clone())
-                    .role(Role::Button)
-                    .aria_label("Check contents")
-                    .accessibility_id(check_id)
-                    .debug_selector(move || debug_id.clone())
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .text_xs()
-                    .text_color(rgb(theme::ACCENT))
-                    .cursor_pointer()
-                    .hover(|style| style.text_color(rgb(theme::TEXT)))
-                    .child(
-                        icon(LucideIcon::RefreshCw)
-                            .size(px(11.0))
-                            .text_color(rgb(theme::ACCENT)),
-                    )
-                    .child("Check contents")
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.coordinator.execute(Command::SearchInspectResult {
-                            link: link_check.clone(),
-                            engine: engine_check.clone(),
-                        });
-                        cx.notify();
-                    }))
-                    .into_any_element(),
+                components::focusable(
+                    div()
+                        .id(check_id.clone())
+                        .role(Role::Button)
+                        .aria_label("Check contents")
+                        .accessibility_id(check_id)
+                        .debug_selector(move || debug_id.clone())
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .text_xs()
+                        .text_color(rgb(theme::ACCENT))
+                        .cursor_pointer()
+                        .hover(|style| style.text_color(rgb(theme::TEXT)))
+                        .child(
+                            icon(LucideIcon::RefreshCw)
+                                .size(px(11.0))
+                                .text_color(rgb(theme::ACCENT)),
+                        )
+                        .child("Check contents")
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.coordinator.execute(Command::SearchInspectResult {
+                                link: link_check.clone(),
+                                engine: engine_check.clone(),
+                            });
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
             )
         } else {
             None
@@ -487,6 +492,11 @@ impl AppView {
                 });
                 cx.notify();
             }));
+        let stream_button = if play_enabled {
+            components::focusable(stream_button)
+        } else {
+            stream_button
+        };
 
         let add_id = format!("search.result.{index}.library");
         let add_debug = add_id.clone();
@@ -527,6 +537,11 @@ impl AppView {
                 });
                 cx.notify();
             }));
+        let add_button = if play_enabled {
+            components::focusable(add_button)
+        } else {
+            add_button
+        };
 
         let card_id = format!("search.result.{index}");
         let card_debug = card_id.clone();

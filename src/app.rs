@@ -2,6 +2,7 @@ use crate::coordinator::AppCoordinator;
 use crate::core::commands::Command;
 use crate::core::state::{AppSettings, Screen};
 use crate::logging::log;
+use crate::ui::player::PlayerMenu;
 use crate::ui::player_controls::PlayerControlsState;
 use crate::ui::widgets::{self, TextInput};
 use gpui::{
@@ -54,7 +55,12 @@ actions!(
         ToggleDebugOverlay,
         CloseDialog,
         ConfirmAddVideo,
-        FocusDiscoverSearch
+        FocusDiscoverSearch,
+        ActivateControl,
+        FocusNextControl,
+        FocusPreviousControl,
+        ToggleMute,
+        ToggleSubtitles
     ]
 );
 
@@ -68,6 +74,12 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new("f", ToggleFullscreen, Some("Player")),
         KeyBinding::new("escape", LeaveFullscreen, Some("Player")),
         KeyBinding::new("s", StopPlayback, Some("Player")),
+        KeyBinding::new("m", ToggleMute, Some("Player")),
+        KeyBinding::new("c", ToggleSubtitles, Some("Player")),
+        KeyBinding::new("tab", FocusNextControl, Some("App")),
+        KeyBinding::new("shift-tab", FocusPreviousControl, Some("App")),
+        KeyBinding::new("space", ActivateControl, Some("PlayerControl")),
+        KeyBinding::new("enter", ActivateControl, Some("PlayerControl")),
         KeyBinding::new("escape", CloseDialog, None),
         KeyBinding::new("escape", CloseDialog, Some("Dialog")),
         KeyBinding::new("enter", ConfirmAddVideo, Some("Dialog")),
@@ -99,6 +111,9 @@ pub struct AppView {
     pub(crate) torrent_input: Entity<TextInput>,
     pub(crate) add_video_open: bool,
     pub(crate) search_input: Entity<TextInput>,
+    pub(crate) library_search_input: Entity<TextInput>,
+    pub(crate) plugins_search_input: Entity<TextInput>,
+    pub(crate) settings_search_input: Entity<TextInput>,
     pub(crate) plugin_url_input: Entity<TextInput>,
     pub(crate) pending_plugin_install: Option<PluginInstallTarget>,
     pub(crate) settings_download_dir: Entity<TextInput>,
@@ -115,7 +130,14 @@ pub struct AppView {
     pub(crate) player_controls: PlayerControlsState,
     pub(crate) library_filter: crate::ui::library::LibraryFilter,
     pub(crate) library_sort: crate::ui::library::LibrarySort,
-    pub(crate) player_info_open: bool,
+    pub(crate) library_view: crate::ui::library::LibraryView,
+    pub(crate) downloads_filter: crate::ui::downloads::DownloadsFilter,
+    pub(crate) plugins_filter: crate::ui::search_plugins::PluginsFilter,
+    pub(crate) settings_category: crate::ui::settings::SettingsCategory,
+    pub(crate) player_menu: Option<PlayerMenu>,
+    pub(crate) player_diagnostics_open: bool,
+    pub(crate) player_focus_handles: std::collections::HashMap<String, FocusHandle>,
+    pub(crate) last_rendered_screen: Option<Screen>,
     pub(crate) notification_seen: Option<(String, Instant)>,
     pub(crate) downloads_advanced: std::collections::HashSet<String>,
     pub(crate) downloads_compact: bool,
@@ -173,6 +195,21 @@ impl AppView {
             .with_large_style()
             .with_trailing_hint("Ctrl K")
         });
+        let library_search_input = cx.new(|cx| {
+            TextInput::new(cx, "library.search_input", "Search your library...")
+                .with_leading_icon(gpui_icons::LucideIcon::Search)
+        });
+        let plugins_search_input = cx.new(|cx| {
+            TextInput::new(cx, "plugins.search_input", "Search plugins...")
+                .with_leading_icon(gpui_icons::LucideIcon::Search)
+        });
+        let settings_search_input = cx.new(|cx| {
+            TextInput::new(cx, "settings.search_input", "Search settings...")
+                .with_leading_icon(gpui_icons::LucideIcon::Search)
+        });
+        let library_search_sub = cx.observe(&library_search_input, |_, _, cx| cx.notify());
+        let plugins_search_sub = cx.observe(&plugins_search_input, |_, _, cx| cx.notify());
+        let settings_search_sub = cx.observe(&settings_search_input, |_, _, cx| cx.notify());
         let plugin_url_input =
             cx.new(|cx| TextInput::new(cx, "plugins.url_input", "https://example.org/plugin.py"));
         let settings_download_dir =
@@ -279,7 +316,10 @@ impl AppView {
                         cx.drop_image(frame, None);
                     }
                     let status = view.coordinator.state().player.status;
-                    if view.player_controls.sync(status, Instant::now()) {
+                    if view
+                        .player_controls
+                        .sync(status, Instant::now(), cx.reduce_motion())
+                    {
                         changed = true;
                     }
                     if changed {
@@ -342,6 +382,9 @@ impl AppView {
             torrent_input,
             add_video_open: false,
             search_input,
+            library_search_input,
+            plugins_search_input,
+            settings_search_input,
             plugin_url_input,
             pending_plugin_install: None,
             settings_download_dir,
@@ -358,7 +401,14 @@ impl AppView {
             player_controls: PlayerControlsState::default(),
             library_filter: crate::ui::library::LibraryFilter::All,
             library_sort: crate::ui::library::LibrarySort::Recent,
-            player_info_open: false,
+            library_view: crate::ui::library::LibraryView::Grid,
+            downloads_filter: crate::ui::downloads::DownloadsFilter::All,
+            plugins_filter: crate::ui::search_plugins::PluginsFilter::All,
+            settings_category: crate::ui::settings::SettingsCategory::All,
+            player_menu: None,
+            player_diagnostics_open: false,
+            player_focus_handles: std::collections::HashMap::new(),
+            last_rendered_screen: None,
             notification_seen: None,
             downloads_advanced: std::collections::HashSet::new(),
             downloads_compact: false,
@@ -374,7 +424,12 @@ impl AppView {
             _tick_task: tick_task,
             #[cfg(debug_assertions)]
             _debug_bridge_task: debug_bridge_task,
-            _subscriptions: vec![quit_subscription],
+            _subscriptions: vec![
+                quit_subscription,
+                library_search_sub,
+                plugins_search_sub,
+                settings_search_sub,
+            ],
         }
     }
 
@@ -450,35 +505,12 @@ impl AppView {
             return;
         }
         let viewport = window.viewport_size();
-        let controls_height = if self.player_controls.is_visible() {
-            let player = &self.coordinator.state().player;
-            let has_subtitles = !player.subtitle_tracks.is_empty();
-            let has_subtitle_assets = !player.available_subtitles.is_empty();
-            crate::ui::layout::player_panel_height(crate::ui::layout::PlayerPanelRows {
-                tracks: player.audio_tracks.len() > 1 || has_subtitles,
-                files: has_subtitle_assets,
-                timing: has_subtitles || has_subtitle_assets,
-                info: self.player_info_open,
-            })
-        } else {
-            0.0
-        };
-        let bounds = crate::playback::render_surface::compute_surface_bounds(
-            viewport.width.as_f32(),
-            viewport.height.as_f32(),
-            window.scale_factor(),
-            !window.is_fullscreen(),
-            controls_height,
-        );
-        self.coordinator.player_mut().set_surface_bounds(
-            bounds.x,
-            bounds.y,
-            bounds.width,
-            bounds.height,
-        );
+        let scale = window.scale_factor();
+        let width = (viewport.width.as_f32() * scale).round().max(1.0) as u32;
+        let height = (viewport.height.as_f32() * scale).round().max(1.0) as u32;
         self.coordinator
             .player_mut()
-            .set_software_surface_size(bounds.width, bounds.height);
+            .set_software_surface_size(width, height);
         self.coordinator.player_mut().set_surface_visible(true);
     }
 
@@ -1133,7 +1165,11 @@ impl AppView {
                 .accessibility_id("notification.banner")
                 .debug_selector(|| "notification.banner".to_string())
                 .absolute()
-                .top(px(crate::ui::layout::TOP_NAV_HEIGHT + 12.0))
+                .top(px(if self.coordinator.state().screen == Screen::Player {
+                    20.0
+                } else {
+                    crate::ui::layout::TOP_NAV_HEIGHT + 12.0
+                }))
                 .right(px(20.0))
                 .w(px(420.0))
                 .flex()
@@ -1171,7 +1207,27 @@ impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_backend(window);
         let current = self.coordinator.state().screen;
-        let show_topnav = !(current == Screen::Player && window.is_fullscreen());
+        if self.last_rendered_screen != Some(current) {
+            let previous = self.last_rendered_screen;
+            self.last_rendered_screen = Some(current);
+            let now = Instant::now();
+            if current == Screen::Player {
+                self.player_menu = None;
+                self.player_diagnostics_open = false;
+                self.player_controls.set_menu_open(false, now);
+                self.player_controls.set_pointer_over_controls(false, now);
+                self.player_controls.set_focus_within(false, now);
+                self.player_controls.record_activity(now);
+                window.focus(&self.focus_handle, cx);
+            } else if previous == Some(Screen::Player) {
+                self.player_menu = None;
+                self.player_diagnostics_open = false;
+                self.player_controls.set_menu_open(false, now);
+                self.player_controls.set_pointer_over_controls(false, now);
+                self.player_controls.set_focus_within(false, now);
+            }
+        }
+        let show_topnav = current != Screen::Player;
         let top_nav = if show_topnav {
             Some(self.render_top_nav(current, window, cx))
         } else {
@@ -1198,7 +1254,11 @@ impl Render for AppView {
             .accessibility_id("app.root")
             .debug_selector(|| "app.root".to_string())
             .track_focus(&self.focus_handle)
-            .when(current == Screen::Player, |el| el.key_context("Player"))
+            .key_context(if current == Screen::Player {
+                "App Player"
+            } else {
+                "App"
+            })
             .on_mouse_move(cx.listener(|view, _: &gpui::MouseMoveEvent, _window, cx| {
                 view.on_pointer_activity(cx)
             }))
@@ -1211,18 +1271,59 @@ impl Render for AppView {
             .on_action(cx.listener(|view, _: &SeekForward, _window, cx| {
                 view.handle_command(Command::PlaybackSeekBy { delta: 10.0 }, cx);
             }))
-            .on_action(cx.listener(|view, _: &VolumeUp, _window, cx| {
+            .on_action(cx.listener(|view, _: &VolumeUp, window, cx| {
+                if view.coordinator.state().screen == Screen::Player
+                    && view.move_player_menu_focus(false, window, cx)
+                {
+                    return;
+                }
                 view.handle_command(Command::AdjustVolume { delta: 5.0 }, cx);
             }))
-            .on_action(cx.listener(|view, _: &VolumeDown, _window, cx| {
+            .on_action(cx.listener(|view, _: &VolumeDown, window, cx| {
+                if view.coordinator.state().screen == Screen::Player
+                    && view.move_player_menu_focus(true, window, cx)
+                {
+                    return;
+                }
                 view.handle_command(Command::AdjustVolume { delta: -5.0 }, cx);
             }))
+            .on_action(cx.listener(|view, _: &ToggleMute, _window, cx| {
+                view.handle_command(Command::ToggleMute, cx);
+            }))
+            .on_action(cx.listener(|view, _: &ToggleSubtitles, _window, cx| {
+                if view.coordinator.state().screen == Screen::Player {
+                    view.toggle_player_subtitles(cx);
+                }
+            }))
+            .on_action(cx.listener(|view, _: &FocusNextControl, window, cx| {
+                if view.coordinator.state().screen == Screen::Player {
+                    view.player_focus_step(true, window, cx);
+                } else {
+                    window.focus_next(cx);
+                }
+            }))
+            .on_action(cx.listener(|view, _: &FocusPreviousControl, window, cx| {
+                if view.coordinator.state().screen == Screen::Player {
+                    view.player_focus_step(false, window, cx);
+                } else {
+                    window.focus_prev(cx);
+                }
+            }))
             .on_action(cx.listener(|view, _: &ToggleFullscreen, window, cx| {
+                if view.coordinator.state().screen == Screen::Player {
+                    view.player_controls.record_activity(Instant::now());
+                }
                 window.toggle_fullscreen();
                 view.is_fullscreen = window.is_fullscreen();
                 cx.notify();
             }))
             .on_action(cx.listener(|view, _: &LeaveFullscreen, window, cx| {
+                if view.coordinator.state().screen == Screen::Player {
+                    view.player_controls.record_activity(Instant::now());
+                    if view.close_player_overlays(window, cx) {
+                        return;
+                    }
+                }
                 if window.is_fullscreen() {
                     window.toggle_fullscreen();
                 }
@@ -1232,7 +1333,12 @@ impl Render for AppView {
             .on_action(cx.listener(|view, _: &StopPlayback, _window, cx| {
                 view.handle_command(Command::StopPlayback, cx);
             }))
-            .on_action(cx.listener(|view, _: &CloseDialog, _window, cx| {
+            .on_action(cx.listener(|view, _: &CloseDialog, window, cx| {
+                if view.coordinator.state().screen == Screen::Player
+                    && view.close_player_overlays(window, cx)
+                {
+                    return;
+                }
                 if view.pending_plugin_install.take().is_some() {
                     cx.notify();
                     return;

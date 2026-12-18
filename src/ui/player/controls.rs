@@ -1,0 +1,1016 @@
+//! Player bottom overlay and reusable GPUI-CE controls (gpuicn/Nova styling).
+
+use super::{PlayerAction, PlayerMenu, format_speed};
+use crate::app::AppView;
+use crate::core::commands::Command;
+use crate::core::state::{PlaybackStatus, PlayerState, format_time};
+use crate::ui::{theme, widgets::icon};
+use gpui::{
+    Bounds, Context, Div, DragMoveEvent, FontWeight, MouseButton, Stateful, Window, div,
+    prelude::*, px, relative, rgb, rgba,
+};
+use gpui_icons::LucideIcon;
+use std::cell::Cell;
+use std::rc::Rc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlayerButtonSize {
+    Sm,
+    Md,
+    Lg,
+}
+
+impl PlayerButtonSize {
+    fn pixels(self) -> f32 {
+        match self {
+            PlayerButtonSize::Sm => 28.0,
+            PlayerButtonSize::Md => 36.0,
+            PlayerButtonSize::Lg => 40.0,
+        }
+    }
+
+    fn icon_pixels(self) -> f32 {
+        match self {
+            PlayerButtonSize::Sm => 16.0,
+            PlayerButtonSize::Md => 20.0,
+            PlayerButtonSize::Lg => 20.0,
+        }
+    }
+}
+
+fn control_tab_index(id: &str) -> isize {
+    match id {
+        "player.back" => 1,
+        "player.more" => 2,
+        "player.seek_bar" => 10,
+        "player.back_10" => 11,
+        "player.play_pause" => 12,
+        "player.forward_10" => 13,
+        "player.mute" => 14,
+        "player.volume_slider" => 15,
+        "player.subtitles" => 16,
+        "player.audio" => 17,
+        "player.speed" => 18,
+        "player.settings" => 19,
+        "player.fullscreen" => 20,
+        "player.diagnostics.close" => 21,
+        _ => 30,
+    }
+}
+
+/// Reusable gpuicn/Nova-style icon button for the player chrome.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn player_icon_button(
+    view: &mut AppView,
+    cx: &mut Context<AppView>,
+    id: &str,
+    label: &str,
+    icon_kind: LucideIcon,
+    size: PlayerButtonSize,
+    selected: bool,
+    expanded: bool,
+    action: PlayerAction,
+) -> Stateful<Div> {
+    let menu_trigger = matches!(
+        id,
+        "player.more" | "player.subtitles" | "player.audio" | "player.speed" | "player.settings"
+    );
+    let focus = view.player_focus_handle(cx, id, control_tab_index(id));
+    let click_focus = focus.clone();
+    let pixels = size.pixels();
+    let icon_pixels = size.icon_pixels();
+    let debug_id = id.to_string();
+    let accessibility_id = id.to_string();
+    let label_owned = label.to_string();
+    let click_action = action.clone();
+    let key_action = action;
+    div()
+        .id(id.to_string())
+        .role(gpui::Role::Button)
+        .aria_label(label_owned.clone())
+        .aria_selected(selected)
+        .when(menu_trigger, |el| el.aria_expanded(expanded))
+        .accessibility_id(accessibility_id)
+        .debug_selector(move || debug_id.clone())
+        .track_focus(&focus)
+        .key_context("PlayerControl")
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(pixels))
+        .rounded(px(10.0))
+        .border_2()
+        .border_color(rgba(0x00000000))
+        .bg(if selected {
+            rgba(theme::PLAYER_SELECTED)
+        } else {
+            rgba(0x00000000)
+        })
+        .text_color(if selected {
+            rgb(theme::PLAYER_PROGRESS_FILL)
+        } else {
+            rgb(theme::PLAYER_TEXT)
+        })
+        .cursor_pointer()
+        .hover(|style| style.bg(rgba(theme::PLAYER_HOVER)))
+        .active(|style| style.bg(rgba(0xFFFFFF24)))
+        .focus_visible(|style| {
+            style
+                .border_color(rgb(theme::PLAYER_FOCUS))
+                .bg(rgba(theme::PLAYER_HOVER))
+        })
+        .child(
+            icon(icon_kind)
+                .size(px(icon_pixels))
+                .text_color(if selected {
+                    rgb(theme::PLAYER_PROGRESS_FILL)
+                } else {
+                    rgb(theme::PLAYER_TEXT)
+                }),
+        )
+        .on_click(cx.listener(move |view, _, window, cx| {
+            window.focus(&click_focus, cx);
+            view.perform_player_action(click_action.clone(), window, cx);
+        }))
+        .on_action(
+            cx.listener(move |view, _: &crate::app::ActivateControl, window, cx| {
+                view.perform_player_action(key_action.clone(), window, cx);
+                cx.stop_propagation();
+            }),
+        )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn player_text_button(
+    view: &mut AppView,
+    cx: &mut Context<AppView>,
+    id: &str,
+    label: &str,
+    text: &str,
+    selected: bool,
+    expanded: bool,
+    action: PlayerAction,
+) -> Stateful<Div> {
+    let menu_trigger = id == "player.speed";
+    let focus = view.player_focus_handle(cx, id, control_tab_index(id));
+    let click_focus = focus.clone();
+    let debug_id = id.to_string();
+    let accessibility_id = id.to_string();
+    let click_action = action.clone();
+    let key_action = action;
+    div()
+        .id(id.to_string())
+        .role(gpui::Role::Button)
+        .aria_label(label.to_string())
+        .aria_selected(selected)
+        .when(menu_trigger, |el| el.aria_expanded(expanded))
+        .accessibility_id(accessibility_id)
+        .debug_selector(move || debug_id.clone())
+        .track_focus(&focus)
+        .key_context("PlayerControl")
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(px(36.0))
+        .px(px(10.0))
+        .rounded(px(10.0))
+        .border_2()
+        .border_color(rgba(0x00000000))
+        .bg(if selected {
+            rgba(theme::PLAYER_SELECTED)
+        } else {
+            rgba(0x00000000)
+        })
+        .text_size(px(12.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if selected {
+            rgb(theme::PLAYER_PROGRESS_FILL)
+        } else {
+            rgb(theme::PLAYER_TEXT)
+        })
+        .cursor_pointer()
+        .hover(|style| style.bg(rgba(theme::PLAYER_HOVER)))
+        .focus_visible(|style| {
+            style
+                .border_color(rgb(theme::PLAYER_FOCUS))
+                .bg(rgba(theme::PLAYER_HOVER))
+        })
+        .child(text.to_string())
+        .on_click(cx.listener(move |view, _, window, cx| {
+            window.focus(&click_focus, cx);
+            view.perform_player_action(click_action.clone(), window, cx);
+        }))
+        .on_action(
+            cx.listener(move |view, _: &crate::app::ActivateControl, window, cx| {
+                view.perform_player_action(key_action.clone(), window, cx);
+                cx.stop_propagation();
+            }),
+        )
+}
+
+/// Prominent circular play/pause (or replay) control.
+fn player_play_button(
+    view: &mut AppView,
+    cx: &mut Context<AppView>,
+    player: &PlayerState,
+) -> Stateful<Div> {
+    let (label, icon_kind) = match player.status {
+        PlaybackStatus::Playing => ("Pause", LucideIcon::Pause),
+        PlaybackStatus::Ended => ("Replay", LucideIcon::RotateCcw),
+        _ => ("Play", LucideIcon::Play),
+    };
+    let focus = view.player_focus_handle(cx, "player.play_pause", 12);
+    let click_focus = focus.clone();
+    let click_action = PlayerAction::TogglePlay;
+    div()
+        .id("player.play_pause")
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .accessibility_id("player.play_pause")
+        .debug_selector(|| "player.play_pause".to_string())
+        .track_focus(&focus)
+        .key_context("PlayerControl")
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(56.0))
+        .rounded_full()
+        .border_2()
+        .border_color(rgba(0x00000000))
+        .bg(rgb(theme::PLAYER_ACCENT))
+        .text_color(rgb(theme::INK))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+        .active(|style| style.bg(rgb(theme::ACCENT_ACTIVE)))
+        .focus_visible(|style| style.border_color(rgb(theme::PLAYER_TEXT)).shadow_lg())
+        .child(icon(icon_kind).size(px(32.0)).text_color(rgb(theme::INK)))
+        .on_click(cx.listener(move |view, _, window, cx| {
+            window.focus(&click_focus, cx);
+            view.perform_player_action(click_action.clone(), window, cx);
+        }))
+        .on_action(
+            cx.listener(move |view, _: &crate::app::ActivateControl, window, cx| {
+                view.perform_player_action(PlayerAction::TogglePlay, window, cx);
+                cx.stop_propagation();
+            }),
+        )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlayerSliderKind {
+    Seek,
+    Volume,
+}
+
+#[derive(Clone)]
+struct PlayerSliderDrag {
+    kind: PlayerSliderKind,
+}
+
+impl gpui::Render for PlayerSliderDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+fn fraction_from_x(position_x: gpui::Pixels, bounds: Bounds<gpui::Pixels>) -> f32 {
+    let width = bounds.size.width.as_f32().max(1.0);
+    (((position_x - bounds.left()).as_f32()) / width).clamp(0.0, 1.0)
+}
+
+impl AppView {
+    fn seek_to_fraction(&mut self, fraction: f32, cx: &mut Context<Self>) {
+        let duration = self.coordinator.state().player.duration;
+        if duration <= 0.0 {
+            return;
+        }
+        let position = (fraction.clamp(0.0, 1.0) as f64) * duration;
+        self.handle_command(Command::PlaybackSeek { position }, cx);
+    }
+
+    fn set_volume_fraction(&mut self, fraction: f32, cx: &mut Context<Self>) {
+        let volume = (fraction.clamp(0.0, 1.0) * 100.0) as f64;
+        self.handle_command(Command::SetVolume { volume }, cx);
+    }
+
+    fn render_seek_slider(
+        &mut self,
+        player: &PlayerState,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let fraction = if player.duration > 0.0 {
+            (player.position / player.duration).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        let focus = self.player_focus_handle(cx, "player.seek_bar", 10);
+        let bounds: Rc<Cell<Option<Bounds<gpui::Pixels>>>> = Rc::new(Cell::new(None));
+        let down_bounds = bounds.clone();
+        let down_focus = focus.clone();
+        let drag_bounds = bounds.clone();
+        let id = "player.seek_bar";
+        let debug_id = id.to_string();
+        let accessibility_id = id.to_string();
+        let aria = format!(
+            "Playback position {} of {}",
+            format_time(player.position),
+            format_time(player.duration)
+        );
+        let disabled = player.duration <= 0.0;
+        div()
+            .id(id)
+            .role(gpui::Role::Slider)
+            .aria_label(aria)
+            .aria_numeric_value(player.position)
+            .aria_min_numeric_value(0.0)
+            .aria_max_numeric_value(player.duration.max(0.0))
+            .accessibility_id(accessibility_id)
+            .debug_selector(move || debug_id.clone())
+            .track_focus(&focus)
+            .flex()
+            .items_center()
+            .w_full()
+            .h(px(24.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(rgba(0x00000000))
+            .cursor_pointer()
+            .focus_visible(|style| style.border_color(rgb(theme::PLAYER_FOCUS)))
+            .on_action(
+                cx.listener(|view, _: &crate::app::SeekBackward, window, cx| {
+                    view.perform_player_action(PlayerAction::SeekBy(-10.0), window, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .on_action(
+                cx.listener(|view, _: &crate::app::SeekForward, window, cx| {
+                    view.perform_player_action(PlayerAction::SeekBy(10.0), window, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .child(
+                div()
+                    .id("player.seek_track")
+                    .on_prepaint(move |prepaint, _window, _cx| {
+                        bounds.set(Some(prepaint.bounds));
+                    })
+                    .relative()
+                    .w_full()
+                    .h(px(4.0))
+                    .rounded_full()
+                    .bg(rgb(theme::PLAYER_PROGRESS_TRACK))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |view, event: &gpui::MouseDownEvent, window, cx| {
+                            if let Some(b) = down_bounds.get() {
+                                window.focus(&down_focus, cx);
+                                let fraction = fraction_from_x(event.position.x, b);
+                                view.seek_to_fraction(fraction, cx);
+                                cx.stop_propagation();
+                            }
+                        }),
+                    )
+                    .on_drag(
+                        PlayerSliderDrag {
+                            kind: PlayerSliderKind::Seek,
+                        },
+                        |drag, _, _, cx| cx.new(|_| drag.clone()),
+                    )
+                    .on_drag_move(cx.listener(
+                        move |view, event: &DragMoveEvent<PlayerSliderDrag>, _window, cx| {
+                            if event.drag(cx).kind == PlayerSliderKind::Seek
+                                && let Some(b) = drag_bounds.get()
+                            {
+                                let fraction = fraction_from_x(event.event.position.x, b);
+                                view.seek_to_fraction(fraction, cx);
+                            }
+                        },
+                    ))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(0.0))
+                            .top(px(0.0))
+                            .bottom(px(0.0))
+                            .w(relative(fraction))
+                            .rounded_full()
+                            .bg(rgb(theme::PLAYER_PROGRESS_FILL)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(-4.0))
+                            .left(relative(fraction))
+                            .ml(px(-6.0))
+                            .size(px(12.0))
+                            .rounded_full()
+                            .bg(rgb(theme::PLAYER_PROGRESS_FILL))
+                            .border_1()
+                            .border_color(rgb(theme::PLAYER_BG)),
+                    ),
+            )
+            .opacity(if disabled { 0.55 } else { 1.0 })
+    }
+
+    fn render_volume_slider(
+        &mut self,
+        player: &PlayerState,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let fraction = (player.volume / 100.0).clamp(0.0, 1.0) as f32;
+        let focus = self.player_focus_handle(cx, "player.volume_slider", 15);
+        let bounds: Rc<Cell<Option<Bounds<gpui::Pixels>>>> = Rc::new(Cell::new(None));
+        let down_bounds = bounds.clone();
+        let down_focus = focus.clone();
+        let drag_bounds = bounds.clone();
+        let label = format!("Volume {:.0} percent", player.volume);
+        div()
+            .id("player.volume_slider")
+            .role(gpui::Role::Slider)
+            .aria_label(label)
+            .aria_numeric_value(if player.muted { 0.0 } else { player.volume })
+            .aria_min_numeric_value(0.0)
+            .aria_max_numeric_value(100.0)
+            .accessibility_id("player.volume_slider")
+            .debug_selector(|| "player.volume_slider".to_string())
+            .track_focus(&focus)
+            .flex()
+            .items_center()
+            .w(px(88.0))
+            .h(px(22.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(rgba(0x00000000))
+            .cursor_pointer()
+            .focus_visible(|style| style.border_color(rgb(theme::PLAYER_FOCUS)))
+            .on_action(cx.listener(|view, _: &crate::app::VolumeUp, window, cx| {
+                view.perform_player_action(PlayerAction::AdjustVolume(5.0), window, cx);
+                cx.stop_propagation();
+            }))
+            .on_action(cx.listener(|view, _: &crate::app::VolumeDown, window, cx| {
+                view.perform_player_action(PlayerAction::AdjustVolume(-5.0), window, cx);
+                cx.stop_propagation();
+            }))
+            .child(
+                div()
+                    .id("player.volume_track")
+                    .on_prepaint(move |prepaint, _window, _cx| {
+                        bounds.set(Some(prepaint.bounds));
+                    })
+                    .relative()
+                    .w_full()
+                    .h(px(4.0))
+                    .rounded_full()
+                    .bg(rgb(theme::PLAYER_PROGRESS_TRACK))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |view, event: &gpui::MouseDownEvent, window, cx| {
+                            if let Some(b) = down_bounds.get() {
+                                window.focus(&down_focus, cx);
+                                let fraction = fraction_from_x(event.position.x, b);
+                                view.set_volume_fraction(fraction, cx);
+                                cx.stop_propagation();
+                            }
+                        }),
+                    )
+                    .on_drag(
+                        PlayerSliderDrag {
+                            kind: PlayerSliderKind::Volume,
+                        },
+                        |drag, _, _, cx| cx.new(|_| drag.clone()),
+                    )
+                    .on_drag_move(cx.listener(
+                        move |view, event: &DragMoveEvent<PlayerSliderDrag>, _window, cx| {
+                            if event.drag(cx).kind == PlayerSliderKind::Volume
+                                && let Some(b) = drag_bounds.get()
+                            {
+                                let fraction = fraction_from_x(event.event.position.x, b);
+                                view.set_volume_fraction(fraction, cx);
+                            }
+                        },
+                    ))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(0.0))
+                            .top(px(0.0))
+                            .bottom(px(0.0))
+                            .w(relative(fraction))
+                            .rounded_full()
+                            .bg(if player.muted {
+                                rgb(theme::PLAYER_PROGRESS_TRACK)
+                            } else {
+                                rgb(theme::PLAYER_PROGRESS_FILL)
+                            }),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(-4.0))
+                            .left(relative(fraction))
+                            .ml(px(-6.0))
+                            .size(px(12.0))
+                            .rounded_full()
+                            .bg(if player.muted {
+                                rgb(theme::PLAYER_TEXT_MUTED)
+                            } else {
+                                rgb(theme::PLAYER_PROGRESS_FILL)
+                            })
+                            .border_1()
+                            .border_color(rgb(theme::PLAYER_BG)),
+                    ),
+            )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_bottom_overlay(
+        &mut self,
+        player: &PlayerState,
+        opacity: f32,
+        is_fullscreen: bool,
+        viewport_width: f32,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let compact = viewport_width < 720.0;
+        let any_subtitle_selected = player.subtitle_tracks.iter().any(|track| track.selected);
+        let subtitles = player_icon_button(
+            self,
+            cx,
+            "player.subtitles",
+            "Subtitles",
+            LucideIcon::Captions,
+            PlayerButtonSize::Md,
+            any_subtitle_selected || self.player_menu == Some(PlayerMenu::Subtitles),
+            self.player_menu == Some(PlayerMenu::Subtitles),
+            PlayerAction::OpenMenu(PlayerMenu::Subtitles),
+        );
+        let audio = player_icon_button(
+            self,
+            cx,
+            "player.audio",
+            "Audio track",
+            LucideIcon::AudioLines,
+            PlayerButtonSize::Md,
+            self.player_menu == Some(PlayerMenu::Audio),
+            self.player_menu == Some(PlayerMenu::Audio),
+            PlayerAction::OpenMenu(PlayerMenu::Audio),
+        );
+        let speed_label = format_speed(player.speed);
+        let speed = player_text_button(
+            self,
+            cx,
+            "player.speed",
+            &format!("Playback speed {speed_label}"),
+            &speed_label,
+            self.player_menu == Some(PlayerMenu::Speed),
+            self.player_menu == Some(PlayerMenu::Speed),
+            PlayerAction::OpenMenu(PlayerMenu::Speed),
+        );
+        let settings = player_icon_button(
+            self,
+            cx,
+            "player.settings",
+            "Playback settings",
+            LucideIcon::Settings2,
+            PlayerButtonSize::Md,
+            self.player_menu == Some(PlayerMenu::Settings),
+            self.player_menu == Some(PlayerMenu::Settings),
+            PlayerAction::OpenMenu(PlayerMenu::Settings),
+        );
+        let fullscreen = player_icon_button(
+            self,
+            cx,
+            "player.fullscreen",
+            if is_fullscreen {
+                "Exit fullscreen"
+            } else {
+                "Enter fullscreen"
+            },
+            if is_fullscreen {
+                LucideIcon::Minimize
+            } else {
+                LucideIcon::Maximize
+            },
+            PlayerButtonSize::Md,
+            false,
+            false,
+            PlayerAction::ToggleFullscreen,
+        );
+
+        let back_10 = player_icon_button(
+            self,
+            cx,
+            "player.back_10",
+            "Seek backward 10 seconds",
+            LucideIcon::RotateCcw,
+            PlayerButtonSize::Md,
+            false,
+            false,
+            PlayerAction::SeekBy(-10.0),
+        );
+        let forward_10 = player_icon_button(
+            self,
+            cx,
+            "player.forward_10",
+            "Seek forward 10 seconds",
+            LucideIcon::RotateCw,
+            PlayerButtonSize::Md,
+            false,
+            false,
+            PlayerAction::SeekBy(10.0),
+        );
+        let play = player_play_button(self, cx, player);
+        let muted = player.muted || player.volume <= 0.05;
+        let volume_icon = if muted {
+            LucideIcon::VolumeX
+        } else if player.volume < 50.0 {
+            LucideIcon::Volume1
+        } else {
+            LucideIcon::Volume2
+        };
+        let mute = player_icon_button(
+            self,
+            cx,
+            "player.mute",
+            if player.muted { "Unmute" } else { "Mute" },
+            volume_icon,
+            PlayerButtonSize::Md,
+            false,
+            false,
+            PlayerAction::ToggleMute,
+        );
+        let time_label = div()
+            .id("player.time")
+            .role(gpui::Role::Status)
+            .aria_label(format!(
+                "Position {} of {}",
+                format_time(player.position),
+                format_time(player.duration)
+            ))
+            .accessibility_id("player.time")
+            .debug_selector(|| "player.time".to_string())
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .text_size(px(12.5))
+            .font_family(theme::FONT_MONO)
+            .text_color(rgb(theme::PLAYER_TEXT))
+            .child(format_time(player.position))
+            .child(
+                div()
+                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .child(format!("/ {}", format_time(player.duration))),
+            );
+
+        let mut left = div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .child(back_10)
+            .child(play)
+            .child(forward_10)
+            .child(div().w(px(6.0)))
+            .child(time_label)
+            .child(div().w(px(6.0)))
+            .child(mute);
+        if !compact {
+            left = left.child(self.render_volume_slider(player, cx));
+        }
+
+        let mut right = div().flex().items_center().gap(px(2.0)).child(subtitles);
+        if !player.audio_tracks.is_empty() {
+            right = right.child(audio);
+        }
+        right = right.child(speed).child(settings).child(fullscreen);
+
+        div()
+            .id("player.bottom_overlay")
+            .role(gpui::Role::Group)
+            .aria_label("Player controls")
+            .accessibility_id("player.bottom_overlay")
+            .debug_selector(|| "player.bottom_overlay".to_string())
+            .occlude()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .pt(px(112.0))
+            .pb(px(18.0))
+            .px(px(if compact { 14.0 } else { 22.0 }))
+            .bg(linear_gradient_bottom())
+            .opacity(opacity)
+            .on_hover(cx.listener(|view, hovered: &bool, _window, cx| {
+                view.set_player_pointer_over_controls(*hovered, cx);
+            }))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(self.render_seek_slider(player, cx))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(left)
+                    .child(right),
+            )
+            .into_any_element()
+    }
+}
+
+fn linear_gradient_bottom() -> gpui::Background {
+    gpui::linear_gradient(
+        0.0,
+        gpui::linear_color_stop(rgba(0x08080CFF), 0.0),
+        gpui::linear_color_stop(rgba(0x08080C00), 1.0),
+    )
+}
+
+/// Reusable accessible menu item/action row rendered inside player popovers.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn player_menu_item(
+    view: &mut AppView,
+    cx: &mut Context<AppView>,
+    focus_key: &str,
+    tab_index: isize,
+    id: &str,
+    label: &str,
+    description: Option<String>,
+    leading_icon: Option<LucideIcon>,
+    selected: bool,
+    disabled: bool,
+    trailing: Option<String>,
+    action: PlayerAction,
+    close_on_activate: bool,
+) -> Stateful<Div> {
+    let focus = view.player_focus_handle(cx, focus_key, tab_index);
+    let debug_id = id.to_string();
+    let accessibility_id = id.to_string();
+    let aria = match &description {
+        Some(description) => format!("{label}. {description}"),
+        None => label.to_string(),
+    };
+    let click_action = action.clone();
+    let key_action = action;
+    let activate_click = cx.listener(move |view, _, window, cx| {
+        if disabled {
+            return;
+        }
+        view.perform_player_action(click_action.clone(), window, cx);
+        if close_on_activate {
+            view.close_player_menu(window, cx);
+        }
+    });
+    let activate_key = cx.listener(move |view, _: &crate::app::ActivateControl, window, cx| {
+        if disabled {
+            return;
+        }
+        view.perform_player_action(key_action.clone(), window, cx);
+        if close_on_activate {
+            view.close_player_menu(window, cx);
+        }
+        cx.stop_propagation();
+    });
+    div()
+        .id(id.to_string())
+        .role(gpui::Role::MenuItem)
+        .aria_label(aria)
+        .aria_selected(selected)
+        .aria_disabled(disabled)
+        .accessibility_id(accessibility_id)
+        .debug_selector(move || debug_id.clone())
+        .track_focus(&focus)
+        .key_context("PlayerControl")
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .w_full()
+        .px(px(10.0))
+        .py(px(8.0))
+        .rounded(px(10.0))
+        .border_1()
+        .border_color(rgba(0x00000000))
+        .bg(if selected {
+            rgba(theme::PLAYER_SELECTED)
+        } else {
+            rgba(0x00000000)
+        })
+        .cursor_pointer()
+        .opacity(if disabled { 0.42 } else { 1.0 })
+        .hover(|style| style.bg(rgba(theme::PLAYER_HOVER)))
+        .focus_visible(|style| {
+            style
+                .border_color(rgb(theme::PLAYER_FOCUS))
+                .bg(rgba(theme::PLAYER_HOVER))
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(16.0))
+                .flex_none()
+                .when(selected, |el| {
+                    el.child(
+                        icon(LucideIcon::Check)
+                            .size(px(16.0))
+                            .text_color(rgb(theme::PLAYER_PROGRESS_FILL)),
+                    )
+                })
+                .when(!selected, |el| {
+                    el.when_some(leading_icon, |el, icon_kind| {
+                        el.child(
+                            icon(icon_kind)
+                                .size(px(16.0))
+                                .text_color(rgb(theme::PLAYER_TEXT_MUTED)),
+                        )
+                    })
+                }),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .min_w_0()
+                .flex_1()
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::PLAYER_TEXT))
+                        .truncate()
+                        .child(label.to_string()),
+                )
+                .when_some(description, |el, description| {
+                    el.child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                            .truncate()
+                            .child(description),
+                    )
+                }),
+        )
+        .when_some(trailing, |el, trailing| {
+            el.child(
+                div()
+                    .flex_none()
+                    .text_size(px(11.0))
+                    .font_family(theme::FONT_MONO)
+                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .child(trailing),
+            )
+        })
+        .on_click(activate_click)
+        .on_action(activate_key)
+}
+
+/// Compact text option used in the Settings speed row.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn player_menu_option_button(
+    view: &mut AppView,
+    cx: &mut Context<AppView>,
+    focus_key: &str,
+    tab_index: isize,
+    id: &str,
+    label: &str,
+    selected: bool,
+    action: PlayerAction,
+    close_on_activate: bool,
+) -> Stateful<Div> {
+    let focus = view.player_focus_handle(cx, focus_key, tab_index);
+    let debug_id = id.to_string();
+    let accessibility_id = id.to_string();
+    let click_action = action.clone();
+    let key_action = action;
+    div()
+        .id(id.to_string())
+        .role(gpui::Role::Button)
+        .aria_label(label.to_string())
+        .aria_selected(selected)
+        .accessibility_id(accessibility_id)
+        .debug_selector(move || debug_id.clone())
+        .track_focus(&focus)
+        .key_context("PlayerControl")
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(px(30.0))
+        .px(px(10.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(if selected {
+            rgba(0x8B5CF659)
+        } else {
+            rgba(theme::PLAYER_BORDER)
+        })
+        .bg(if selected {
+            rgba(theme::PLAYER_SELECTED)
+        } else {
+            rgba(0x00000000)
+        })
+        .text_size(px(12.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if selected {
+            rgb(theme::PLAYER_PROGRESS_FILL)
+        } else {
+            rgb(theme::PLAYER_TEXT)
+        })
+        .cursor_pointer()
+        .hover(|style| style.bg(rgba(theme::PLAYER_HOVER)))
+        .focus_visible(|style| style.border_color(rgb(theme::PLAYER_FOCUS)))
+        .child(label.to_string())
+        .on_click(cx.listener(move |view, _, window, cx| {
+            view.perform_player_action(click_action.clone(), window, cx);
+            if close_on_activate {
+                view.close_player_menu(window, cx);
+            }
+        }))
+        .on_action(
+            cx.listener(move |view, _: &crate::app::ActivateControl, window, cx| {
+                view.perform_player_action(key_action.clone(), window, cx);
+                if close_on_activate {
+                    view.close_player_menu(window, cx);
+                }
+                cx.stop_propagation();
+            }),
+        )
+}
+
+/// Compact icon button inside a menu (stepper controls).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn player_menu_icon_button(
+    view: &mut AppView,
+    cx: &mut Context<AppView>,
+    focus_key: &str,
+    tab_index: isize,
+    id: &str,
+    label: &str,
+    icon_kind: LucideIcon,
+    action: PlayerAction,
+) -> Stateful<Div> {
+    let focus = view.player_focus_handle(cx, focus_key, tab_index);
+    let debug_id = id.to_string();
+    let accessibility_id = id.to_string();
+    let click_action = action.clone();
+    let key_action = action;
+    div()
+        .id(id.to_string())
+        .role(gpui::Role::Button)
+        .aria_label(label.to_string())
+        .accessibility_id(accessibility_id)
+        .debug_selector(move || debug_id.clone())
+        .track_focus(&focus)
+        .key_context("PlayerControl")
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(28.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(rgba(theme::PLAYER_BORDER))
+        .bg(rgba(theme::PLAYER_ELEVATED))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgba(theme::PLAYER_HOVER)))
+        .focus_visible(|style| style.border_color(rgb(theme::PLAYER_FOCUS)))
+        .child(
+            icon(icon_kind)
+                .size(px(16.0))
+                .text_color(rgb(theme::PLAYER_TEXT)),
+        )
+        .on_click(cx.listener(move |view, _, window, cx| {
+            view.perform_player_action(click_action.clone(), window, cx);
+        }))
+        .on_action(
+            cx.listener(move |view, _: &crate::app::ActivateControl, window, cx| {
+                view.perform_player_action(key_action.clone(), window, cx);
+                cx.stop_propagation();
+            }),
+        )
+}
+
+pub(crate) fn menu_section_label(text: &str) -> Div {
+    div()
+        .px(px(10.0))
+        .pt(px(8.0))
+        .pb(px(4.0))
+        .text_size(px(11.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+        .child(text.to_string())
+}
+
+pub(crate) fn menu_separator() -> Div {
+    div()
+        .my(px(6.0))
+        .h(px(1.0))
+        .w_full()
+        .bg(rgba(theme::PLAYER_BORDER))
+}
