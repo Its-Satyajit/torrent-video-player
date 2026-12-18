@@ -80,6 +80,33 @@ CREATE TABLE IF NOT EXISTS search_plugins (
     last_error TEXT
 );
 "#,
+    // v6: cached metadata inspections and media-library items (classification,
+    // subtitles, artwork)
+    r#"
+CREATE TABLE IF NOT EXISTS media_inspections (
+    info_hash TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    total_size INTEGER NOT NULL,
+    files_json TEXT NOT NULL,
+    status TEXT NOT NULL,
+    inspected_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_media_inspections_inspected
+    ON media_inspections(inspected_at);
+
+CREATE TABLE IF NOT EXISTS media_items (
+    id TEXT PRIMARY KEY,
+    info_hash TEXT NOT NULL,
+    torrent_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    payload_json TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_media_items_info_hash
+    ON media_items(info_hash);
+"#,
 ];
 
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;

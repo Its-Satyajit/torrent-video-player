@@ -357,9 +357,22 @@ impl AppView {
                         ),
                 );
 
-            // --- Row 4: audio and subtitle tracks -----------------------------------
+            // --- Row 4: audio, embedded subtitle tracks and external subtitles ---
+            let embedded_subtitles: Vec<_> = player
+                .subtitle_tracks
+                .iter()
+                .filter(|track| !track.external)
+                .cloned()
+                .collect();
+            let external_tracks: Vec<_> = player
+                .subtitle_tracks
+                .iter()
+                .filter(|track| track.external)
+                .cloned()
+                .collect();
             let has_audio_choice = player.audio_tracks.len() > 1;
-            let has_subtitles = !player.subtitle_tracks.is_empty();
+            let has_subtitles = !embedded_subtitles.is_empty() || !external_tracks.is_empty();
+            let has_subtitle_assets = !player.available_subtitles.is_empty();
             if has_audio_choice || has_subtitles {
                 let mut tracks_row = div().flex().flex_wrap().items_center().gap_2();
                 if has_audio_choice {
@@ -406,7 +419,8 @@ impl AppView {
                             },
                         )),
                     );
-                    for track in &player.subtitle_tracks {
+                    // Tracks embedded in the video container.
+                    for track in &embedded_subtitles {
                         let id = track.id;
                         tracks_row = tracks_row.child(
                             chip(
@@ -424,8 +438,144 @@ impl AppView {
                             )),
                         );
                     }
+                    // External subtitle files added to the player.
+                    for track in &external_tracks {
+                        let id = track.id;
+                        tracks_row = tracks_row.child(
+                            chip(
+                                format!("player.subtitle.{}", track.id),
+                                format!("File: {}", track.title),
+                                track.selected,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.handle_command(
+                                        Command::SelectSubtitleTrack { track_id: Some(id) },
+                                        cx,
+                                    );
+                                },
+                            )),
+                        );
+                    }
                 }
                 panel = panel.child(tracks_row);
+            }
+
+            // External subtitle files detected in the torrent (retrieved on demand).
+            if has_subtitle_assets {
+                let mut files_row = div().flex().flex_wrap().items_center().gap_2().child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child("Subtitle files"),
+                );
+                let torrent_id = player.torrent_id.clone().unwrap_or_default();
+                for (index, subtitle) in player.available_subtitles.iter().enumerate() {
+                    let subtitle_id = subtitle.id.clone();
+                    let torrent_id = torrent_id.clone();
+                    let label = match subtitle.status {
+                        crate::core::state::SubtitleFetchStatus::Available => {
+                            subtitle.label.clone()
+                        }
+                        crate::core::state::SubtitleFetchStatus::Fetching => {
+                            format!("{} (fetching…)", subtitle.label)
+                        }
+                        crate::core::state::SubtitleFetchStatus::Ready => {
+                            format!("{} ✓", subtitle.label)
+                        }
+                    };
+                    let active = subtitle.preferred
+                        && subtitle.status == crate::core::state::SubtitleFetchStatus::Ready;
+                    files_row = files_row.child(
+                        chip(format!("player.subfile.{index}"), label, active).on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                view.handle_command(
+                                    Command::PlaySubtitleAsset {
+                                        torrent_id: torrent_id.clone(),
+                                        subtitle_id: subtitle_id.clone(),
+                                    },
+                                    cx,
+                                );
+                            }),
+                        ),
+                    );
+                }
+                panel = panel.child(files_row);
+            }
+
+            // Subtitle timing and appearance (mpv sub-delay / sub-font-size).
+            if has_subtitles || has_subtitle_assets {
+                let mut timing_row = div().flex().flex_wrap().items_center().gap_2().child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child("Subtitle delay"),
+                );
+                timing_row = timing_row
+                    .child(
+                        button("player.sub_delay_minus", "-0.5s").on_click(cx.listener(
+                            |view, _, _, cx| {
+                                view.handle_command(
+                                    Command::AdjustSubtitleDelay { delta: -0.5 },
+                                    cx,
+                                );
+                            },
+                        )),
+                    )
+                    .child(
+                        div()
+                            .id("player.sub_delay_label")
+                            .role(gpui::Role::Status)
+                            .aria_label(format!(
+                                "Subtitle delay {:.1} seconds",
+                                player.subtitle_delay
+                            ))
+                            .accessibility_id("player.sub_delay_label")
+                            .debug_selector(|| "player.sub_delay_label".to_string())
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT))
+                            .child(format!("{:.1}s", player.subtitle_delay)),
+                    )
+                    .child(
+                        button("player.sub_delay_plus", "+0.5s").on_click(cx.listener(
+                            |view, _, _, cx| {
+                                view.handle_command(
+                                    Command::AdjustSubtitleDelay { delta: 0.5 },
+                                    cx,
+                                );
+                            },
+                        )),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Size"),
+                    )
+                    .child(button("player.sub_size_down", "A-").on_click(cx.listener(
+                        |view, _, _, cx| {
+                            let size = view.coordinator.state().player.subtitle_font_size - 4.0;
+                            view.handle_command(Command::SetSubtitleFontSize { size }, cx);
+                        },
+                    )))
+                    .child(
+                        div()
+                            .id("player.sub_size_label")
+                            .role(gpui::Role::Status)
+                            .aria_label(format!("Subtitle size {:.0}", player.subtitle_font_size))
+                            .accessibility_id("player.sub_size_label")
+                            .debug_selector(|| "player.sub_size_label".to_string())
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT))
+                            .child(format!("{:.0}", player.subtitle_font_size)),
+                    )
+                    .child(button("player.sub_size_up", "A+").on_click(cx.listener(
+                        |view, _, _, cx| {
+                            let size = view.coordinator.state().player.subtitle_font_size + 4.0;
+                            view.handle_command(Command::SetSubtitleFontSize { size }, cx);
+                        },
+                    )));
+                panel = panel.child(timing_row);
             }
 
             // --- Optional technical info panel -------------------------------------
@@ -435,6 +585,20 @@ impl AppView {
                     .as_ref()
                     .and_then(|id| self.coordinator.state().torrent(id))
                     .cloned();
+                // Associated media item (classification, poster, subtitles) for
+                // the video currently playing, shown unobtrusively in Info.
+                let media_item = player.torrent_id.as_ref().zip(player.file_index).and_then(
+                    |(torrent_id, file_index)| {
+                        self.coordinator
+                            .media_items()
+                            .iter()
+                            .find(|item| {
+                                item.info_hash == *torrent_id
+                                    && item.video.torrent_file_index == file_index
+                            })
+                            .cloned()
+                    },
+                );
                 let mut info = div()
                     .flex()
                     .flex_col()
@@ -445,6 +609,73 @@ impl AppView {
                     .text_xs()
                     .font_family(theme::FONT_MONO)
                     .text_color(rgb(theme::TEXT_MUTED));
+                if let Some(item) = media_item {
+                    let poster: AnyElement = match item.poster() {
+                        Some(path) if std::path::Path::new(path).is_file() => {
+                            img(std::path::PathBuf::from(path))
+                                .w(px(56.0))
+                                .h(px(84.0))
+                                .rounded(px(theme::RADIUS_SM))
+                                .object_fit(gpui::ObjectFit::Cover)
+                                .into_any_element()
+                        }
+                        _ => div()
+                            .w(px(56.0))
+                            .h(px(84.0))
+                            .rounded(px(theme::RADIUS_SM))
+                            .bg(rgb(theme::BG))
+                            .into_any_element(),
+                    };
+                    let mut label = format!("{}  •  {}", item.title, item.category.label());
+                    if item.is_uncertain() {
+                        label.push_str(" (uncertain)");
+                    }
+                    if let Some(year) = item.year {
+                        label.push_str(&format!("  •  {year}"));
+                    }
+                    if let Some(resolution) = &item.resolution {
+                        label.push_str(&format!("  •  {resolution}"));
+                    }
+                    let subtitle_line = if item.subtitles.is_empty() {
+                        "no external subtitles detected".to_string()
+                    } else {
+                        format!(
+                            "{} subtitle file(s): {}",
+                            item.subtitles.len(),
+                            item.subtitles
+                                .iter()
+                                .map(|subtitle| subtitle.display_label())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
+                    };
+                    info = info.child(
+                        div()
+                            .id("player.media_info")
+                            .role(gpui::Role::Group)
+                            .aria_label(label.clone())
+                            .accessibility_id("player.media_info")
+                            .debug_selector(|| "player.media_info".to_string())
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(poster)
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_family(theme::FONT_UI)
+                                            .text_color(rgb(theme::TEXT))
+                                            .child(label),
+                                    )
+                                    .child(subtitle_line),
+                            ),
+                    );
+                }
                 info = info.child(format!(
                     "position {:.1}s / {:.1}s  •  volume {:.0}%{}  •  speed {}",
                     player.position,

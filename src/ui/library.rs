@@ -2,8 +2,9 @@ use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{TorrentStatus, format_bytes};
 use crate::library::models::LibraryEntry;
+use crate::media::model::{MediaItem, MediaLibraryView, SeriesGroup};
 use crate::ui::theme;
-use crate::ui::widgets::{button, card, media_card, primary_button};
+use crate::ui::widgets::{button, card, media_card, poster_card, primary_button};
 use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
 
 /// Which Library sections to show.
@@ -111,6 +112,10 @@ impl AppView {
                             )),
                     ),
             );
+
+        // --- Media library (movies, series grouped by season) -----------------
+        let media_view = self.coordinator.media_library_view();
+        root = root.child(self.render_media_library(&media_view, cx));
 
         // Filter and sort controls
         let mut controls = div().flex().items_center().gap_4().child(
@@ -276,6 +281,255 @@ impl AppView {
         }
 
         root.into_any_element()
+    }
+
+    fn media_item_index(&self, item_id: &str) -> usize {
+        self.coordinator
+            .media_items()
+            .iter()
+            .position(|item| item.id == item_id)
+            .unwrap_or(0)
+    }
+
+    fn media_item_playable(&self, item: &MediaItem) -> bool {
+        self.coordinator
+            .state()
+            .torrents
+            .iter()
+            .any(|torrent| torrent.info_hash == item.info_hash && !torrent.files.is_empty())
+    }
+
+    fn render_media_library(&self, view: &MediaLibraryView, cx: &mut Context<Self>) -> AnyElement {
+        let mut section = div()
+            .id("library.section.media")
+            .role(gpui::Role::Group)
+            .aria_label("Media library")
+            .accessibility_id("library.section.media")
+            .debug_selector(|| "library.section.media".to_string())
+            .flex()
+            .flex_col()
+            .gap_4();
+
+        let empty = view.movies.is_empty() && view.series.is_empty() && view.other.is_empty();
+        if empty {
+            section = section.child(
+                card()
+                    .child(
+                        div()
+                            .text_color(rgb(theme::TEXT))
+                            .child("No media in your library yet"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Play or add a video torrent from Discover and it is organized here as a movie or TV series, with its poster and subtitles."),
+                    ),
+            );
+            return section.into_any_element();
+        }
+
+        // Movies
+        if !view.movies.is_empty() {
+            let movies = div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::TEXT))
+                        .child("Movies & Videos"),
+                )
+                .child(
+                    div().flex().flex_wrap().items_start().gap_4().children(
+                        view.movies
+                            .iter()
+                            .map(|item| self.render_media_card(item, cx)),
+                    ),
+                );
+            section = section.child(movies);
+        }
+
+        // TV shows & anime grouped by season
+        if !view.series.is_empty() {
+            section = section.child(
+                div()
+                    .id("library.section.series")
+                    .role(gpui::Role::Group)
+                    .aria_label("TV shows and anime")
+                    .accessibility_id("library.section.series")
+                    .debug_selector(|| "library.section.series".to_string())
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(theme::TEXT))
+                            .child("TV Shows & Anime"),
+                    )
+                    .child(
+                        div().flex().flex_wrap().items_start().gap_4().children(
+                            view.series
+                                .iter()
+                                .enumerate()
+                                .map(|(index, series)| self.render_series_card(index, series, cx)),
+                        ),
+                    ),
+            );
+        }
+
+        // Other videos
+        if !view.other.is_empty() {
+            section = section.child(
+                div()
+                    .id("library.section.other")
+                    .role(gpui::Role::Group)
+                    .aria_label("Other videos")
+                    .accessibility_id("library.section.other")
+                    .debug_selector(|| "library.section.other".to_string())
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(theme::TEXT))
+                            .child("Other videos"),
+                    )
+                    .child(
+                        div().flex().flex_wrap().items_start().gap_4().children(
+                            view.other
+                                .iter()
+                                .map(|item| self.render_media_card(item, cx)),
+                        ),
+                    ),
+            );
+        }
+        section.into_any_element()
+    }
+
+    fn render_media_card(&self, item: &MediaItem, cx: &mut Context<Self>) -> AnyElement {
+        let index = self.media_item_index(&item.id);
+        let id_details = item.id.clone();
+        let playable = self.media_item_playable(item);
+        let mut subtitle_parts: Vec<String> = vec![item.category.label().to_string()];
+        if item.is_uncertain() {
+            subtitle_parts.push("uncertain".to_string());
+        }
+        if let Some(year) = item.year {
+            subtitle_parts.push(year.to_string());
+        }
+        if let Some(resolution) = &item.resolution {
+            subtitle_parts.push(resolution.clone());
+        }
+        if let Some(label) = item.episode_label() {
+            subtitle_parts.push(label);
+        }
+        let subtitle = subtitle_parts.join(" · ");
+        let languages = item.subtitle_languages();
+        let extra = if item.subtitles.is_empty() {
+            None
+        } else {
+            let names: Vec<String> = languages
+                .iter()
+                .map(|code| {
+                    crate::media::subtitles::language_name(code)
+                        .unwrap_or(code.as_str())
+                        .to_string()
+                })
+                .collect();
+            Some(if names.is_empty() {
+                format!("{} subtitle file(s)", item.subtitles.len())
+            } else {
+                format!("Subtitles: {}", names.join(", "))
+            })
+        };
+        let progress = self
+            .coordinator
+            .library()
+            .history_for(&item.torrent_id, item.video.torrent_file_index)
+            .filter(|history| history.duration > 0.0)
+            .map(|history| (history.position / history.duration).clamp(0.0, 1.0) as f32);
+        let torrent_id = item.torrent_id.clone();
+        let file_index = item.video.torrent_file_index;
+        let actions = div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .when(playable, |el| {
+                el.child(
+                    primary_button(format!("library.item.{index}.play"), "Play").on_click(
+                        cx.listener(move |view, _, _, cx| {
+                            view.handle_command(
+                                Command::PlayTorrent {
+                                    torrent_id: torrent_id.clone(),
+                                    file_index,
+                                },
+                                cx,
+                            );
+                        }),
+                    ),
+                )
+            })
+            .child(
+                button(format!("library.item.{index}.details"), "Details").on_click(cx.listener(
+                    move |view, _, _, cx| {
+                        view.coordinator.state_mut().search.details_item = Some(id_details.clone());
+                        cx.notify();
+                    },
+                )),
+            )
+            .into_any_element();
+        let poster = item.poster().map(std::path::PathBuf::from);
+        poster_card(
+            format!("library.item.{index}.card"),
+            item.title.clone(),
+            subtitle,
+            extra,
+            item.category.label(),
+            poster,
+            progress,
+            actions,
+        )
+        .into_any_element()
+    }
+
+    fn render_series_card(
+        &self,
+        index: usize,
+        series: &SeriesGroup,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = series.key.clone();
+        let season_count = series.seasons.len();
+        let subtitle = format!(
+            "{} season(s) · {} episode(s)",
+            season_count, series.episode_count
+        );
+        let actions = div().flex().flex_wrap().gap_2().child(
+            button(format!("library.series.{index}.details"), "Episodes").on_click(cx.listener(
+                move |view, _, _, cx| {
+                    view.coordinator.state_mut().search.details_series_key = Some(key.clone());
+                    cx.notify();
+                },
+            )),
+        );
+        poster_card(
+            format!("library.series.{index}.card"),
+            series.title.clone(),
+            subtitle,
+            series.overview.clone(),
+            series.category.label(),
+            series.poster_path.clone().map(std::path::PathBuf::from),
+            None,
+            actions.into_any_element(),
+        )
+        .into_any_element()
     }
 
     fn render_torrent_card(&self, entry: &LibraryEntry, cx: &mut Context<Self>) -> AnyElement {

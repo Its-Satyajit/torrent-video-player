@@ -230,6 +230,108 @@ impl AppView {
                 )),
         );
 
+        // Content: adult visibility, subtitles, artwork rules and metadata enrichment.
+        let mut language_chips = div().flex().flex_wrap().items_center().gap_2().child(
+            chip(
+                "settings.subtitle_lang.none",
+                "No preference",
+                draft.preferred_subtitle_language.is_none(),
+            )
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.settings_draft.preferred_subtitle_language = None;
+                cx.notify();
+            })),
+        );
+        for (code, name) in [
+            ("en", "English"),
+            ("hi", "Hindi"),
+            ("ja", "Japanese"),
+            ("es", "Spanish"),
+            ("fr", "French"),
+            ("de", "German"),
+            ("ko", "Korean"),
+            ("zh", "Chinese"),
+            ("bn", "Bengali"),
+        ] {
+            let active = draft.preferred_subtitle_language.as_deref() == Some(code);
+            language_chips = language_chips.child(
+                chip(format!("settings.subtitle_lang.{code}"), name, active).on_click(cx.listener(
+                    move |view, _, _, cx| {
+                        view.settings_draft.preferred_subtitle_language = Some(code.to_string());
+                        cx.notify();
+                    },
+                )),
+            );
+        }
+        let external_status =
+            crate::media::external::ExternalConfig::from_env(draft.external_metadata_enabled)
+                .status_line();
+        let content_section = settings_section("settings.section.content", "Content & Subtitles")
+            .child(
+                card()
+                    .child(setting_row(
+                        "Show adult content",
+                        "Include Adult / NSFW classified results in Discover. Hidden by default.",
+                        div()
+                            .child(toggle_button(
+                                "settings.adult_toggle",
+                                "Show adult content",
+                                draft.show_adult_content,
+                                |s| &mut s.show_adult_content,
+                                cx,
+                            ))
+                            .into_any_element(),
+                    ))
+                    .child(setting_row(
+                        "Auto-select subtitles",
+                        "Pick the preferred subtitle language automatically when a video plays.",
+                        div()
+                            .child(toggle_button(
+                                "settings.auto_subtitles_toggle",
+                                "Auto-select subtitles",
+                                draft.auto_subtitles,
+                                |s| &mut s.auto_subtitles,
+                                cx,
+                            ))
+                            .into_any_element(),
+                    ))
+                    .child(setting_row(
+                        "Preferred subtitle language",
+                        "Used for embedded and external subtitle tracks when subtitles are selected automatically.",
+                        language_chips.into_any_element(),
+                    ))
+                    .child(setting_row(
+                        "Video extensions",
+                        "Comma-separated list of extensions treated as video files. Leave empty for the defaults.",
+                        div()
+                            .w(px(360.0))
+                            .child(self.settings_video_extensions.clone())
+                            .into_any_element(),
+                    ))
+                    .child(setting_row(
+                        "External metadata",
+                        "Optional TMDB-compatible lookup for titles, descriptions and posters. Requires TVP_TMDB_API_KEY; disabled by default and never blocks searching.",
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(external_status),
+                            )
+                            .child(toggle_button(
+                                "settings.external_metadata_toggle",
+                                "External metadata",
+                                draft.external_metadata_enabled,
+                                |s| &mut s.external_metadata_enabled,
+                                cx,
+                            ))
+                            .into_any_element(),
+                    )),
+            );
+
         let about_section = settings_section("settings.section.about", "About").child(
             card()
                 .child(
@@ -302,6 +404,7 @@ impl AppView {
             .child(downloads_section)
             .child(network_section)
             .child(search_section)
+            .child(content_section)
             .child(about_section);
 
         div()

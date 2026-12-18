@@ -28,6 +28,48 @@ pub struct SearchResult {
     pub engine: String,
     /// Engine display name from the plugin's `name` attribute.
     pub engine_name: String,
+    /// Other providers that returned the same torrent (deduplication keeps
+    /// their links instead of silently dropping them).
+    pub extra_sources: Vec<DuplicateSource>,
+}
+
+/// An alternative provider/link for a deduplicated result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DuplicateSource {
+    pub engine: String,
+    pub engine_name: String,
+    pub link: String,
+    pub seeds: i64,
+    pub leech: i64,
+}
+
+impl SearchResult {
+    /// The torrent infohash when the link is a magnet with an `xt` hash.
+    pub fn infohash(&self) -> Option<String> {
+        crate::media::infohash_from_magnet(&self.link)
+    }
+
+    /// Reliable deduplication key: the infohash for magnets, otherwise the
+    /// normalized link. Titles are never used.
+    pub fn dedupe_key(&self) -> String {
+        if let Some(hash) = self.infohash() {
+            return format!("btih:{hash}");
+        }
+        format!("link:{}", self.link.trim())
+    }
+
+    /// Every provider that returned this torrent (primary first).
+    pub fn sources(&self) -> Vec<DuplicateSource> {
+        let mut sources = vec![DuplicateSource {
+            engine: self.engine.clone(),
+            engine_name: self.engine_name.clone(),
+            link: self.link.clone(),
+            seeds: self.seeds,
+            leech: self.leech,
+        }];
+        sources.extend(self.extra_sources.iter().cloned());
+        sources
+    }
 }
 
 /// True when `link` is a magnet URI that the torrent engine can take directly.
@@ -117,6 +159,7 @@ pub fn parse_result_line(line: &str, engine: &str, engine_name: &str) -> Option<
         pub_date: parse_timestamp(parts[7]),
         engine: engine.to_string(),
         engine_name: engine_name.to_string(),
+        extra_sources: Vec::new(),
     })
 }
 
@@ -137,20 +180,62 @@ pub fn parse_results(stdout: &str, engine: &str, engine_name: &str) -> (Vec<Sear
     (results, malformed)
 }
 
-/// Remove duplicate links, keeping the first occurrence position and the entry
-/// with the most seeds.
+/// Remove duplicate torrents (same magnet infohash or same normalized link),
+/// keeping the first occurrence position and the entry with the most seeds.
+/// Alternative providers are preserved in `extra_sources`; a magnet link is
+/// preferred as the primary handoff link when both a magnet and a torrent
+/// URL are present, because the engine can take it directly.
 pub fn dedupe_results(results: Vec<SearchResult>) -> Vec<SearchResult> {
     let mut order: Vec<SearchResult> = Vec::new();
-    let mut index_by_link: HashMap<String, usize> = HashMap::new();
+    let mut index_by_key: HashMap<String, usize> = HashMap::new();
     for result in results {
-        match index_by_link.get(&result.link) {
+        let key = result.dedupe_key();
+        match index_by_key.get(&key) {
             Some(&index) => {
-                if result.seeds > order[index].seeds {
-                    order[index] = result;
+                let existing = &mut order[index];
+                if result.seeds > existing.seeds {
+                    let mut winner = result;
+                    let previous = existing.clone();
+                    let previous_is_magnet = is_magnet(&previous.link);
+                    winner.extra_sources.push(DuplicateSource {
+                        engine: previous.engine.clone(),
+                        engine_name: previous.engine_name.clone(),
+                        link: previous.link.clone(),
+                        seeds: previous.seeds,
+                        leech: previous.leech,
+                    });
+                    for extra in previous.extra_sources.clone() {
+                        if !winner.extra_sources.iter().any(|e| e.link == extra.link) {
+                            winner.extra_sources.push(extra);
+                        }
+                    }
+                    if !is_magnet(&winner.link) && previous_is_magnet {
+                        // Keep the magnet as the usable primary link.
+                        winner.link = previous.link;
+                        winner.engine = previous.engine;
+                        winner.engine_name = previous.engine_name;
+                    }
+                    *existing = winner;
+                } else {
+                    let candidate = DuplicateSource {
+                        engine: result.engine,
+                        engine_name: result.engine_name,
+                        link: result.link,
+                        seeds: result.seeds,
+                        leech: result.leech,
+                    };
+                    if !existing
+                        .extra_sources
+                        .iter()
+                        .any(|e| e.link == candidate.link)
+                        && existing.engine != candidate.engine
+                    {
+                        existing.extra_sources.push(candidate);
+                    }
                 }
             }
             None => {
-                index_by_link.insert(result.link.clone(), order.len());
+                index_by_key.insert(key, order.len());
                 order.push(result);
             }
         }
@@ -239,6 +324,43 @@ mod tests {
         assert_eq!(deduped[0].seeds, 40);
         assert_eq!(deduped[0].engine, "e2");
         assert_eq!(deduped[1].link, b.link);
+        // The earlier provider is kept as an alternative source.
+        assert_eq!(deduped[0].extra_sources.len(), 1);
+        assert_eq!(deduped[0].extra_sources[0].engine, "e1");
+    }
+
+    #[test]
+    fn dedupes_by_magnet_infohash_across_providers() {
+        let hex = "abcdef0123456789abcdef0123456789abcdef01";
+        let first = parse_result_line(
+            &format!("magnet:?xt=urn:btih:{hex}&dn=A|Movie|-1|5|1|u||-1"),
+            "e1",
+            "E1",
+        )
+        .unwrap();
+        // Same infohash, different (uppercase) spelling and provider.
+        let second = parse_result_line(
+            &format!(
+                "magnet:?xt=urn:btih:{}&dn=B|Movie|-1|90|2|u||-1",
+                hex.to_uppercase()
+            ),
+            "e2",
+            "E2",
+        )
+        .unwrap();
+        // Same title, different torrent: must not be merged.
+        let unrelated = parse_result_line(
+            "magnet:?xt=urn:btih:1111111111111111111111111111111111111111|Movie|-1|2|1|u||-1",
+            "e3",
+            "E3",
+        )
+        .unwrap();
+        let deduped = dedupe_results(vec![first, second, unrelated]);
+        assert_eq!(deduped.len(), 2);
+        assert_eq!(deduped[0].seeds, 90);
+        assert_eq!(deduped[0].extra_sources.len(), 1);
+        assert_eq!(deduped[0].extra_sources[0].engine, "e1");
+        assert_eq!(deduped[1].seeds, 2);
     }
 
     #[test]

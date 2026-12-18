@@ -637,3 +637,85 @@ fn drag_and_drop_overlay_and_torrent_drop_work() {
         view.coordinator_mut().execute(Command::Shutdown);
     });
 }
+
+#[test]
+fn discover_filters_media_library_and_content_settings_ui() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+
+    // Discover exposes content filters, sorting and the video-only toggle even
+    // before a search, so remembered preferences are visible.
+    click(&mut vcx, "nav.search");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "search");
+    assert!(component(&snap, "search.content.all").is_object());
+    assert_eq!(component(&snap, "search.content.all")["toggled"], "True");
+    assert!(!has_component(&snap, "search.content.adult"));
+    assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "True");
+    assert_eq!(component(&snap, "search.show_all")["toggled"], "False");
+    click(&mut vcx, "search.show_all");
+    click(&mut vcx, "search.sort.size");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.show_all")["toggled"], "True");
+    assert_eq!(component(&snap, "search.sort.size")["toggled"], "True");
+    assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "False");
+    vcx.read_entity(&root, |view, _| {
+        assert!(view.coordinator().state().search.show_all);
+        assert_eq!(
+            view.coordinator().state().search.sort,
+            torrent_video_player::core::state::SearchSort::Size
+        );
+    });
+
+    // Library starts with the media section (empty state) above the raw
+    // torrent/local file sections.
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "library.section.media").is_object());
+    assert!(component(&snap, "library.section.torrents").is_object());
+    assert!(component(&snap, "library.section.local").is_object());
+
+    // Settings: Content & Subtitles section with adult toggle, subtitle
+    // preference, auto-subtitles, extension list and external metadata.
+    click(&mut vcx, "nav.settings");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.section.content")["registered"],
+        true
+    );
+    assert_eq!(
+        component(&snap, "settings.adult_toggle")["toggled"],
+        "False"
+    );
+    assert_eq!(
+        component(&snap, "settings.subtitle_lang.none")["toggled"],
+        "True"
+    );
+    assert!(component(&snap, "settings.video_extensions_input").is_object());
+    click(&mut vcx, "settings.adult_toggle");
+    click(&mut vcx, "settings.subtitle_lang.hi");
+    click(&mut vcx, "settings.auto_subtitles_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "settings.adult_toggle")["toggled"], "True");
+    assert_eq!(
+        component(&snap, "settings.subtitle_lang.hi")["toggled"],
+        "True"
+    );
+    assert_eq!(
+        component(&snap, "settings.auto_subtitles_toggle")["toggled"],
+        "False"
+    );
+    click(&mut vcx, "settings.save");
+    vcx.read_entity(&root, |view, _| {
+        let settings = &view.coordinator().state().settings;
+        assert!(settings.show_adult_content);
+        assert_eq!(settings.preferred_subtitle_language.as_deref(), Some("hi"));
+        assert!(!settings.auto_subtitles);
+    });
+
+    // With adult content enabled, the Adult category filter appears in Discover.
+    click(&mut vcx, "nav.search");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "search.content.adult").is_object());
+    assert_eq!(component(&snap, "search.sort.size")["toggled"], "True");
+}

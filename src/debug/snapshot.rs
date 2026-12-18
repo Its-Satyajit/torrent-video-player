@@ -443,6 +443,13 @@ fn settings_snapshot(settings: &crate::core::state::AppSettings) -> Value {
         "restore_playback_position": settings.restore_playback_position,
         "autoplay_on_open": settings.autoplay_on_open,
         "volume": settings.volume,
+        "show_adult_content": settings.show_adult_content,
+        "auto_subtitles": settings.auto_subtitles,
+        "preferred_subtitle_language": settings.preferred_subtitle_language,
+        "external_metadata_enabled": settings.external_metadata_enabled,
+        "video_extensions": settings.video_extensions,
+        "search_content_category": settings.search_content_category,
+        "search_sort": settings.search_sort,
     })
 }
 
@@ -458,6 +465,103 @@ pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value
         .iter()
         .map(library_entry_snapshot)
         .collect();
+    let discover_snapshot = {
+        let summary = view.coordinator.discover_summary();
+        json!({
+            "entries": summary.entries.iter().map(|entry| json!({
+                "index": entry.index,
+                "title": redact(entry.result.name.as_str()),
+                "engine": entry.result.engine,
+                "provider_count": entry.provider_count,
+                "poster": entry.poster.is_some(),
+                "phase": match &entry.inspection {
+                    crate::core::state::ResultInspection::Confirmed(inspection) => Some(json!({
+                        "state": "confirmed",
+                        "category": inspection.classification.primary_category.as_str(),
+                        "format": inspection.classification.format.as_str(),
+                        "confidence": inspection.classification.confidence,
+                        "year": inspection.classification.year,
+                        "resolution": inspection.classification.resolution,
+                        "subtitles": inspection.subtitles.len(),
+                        "subtitle_languages": inspection.subtitle_languages(),
+                    })),
+                    crate::core::state::ResultInspection::NoVideo(_) => Some(json!({"state": "no_video"})),
+                    crate::core::state::ResultInspection::Pending => Some(json!({"state": "pending"})),
+                    crate::core::state::ResultInspection::Resolving => Some(json!({"state": "resolving"})),
+                    crate::core::state::ResultInspection::Deferred => Some(json!({"state": "deferred"})),
+                    crate::core::state::ResultInspection::Unavailable(message) => Some(json!({"state": "unavailable", "message": redact(message)})),
+                },
+            })).collect::<Vec<_>>(),
+            "confirmed": summary.confirmed,
+            "checking": summary.checking,
+            "no_video": summary.no_video,
+            "unavailable": summary.unavailable,
+            "hidden_adult": summary.hidden_adult,
+            "deferred": summary.deferred,
+        })
+    };
+    let media_snapshot = {
+        let library_view = view.coordinator.media_library_view();
+        json!({
+            "item_count": state.media_items.len(),
+            "items": state.media_items.iter().take(50).map(|item| json!({
+                "id": item.id,
+                "info_hash": item.info_hash,
+                "torrent_id": item.torrent_id,
+                "title": redact(&item.title),
+                "series_title": item.series_title.as_deref().map(redact),
+                "category": item.category.as_str(),
+                "format": item.format.as_str(),
+                "confidence": item.confidence,
+                "source": item.source.as_str(),
+                "user_corrected": item.user_corrected,
+                "year": item.year,
+                "resolution": item.resolution,
+                "season": item.season,
+                "episode": item.episode,
+                "video": {
+                    "file_index": item.video.torrent_file_index,
+                    "path": redact(&item.video.relative_path),
+                    "size": item.video.size,
+                    "sample": item.video.sample,
+                },
+                "subtitles": item.subtitles.iter().map(|subtitle| json!({
+                    "id": subtitle.id,
+                    "language": subtitle.language,
+                    "format": subtitle.format.as_str(),
+                    "attached": subtitle.associated_video_index.is_some(),
+                    "local": subtitle.local_path.is_some(),
+                    "user_assigned": subtitle.user_assigned,
+                })).collect::<Vec<_>>(),
+                "preferred_subtitle": item.preferred_subtitle_id,
+                "poster": item.poster().is_some(),
+                "user_poster": item.user_poster_path.is_some(),
+                "artwork": item.artwork.iter().map(|art| json!({
+                    "role": art.role.as_str(),
+                    "path": redact(&art.relative_path),
+                    "validated": art.validated,
+                    "user_selected": art.user_selected,
+                    "width": art.width,
+                    "height": art.height,
+                    "external": art.external_url.is_some(),
+                })).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+            "library": {
+                "movies": library_view.movies.len(),
+                "series": library_view.series.iter().map(|series| json!({
+                    "key": series.key,
+                    "title": redact(&series.title),
+                    "category": series.category.as_str(),
+                    "seasons": series.seasons.iter().map(|season| json!({
+                        "season": season.season,
+                        "episodes": season.episodes.len(),
+                    })).collect::<Vec<_>>(),
+                    "episode_count": series.episode_count,
+                })).collect::<Vec<_>>(),
+                "other": library_view.other.len(),
+            },
+        })
+    };
     let local_entries: Vec<Value> = view
         .coordinator
         .local_entries()
@@ -546,6 +650,27 @@ pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value
             "local_path": player.local_path.as_ref().map(|p| redact(&p.display().to_string())),
             "has_backend": view.coordinator.player().has_backend(),
             "has_software_renderer": view.coordinator.player().has_software_renderer(),
+            "subtitle_delay": player.subtitle_delay,
+            "subtitle_font_size": player.subtitle_font_size,
+            "subtitle_tracks": player.subtitle_tracks.iter().map(|track| json!({
+                "id": track.id,
+                "title": redact(&track.title),
+                "lang": track.lang,
+                "selected": track.selected,
+                "external": track.external,
+            })).collect::<Vec<_>>(),
+            "available_subtitles": player.available_subtitles.iter().map(|subtitle| json!({
+                "id": subtitle.id,
+                "label": redact(&subtitle.label),
+                "language": subtitle.language,
+                "format": subtitle.format,
+                "status": match subtitle.status {
+                    crate::core::state::SubtitleFetchStatus::Available => "available",
+                    crate::core::state::SubtitleFetchStatus::Fetching => "fetching",
+                    crate::core::state::SubtitleFetchStatus::Ready => "ready",
+                },
+                "preferred": subtitle.preferred,
+            })).collect::<Vec<_>>(),
         },
         "library": {
             "torrent_entries": library_entries,
@@ -574,6 +699,43 @@ pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value
                 "message": redact(message),
                 "is_error": is_error,
             })),
+            "content_category": state.search.content_category,
+            "sort": state.search.sort.as_str(),
+            "show_all": state.search.show_all,
+            "inspect_total": state.search.inspect_total,
+            "inspect_done": state.search.inspect_done,
+            "inspections": state.search.inspections.iter().map(|(key, inspection)| {
+                let (phase, info_hash, category, videos, subtitle_languages) = match inspection {
+                    crate::core::state::ResultInspection::Confirmed(inspection) => (
+                        "confirmed",
+                        Some(inspection.info_hash.clone()),
+                        Some(inspection.classification.primary_category.as_str()),
+                        inspection.videos.len(),
+                        inspection.subtitle_languages(),
+                    ),
+                    crate::core::state::ResultInspection::NoVideo(inspection) => (
+                        "no_video",
+                        Some(inspection.info_hash.clone()),
+                        Some(inspection.classification.primary_category.as_str()),
+                        inspection.videos.len(),
+                        inspection.subtitle_languages(),
+                    ),
+                    crate::core::state::ResultInspection::Pending => ("pending", None, None, 0, Vec::new()),
+                    crate::core::state::ResultInspection::Resolving => ("resolving", None, None, 0, Vec::new()),
+                    crate::core::state::ResultInspection::Deferred => ("deferred", None, None, 0, Vec::new()),
+                    crate::core::state::ResultInspection::Unavailable(_) => ("unavailable", None, None, 0, Vec::new()),
+                };
+                json!({
+                    "key": redact(key),
+                    "phase": phase,
+                    "info_hash": info_hash,
+                    "category": category,
+                    "videos": videos,
+                    "subtitle_languages": subtitle_languages,
+                    "state_label": redact(&inspection.state_label()),
+                })
+            }).collect::<Vec<_>>(),
+            "discover": discover_snapshot,
             "result_count": state.search.results.len(),
             "results": state.search.results.iter().take(50).map(|result| json!({
                 "engine": result.engine,
@@ -608,6 +770,7 @@ pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value
             })).collect::<Vec<_>>(),
             "runtime": view.coordinator.search_runtime_status().ok(),
         },
+        "media": media_snapshot,
         "settings": settings_snapshot(&state.settings),
         "settings_draft": settings_snapshot(&view.settings_draft),
         "debug_overlay_visible": view.debug_overlay,

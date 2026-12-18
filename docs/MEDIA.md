@@ -1,0 +1,296 @@
+# Media discovery, classification, subtitles and artwork
+
+This document describes the media layer that turns qBittorrent search-plugin
+results into a content-first Discover and Library experience.
+
+## Architecture and services
+
+All media logic lives in `src/media/` as deterministic, UI-free services that
+are unit-tested directly, and is wired into `src/coordinator/discover.rs`
+(background work + state) and the GPUI screens (`src/ui/search.rs`,
+`library.rs`, `media_details.rs`, `player.rs`, `settings.rs`).
+
+| Service | Module | Responsibility |
+|---|---|---|
+| Asset rules | `media/kinds.rs` | Configurable extension lists; classifies files into video / subtitle / artwork / supporting / unrelated |
+| Classification | `media/classify.rs` | Content category, format, tags, genres, resolution, year, episode marker, confidence, source |
+| Subtitles | `media/subtitles.rs` | Format + language detection, video association, VobSub companion pairing |
+| Artwork | `media/artwork.rs` | Candidate detection by name/folder, safe image validation, poster rendering, cache paths |
+| Inspection model | `media/inspect.rs` | `Inspection` (videos, subtitles, artwork, classification) derived from the real file list |
+| Media library model | `media/model.rs` | `MediaItem` per video file, merge preserving user choices, grouping into movies / series / seasons / episodes |
+| External metadata | `media/external.rs` | Optional TMDB-compatible lookup with title/year/kind confidence check |
+| Result organization | `search/organize.rs` | Dedupe by infohash, video-only filter, content categories, adult visibility, sorting |
+| Coordinator integration | `coordinator/discover.rs` | Inspection queue, handoff gate, media registration, artwork fetch, subtitle fetch, corrections |
+| Metadata-only inspection | `torrent/inspect.rs` | librqbit `list_only` metadata resolution (no torrent registered, nothing downloaded) |
+| Single-file fetch | `torrent/manager.rs::fetch_file_bytes` | Selects only the requested file alongside existing selection, streams its bytes, restores awaiting-selection state |
+
+## Video-only filtering and metadata inspection
+
+- Extension list defaults: `mkv mp4 avi mov wmv webm m4v mpg mpeg ts m2ts ogv
+  3gp vob flv`. Configurable via Settings → Content & Subtitles → Video
+  extensions (persisted setting) or `TVP_VIDEO_EXTENSIONS`.
+- A torrent is **eligible for Discover only when its actual file list contains
+  at least one supported video file**. Titles, plugin categories and
+  extensions are never trusted as proof.
+- After a search, every result is queued for inspection (max 4 worker threads,
+  never the UI thread; the top 120 results by the plugin order are checked
+  automatically, the rest show "Not checked yet" with **Check contents** and
+  **Check next results**):
+  - **Magnet links** are resolved through the existing librqbit session using
+    `AddTorrentOptions { list_only: true }`: peers/trackers/DHT deliver
+    metadata only, the torrent is not added to the session and no content is
+    downloaded. 25 s timeout per inspection; cancelled on a new search, cancel
+    button or shutdown.
+  - **Torrent links** are fetched through the plugin's own download handler
+    (`nova2dl.py` → `download_torrent()` / `helpers.download_file()`), then
+    parsed with the same `list_only` call. The downloaded `.torrent` is reused
+    for the later handoff so the plugin is not called twice.
+  - Successful metadata inspections are cached by infohash in memory and in
+    SQLite (`media_inspections`, file list + name only; classification and
+    assets are recomputed deterministically). Inspections also reuse torrents
+    already in the downloads list. Failures are not cached.
+- Discover states per card: *Queued for checking…*, *Resolving magnet metadata
+  and checking video contents…*, *Video detected*, *No supported video found*,
+  *Metadata unavailable: …*, *Not checked yet*. Unverified magnets are never
+  presented as confirmed videos.
+- Play only hands a torrent to the engine when its inspection is **confirmed**
+  (or reuses an already resolved torrent with the same infohash). Clicking Play
+  while an inspection is still running queues the handoff and completes it when
+  the inspection confirms; non-video torrents are refused with an explanation
+  and never added to downloads or the library.
+- Inspection never creates library items; a torrent already in downloads with
+  the same infohash is reused instead of duplicated.
+
+## Classification rules and confidence
+
+Inputs are the torrent title, the actual video filenames and the folder
+structure. Signals are matched deterministically (no AI per result, no network
+lookups during classification):
+
+- Episode markers: `S01E12`, `1x12`, `Season 1 Episode 12`, `Episode 12`,
+  `[Group] Title - 07` (anime release shape); folder `Season 01` supplies the
+  season number.
+- Resolution tokens (`2160p`/`4k`, `1440p`, `1080p`, `720p`, `576p`, `480p`,
+  `360p`) and release years (1900–2035).
+- Keyword families: anime (`anime`, `ova`, `ona`, `fansub`, release groups,
+  anime episode shape, `Anime` folder), concert (`concert`, `unplugged`,
+  `live at/in/from`, `full concert`, `world tour`, `symphony`), music video
+  (`music video`, `official video`, `lyric video`, `vevo`, short `mv`),
+  sports (league/event tokens and `full match`, `match highlights`, `world cup`,
+  `formula 1`, …), documentary (`documentary`, `docuseries`, `national
+  geographic`, `bbc horizon`, `the making of`), educational (`tutorial`,
+  `course`, `lecture`, `lesson`, `udemy`, `coursera`, `workshop`, `how to`, …),
+  adult (**only** unambiguous tokens: `porn`, `xxx`, `hentai`, `nsfw`,
+  `brazzers`, `onlyfans`, `xnxx`, `xvideos`, `pornhub`, `jav`, `r18`).
+- Categories: `Movie`, `TvShow`, `Anime`, `MusicVideo`, `Concert`, `Sports`,
+  `Documentary`, `Educational`, `Adult`, `Other`, `Unknown`. Formats:
+  `FeatureFilm`, `TvEpisode`, `SeriesCollection`, `ShortFilm`,
+  `MusicPerformance`, `LiveEvent`, `Tutorial`, `Compilation`, `Unknown`.
+- Overlaps are modelled with tags/genres instead of contradictions: a sports
+  documentary is `Documentary` with genre `Sports` and tag
+  `sports-documentary`; anime keeps its `TvEpisode`/`SeriesCollection`/
+  `FeatureFilm` format and is filterable as **Anime**; `Anime` is a Discover
+  content filter.
+- Confidence: each signal family scores evidence (episode patterns 0.8–0.85,
+  explicit keyword families 0.75–0.9, movie structure 0.35 base + year 0.15 +
+  resolution 0.10 + release tokens 0.10 + single-video 0.05); the highest
+  scoring family wins with a small corroboration bonus (+0.05 when a year or
+  resolution was also found), rounded to 0.01. Bands: **high ≥ 0.70**, **medium
+  0.45–0.70** (shown with "(uncertain)"), **low < 0.45** → category stays
+  `Unknown` instead of guessing.
+- Source: `filename`, `torrent_metadata`, `external_metadata`,
+  `user_correction`. User corrections are persisted and never overwritten by
+  later refreshes.
+- Duration is not used for classification.
+
+## Search organization
+
+- Deduplication: magnet infohash (`xt=urn:btih:`, hex or base32 normalised to
+  lowercase hex40) or normalised link. Titles are never used for identity.
+  Duplicates across providers merge into one entry with `provider_count` and
+  keep every provider's link/seed count as alternative sources; a magnet is
+  preferred as the primary handoff link. Confirmed results are additionally
+  merged by inspected infohash.
+- Filters/sort (remembered in settings): content category (All Videos, Movie,
+  TV Show, Anime, Music Video, Concert, Sports, Documentary, Educational,
+  Adult only when enabled, Other), sort by Seeders, Size, Newest, Relevance
+  (plugin order) or Title, provider restriction (existing source chips), and a
+  **Video torrents only** toggle that shows non-video / unavailable /
+  not-yet-checked results too.
+- Result cards show: title (cleaned from the actual filename/name), original
+  torrent name when different, category with uncertainty note, format, year,
+  resolution, size, seeders/leechers, date, provider(s), magnet vs plugin
+  download, video count, detected subtitle languages, cached poster artwork
+  when available, and the inspection state. Actions: Play / Stream, Add to
+  Library, View Details, Description (http/https only), Check contents for
+  deferred results.
+
+## Adult / NSFW
+
+- Hidden by default everywhere (Discover entries, Library groups, category
+  chips). Enabled only via Settings → Content & Subtitles → Show adult content.
+- Classification is conservative (unambiguous tokens only) and applied before
+  any poster lookup, so disabled state never shows adult titles or artwork.
+- Adult items can be corrected to/from the category in media details when the
+  setting is on.
+
+## Subtitles
+
+Supported formats: `srt`, `ass`, `ssa`, `vtt`, `sub`, `idx`, `sup`, `smi`/
+`sami`, `ttml`, `dfxp`. VobSub `.idx` + `.sub` are one asset with a companion;
+both files are retrieved together and saved with the same base name so mpv
+reads the pair.
+
+Detection and association (`media/subtitles.rs`):
+- Language from the filename: ISO 639-1/639-2 codes and English names for 39
+  languages (English, Hindi, Japanese, Bengali, Spanish, French, German,
+  Korean, Chinese, …). Unknown → `Unknown`, never guessed from the torrent.
+  `Movie.en.hi.srt` = English + hearing-impaired; a bare `.hi.` is Hindi.
+  Flags: hearing-impaired, forced, default, commentary, vobsub.
+- Association order: exact base name → base name minus trailing language/flag
+  tokens → episode marker (season+episode, same folder or root) → otherwise
+  unassociated. More than one matching video marks the subtitle **ambiguous**
+  and it is never auto-attached. Unmatched/ambiguous files are kept on the
+  item and can be attached or detached by the user in Details.
+
+Playback:
+- Embedded container tracks and external subtitle files are shown separately
+  in the player ("Subtitles" chips vs "Subtitle files" chips). Embedded tracks
+  come from mpv's `track-list` (`external: false`); external files are added
+  with `sub-add … select` and appear as `external: true` tracks.
+- Files are listed from the torrent file list and **not downloaded until
+  selected**. Selecting one fetches only that file (plus `.sub` companion for
+  VobSub) through `fetch_file_bytes` (selects the subtitle alongside existing
+  selection, restores awaiting-selection state afterwards), validates it
+  (non-empty; text formats reject binary garbage; UTF-16 BOM accepted), stores
+  it under `<data_dir>/subtitles/`, and hands the local path to mpv.
+- Auto selection: Settings → *Auto-select subtitles* (on by default) and
+  *Preferred subtitle language*. Per-item preferred subtitle wins; otherwise
+  the preferred language picks an external file (preferring non-HI) or a
+  matching embedded track once tracks load. Turning the toggle off or selecting
+  **Off** disables subtitles; nothing is fetched automatically.
+- Controls: track selection, Off, external file selection, subtitle delay
+  ±0.5 s (`sub-delay`, clamped ±600 s), font size A−/A+ (20–120).
+- Persistence: downloaded subtitle paths and user associations/preferences are
+  stored on the `MediaItem`. The original subtitle file bytes are preserved.
+
+## Artwork
+
+Recognised image formats: JPEG, PNG, WebP, GIF (first frame), BMP; **AVIF is
+recognised but not decodable by the current image stack** and is reported as
+unavailable rather than used.
+
+Candidate detection uses the actual file list only (no downloads):
+`poster`, `cover`, `folder`, `movie`, `series`, `show` → poster (series poster
+for TV/anime-shaped torrents); `folder.jpg` inside `Season NN/` or
+`seasonNN` → season poster; `banner` → banner; `fanart`/`backdrop`/
+`landscape`/`background` → backdrop; `thumb`/`thumbnail`/`still`/`episode`/
+`ep` + episode marker → episode thumbnail (matched to its episode); screenshots
+(`screen*`, `preview`, `sample`, `contact`) and any other image are recorded
+with role `Unknown` and never automatically used as a poster.
+
+Validation (`validate_and_process`): size cap 12 MiB, dimensions ≤ 8000 px and
+≤ 36 Mpixel, decoder allocation limit 128 MiB, format decided by content (not
+extension; a mismatch is recorded), corrupt/truncated data rejected without
+panicking, landscape images guessed as posters demoted to `Backdrop`
+(aspect > 1.4). A downscaled JPEG (max 480×720) is cached under
+`<data_dir>/artwork/` and the original bytes are preserved alongside.
+
+Retrieval and selection:
+- Only identified poster/backdrop/first-episode-thumbnail candidates are
+  fetched (typically 1–3 small files, 45 s timeout), each via
+  `fetch_file_bytes` selecting only that file. Nothing else in the torrent is
+  downloaded; unrelated/`Unknown` images are never fetched.
+- Selection priority: user-selected artwork → verified external-provider
+  artwork → poster/season/episode artwork from the torrent → neutral fallback
+  (never a fabricated poster or an unrelated image). User selection and any
+  reset-to-automatic are persisted and survive restarts and metadata refreshes.
+- Artwork and media items are persisted independently from torrent sessions in
+  `media_items`, so posters stay available after a torrent is removed from the
+  download queue. Files on disk remain valid until deleted by the user.
+- In the Library, movies show a poster card; series are one entry grouped by
+  season with episode rows (episode thumbnails when validated); "Other videos"
+  lists uncategorised/other items. Details lets the user switch posters, reset
+  to automatic, refresh unavailable artwork, and correct the category.
+- The player Info panel shows the associated poster, title/category and
+  subtitle summary without covering the video.
+
+## Library model
+
+`MediaItem` (one per non-sample video file, stable id `{infohash}:{file_index}`)
+holds: title, series title, category, format, tags, genres, confidence, source,
+year, resolution, season, episode, user correction flag, poster/user
+poster/backdrop paths, the video file asset, subtitle asset records (format,
+language, flags, association, local path, user-assigned flag), artwork asset
+records (role, dimensions, cached paths, validation, user selection, external
+URL), and optional external metadata. Media items are grouped at display time
+into movies, TV/anime series → seasons → episodes, and other videos. Raw
+torrent and local-file cards remain available below the media sections.
+
+## Optional external metadata
+
+Disabled by default. Enabling *External metadata* in Settings is not enough on
+its own: `TVP_TMDB_API_KEY` must also be present. It uses TMDB-compatible
+`/search/movie` and `/search/tv` (plus `/tv/{id}/season/{n}` for episode
+details/stills); `TVP_TMDB_BASE_URL` and `TVP_TMDB_IMAGE_BASE` override the
+endpoints. A candidate is accepted only when kind matches and the confidence
+(title similarity + year agreement, mismatched year penalised) is ≥ 0.6;
+rejected candidates are ignored. Accepted matches add title/series title (when
+not user corrected), year, genres, overview, external ids and an optional
+poster (validated and cached like torrent artwork). Lookups run off the UI
+thread and failures never block search or playback. The code is tested against
+a local mock HTTP server; it has **not** been exercised against the live TMDB
+service in this environment (no API key), so live availability is unverified.
+
+## Performance and resource considerations
+
+- Inspections: 4 worker threads, 25 s timeout each, 120 results per search
+  automatic + batches of 60 on demand, cached in memory and SQLite (max 500
+  rows), list-only resolution downloads metadata pieces only.
+- Asset retrieval: one small file per request with byte cap and timeout;
+  in-flight sets prevent duplicate fetches; images validated with strict
+  decode limits before any resize/encode; failed fetches leave the asset
+  unavailable (retry via Refresh artwork).
+- No network or disk work runs on the GPUI thread; the UI stays responsive
+  during search, inspection, classification and asset retrieval.
+
+## Testing
+
+- Unit tests: `media::*` (43), `search::organize` (5), `media::external` (4),
+  `search::results` (dedupe), `coordinator::discover` (subtitle validation,
+  unavailable magnet).
+- Integration: `tests/media_pipeline.rs` (6 tests, real torrent engine,
+  seeder, headless mpv): mixed-content torrent confirmed → played → poster
+  fetched/validated → external subtitle fetched/selected → delay/font size;
+  software-only torrent excluded and refused; preferred-language auto
+  selection and disabled subtitles; embedded subtitle track auto selection;
+  category/poster corrections surviving restart and torrent removal; settings
+  round trip.
+- GPUI interaction test: `discover_filters_media_library_and_content_settings_ui`
+  in `tests/debug_ui.rs`.
+- Live verification: local fixture torrent served over HTTP, installed through
+  the real plugin URL/trust flow, inspected (`Movie · Feature film · 2023 ·
+  1080p · confidence 70% · Subtitles: English · poster.jpg · 2 other files not
+  selected`), details dialog, category filter, Settings content section and
+  Library media section; screenshots in `.scratch/media-discovery/live/`.
+- Not covered end to end: VobSub `.idx/.sub` retrieval against a real VobSub
+  torrent (pairing/validation unit-tested only), AVIF decoding (unsupported),
+  live TMDB lookups.
+
+## Known limitations
+
+- No OS sandbox for search plugins (see `docs/SEARCH_PLUGINS.md`).
+- Classification is rule-based on filenames/titles/structure: genre-level and
+  language-specific conventions outside the keyword lists can be misclassified;
+  low-evidence content stays `Unknown` and can be corrected manually.
+- Samples/trailers are excluded from main video selection and media items when
+  other videos exist, but `sample` must appear as a name token to be detected.
+- AVIF images are recognised but not decoded.
+- Only one subtitle appearance control (font size) and delay; no colour/font
+  family selection. No picker for arbitrary local subtitle files outside the
+  torrent/tested sources.
+- External metadata requires an API key and was verified only against a mock
+  server.
+- Episode thumbnails are only fetched for the first thumbnail candidate per
+  torrent; series/season posters use validated torrent or external artwork when
+  present, otherwise the neutral fallback.

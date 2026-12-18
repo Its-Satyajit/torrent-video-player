@@ -1,3 +1,5 @@
+mod discover;
+
 use crate::core::commands::Command;
 use crate::core::errors::{AppError, Result};
 use crate::core::events::AppEvent;
@@ -7,6 +9,9 @@ use crate::core::state::{
 };
 use crate::library::{LibraryManager, models::LibraryEntry, thumbnails};
 use crate::logging::log;
+use crate::media::external::ExternalConfig;
+use crate::media::inspect::Inspection;
+use crate::media::kinds::MediaRules;
 use crate::persistence::Database;
 use crate::playback::PlayerController;
 use crate::search::{SearchPluginManager, SearchRequest};
@@ -116,6 +121,38 @@ pub struct AppCoordinator {
     search_db: Option<Arc<Database>>,
     search_cancel: Option<Arc<AtomicBool>>,
     search_next_id: u64,
+    /// Active asset rules (configurable extension lists).
+    media_rules: MediaRules,
+    /// External metadata configuration (disabled unless enabled + key set).
+    external_config: ExternalConfig,
+    /// Cache directory for validated poster/artwork renderings.
+    artwork_dir: PathBuf,
+    /// Directory for retrieved external subtitle files.
+    subtitle_dir: PathBuf,
+    /// In-memory metadata inspection cache keyed by infohash.
+    inspections: HashMap<String, Inspection>,
+    /// `.torrent` files fetched through plugin handlers during inspection,
+    /// reused by a later handoff.
+    prefetched_torrents: HashMap<String, PathBuf>,
+    /// A result the user asked to open while its inspection is still running.
+    pending_open: Option<PendingOpen>,
+    /// Artwork/asset fetches in flight (dedupe by artwork id / subtitle id).
+    artwork_inflight: HashSet<String>,
+    subtitle_inflight: HashSet<String>,
+    external_inflight: HashSet<String>,
+    /// Cancellation flag for running inspection workers.
+    inspect_cancel: Option<Arc<AtomicBool>>,
+    /// Whether the automatic subtitle choice has been applied for the current
+    /// playback.
+    auto_subtitle_done: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct PendingOpen {
+    pub link: String,
+    pub engine: String,
+    pub autoplay: bool,
+    pub key: String,
 }
 
 impl AppCoordinator {
@@ -187,6 +224,8 @@ impl AppCoordinator {
             state.error(err);
         }
 
+        let rules = MediaRules::from_settings(state.settings.video_extensions.as_deref());
+        let external = ExternalConfig::from_env(state.settings.external_metadata_enabled);
         let mut coordinator = Self {
             state,
             manager,
@@ -213,9 +252,22 @@ impl AppCoordinator {
             search_db,
             search_cancel: None,
             search_next_id: 1,
+            media_rules: rules,
+            external_config: external,
+            artwork_dir: paths.data_dir.join("artwork"),
+            subtitle_dir: paths.data_dir.join("subtitles"),
+            inspections: HashMap::new(),
+            prefetched_torrents: HashMap::new(),
+            pending_open: None,
+            artwork_inflight: HashSet::new(),
+            subtitle_inflight: HashSet::new(),
+            external_inflight: HashSet::new(),
+            inspect_cancel: None,
+            auto_subtitle_done: false,
         };
         coordinator.spawn_search_plugin_refresh();
         coordinator.restore_saved_torrents();
+        coordinator.load_media_library();
         log("coordinator", "AppCoordinator ready");
         Ok(coordinator)
     }
@@ -235,6 +287,8 @@ impl AppCoordinator {
         let player = PlayerController::new();
         let mut state = AppState::new(settings);
         state.history = library.history(100);
+        let rules = MediaRules::from_settings(state.settings.video_extensions.as_deref());
+        let external = ExternalConfig::from_env(state.settings.external_metadata_enabled);
         let mut coordinator = Self {
             state,
             manager,
@@ -261,9 +315,22 @@ impl AppCoordinator {
             search_db,
             search_cancel: None,
             search_next_id: 1,
+            media_rules: rules,
+            external_config: external,
+            artwork_dir: paths.data_dir.join("artwork"),
+            subtitle_dir: paths.data_dir.join("subtitles"),
+            inspections: HashMap::new(),
+            prefetched_torrents: HashMap::new(),
+            pending_open: None,
+            artwork_inflight: HashSet::new(),
+            subtitle_inflight: HashSet::new(),
+            external_inflight: HashSet::new(),
+            inspect_cancel: None,
+            auto_subtitle_done: false,
         };
         coordinator.spawn_search_plugin_refresh();
         coordinator.restore_saved_torrents();
+        coordinator.load_media_library();
         Ok(coordinator)
     }
 
@@ -786,6 +853,7 @@ impl AppCoordinator {
                         flag.store(true, Ordering::Relaxed);
                         log("search", "cancel requested");
                     }
+                    self.cancel_inspections();
                 }
                 Command::SearchOpenResult {
                     link,
@@ -830,6 +898,65 @@ impl AppCoordinator {
                     }
                 }
                 Command::SearchRefreshPlugins => self.spawn_search_plugin_refresh_notifying(),
+                Command::SearchSetContentCategory { category } => {
+                    self.set_content_category(category);
+                }
+                Command::SearchSetSort { sort } => self.set_search_sort(sort),
+                Command::SearchSetShowAll { show_all } => {
+                    self.state.search.show_all = show_all;
+                }
+                Command::SearchInspectResult { link, engine } => {
+                    self.inspect_result_now(link, engine);
+                }
+                Command::SearchInspectMore => self.inspect_more(),
+                Command::SearchCloseDetails => {
+                    self.state.search.details_key = None;
+                    self.state.search.details_item = None;
+                }
+                Command::MediaSetCategory { item_id, category } => {
+                    self.set_media_category(&item_id, &category);
+                }
+                Command::MediaSetPoster {
+                    item_id,
+                    artwork_id,
+                } => {
+                    self.set_media_poster(&item_id, &artwork_id);
+                }
+                Command::MediaResetPoster { item_id } => self.reset_media_poster(&item_id),
+                Command::MediaRefreshArtwork { item_id } => self.refresh_media_artwork(&item_id),
+                Command::MediaSetPreferredSubtitle {
+                    item_id,
+                    subtitle_id,
+                } => self.set_preferred_subtitle(&item_id, subtitle_id),
+                Command::MediaReassignSubtitle {
+                    item_id,
+                    subtitle_id,
+                    assigned,
+                } => self.reassign_subtitle(&item_id, &subtitle_id, assigned),
+                Command::MediaDeleteItem { item_id } => self.delete_media_item(&item_id),
+                Command::PlaySubtitleAsset {
+                    torrent_id,
+                    subtitle_id,
+                } => self.play_subtitle_asset(&torrent_id, &subtitle_id),
+                Command::SetSubtitleDelay { seconds } => {
+                    if let Err(e) = self.player.set_subtitle_delay(seconds) {
+                        self.state.error(e.to_string());
+                    }
+                    self.sync_player_state();
+                }
+                Command::AdjustSubtitleDelay { delta } => {
+                    let delay = self.player.state().subtitle_delay + delta;
+                    if let Err(e) = self.player.set_subtitle_delay(delay) {
+                        self.state.error(e.to_string());
+                    }
+                    self.sync_player_state();
+                }
+                Command::SetSubtitleFontSize { size } => {
+                    if let Err(e) = self.player.set_subtitle_font_size(size) {
+                        self.state.error(e.to_string());
+                    }
+                    self.sync_player_state();
+                }
                 Command::Shutdown => self.shutdown(),
             }
         });
@@ -861,7 +988,9 @@ impl AppCoordinator {
                 ),
             );
         }
+        let available_subtitles = std::mem::take(&mut self.state.player.available_subtitles);
         self.state.player = new_state;
+        self.state.player.available_subtitles = available_subtitles;
     }
 
     fn open_local(&mut self, path: PathBuf, position: f64) {
@@ -1395,8 +1524,16 @@ impl AppCoordinator {
         let request_id = self.search_next_id;
         self.search_next_id += 1;
         self.state.search.request_id = request_id;
+        if let Some(flag) = self.inspect_cancel.take() {
+            flag.store(true, Ordering::Relaxed);
+        }
+        self.pending_open = None;
         self.state.search.results.clear();
         self.state.search.reports.clear();
+        self.state.search.inspections.clear();
+        self.state.search.inspect_total = 0;
+        self.state.search.inspect_done = 0;
+        self.state.search.details_key = None;
         self.state.search.cancelled = false;
         self.state.search.elapsed_ms = 0;
         self.state.search.last_query = Some(query.clone());
@@ -1441,50 +1578,7 @@ impl AppCoordinator {
     }
 
     fn open_search_result(&mut self, link: String, engine: String, autoplay: bool) {
-        if crate::search::is_magnet(&link) {
-            log(
-                "search",
-                format!("handoff magnet engine={engine} autoplay={autoplay}"),
-            );
-            self.submit_torrent_with(link, None, Some(autoplay));
-            return;
-        }
-        let engine_name = self
-            .search
-            .plugins()
-            .iter()
-            .find(|plugin| plugin.engine == engine)
-            .map(|plugin| plugin.name.clone())
-            .unwrap_or_else(|| engine.clone());
-        self.state.search.handoff_pending = Some(engine_name.clone());
-        log(
-            "search",
-            format!("handoff torrent link engine={engine} autoplay={autoplay}"),
-        );
-        let data_dir = self.search_data_dir.clone();
-        let db = self.search_db.clone();
-        let tx = self.event_tx.clone();
-        let engine_for_thread = engine.clone();
-        std::thread::spawn(move || {
-            let manager = SearchPluginManager::new(&data_dir, db);
-            match manager.download_torrent(&engine_for_thread, &link) {
-                Ok(torrent_path) => {
-                    let _ = tx.send(AppEvent::SearchHandoffReady {
-                        engine: engine_for_thread,
-                        engine_name,
-                        torrent_path,
-                        autoplay,
-                    });
-                }
-                Err(message) => {
-                    let _ = tx.send(AppEvent::SearchHandoffFailed {
-                        engine: engine_for_thread,
-                        engine_name,
-                        message,
-                    });
-                }
-            }
-        });
+        self.open_search_result_with_inspection(link, engine, autoplay);
     }
 
     fn set_torrent_priority(&mut self, torrent_id: &str, priority: i64) {
@@ -1579,6 +1673,7 @@ impl AppCoordinator {
             format!("open torrent stream label={label:?} size={}", file.size),
         );
         self.pending_play_position = start_position;
+        self.prepare_playback_subtitles(torrent_id, file_index);
         let manager = self.manager.clone();
         let registry = self.player.stream_registry().clone();
         let runtime = self.manager.session().runtime_handle();
@@ -1780,6 +1875,7 @@ impl AppCoordinator {
             return;
         }
         self.state.settings = settings;
+        self.refresh_media_config();
         self.sync_player_state();
         self.state.notify("Settings saved");
         self.enforce_queue();
@@ -1917,6 +2013,9 @@ impl AppCoordinator {
             }
             if self.player.process_events() {
                 self.sync_player_state();
+                changed = true;
+            }
+            if self.maybe_auto_select_embedded_subtitle() {
                 changed = true;
             }
             if self.last_stats_poll.elapsed() >= Duration::from_millis(400) {
@@ -2128,6 +2227,14 @@ impl AppCoordinator {
                     ),
                 );
                 self.state.upsert_torrent(view);
+                {
+                    let (media_name, media_files) = self
+                        .state
+                        .torrent(&id)
+                        .map(|v| (v.name.clone(), v.files.clone()))
+                        .unwrap_or_default();
+                    self.register_media_for_torrent(&id, &media_name, &media_files);
+                }
                 if was_selected || pending.restore.is_some() {
                     self.state.selected_torrent = Some(id.clone());
                 }
@@ -2272,13 +2379,14 @@ impl AppCoordinator {
                             let _ = self.player.pause();
                         }
                         self.playback_identity = Some(PlaybackIdentity::Torrent {
-                            id: torrent_id,
+                            id: torrent_id.clone(),
                             file_index,
                             title: label,
                         });
                         self.sync_player_state();
                         self.state.screen = Screen::Player;
                         log("ui", "screen -> Player (torrent stream)");
+                        self.maybe_auto_select_subtitles(&torrent_id, file_index);
                     }
                     Err(e) => {
                         log(
@@ -2334,6 +2442,7 @@ impl AppCoordinator {
                             self.state.search.results.len()
                         ),
                     );
+                    self.after_search_finished();
                 }
             }
             AppEvent::SearchPluginsChanged { ok, message } => {
@@ -2382,6 +2491,40 @@ impl AppCoordinator {
                 self.state.error(format!(
                     "Could not download torrent from {engine_name}: {message}"
                 ));
+            }
+            AppEvent::InspectionFinished {
+                request_id,
+                key,
+                outcome,
+                prefetched_torrent,
+            } => {
+                self.handle_inspection_finished(request_id, key, outcome, prefetched_torrent);
+            }
+            AppEvent::ArtworkReady {
+                info_hash,
+                artwork_id,
+                file_index,
+                outcome,
+            } => {
+                self.handle_artwork_ready(&info_hash, &artwork_id, file_index, outcome);
+            }
+            AppEvent::SubtitleReady {
+                torrent_id,
+                subtitle_id,
+                label,
+                path,
+                error,
+            } => {
+                self.handle_subtitle_ready(&torrent_id, &subtitle_id, &label, path, error);
+            }
+            AppEvent::ExternalMetadataFinished { info_hash, outcome } => {
+                self.handle_external_metadata_finished(&info_hash, outcome);
+            }
+            AppEvent::MediaLibraryChanged => {
+                self.load_media_library();
+            }
+            AppEvent::InspectionQueued { key } => {
+                log("search", format!("inspection queued key={key}"));
             }
             AppEvent::Notification { message, is_error } => {
                 log(
@@ -2650,6 +2793,9 @@ impl AppCoordinator {
         );
         // Stop playback before the torrent session so blocked stream reads are
         // cancelled before the runtime/session shuts down.
+        if let Some(flag) = self.inspect_cancel.take() {
+            flag.store(true, Ordering::Relaxed);
+        }
         self.save_playback_position(true);
         self.player.shutdown();
         log("shutdown", "player stopped; stopping torrent session");

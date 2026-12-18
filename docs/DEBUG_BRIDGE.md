@@ -178,9 +178,20 @@ description and shortcut metadata. Dynamic list items use patterns:
 | `search.result.{index}` + `.play` `.library` `.desc` | Search result rows and actions |
 | `search.error.{engine}` | Per-engine search error |
 | `plugins.{engine}.toggle` `.remove` `.category.{category}` | Search plugin rows |
+| `search.content.{category}`, `search.sort.{sort}` | Discover content category and sort chips |
+| `search.result.{index}.check` `.details` `.state` | Deferred check, media details, inspection state |
+| `library.item.{index}.card` `.play` `.details`, `library.series.{index}.card` `.details` | Media library cards |
+| `media_details.category.{category}`, `.subtitle.{index}.prefer`, `.subtitle.{index}.attach`, `.art.{index}.use` | Media item correction controls |
+| `series_details.episode.{index}.play` `.details` | Series episode rows |
+| `player.subfile.{index}` | External subtitle file chips |
+| `settings.subtitle_lang.{code}` | Preferred subtitle language chips |
 
 Key static IDs include `app.root`, `dropped.overlay`, `sidebar`, `nav.{home,search,library,downloads,history,settings}`,
-`search.{screen,manage_plugins,query_input,submit,cancel,engine.all,empty_plugins,empty_manage_plugins,no_results}`,
+`search.{screen,manage_plugins,query_input,submit,cancel,engine.all,empty_plugins,empty_manage_plugins,no_results,content.all,show_all,inspect_progress,inspect_more}`,
+`library.{section.media,section.series,section.other}`,
+`media_details.{dialog,play,delete,close,poster.reset,art.refresh}`, `series_details.dialog`, `search_details.{dialog,play,library,check,close}`,
+`player.{sub_delay_minus,sub_delay_label,sub_delay_plus,sub_size_down,sub_size_label,sub_size_up,media_info}`,
+`settings.{section.content,adult_toggle,auto_subtitles_toggle,subtitle_lang.none,external_metadata_toggle,video_extensions_input}`,
 `plugins.{screen,back,open_search,refresh,trust_warning,url_input,install_url,install_file,empty,message}`,
 `plugin_trust.{dialog,cancel,confirm}`,
 `notification.{banner,dismiss}`, `{home,details,downloads,library,history,player,settings}.screen`,
@@ -230,7 +241,18 @@ than a hand-maintained widget tree.
   name, magnet flag, size, seeds, leech, desc/pub-date presence), per-engine
   `reports` (error, counts, timing), installed `plugins` (name, url, version,
   author, source_url, categories, enabled, last_error) and the detected
-  `runtime` (for example `"Python 3.14.10"`)
+  `runtime` (for example `"Python 3.14.10"`), plus the Discover organization:
+  `content_category`, `sort`, `show_all`, `inspect_total`, `inspect_done`,
+  `inspections` (per-result phase, infohash, category, video count, subtitle
+  languages) and `discover` (organized entries with classification, poster
+  availability and counters)
+- `media` with `item_count`, `items` (title, series, category, format,
+  confidence, source, user correction, year/resolution/season/episode, video
+  file, subtitles with language/attachment/local state, preferred subtitle,
+  poster flags, artwork records with role/validation/selection) and `library`
+  groups (movies, series with seasons/episode counts, other)
+- player snapshot includes `subtitle_delay`, `subtitle_font_size`,
+  `subtitle_tracks` (with `external`) and `available_subtitles`
 - `history` entries with redacted paths/titles and positions
 - `dialogs` current notification, backend error, pending auto-open and startup
   restore flags

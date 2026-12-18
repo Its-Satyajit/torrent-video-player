@@ -67,6 +67,7 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new("f", ToggleFullscreen, Some("Player")),
         KeyBinding::new("escape", LeaveFullscreen, Some("Player")),
         KeyBinding::new("s", StopPlayback, Some("Player")),
+        KeyBinding::new("escape", CloseDialog, None),
         KeyBinding::new("escape", CloseDialog, Some("Dialog")),
         KeyBinding::new("enter", ConfirmAddVideo, Some("Dialog")),
         KeyBinding::new("backspace", widgets::Backspace, Some("TextInput")),
@@ -102,6 +103,7 @@ pub struct AppView {
     pub(crate) settings_max_concurrent: Entity<TextInput>,
     pub(crate) settings_dl_limit: Entity<TextInput>,
     pub(crate) settings_ul_limit: Entity<TextInput>,
+    pub(crate) settings_video_extensions: Entity<TextInput>,
     pub(crate) settings_draft: AppSettings,
     pub(crate) is_fullscreen: bool,
     pub(crate) pending_auto_open: Option<PathBuf>,
@@ -198,6 +200,16 @@ impl AppView {
                     .unwrap_or_default(),
                 cx,
             )
+        });
+        let settings_video_extensions = cx.new(|cx| {
+            TextInput::new(
+                cx,
+                "settings.video_extensions_input",
+                "mkv, mp4, avi, mov, wmv, webm, m4v, mpg, mpeg, ts, m2ts, ogv, 3gp, vob, flv",
+            )
+        });
+        settings_video_extensions.update(cx, |i, cx| {
+            i.set_text(settings.video_extensions.clone().unwrap_or_default(), cx)
         });
 
         let tick_task = cx.spawn(async move |view, cx| {
@@ -322,6 +334,7 @@ impl AppView {
             settings_max_concurrent,
             settings_dl_limit,
             settings_ul_limit,
+            settings_video_extensions,
             settings_draft: settings,
             is_fullscreen: false,
             pending_auto_open: auto_open,
@@ -1023,6 +1036,17 @@ impl AppView {
                 return;
             }
         }
+        let extensions = self
+            .settings_video_extensions
+            .read(cx)
+            .text()
+            .trim()
+            .to_string();
+        settings.video_extensions = if extensions.is_empty() {
+            None
+        } else {
+            Some(extensions)
+        };
         self.settings_draft = settings.clone();
         self.coordinator.execute(Command::SaveSettings { settings });
         cx.notify();
@@ -1169,6 +1193,14 @@ impl Render for AppView {
                     cx.notify();
                     return;
                 }
+                let search = &mut view.coordinator.state_mut().search;
+                if search.details_item.take().is_some()
+                    || search.details_series_key.take().is_some()
+                    || search.details_key.take().is_some()
+                {
+                    cx.notify();
+                    return;
+                }
                 if view.add_video_open {
                     view.close_add_video(cx);
                 }
@@ -1220,6 +1252,9 @@ impl Render for AppView {
         }
         if self.pending_plugin_install.is_some() {
             root = root.child(self.render_plugin_trust_dialog(cx));
+        }
+        if let Some(dialog) = self.render_media_details_overlay(cx) {
+            root = root.child(dialog);
         }
         if self.drag_overlay {
             root = root.child(self.render_drop_overlay());

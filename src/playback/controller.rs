@@ -50,11 +50,16 @@ pub fn parse_media_tracks(raw: &str) -> (Vec<MediaTrack>, Vec<MediaTrack>) {
             .get("selected")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let external = item
+            .get("external")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let track = MediaTrack {
             id,
             title,
             lang,
             selected,
+            external,
         };
         if kind == "audio" {
             audio.push(track);
@@ -314,6 +319,7 @@ impl PlayerController {
             self.mark_failed(e.to_string());
             return Err(e);
         }
+        self.apply_subtitle_preferences();
         Ok(())
     }
 
@@ -351,6 +357,7 @@ impl PlayerController {
             self.mark_failed(e.to_string());
             return Err(e);
         }
+        self.apply_subtitle_preferences();
         Ok(())
     }
 
@@ -489,6 +496,46 @@ impl PlayerController {
         }
         self.refresh_tracks();
         Ok(())
+    }
+
+    /// Add an external subtitle file (fetched from the torrent or the local
+    /// library) to the current playback and select it.
+    pub fn add_external_subtitle(&mut self, path: &Path, label: &str) -> Result<()> {
+        let mpv = self
+            .mpv
+            .as_ref()
+            .ok_or_else(|| AppError::Player("player backend not initialized".into()))?;
+        let path_string = path.to_string_lossy().into_owned();
+        mpv.command(&["sub-add", path_string.as_str(), "select", label])?;
+        self.refresh_tracks();
+        Ok(())
+    }
+
+    /// Set the subtitle delay in seconds (mpv `sub-delay`).
+    pub fn set_subtitle_delay(&mut self, seconds: f64) -> Result<()> {
+        let seconds = seconds.clamp(-600.0, 600.0);
+        if let Some(mpv) = &self.mpv {
+            mpv.set_property_double("sub-delay", seconds)?;
+        }
+        self.state.subtitle_delay = seconds;
+        Ok(())
+    }
+
+    /// Set the subtitle font size (mpv `sub-font-size`).
+    pub fn set_subtitle_font_size(&mut self, size: f64) -> Result<()> {
+        let size = size.clamp(20.0, 120.0);
+        if let Some(mpv) = &self.mpv {
+            mpv.set_property_double("sub-font-size", size)?;
+        }
+        self.state.subtitle_font_size = size;
+        Ok(())
+    }
+
+    /// Re-apply subtitle appearance/delay preferences to a freshly loaded file.
+    fn apply_subtitle_preferences(&self) {
+        let Some(mpv) = &self.mpv else { return };
+        let _ = mpv.set_property_double("sub-delay", self.state.subtitle_delay);
+        let _ = mpv.set_property_double("sub-font-size", self.state.subtitle_font_size);
     }
 
     /// Refresh audio and subtitle track lists from the media engine.

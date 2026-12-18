@@ -7,7 +7,7 @@ arrived yet. Playback runs in-process via libmpv; no external player is
 launched.
 
 Stack: Rust · [GPUI-CE](https://docs.rs/gpui-ce/0.3.0/gpui/) · [librqbit](https://docs.rs/librqbit/9.1.0/librqbit/) · libmpv.
-The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md). The premium streaming UX redesign (audit, design system, implemented screens) is documented in [`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md). qBittorrent Nova 3 search plugin support is documented in [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md).
+The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md). The premium streaming UX redesign (audit, design system, implemented screens) is documented in [`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md). qBittorrent Nova 3 search plugin support is documented in [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md); video-only Discover, classification, subtitles and artwork are documented in [`docs/MEDIA.md`](docs/MEDIA.md).
 
 ## Prerequisites (Linux, current supported platform)
 
@@ -24,6 +24,10 @@ The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs
     software path is CPU-bound and capped at 960 px on the longest side.
   - X11/XWayland: native mpv `wid` embedding into a dedicated child window.
   - `TVP_WINDOWING=wayland|x11` (or `TVP_FORCE_WAYLAND=1` / `TVP_FORCE_X11=1`)
+  - `TVP_VIDEO_EXTENSIONS=mkv,mp4,...` overrides the video extension list
+    (the persisted Settings value takes precedence when set)
+  - `TVP_TMDB_API_KEY`, `TVP_TMDB_BASE_URL`, `TVP_TMDB_IMAGE_BASE` configure the
+    optional external metadata provider (off unless enabled in Settings)
     forces one backend.
 - Python **3.13+** (CPython) for qBittorrent search plugins. Upstream Nova 3
   declares `requires-python = ">=3.13"`; the app detects `TVP_PYTHON`, then
@@ -75,6 +79,7 @@ cargo test
 cargo test --test debug_ui        # GPUI interaction tests (debug bridge/overlay)
 cargo test --test search_plugins  # qBittorrent Nova plugin compatibility
 cargo test --test search_handoff  # search result -> torrent engine -> playback
+cargo test --test media_pipeline   # video-only Discover, classification, subtitles, artwork
 ```
 
 Community plugin smoke test (needs network and downloaded plugin `.py` files):
@@ -107,33 +112,52 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
 - **Downloads**: progress, pause/resume, play as soon as enough data is
   available, retry after failure, and remove. Queue priority, delete-files and
   raw stats live behind the row's **More** disclosure.
-- **Library**: filter (all/torrents/local) and sort (recent/name/size) chips over
-  a wrapping media-card grid with thumbnails, badges, progress and actions.
+- **Library**: media items organized as Movies & Videos, TV Shows & Anime
+  (grouped by season with episode rows) and Other videos, with portrait poster
+  artwork, subtitles detected per item and Details for correcting the category,
+  choosing or resetting the poster, attaching/detaching subtitles and setting a
+  preferred subtitle. Below that, the raw torrent and local-file sections keep
+  their filter (all/torrents/local) and sort (recent/name/size) chips.
 - **History**: full recently-watched list with saved positions, reached from
   Home (**See all**).
 - **Player**: Space play/pause (replay at the end), Left/Right seek, Up/Down
   volume, `f` fullscreen, Escape leave fullscreen, `s` stop. Speed, audio-track
   and subtitle pickers, volume level, mute, and a technical **Info** panel with
-  peers, pieces and rates. Controls auto-hide after 3 s while playing and stay
+  peers, pieces and rates. Embedded subtitle tracks and external subtitle files
+  are listed separately; external files are fetched from the torrent only when
+  selected (with VobSub `.idx/.sub` companions), and subtitle delay (±0.5 s)
+  and font size are adjustable. The Info panel also shows the media poster and
+  classification when available. Controls auto-hide after 3 s while playing and stay
   visible when paused or not playing; move the pointer over the video or window,
   or press a playback key, to show them. On startup the most recent playback is
   restored (position and autoplay follow Settings).
-- **Search**: qBittorrent-compatible search plugins. Query field, category
-  chips (Nova's nine categories), source chips, progress and per-source
-  errors, and a unified, de-duplicated result list with source badge, size,
-  seeds/leechers, date, **Play / Stream**, **Add to Library** and **Description**
-  (opens the default browser). Magnet results go straight to the torrent
-  engine; other links are fetched through the plugin's own download handler
-  (`nova2dl.py`: `download_torrent()` or `helpers.download_file()`) and
-  validated before the engine sees them. **Manage plugins** opens the plugin
-  screen: runtime status, third-party-code warning, install from URL or local
-  `.py` file (with a trust confirmation before anything runs), installed list
-  with name/engine/version/author/source/categories/status, enable-disable and
-  remove. See [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md).
-- **Settings**: Playback, Downloads, Network, Search and About groups —
-  download directory, max concurrent downloads, rate limits,
-  resume/restore/autoplay toggles, default search category and a shortcut to
-  plugin management. Unsaved edits are called out next to **Save changes**.
+- **Discover (Search)**: qBittorrent-compatible search plugins shown as a
+  video-only streaming view. Query field, Nova "Ask for" category chips,
+  source chips, progress and per-source errors. Every result is checked against
+  its actual torrent file list (magnets resolved metadata-only through the
+  existing engine; torrent links fetched through the plugin's own download
+  handler and reused for handoff) and only confirmed video torrents appear by
+  default, with clear *checking… / video detected / no supported video /
+  metadata unavailable* states. Content filter chips (All Videos, Movie, TV
+  Show, Anime, Music Video, Concert, Sports, Documentary, Educational, Adult
+  only when enabled, Other), sort (Seeders, Size, Newest, Relevance, Title), a
+  *Video torrents only* toggle and remembered filter preferences. Cards show
+  the cleaned title, category with uncertainty note, format, year, resolution,
+  size, seeds/leechers, date, provider(s), detected subtitle languages, cached
+  poster artwork and actions **Play / Stream**, **Add to Library**,
+  **View Details**, **Description**. Duplicates across providers are merged by
+  infohash while keeping every provider link. **Manage plugins** opens the
+  plugin screen (runtime status, third-party-code warning, install from URL or
+  local `.py` file behind a trust confirmation, installed list with
+  enable/disable and remove). See [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md)
+  and [`docs/MEDIA.md`](docs/MEDIA.md).
+- **Settings**: Playback, Downloads, Network, Search, Content & Subtitles and
+  About groups — download directory, max concurrent downloads, rate limits,
+  resume/restore/autoplay toggles, default search category, plugin management
+  shortcut, Show adult content (off by default), Auto-select subtitles,
+  Preferred subtitle language, the video extension list, and optional external
+  metadata (TMDB-compatible, needs `TVP_TMDB_API_KEY`). Unsaved edits are
+  called out next to **Save changes**.
 
 ## Data locations
 
@@ -144,6 +168,12 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
   torrents downloaded through plugin handlers)
 - Torrent resume state: `~/.local/share/torrent-video-player/torrent-state/`
 - Thumbnails: `~/.local/share/torrent-video-player/thumbnails/`
+- Cached artwork: `~/.local/share/torrent-video-player/artwork/` (validated
+  poster renderings + preserved original images)
+- Retrieved subtitle files: `~/.local/share/torrent-video-player/subtitles/`
+- Metadata inspections and media-library items (classification, subtitle and
+  artwork associations) live in SQLite tables `media_inspections` and
+  `media_items`
 - Lifecycle log: `~/.local/share/torrent-video-player/app.log` (replaced on each boot)
 - Debug bridge socket (debug builds): `$XDG_RUNTIME_DIR/torrent-video-player/debug.sock`
   or `~/.local/share/torrent-video-player/debug/debug.sock`
@@ -173,7 +203,9 @@ Modular monolith: `src/core` (commands/events/state), `src/torrent`
 (librqbit), `src/streaming` (mpv custom protocol + `VideoSource`),
 `src/playback` (player controller), `src/persistence` (SQLite), `src/library`,
 `src/search` (qBittorrent Nova 3 plugin manager, result parser, isolated
-Python worker runner; vendored runtime in `assets/nova3/`), `src/ui` (including
+Python worker runner; vendored runtime in `assets/nova3/`), `src/media` (asset
+rules, classification, subtitles, artwork validation, media items, optional
+external metadata), `src/ui` (including
 component registry and debug overlay), `src/debug` (development-only
 snapshot/bridge/actions/screenshot), coordinated by `src/coordinator.rs`. Feature specs and tickets live in `.scratch/`; see
 [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md).

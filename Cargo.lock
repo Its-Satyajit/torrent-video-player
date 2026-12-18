@@ -7738,6 +7738,7 @@ dependencies = [
  "libmpv-sys",
  "librqbit",
  "raw-window-handle",
+ "regex",
  "reqwest",
  "rusqlite",
  "serde",

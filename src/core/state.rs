@@ -1,4 +1,9 @@
+use crate::media::VideoCategory;
+use crate::media::inspect::Inspection;
+use crate::media::kinds::MediaRules;
+use crate::media::model::MediaItem;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// Explicit playback state, derived from backend events rather than clicks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -166,6 +171,33 @@ pub struct MediaTrack {
     pub title: String,
     pub lang: Option<String>,
     pub selected: bool,
+    /// True for subtitle files added at runtime (external files), false for
+    /// tracks embedded in the video container.
+    pub external: bool,
+}
+
+/// Status of an external subtitle asset attached to the current playback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubtitleFetchStatus {
+    /// Known from the torrent file list, not downloaded yet.
+    Available,
+    /// Being retrieved through the torrent engine.
+    Fetching,
+    /// Local file ready and handed to the media engine.
+    Ready,
+}
+
+/// One external subtitle file available for the item being played.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AvailableSubtitle {
+    pub id: String,
+    pub label: String,
+    pub language: Option<String>,
+    pub format: String,
+    pub relative_path: String,
+    pub status: SubtitleFetchStatus,
+    /// Selected as the preferred subtitle for this media item.
+    pub preferred: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -183,6 +215,12 @@ pub struct PlayerState {
     pub torrent_id: Option<String>,
     pub file_index: Option<usize>,
     pub local_path: Option<PathBuf>,
+    /// Subtitle delay in seconds (mpv `sub-delay`).
+    pub subtitle_delay: f64,
+    /// Subtitle font size (mpv `sub-font-size`).
+    pub subtitle_font_size: f64,
+    /// External subtitle assets discovered for the item being played.
+    pub available_subtitles: Vec<AvailableSubtitle>,
 }
 
 impl Default for PlayerState {
@@ -201,6 +239,9 @@ impl Default for PlayerState {
             torrent_id: None,
             file_index: None,
             local_path: None,
+            subtitle_delay: 0.0,
+            subtitle_font_size: 48.0,
+            available_subtitles: Vec::new(),
         }
     }
 }
@@ -267,6 +308,20 @@ pub struct AppSettings {
     pub volume: f64,
     /// Default category for plugin searches (`all`, `movies`, `tv`, ...).
     pub search_default_category: String,
+    /// Show Adult / NSFW classified results in Discover (off by default).
+    pub show_adult_content: bool,
+    /// Automatically select a subtitle track for the preferred language.
+    pub auto_subtitles: bool,
+    /// Preferred subtitle language code (ISO 639-1), when any.
+    pub preferred_subtitle_language: Option<String>,
+    /// Allow optional external metadata lookups (requires TVP_TMDB_API_KEY).
+    pub external_metadata_enabled: bool,
+    /// Optional comma-separated video extension override (defaults when None).
+    pub video_extensions: Option<String>,
+    /// Remembered Discover content filter (`all`, `movie`, `tv_show`, ...).
+    pub search_content_category: String,
+    /// Remembered Discover sort (`seeds`, `size`, `date`, `relevance`, `title`).
+    pub search_sort: String,
 }
 
 impl Default for AppSettings {
@@ -281,6 +336,13 @@ impl Default for AppSettings {
             autoplay_on_open: true,
             volume: 100.0,
             search_default_category: "all".to_string(),
+            show_adult_content: false,
+            auto_subtitles: true,
+            preferred_subtitle_language: None,
+            external_metadata_enabled: false,
+            video_extensions: None,
+            search_content_category: "all".to_string(),
+            search_sort: "seeds".to_string(),
         }
     }
 }
@@ -290,6 +352,103 @@ pub fn default_download_dir() -> PathBuf {
         .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
         .unwrap_or_else(|| PathBuf::from("."))
         .join("TorrentVideoPlayer")
+}
+
+/// Sort order for Discover results.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchSort {
+    Relevance,
+    Seeds,
+    Size,
+    Date,
+    Title,
+}
+
+impl SearchSort {
+    pub const ALL: &'static [SearchSort] = &[
+        SearchSort::Seeds,
+        SearchSort::Size,
+        SearchSort::Date,
+        SearchSort::Relevance,
+        SearchSort::Title,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SearchSort::Relevance => "relevance",
+            SearchSort::Seeds => "seeds",
+            SearchSort::Size => "size",
+            SearchSort::Date => "date",
+            SearchSort::Title => "title",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|s| s.as_str() == value)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SearchSort::Relevance => "Relevance",
+            SearchSort::Seeds => "Seeders",
+            SearchSort::Size => "Size",
+            SearchSort::Date => "Newest",
+            SearchSort::Title => "Title",
+        }
+    }
+}
+
+/// Inspection state of one Discover result (keyed by the result's reliable
+/// dedupe key: magnet infohash or normalized link).
+#[derive(Clone, Debug)]
+pub enum ResultInspection {
+    /// Queued for inspection.
+    Pending,
+    /// Metadata is being resolved right now.
+    Resolving,
+    /// Beyond the automatic inspection budget; check on demand.
+    Deferred,
+    /// Confirmed to contain at least one supported video file.
+    Confirmed(Arc<Inspection>),
+    /// Metadata resolved, but no supported video file was found.
+    NoVideo(Arc<Inspection>),
+    /// Metadata could not be resolved (timeout, network, plugin error).
+    Unavailable(String),
+}
+
+impl ResultInspection {
+    pub fn is_confirmed(&self) -> bool {
+        matches!(self, ResultInspection::Confirmed(_))
+    }
+
+    pub fn is_being_checked(&self) -> bool {
+        matches!(
+            self,
+            ResultInspection::Pending | ResultInspection::Resolving
+        )
+    }
+
+    pub fn inspection(&self) -> Option<&Inspection> {
+        match self {
+            ResultInspection::Confirmed(inspection) | ResultInspection::NoVideo(inspection) => {
+                Some(inspection)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn state_label(&self) -> String {
+        match self {
+            ResultInspection::Pending => "Queued for checking".to_string(),
+            ResultInspection::Resolving => {
+                "Resolving magnet metadata and checking video contents…".to_string()
+            }
+            ResultInspection::Deferred => "Not checked yet".to_string(),
+            ResultInspection::Confirmed(_) => "Video detected".to_string(),
+            ResultInspection::NoVideo(_) => "No supported video found".to_string(),
+            ResultInspection::Unavailable(message) => format!("Metadata unavailable: {message}"),
+        }
+    }
 }
 
 /// State of the qBittorrent-compatible plugin search screen.
@@ -312,6 +471,24 @@ pub struct SearchState {
     pub handoff_pending: Option<String>,
     /// Result of the last plugin management action, shown on the plugin screen.
     pub plugin_message: Option<(String, bool)>,
+    /// Content category filter (`all` or a [`VideoCategory`] value).
+    pub content_category: String,
+    /// Sort order for Discover results.
+    pub sort: SearchSort,
+    /// Per-result inspection state keyed by the result's dedupe key.
+    pub inspections: std::collections::HashMap<String, ResultInspection>,
+    /// Number of results queued for automatic inspection in this search.
+    pub inspect_total: usize,
+    /// Number of queued inspections that have finished.
+    pub inspect_done: usize,
+    /// Show non-video, unavailable and not-yet-checked results too.
+    pub show_all: bool,
+    /// Result key whose details dialog is open (UI reads this).
+    pub details_key: Option<String>,
+    /// Item id whose details dialog is open for a library media item.
+    pub details_item: Option<String>,
+    /// Series key whose details dialog is open.
+    pub details_series_key: Option<String>,
 }
 
 impl Default for SearchState {
@@ -329,6 +506,15 @@ impl Default for SearchState {
             last_query: None,
             handoff_pending: None,
             plugin_message: None,
+            content_category: "all".to_string(),
+            sort: SearchSort::Seeds,
+            inspections: std::collections::HashMap::new(),
+            inspect_total: 0,
+            inspect_done: 0,
+            show_all: false,
+            details_key: None,
+            details_item: None,
+            details_series_key: None,
         }
     }
 }
@@ -344,14 +530,27 @@ pub struct AppState {
     pub notification: Option<Notification>,
     pub resolve_started_at: Option<i64>,
     pub search: SearchState,
+    /// Media items (movies, episodes) with classification, subtitles and
+    /// artwork. Persisted independently from torrent sessions.
+    pub media_items: Vec<MediaItem>,
+    /// Active asset rules (extension lists).
+    pub media_rules: MediaRules,
 }
 
 impl AppState {
     pub fn new(settings: AppSettings) -> Self {
-        let search = SearchState {
+        let media_rules = MediaRules::from_settings(settings.video_extensions.as_deref());
+        let mut search = SearchState {
             category: settings.search_default_category.clone(),
+            content_category: settings.search_content_category.clone(),
+            sort: SearchSort::parse(&settings.search_sort).unwrap_or(SearchSort::Seeds),
             ..Default::default()
         };
+        if search.content_category != "all"
+            && VideoCategory::parse(&search.content_category).is_none()
+        {
+            search.content_category = "all".to_string();
+        }
         Self {
             screen: Screen::Home,
             torrents: Vec::new(),
@@ -365,6 +564,8 @@ impl AppState {
             notification: None,
             resolve_started_at: None,
             search,
+            media_items: Vec::new(),
+            media_rules,
         }
     }
 

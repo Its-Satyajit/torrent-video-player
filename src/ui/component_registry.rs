@@ -814,6 +814,223 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         description: "Confirm trust and install the plugin",
         shortcut: None,
     },
+    ComponentSpec {
+        id: "search.show_all",
+        component_type: "toggle",
+        screen: "search",
+        description: "Show non-video and not-yet-checked results",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.inspect_progress",
+        component_type: "status",
+        screen: "search",
+        description: "Discover video inspection progress summary",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.inspect_more",
+        component_type: "button",
+        screen: "search",
+        description: "Check the next batch of not-yet-checked results",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.section.media",
+        component_type: "container",
+        screen: "library",
+        description: "Media library organized by movie and series",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.section.series",
+        component_type: "container",
+        screen: "library",
+        description: "TV shows and anime grouped by season",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "library.section.other",
+        component_type: "container",
+        screen: "library",
+        description: "Other videos",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "media_details.dialog",
+        component_type: "dialog",
+        screen: "library",
+        description: "Media item details dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "media_details.play",
+        component_type: "button",
+        screen: "library",
+        description: "Play the media item",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "media_details.delete",
+        component_type: "button",
+        screen: "library",
+        description: "Remove the media item from the library",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "media_details.close",
+        component_type: "button",
+        screen: "library",
+        description: "Close the media details dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "media_details.poster.reset",
+        component_type: "button",
+        screen: "library",
+        description: "Reset poster to automatic selection",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "media_details.art.refresh",
+        component_type: "button",
+        screen: "library",
+        description: "Retry fetching artwork for the media item",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "series_details.dialog",
+        component_type: "dialog",
+        screen: "library",
+        description: "Series seasons and episodes dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search_details.dialog",
+        component_type: "dialog",
+        screen: "search",
+        description: "Search result inspection details dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search_details.play",
+        component_type: "button",
+        screen: "search",
+        description: "Play or stream the confirmed torrent",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search_details.library",
+        component_type: "button",
+        screen: "search",
+        description: "Add the confirmed torrent to the library",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search_details.check",
+        component_type: "button",
+        screen: "search",
+        description: "Check a deferred result's contents",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search_details.close",
+        component_type: "button",
+        screen: "search",
+        description: "Close the result details dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.media_info",
+        component_type: "group",
+        screen: "player",
+        description: "Poster, classification and subtitle summary for the playing video",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_delay_minus",
+        component_type: "button",
+        screen: "player",
+        description: "Decrease subtitle delay",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_delay_label",
+        component_type: "status",
+        screen: "player",
+        description: "Subtitle delay value",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_delay_plus",
+        component_type: "button",
+        screen: "player",
+        description: "Increase subtitle delay",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_size_down",
+        component_type: "button",
+        screen: "player",
+        description: "Decrease subtitle font size",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_size_label",
+        component_type: "status",
+        screen: "player",
+        description: "Subtitle font size value",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.sub_size_up",
+        component_type: "button",
+        screen: "player",
+        description: "Increase subtitle font size",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.section.content",
+        component_type: "container",
+        screen: "settings",
+        description: "Content and subtitle settings section",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.adult_toggle",
+        component_type: "toggle",
+        screen: "settings",
+        description: "Show adult content in Discover",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.auto_subtitles_toggle",
+        component_type: "toggle",
+        screen: "settings",
+        description: "Auto-select subtitles",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.subtitle_lang.none",
+        component_type: "chip",
+        screen: "settings",
+        description: "No preferred subtitle language",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.external_metadata_toggle",
+        component_type: "toggle",
+        screen: "settings",
+        description: "Enable optional external metadata",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.video_extensions_input",
+        component_type: "text_input",
+        screen: "settings",
+        description: "Configured video file extensions",
+        shortcut: None,
+    },
 ];
 
 fn dynamic(
@@ -980,6 +1197,85 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
             return None;
         }
         dynamic(&id, "chip", "search_plugins", "Plugin category")
+    } else if let Some(rest) = suffix_after(&id, "search.content.", "") {
+        if rest == "all" || crate::media::VideoCategory::parse(rest).is_some() {
+            dynamic(&id, "chip", "search", "Discover content category filter")
+        } else {
+            None
+        }
+    } else if let Some(rest) = suffix_after(&id, "search.sort.", "") {
+        crate::core::state::SearchSort::parse(rest)?;
+        dynamic(&id, "chip", "search", "Discover sort order")
+    } else if let Some(rest) = suffix_after(&id, "search.result.", ".check") {
+        rest.parse::<usize>().ok()?;
+        dynamic(
+            &id,
+            "button",
+            "search",
+            "Check this result's video contents",
+        )
+    } else if let Some(rest) = suffix_after(&id, "search.result.", ".details") {
+        rest.parse::<usize>().ok()?;
+        dynamic(
+            &id,
+            "button",
+            "search",
+            "View result details and detected files",
+        )
+    } else if let Some(rest) = suffix_after(&id, "search.result.", ".state") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "status", "search", "Result inspection state")
+    } else if let Some(rest) = suffix_after(&id, "media_details.category.", "") {
+        crate::media::VideoCategory::parse(rest)?;
+        dynamic(&id, "chip", "library", "Correct the media item category")
+    } else if let Some(rest) = suffix_after(&id, "media_details.subtitle.", ".prefer") {
+        rest.parse::<usize>().ok()?;
+        dynamic(
+            &id,
+            "button",
+            "library",
+            "Use this subtitle for the media item",
+        )
+    } else if let Some(rest) = suffix_after(&id, "media_details.subtitle.", ".attach") {
+        rest.parse::<usize>().ok()?;
+        dynamic(
+            &id,
+            "button",
+            "library",
+            "Attach or detach the subtitle file",
+        )
+    } else if let Some(rest) = suffix_after(&id, "media_details.art.", ".use") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "library", "Use this artwork as poster")
+    } else if let Some(rest) = suffix_after(&id, "series_details.episode.", ".play") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "library", "Play the episode")
+    } else if let Some(rest) = suffix_after(&id, "series_details.episode.", ".details") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "library", "Open episode details")
+    } else if let Some(rest) = suffix_after(&id, "player.subfile.", "") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "chip", "player", "Use this external subtitle file")
+    } else if let Some(rest) = suffix_after(&id, "library.item.", ".card") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "card", "library", "Media library item card")
+    } else if let Some(rest) = suffix_after(&id, "library.item.", ".play") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "library", "Play the media item")
+    } else if let Some(rest) = suffix_after(&id, "library.item.", ".details") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "library", "Open the media item details")
+    } else if let Some(rest) = suffix_after(&id, "library.series.", ".card") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "card", "library", "Series card")
+    } else if let Some(rest) = suffix_after(&id, "library.series.", ".details") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "button", "library", "Open series episodes")
+    } else if let Some(rest) = suffix_after(&id, "settings.subtitle_lang.", "") {
+        if rest != "none" && crate::media::subtitles::language_code_from_token(rest).is_none() {
+            return None;
+        }
+        dynamic(&id, "chip", "settings", "Preferred subtitle language")
     } else {
         None
     }

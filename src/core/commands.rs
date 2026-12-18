@@ -112,5 +112,65 @@ pub enum Command {
         enabled: bool,
     },
     SearchRefreshPlugins,
+    // --- Discover media organization ----------------------------------------
+    SearchSetContentCategory {
+        category: String,
+    },
+    SearchSetSort {
+        sort: String,
+    },
+    SearchSetShowAll {
+        show_all: bool,
+    },
+    /// Queue an on-demand inspection for a deferred/unavailable result.
+    SearchInspectResult {
+        link: String,
+        engine: String,
+    },
+    /// Queue the next batch of deferred results.
+    SearchInspectMore,
+    SearchCloseDetails,
+    // --- Media library items (classification, subtitles, artwork) ------------
+    MediaSetCategory {
+        item_id: String,
+        category: String,
+    },
+    MediaSetPoster {
+        item_id: String,
+        artwork_id: String,
+    },
+    MediaResetPoster {
+        item_id: String,
+    },
+    MediaRefreshArtwork {
+        item_id: String,
+    },
+    MediaSetPreferredSubtitle {
+        item_id: String,
+        subtitle_id: Option<String>,
+    },
+    MediaReassignSubtitle {
+        item_id: String,
+        subtitle_id: String,
+        assigned: bool,
+    },
+    MediaDeleteItem {
+        item_id: String,
+    },
+    // --- Subtitles in the player --------------------------------------------
+    /// Fetch (when needed) and select an external subtitle asset.
+    PlaySubtitleAsset {
+        torrent_id: String,
+        subtitle_id: String,
+    },
+    SetSubtitleDelay {
+        seconds: f64,
+    },
+    AdjustSubtitleDelay {
+        delta: f64,
+    },
+    SetSubtitleFontSize {
+        size: f64,
+    },
     Shutdown,
 }

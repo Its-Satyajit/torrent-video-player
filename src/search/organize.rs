@@ -1,0 +1,574 @@
+//! Organization of raw plugin search results into the Discover view:
+//! deduplication by torrent identity, video-only filtering, content-category
+//! views, adult visibility, provider filtering and sorting.
+
+use crate::core::state::{ResultInspection, SearchSort};
+use crate::media::VideoCategory;
+use crate::search::SearchResult;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+/// Reliable key for one result (magnet infohash or normalized link).
+pub fn result_key(result: &SearchResult) -> String {
+    result.dedupe_key()
+}
+
+/// Key for a bare link (used before results are parsed).
+pub fn link_key(link: &str) -> String {
+    if let Some(hash) = crate::media::infohash_from_magnet(link) {
+        format!("btih:{hash}")
+    } else {
+        format!("link:{}", link.trim())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscoverFilters {
+    /// `all` or a [`VideoCategory`] value.
+    pub content_category: String,
+    pub sort: SearchSort,
+    /// Show Adult / NSFW results (off by default).
+    pub show_adult: bool,
+    /// Limit to one provider (engine id).
+    pub engine: Option<String>,
+    /// Include non-video, unavailable and not-yet-checked results.
+    pub show_all: bool,
+}
+
+impl Default for DiscoverFilters {
+    fn default() -> Self {
+        Self {
+            content_category: "all".to_string(),
+            sort: SearchSort::Seeds,
+            show_adult: false,
+            engine: None,
+            show_all: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct DiscoverEntry {
+    /// Position in the raw results list (stable for debug ids).
+    pub index: usize,
+    pub result: SearchResult,
+    pub inspection: ResultInspection,
+    pub provider_count: usize,
+    pub poster: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DiscoverSummary {
+    pub entries: Vec<DiscoverEntry>,
+    /// Confirmed torrents with video (after dedupe, before the category filter).
+    pub confirmed: usize,
+    /// Results currently being inspected.
+    pub checking: usize,
+    /// Results confirmed to contain no supported video.
+    pub no_video: usize,
+    /// Results whose metadata could not be resolved.
+    pub unavailable: usize,
+    /// Adult results hidden because the setting is off.
+    pub hidden_adult: usize,
+    /// Results beyond the inspection budget (not checked yet).
+    pub deferred: usize,
+}
+
+/// Organize search results into the Discover view.
+///
+/// `poster_lookup(info_hash)` returns a cached poster path when artwork for
+/// that torrent is already available locally.
+pub fn organize_results(
+    results: &[SearchResult],
+    inspections: &HashMap<String, ResultInspection>,
+    filters: &DiscoverFilters,
+    poster_lookup: impl Fn(&str) -> Option<PathBuf>,
+) -> DiscoverSummary {
+    // 1. Attach inspection state.
+    let mut entries: Vec<DiscoverEntry> = Vec::new();
+    for (index, result) in results.iter().enumerate() {
+        let key = result_key(result);
+        let inspection = inspections
+            .get(&key)
+            .cloned()
+            .unwrap_or(ResultInspection::Pending);
+        entries.push(DiscoverEntry {
+            index,
+            result: result.clone(),
+            inspection,
+            provider_count: 1 + result.extra_sources.len(),
+            poster: None,
+        });
+    }
+
+    // 2. Deduplicate confirmed results by inspected infohash (a magnet and a
+    // torrent-file result can point at the same torrent).
+    let mut confirmed_pos: HashMap<String, usize> = HashMap::new();
+    let mut seen = 0;
+    while seen < entries.len() {
+        let infohash = match &entries[seen].inspection {
+            ResultInspection::Confirmed(inspection) => Some(inspection.info_hash.clone()),
+            _ => None,
+        };
+        if let Some(hash) = infohash.clone()
+            && let Some(&existing_index) = confirmed_pos.get(&hash)
+        {
+            let merged = entries.remove(seen);
+            let existing = &mut entries[existing_index];
+            existing.provider_count += merged.provider_count;
+            let mut add_sources = merged.result.sources();
+            for source in add_sources.drain(..) {
+                if source.link != existing.result.link
+                    && !existing
+                        .result
+                        .extra_sources
+                        .iter()
+                        .any(|e| e.link == source.link)
+                {
+                    existing.result.extra_sources.push(source);
+                }
+            }
+            if merged.result.seeds > existing.result.seeds {
+                let previous = std::mem::replace(&mut existing.result, merged.result);
+                existing.index = merged.index;
+                existing
+                    .result
+                    .extra_sources
+                    .push(crate::search::DuplicateSource {
+                        engine: previous.engine,
+                        engine_name: previous.engine_name,
+                        link: previous.link,
+                        seeds: previous.seeds,
+                        leech: previous.leech,
+                    });
+            }
+            continue;
+        }
+        if let Some(hash) = infohash {
+            confirmed_pos.insert(hash, seen);
+        }
+        seen += 1;
+    }
+
+    // 3. Counters, adult visibility, provider filter and video-only filtering.
+    let mut summary = DiscoverSummary::default();
+    let mut kept: Vec<DiscoverEntry> = Vec::new();
+    for mut entry in entries {
+        let is_adult = entry
+            .inspection
+            .inspection()
+            .is_some_and(|inspection| inspection.classification.is_adult())
+            || entry.result.name.to_ascii_lowercase().contains("xxx");
+        // Adult filtering only applies to results we know about; adult
+        // classification comes from the deterministic classifier first.
+        let classified_adult = entry
+            .inspection
+            .inspection()
+            .is_some_and(|inspection| inspection.classification.is_adult());
+        if classified_adult && !filters.show_adult {
+            summary.hidden_adult += 1;
+            continue;
+        }
+        let _ = is_adult;
+        if let Some(engine) = &filters.engine
+            && &entry.result.engine != engine
+            && !entry
+                .result
+                .extra_sources
+                .iter()
+                .any(|s| &s.engine == engine)
+        {
+            continue;
+        }
+        match &entry.inspection {
+            ResultInspection::Confirmed(inspection) => {
+                summary.confirmed += 1;
+                entry.poster = poster_lookup(&inspection.info_hash);
+            }
+            ResultInspection::Pending | ResultInspection::Resolving => summary.checking += 1,
+            ResultInspection::NoVideo(_) => summary.no_video += 1,
+            ResultInspection::Unavailable(_) => summary.unavailable += 1,
+            ResultInspection::Deferred => summary.deferred += 1,
+        }
+        if !filters.show_all {
+            match &entry.inspection {
+                ResultInspection::Confirmed(_)
+                | ResultInspection::Pending
+                | ResultInspection::Resolving => {}
+                _ => continue,
+            }
+        }
+        if filters.content_category != "all" {
+            if filters.content_category == "adult" && !filters.show_adult {
+                continue;
+            }
+            let matches = match &entry.inspection {
+                ResultInspection::Confirmed(inspection) => {
+                    inspection.classification.primary_category.as_str() == filters.content_category
+                }
+                _ => false,
+            };
+            if !matches {
+                continue;
+            }
+        }
+        kept.push(entry);
+    }
+
+    // 4. Sort. Relevance keeps the plugin result order.
+    match filters.sort {
+        SearchSort::Relevance => kept.sort_by_key(|entry| entry.index),
+        SearchSort::Seeds => kept.sort_by(|a, b| {
+            b.result
+                .seeds
+                .cmp(&a.result.seeds)
+                .then_with(|| a.index.cmp(&b.index))
+        }),
+        SearchSort::Size => kept.sort_by(|a, b| {
+            let size = |entry: &DiscoverEntry| {
+                entry
+                    .inspection
+                    .inspection()
+                    .map(|inspection| inspection.total_size as i64)
+                    .filter(|size| *size > 0)
+                    .unwrap_or(entry.result.size_bytes)
+            };
+            size(b).cmp(&size(a)).then_with(|| a.index.cmp(&b.index))
+        }),
+        SearchSort::Date => kept.sort_by(|a, b| {
+            b.result
+                .pub_date
+                .unwrap_or(0)
+                .cmp(&a.result.pub_date.unwrap_or(0))
+                .then_with(|| a.index.cmp(&b.index))
+        }),
+        SearchSort::Title => kept.sort_by(|a, b| {
+            let title = |entry: &DiscoverEntry| {
+                entry
+                    .inspection
+                    .inspection()
+                    .and_then(|inspection| inspection.classification.title.clone())
+                    .unwrap_or_else(|| entry.result.name.clone())
+                    .to_ascii_lowercase()
+            };
+            title(a).cmp(&title(b)).then_with(|| a.index.cmp(&b.index))
+        }),
+    }
+    summary.entries = kept;
+    summary
+}
+
+/// Content category chips shown on Discover, in display order. Adult is only
+/// included when the setting is on.
+pub fn content_categories(show_adult: bool) -> Vec<(&'static str, &'static str)> {
+    let mut out = vec![("all", "All Videos")];
+    for category in [
+        VideoCategory::Movie,
+        VideoCategory::TvShow,
+        VideoCategory::Anime,
+        VideoCategory::MusicVideo,
+        VideoCategory::Concert,
+        VideoCategory::Sports,
+        VideoCategory::Documentary,
+        VideoCategory::Educational,
+    ] {
+        out.push((category.as_str(), category.label()));
+    }
+    if show_adult {
+        out.push((VideoCategory::Adult.as_str(), VideoCategory::Adult.label()));
+    }
+    out.push((VideoCategory::Other.as_str(), "Other"));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::state::ResultInspection;
+    use crate::media::MediaFile;
+    use crate::media::inspect::Inspection;
+    use crate::media::kinds::MediaRules;
+    use crate::search::results::parse_result_line;
+    use std::sync::Arc;
+
+    fn result(line: &str, engine: &str) -> SearchResult {
+        let mut result = parse_result_line(line, engine, engine).unwrap();
+        result.extra_sources.clear();
+        result
+    }
+
+    fn inspection(hash: &str, name: &str, paths: &[&str]) -> Arc<Inspection> {
+        let files: Vec<MediaFile> = paths
+            .iter()
+            .enumerate()
+            .map(|(i, p)| MediaFile::new(i, *p, 1000))
+            .collect();
+        Arc::new(Inspection::from_files(
+            hash,
+            name,
+            &files,
+            &MediaRules::default(),
+        ))
+    }
+
+    #[test]
+    fn keeps_only_confirmed_video_results_by_default() {
+        let results = vec![
+            result(
+                "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|Movie.2020.1080p|-1|50|1|u||-1",
+                "e1",
+            ),
+            result(
+                "magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|Linux.ISO|-1|90|1|u||-1",
+                "e1",
+            ),
+            result(
+                "magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc|Unknown.Thing|-1|10|1|u||-1",
+                "e1",
+            ),
+        ];
+        let mut inspections = HashMap::new();
+        let a = inspection(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "Movie.2020.1080p",
+            &["Movie.2020.1080p.mkv", "Movie.en.srt"],
+        );
+        let b = inspection(
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Linux.ISO",
+            &["Linux.ISO"],
+        );
+        inspections.insert(
+            "btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+            ResultInspection::Confirmed(a),
+        );
+        inspections.insert(
+            "btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into(),
+            ResultInspection::NoVideo(b),
+        );
+        inspections.insert(
+            "btih:cccccccccccccccccccccccccccccccccccccccc".into(),
+            ResultInspection::Unavailable("timeout".into()),
+        );
+        let summary = organize_results(&results, &inspections, &DiscoverFilters::default(), |_| {
+            None
+        });
+        assert_eq!(summary.entries.len(), 1);
+        assert_eq!(summary.confirmed, 1);
+        assert_eq!(summary.no_video, 1);
+        assert_eq!(summary.unavailable, 1);
+        assert!(summary.entries[0].inspection.is_confirmed());
+        // Subtitle availability is carried by the inspection, not guessed.
+        let confirmed = summary.entries[0].inspection.inspection().unwrap();
+        assert_eq!(confirmed.subtitle_languages(), vec!["en"]);
+    }
+
+    #[test]
+    fn deduplicates_by_infohash_and_preserves_providers() {
+        let hex = "dddddddddddddddddddddddddddddddddddddddd";
+        let magnet = result(
+            &format!("magnet:?xt=urn:btih:{hex}|Movie.2020.1080p|-1|50|1|u||-1"),
+            "e1",
+        );
+        let mut other = result(
+            &format!("magnet:?xt=urn:btih:{hex}|Movie.2020.1080p|-1|80|1|u||-1"),
+            "e2",
+        );
+        other.extra_sources.clear();
+        let unrelated = result(
+            "magnet:?xt=urn:btih:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee|Other.2021.1080p|-1|5|1|u||-1",
+            "e1",
+        );
+        let mut inspections = HashMap::new();
+        inspections.insert(
+            format!("btih:{hex}"),
+            ResultInspection::Confirmed(inspection(
+                hex,
+                "Movie.2020.1080p",
+                &["Movie.2020.1080p.mkv"],
+            )),
+        );
+        let summary = organize_results(
+            &[magnet, other, unrelated],
+            &inspections,
+            &DiscoverFilters::default(),
+            |_| None,
+        );
+        // Same infohash collapses to one entry listing both providers; the
+        // unrelated title with a different infohash stays separate.
+        assert_eq!(summary.entries.len(), 2);
+        let merged = summary
+            .entries
+            .iter()
+            .find(|e| e.inspection.is_confirmed())
+            .unwrap();
+        assert_eq!(merged.provider_count, 2);
+        let sources = merged.result.sources();
+        let engines: Vec<&str> = sources.iter().map(|s| s.engine.as_str()).collect();
+        assert!(engines.contains(&"e1") && engines.contains(&"e2"));
+    }
+
+    #[test]
+    fn organizes_by_content_category_and_adult_setting() {
+        let mut inspections = HashMap::new();
+        let movie = result(
+            "magnet:?xt=urn:btih:1111111111111111111111111111111111111111|The.Movie.2020.1080p|-1|20|1|u||-1",
+            "e1",
+        );
+        let series = result(
+            "magnet:?xt=urn:btih:2222222222222222222222222222222222222222|My.Show.S01E01.1080p|-1|30|1|u||-1",
+            "e1",
+        );
+        let anime = result(
+            "magnet:?xt=urn:btih:3333333333333333333333333333333333333333|[SubsPlease] Anime - 01 (1080p)|-1|40|1|u||-1",
+            "e1",
+        );
+        let adult = result(
+            "magnet:?xt=urn:btih:4444444444444444444444444444444444444444|Studio.XXX.Compilation.1080p|-1|60|1|u||-1",
+            "e1",
+        );
+        inspections.insert(
+            "btih:1111111111111111111111111111111111111111".into(),
+            ResultInspection::Confirmed(inspection(
+                "1111111111111111111111111111111111111111",
+                "The.Movie.2020.1080p",
+                &["The.Movie.2020.1080p.mkv"],
+            )),
+        );
+        inspections.insert(
+            "btih:2222222222222222222222222222222222222222".into(),
+            ResultInspection::Confirmed(inspection(
+                "2222222222222222222222222222222222222222",
+                "My.Show.S01E01.1080p",
+                &["My.Show.S01E01.1080p.mkv"],
+            )),
+        );
+        inspections.insert(
+            "btih:3333333333333333333333333333333333333333".into(),
+            ResultInspection::Confirmed(inspection(
+                "3333333333333333333333333333333333333333",
+                "[SubsPlease] Anime - 01 (1080p)",
+                &["[SubsPlease] Anime - 01 (1080p).mkv"],
+            )),
+        );
+        inspections.insert(
+            "btih:4444444444444444444444444444444444444444".into(),
+            ResultInspection::Confirmed(inspection(
+                "4444444444444444444444444444444444444444",
+                "Studio.XXX.Compilation.1080p",
+                &["Studio.XXX.Compilation.1080p.mkv"],
+            )),
+        );
+        let all = [movie, series, anime, adult];
+
+        // Default: adult hidden, all three others shown.
+        let summary = organize_results(&all, &inspections, &DiscoverFilters::default(), |_| None);
+        assert_eq!(summary.entries.len(), 3);
+        assert_eq!(summary.hidden_adult, 1);
+
+        // Adult enabled: shows up, and its category chip exists.
+        let enabled = DiscoverFilters {
+            show_adult: true,
+            ..Default::default()
+        };
+        let summary = organize_results(&all, &inspections, &enabled, |_| None);
+        assert_eq!(summary.entries.len(), 4);
+        assert!(
+            content_categories(true)
+                .iter()
+                .any(|(id, _)| *id == "adult")
+        );
+        assert!(
+            !content_categories(false)
+                .iter()
+                .any(|(id, _)| *id == "adult")
+        );
+
+        // Category filters.
+        let movies = DiscoverFilters {
+            content_category: "movie".into(),
+            ..Default::default()
+        };
+        let summary = organize_results(&all, &inspections, &movies, |_| None);
+        assert_eq!(summary.entries.len(), 1);
+        assert_eq!(summary.entries[0].result.engine, "e1");
+        let tv = DiscoverFilters {
+            content_category: "tv_show".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            organize_results(&all, &inspections, &tv, |_| None)
+                .entries
+                .len(),
+            1
+        );
+        let anime_filter = DiscoverFilters {
+            content_category: "anime".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            organize_results(&all, &inspections, &anime_filter, |_| None)
+                .entries
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn respects_user_correction_sorting_and_provider_filter() {
+        let mut inspections = HashMap::new();
+        let a = result(
+            "magnet:?xt=urn:btih:5555555555555555555555555555555555555555|Some.Clip|-1|10|1|e1||-1",
+            "e1",
+        );
+        let b = result(
+            "magnet:?xt=urn:btih:6666666666666666666666666666666666666666|Movie.2020.1080p|-1|40|1|e2||-1",
+            "e2",
+        );
+        // Unknown by filename, but user corrected to Documentary.
+        let mut corrected = (*inspection(
+            "5555555555555555555555555555555555555555",
+            "Some.Clip",
+            &["Some.Clip.mkv"],
+        ))
+        .clone();
+        let mut item = crate::media::model::MediaItem::from_inspection(&corrected, "t").remove(0);
+        item.apply_user_category(VideoCategory::Documentary);
+        corrected.classification.primary_category = item.category;
+        inspections.insert(
+            "btih:5555555555555555555555555555555555555555".into(),
+            ResultInspection::Confirmed(Arc::new(corrected)),
+        );
+        inspections.insert(
+            "btih:6666666666666666666666666666666666666666".into(),
+            ResultInspection::Confirmed(inspection(
+                "6666666666666666666666666666666666666666",
+                "Movie.2020.1080p",
+                &["Movie.2020.1080p.mkv"],
+            )),
+        );
+
+        let docs = DiscoverFilters {
+            content_category: "documentary".into(),
+            ..Default::default()
+        };
+        let summary = organize_results(&[a.clone(), b.clone()], &inspections, &docs, |_| None);
+        assert_eq!(summary.entries.len(), 1);
+        assert_eq!(summary.entries[0].result.seeds, 10);
+
+        let e2_only = DiscoverFilters {
+            engine: Some("e2".into()),
+            ..Default::default()
+        };
+        let summary = organize_results(&[a.clone(), b.clone()], &inspections, &e2_only, |_| None);
+        assert_eq!(summary.entries.len(), 1);
+        assert_eq!(summary.entries[0].result.seeds, 40);
+
+        let by_size = DiscoverFilters {
+            sort: SearchSort::Size,
+            ..Default::default()
+        };
+        let summary = organize_results(&[a, b], &inspections, &by_size, |_| None);
+        assert_eq!(summary.entries.len(), 2);
+    }
+}
