@@ -78,4 +78,15 @@ impl Database {
         let conn = self.lock()?;
         Ok(conn.query_row("PRAGMA user_version", [], |row| row.get(0))?)
     }
+
+    /// Write a consistent copy of the database to `target` (`VACUUM INTO`),
+    /// including rows still in the write-ahead log.
+    pub fn snapshot_to(&self, target: &Path) -> Result<()> {
+        let conn = self.lock()?;
+        conn.execute(
+            "VACUUM INTO ?1",
+            rusqlite::params![target.to_string_lossy()],
+        )?;
+        Ok(())
+    }
 }

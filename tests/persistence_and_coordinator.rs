@@ -29,7 +29,7 @@ fn database_migrations_settings_torrents_and_history() {
     let tmp = tempfile::tempdir().unwrap();
     let db_path = tmp.path().join("state/library.sqlite3");
     let db = Database::open(&db_path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 6);
+    assert_eq!(db.schema_version().unwrap(), 7);
     db.set_setting("volume", "42").unwrap();
     assert_eq!(db.get_setting("volume").unwrap().as_deref(), Some("42"));
 
@@ -672,7 +672,7 @@ PRAGMA user_version = 2;
     }
 
     let db = Database::open(&db_path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 6);
+    assert_eq!(db.schema_version().unwrap(), 7);
     let torrents = db.list_torrents().unwrap();
     assert_eq!(torrents.len(), 1);
     assert_eq!(torrents[0].torrent_name, "Old torrent");
@@ -1090,4 +1090,107 @@ fn history_entries_can_be_removed_individually_and_cleared() {
     // Clearing again is harmless.
     coordinator.execute(Command::ClearHistory);
     assert!(coordinator.state().history.is_empty());
+}
+
+/// Backup and restore move the library database, plugins, posters and torrent
+/// state in one file, and restore keeps a pre-restore snapshot.
+#[test]
+fn library_backup_and_restore_round_trip() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let mut coordinator =
+        AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+
+    let engines = data_dir.join("search").join("nova3").join("engines");
+    std::fs::create_dir_all(&engines).unwrap();
+    std::fs::write(
+        engines.join("demo.py"),
+        b"# VERSION: 1.0\nclass demo:\n    pass\n",
+    )
+    .unwrap();
+    let artwork = data_dir.join("artwork");
+    std::fs::create_dir_all(&artwork).unwrap();
+    std::fs::write(artwork.join("poster.jpg"), b"poster-bytes").unwrap();
+
+    // A path without our extension gets one appended.
+    let requested = tmp.path().join("manual");
+    coordinator.execute(Command::BackupCreate {
+        path: requested.to_string_lossy().to_string(),
+    });
+    let backup_file = tmp.path().join("manual.tvpbackup");
+    assert!(backup_file.is_file(), "backup written: {backup_file:?}");
+    let notice = coordinator
+        .state()
+        .notification
+        .clone()
+        .expect("backup notice");
+    assert!(!notice.is_error, "{notice:?}");
+    assert!(notice.message.contains("Backup saved"), "{notice:?}");
+
+    // Change the data, then restore the snapshot.
+    std::fs::write(engines.join("demo.py"), b"tampered").unwrap();
+    coordinator.execute(Command::BackupRestore {
+        path: backup_file.to_string_lossy().to_string(),
+    });
+    let notice = coordinator
+        .state()
+        .notification
+        .clone()
+        .expect("restore notice");
+    assert!(!notice.is_error, "{notice:?}");
+    assert!(
+        notice.message.contains("Restart"),
+        "restore asks for a restart: {notice:?}"
+    );
+    assert_eq!(
+        std::fs::read(engines.join("demo.py")).unwrap(),
+        b"# VERSION: 1.0\nclass demo:\n    pass\n"
+    );
+    assert_eq!(
+        std::fs::read(artwork.join("poster.jpg")).unwrap(),
+        b"poster-bytes"
+    );
+    let safety = std::fs::read_dir(tmp.path())
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().to_string())
+        .find(|name| name.starts_with("pre-restore-") && name.ends_with(".tvpbackup"));
+    assert!(
+        safety.is_some(),
+        "pre-restore snapshot written next to the file"
+    );
+    let restored = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+    assert_eq!(
+        restored.schema_version().unwrap(),
+        torrent_video_player::persistence::migrations::LATEST_VERSION
+    );
+}
+
+/// Restoring a foreign file fails with a message and leaves the data alone.
+#[test]
+fn restoring_a_foreign_file_is_rejected() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let mut coordinator = AppCoordinator::new_local_test(data_dir.clone(), download_dir).unwrap();
+    let not_a_backup = tmp.path().join("random.tvpbackup");
+    std::fs::write(&not_a_backup, b"not a zip at all").unwrap();
+
+    coordinator.execute(Command::BackupRestore {
+        path: not_a_backup.to_string_lossy().to_string(),
+    });
+    let notice = coordinator
+        .state()
+        .notification
+        .clone()
+        .expect("error notice");
+    assert!(notice.is_error, "{notice:?}");
+    assert!(notice.message.contains("Restore failed"), "{notice:?}");
+    assert!(
+        !tmp.path().join("pre-restore-1.tvpbackup").exists(),
+        "a rejected file never triggers a pre-restore snapshot"
+    );
 }

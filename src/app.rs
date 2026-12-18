@@ -142,6 +142,9 @@ pub struct AppView {
     pub(crate) downloads_advanced: std::collections::HashSet<String>,
     pub(crate) downloads_compact: bool,
     pub(crate) discover_filters_open: bool,
+    /// Scroll position of the Discover list, used to reveal the next page of
+    /// results when the user reaches the bottom.
+    pub(crate) discover_scroll: gpui::ScrollHandle,
     pub(crate) topnav_menu_open: bool,
     pub(crate) profile_menu_open: bool,
     pub(crate) details_torrent_id: Option<String>,
@@ -413,6 +416,7 @@ impl AppView {
             downloads_advanced: std::collections::HashSet::new(),
             downloads_compact: false,
             discover_filters_open: false,
+            discover_scroll: gpui::ScrollHandle::new(),
             topnav_menu_open: false,
             profile_menu_open: false,
             details_torrent_id: None,

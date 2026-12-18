@@ -1,12 +1,142 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{Screen, format_date};
+use crate::search::Reliability;
 use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{button, danger_button, empty_state, ghost_button, icon, primary_button};
-use gpui::{AnyElement, Context, FontWeight, Toggled, Window, div, prelude::*, px, rgb, rgba};
+use gpui::{
+    AnyElement, Context, FontWeight, Role, Toggled, Window, div, prelude::*, px, relative, rgb,
+    rgba,
+};
 use gpui_icons::LucideIcon;
+use std::collections::HashMap;
+
+/// Best-known reliability per engine: the `all`-category score when it has
+/// samples, otherwise the most-sampled category, ignoring untried rows.
+fn best_reliability(rows: Vec<(String, String, Reliability)>) -> HashMap<String, Reliability> {
+    let mut best: HashMap<String, (String, Reliability)> = HashMap::new();
+    for (engine, category, score) in rows {
+        if score.samples == 0 {
+            continue;
+        }
+        match best.get(&engine) {
+            Some((known_category, known)) => {
+                let prefer = if category == "all" && known_category != "all" {
+                    true
+                } else {
+                    known_category != "all" && score.samples > known.samples
+                };
+                if prefer {
+                    best.insert(engine, (category, score));
+                }
+            }
+            None => {
+                best.insert(engine, (category, score));
+            }
+        }
+    }
+    best.into_iter()
+        .map(|(engine, (_, score))| (engine, score))
+        .collect()
+}
+
+fn format_latency(latency_ms: u64) -> String {
+    if latency_ms >= 1_000 {
+        format!("{:.1} s", latency_ms as f64 / 1_000.0)
+    } else {
+        format!("{latency_ms} ms")
+    }
+}
+
+/// One-line score with a bar, shown on each installed plugin card.
+fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElement {
+    let id = format!("plugins.{engine}.reliability");
+    let debug_id = id.clone();
+    let (label, detail, fraction, color) = match reliability {
+        Some(score) => (
+            format!("{:.0}%", score.score * 100.0),
+            format!(
+                "{} search{} · {}",
+                score.samples,
+                if score.samples == 1 { "" } else { "es" },
+                format_latency(score.latency_ms)
+            ),
+            score.score.clamp(0.0, 1.0),
+            if score.score >= 0.6 {
+                theme::SUCCESS
+            } else if score.score >= 0.35 {
+                theme::WARNING
+            } else {
+                theme::DANGER_TEXT
+            },
+        ),
+        None => (
+            "not scored".to_string(),
+            "fills in after your next search".to_string(),
+            0.0,
+            theme::TEXT_MUTED,
+        ),
+    };
+    div()
+        .id(id.clone())
+        .role(Role::Label)
+        .aria_label(format!("Reliability {label}: {detail}"))
+        .accessibility_id(id)
+        .debug_selector(move || debug_id.clone())
+        .flex()
+        .flex_col()
+        .gap(px(5.0))
+        .w_full()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .text_xs()
+                .child(
+                    div()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child("Reliability"),
+                )
+                .child(
+                    div()
+                        .font_family(theme::FONT_MONO)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(color))
+                        .child(label),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .h(px(4.0))
+                        .rounded_full()
+                        .bg(rgb(theme::ELEVATED))
+                        .child(
+                            div()
+                                .h_full()
+                                .rounded_full()
+                                .w(relative(fraction))
+                                .bg(rgb(color)),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child(detail),
+                ),
+        )
+        .into_any_element()
+}
 
 /// Plugin list filter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -88,6 +218,7 @@ impl AppView {
         let compact = viewport_width < 720.0;
         let plugins: Vec<crate::search::InstalledPlugin> =
             self.coordinator.search_plugins().to_vec();
+        let reliability = best_reliability(self.coordinator.search_reliability());
         let runtime = self.coordinator.search_runtime_status();
         let message = self.coordinator.state().search.plugin_message.clone();
         let filter = self.plugins_filter;
@@ -466,7 +597,11 @@ impl AppView {
                 div()
                     .w(px(card_width))
                     .flex_none()
-                    .child(self.render_plugin_card(plugin, cx))
+                    .child(self.render_plugin_card(
+                        plugin,
+                        reliability.get(&plugin.engine).copied(),
+                        cx,
+                    ))
                     .into_any_element()
             })
             .collect();
@@ -486,6 +621,7 @@ impl AppView {
     fn render_plugin_card(
         &mut self,
         plugin: &crate::search::InstalledPlugin,
+        reliability: Option<Reliability>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let engine = plugin.engine.clone();
@@ -656,6 +792,7 @@ impl AppView {
                 }),
             ));
         }
+        body = body.child(render_reliability(&plugin.engine, reliability));
         if let Some(error) = &plugin.last_error {
             body = body.child(
                 div()
@@ -718,6 +855,23 @@ impl AppView {
                             cx.notify();
                         })),
                     )
+                    .when(reliability.is_some(), |el| {
+                        let engine = plugin.engine.clone();
+                        el.child(
+                            ghost_button(
+                                format!("plugins.{}.reset_score", plugin.engine),
+                                "Reset score",
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.coordinator.execute(Command::SearchResetReliability {
+                                        engine: engine.clone(),
+                                    });
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                    })
                     .child(
                         danger_button(format!("plugins.{}.remove", plugin.engine), "Remove")
                             .on_click(cx.listener(move |view, _, _, cx| {
@@ -748,5 +902,42 @@ impl AppView {
             .child(body)
             .child(footer)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn score(value: f32, samples: u32) -> Reliability {
+        Reliability::from_parts(value, samples, 1_000)
+    }
+
+    #[test]
+    fn best_reliability_prefers_the_all_category_and_ignores_untried_rows() {
+        let rows = vec![
+            ("engine".to_string(), "movies".to_string(), score(0.9, 9)),
+            ("engine".to_string(), "all".to_string(), score(0.6, 2)),
+            ("engine".to_string(), "tv".to_string(), score(0.0, 0)),
+            ("other".to_string(), "anime".to_string(), score(0.0, 0)),
+        ];
+        let best = best_reliability(rows);
+        assert_eq!(best["engine"].score, 0.6, "the all-category row wins");
+        assert!(
+            !best.contains_key("other"),
+            "an engine with no finished search has no score"
+        );
+    }
+
+    #[test]
+    fn best_reliability_falls_back_to_the_most_sampled_category() {
+        let rows = vec![
+            ("engine".to_string(), "movies".to_string(), score(0.4, 2)),
+            ("engine".to_string(), "tv".to_string(), score(0.8, 7)),
+        ];
+        let best = best_reliability(rows);
+        assert_eq!(best["engine"].score, 0.8);
+        assert_eq!(format_latency(1_500), "1.5 s");
+        assert_eq!(format_latency(250), "250 ms");
     }
 }

@@ -135,7 +135,21 @@ pub enum Command {
     },
     /// Queue the next batch of deferred results.
     SearchInspectMore,
+    /// Forget an engine's reliability score (all categories).
+    SearchResetReliability {
+        engine: String,
+    },
+    /// Reveal the next page of search results in the Discover grid.
+    SearchShowMoreResults,
     SearchCloseDetails,
+    /// Write a `.tvpbackup` of the library, plugins and torrent state.
+    BackupCreate {
+        path: String,
+    },
+    /// Restore a `.tvpbackup`; the app must restart to load it.
+    BackupRestore {
+        path: String,
+    },
     // --- Media library items (classification, subtitles, artwork) ------------
     MediaSetCategory {
         item_id: String,

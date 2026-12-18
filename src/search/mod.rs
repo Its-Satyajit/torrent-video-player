@@ -7,6 +7,7 @@ pub mod manager;
 pub mod nova;
 pub mod organize;
 pub mod plugin;
+pub mod reliability;
 pub mod results;
 
 pub use manager::{
@@ -15,4 +16,5 @@ pub use manager::{
 };
 pub use organize::{DiscoverEntry, DiscoverFilters, DiscoverSummary, organize_results};
 pub use plugin::{CATEGORIES, engine_supports_category, is_known_category};
+pub use reliability::{EngineOutcome, Reliability};
 pub use results::{DuplicateSource, SearchResult, is_magnet};

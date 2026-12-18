@@ -140,8 +140,8 @@ pub struct AppCoordinator {
     artwork_inflight: HashSet<String>,
     subtitle_inflight: HashSet<String>,
     external_inflight: HashSet<String>,
-    /// Cancellation flag for running inspection workers.
-    inspect_cancel: Option<Arc<AtomicBool>>,
+    /// Shared worker pool + cancellation flag for the active inspection queue.
+    inspect_pool: Option<Arc<discover::InspectionPool>>,
     /// Whether the automatic subtitle choice has been applied for the current
     /// playback.
     auto_subtitle_done: bool,
@@ -262,7 +262,7 @@ impl AppCoordinator {
             artwork_inflight: HashSet::new(),
             subtitle_inflight: HashSet::new(),
             external_inflight: HashSet::new(),
-            inspect_cancel: None,
+            inspect_pool: None,
             auto_subtitle_done: false,
         };
         coordinator.spawn_search_plugin_refresh();
@@ -325,7 +325,7 @@ impl AppCoordinator {
             artwork_inflight: HashSet::new(),
             subtitle_inflight: HashSet::new(),
             external_inflight: HashSet::new(),
-            inspect_cancel: None,
+            inspect_pool: None,
             auto_subtitle_done: false,
         };
         coordinator.spawn_search_plugin_refresh();
@@ -480,6 +480,74 @@ impl AppCoordinator {
 
     pub fn report_notice(&mut self, message: impl Into<String>) {
         self.state.notify(message);
+    }
+
+    /// Write a `.tvpbackup` of the library database, plugins, posters and
+    /// torrent resume state into `target`.
+    pub fn create_library_backup(
+        &mut self,
+        target: &Path,
+    ) -> std::result::Result<crate::backup::BackupManifest, String> {
+        let db = self
+            .search_db
+            .clone()
+            .or_else(|| self.library.db().cloned())
+            .ok_or_else(|| "the library database is not available".to_string())?;
+        // The save dialog may hand back a path without our extension.
+        let target = match target.extension() {
+            Some(extension) if extension == crate::backup::BACKUP_EXTENSION => target.to_path_buf(),
+            _ => PathBuf::from(format!(
+                "{}.{}",
+                target.display(),
+                crate::backup::BACKUP_EXTENSION
+            )),
+        };
+        let target = target.as_path();
+        let manifest = crate::backup::create_backup(
+            &self.search_data_dir,
+            &self.state.settings.download_dir,
+            &db,
+            target,
+        )?;
+        log(
+            "backup",
+            format!(
+                "created target={} entries={} torrents={} plugins={}",
+                target.display(),
+                manifest.entry_count(),
+                manifest.counts.torrents,
+                manifest.counts.plugins
+            ),
+        );
+        Ok(manifest)
+    }
+
+    /// Restore a `.tvpbackup` over the current data directory. Writes a
+    /// `pre-restore-*.tvpbackup` next to `source` first; the running process
+    /// keeps its old database until the app restarts.
+    pub fn restore_library_backup(
+        &mut self,
+        source: &Path,
+    ) -> std::result::Result<crate::backup::BackupManifest, String> {
+        crate::backup::inspect_backup(source)?;
+        let safety = source.with_file_name(format!(
+            "pre-restore-{}",
+            crate::backup::suggested_file_name()
+        ));
+        self.create_library_backup(&safety)?;
+        let manifest = crate::backup::restore_backup(source, &self.search_data_dir)?;
+        log(
+            "backup",
+            format!(
+                "restored from={} safety={} torrents={} plugins={}",
+                source.display(),
+                safety.display(),
+                manifest.counts.torrents,
+                manifest.counts.plugins
+            ),
+        );
+        self.search.reload_from_disk();
+        Ok(manifest)
     }
 
     pub fn state_mut(&mut self) -> &mut AppState {
@@ -897,6 +965,11 @@ impl AppCoordinator {
                         Err(error) => self.state.error(error),
                     }
                 }
+                Command::SearchResetReliability { engine } => {
+                    self.search.reset_engine_reliability(&engine);
+                    self.state.search.plugin_message =
+                        Some((format!("Reset the reliability score of '{engine}'"), false));
+                }
                 Command::SearchRefreshPlugins => self.spawn_search_plugin_refresh_notifying(),
                 Command::SearchSetContentCategory { category } => {
                     self.set_content_category(category);
@@ -917,9 +990,32 @@ impl AppCoordinator {
                     self.inspect_result_now(link, engine);
                 }
                 Command::SearchInspectMore => self.inspect_more(),
+                Command::SearchShowMoreResults => self.reveal_more_results(),
                 Command::SearchCloseDetails => {
                     self.state.search.details_key = None;
                     self.state.search.details_item = None;
+                }
+                Command::BackupCreate { path } => {
+                    match self.create_library_backup(Path::new(&path)) {
+                        Ok(manifest) => self.report_notice(format!(
+                            "Backup saved: {} torrents, {} media items, {} plugins.",
+                            manifest.counts.torrents,
+                            manifest.counts.media_items,
+                            manifest.counts.plugins
+                        )),
+                        Err(error) => self.report_error(format!("Backup failed: {error}")),
+                    }
+                }
+                Command::BackupRestore { path } => {
+                    match self.restore_library_backup(Path::new(&path)) {
+                        Ok(manifest) => self.report_notice(format!(
+                            "Restored {} torrents, {} media items and {} plugins. Restart Torrent Video Player to load the restored library.",
+                            manifest.counts.torrents,
+                            manifest.counts.media_items,
+                            manifest.counts.plugins
+                        )),
+                        Err(error) => self.report_error(format!("Restore failed: {error}")),
+                    }
                 }
                 Command::MediaSetCategory { item_id, category } => {
                     self.set_media_category(&item_id, &category);
@@ -1465,6 +1561,11 @@ impl AppCoordinator {
         self.search.plugins()
     }
 
+    /// Per `(engine, category)` reliability scores the search queue is ordered by.
+    pub fn search_reliability(&self) -> Vec<(String, String, crate::search::Reliability)> {
+        self.search.reliability_snapshot()
+    }
+
     /// Human-readable search runtime status, e.g. `Python 3.14.10`.
     pub fn search_runtime_status(&self) -> std::result::Result<String, String> {
         match self.search.python() {
@@ -1556,12 +1657,15 @@ impl AppCoordinator {
         let request_id = self.search_next_id;
         self.search_next_id += 1;
         self.state.search.request_id = request_id;
-        if let Some(flag) = self.inspect_cancel.take() {
-            flag.store(true, Ordering::Relaxed);
+        if let Some(pool) = self.inspect_pool.take() {
+            pool.cancel();
         }
         self.pending_open = None;
         self.state.search.results.clear();
+        self.state.search.results_visible = crate::core::state::RESULT_PAGE_SIZE;
         self.state.search.reports.clear();
+        self.state.search.engines_total = 0;
+        self.state.search.engines_done = 0;
         self.state.search.inspections.clear();
         self.state.search.inspect_total = 0;
         self.state.search.inspect_done = 0;
@@ -1596,6 +1700,7 @@ impl AppCoordinator {
             return;
         }
         self.state.search.running = true;
+        self.state.search.engines_total = targets.len();
         let cancel = Arc::new(AtomicBool::new(false));
         self.search_cancel = Some(cancel.clone());
         log(
@@ -2454,6 +2559,42 @@ impl AppCoordinator {
                     format!("ThumbnailReady torrent_id={torrent_id:?} file_index={file_index:?}"),
                 );
             }
+            AppEvent::SearchEngineFinished {
+                request_id,
+                results,
+                report,
+                completed,
+                total,
+                elapsed_ms,
+            } => {
+                if request_id == self.state.search.request_id {
+                    log(
+                        "search",
+                        format!(
+                            "engine finished request_id={request_id} engine={} completed={completed}/{total} results={} error={:?}",
+                            report.engine,
+                            results.len(),
+                            report.error
+                        ),
+                    );
+                    self.state.search.results.extend(results);
+                    if let Some(existing) = self
+                        .state
+                        .search
+                        .reports
+                        .iter_mut()
+                        .find(|existing| existing.engine == report.engine)
+                    {
+                        *existing = report;
+                    } else {
+                        self.state.search.reports.push(report);
+                    }
+                    self.state.search.engines_total = total;
+                    self.state.search.engines_done = completed;
+                    self.state.search.elapsed_ms = elapsed_ms;
+                    self.queue_inspections_for_results(request_id);
+                }
+            }
             AppEvent::SearchFinished {
                 request_id,
                 results,
@@ -2467,14 +2608,16 @@ impl AppCoordinator {
                     self.state.search.reports = reports;
                     self.state.search.elapsed_ms = elapsed_ms;
                     self.state.search.cancelled = cancelled;
+                    self.state.search.engines_done = self.state.search.engines_total;
                     log(
                         "search",
                         format!(
-                            "finished request_id={request_id} results={} cancelled={cancelled} elapsed_ms={elapsed_ms}",
-                            self.state.search.results.len()
+                            "finished request_id={request_id} results={} reports={} cancelled={cancelled} elapsed_ms={elapsed_ms}",
+                            self.state.search.results.len(),
+                            self.state.search.reports.len()
                         ),
                     );
-                    self.after_search_finished();
+                    self.queue_inspections_for_results(request_id);
                 }
             }
             AppEvent::SearchPluginsChanged { ok, message } => {
@@ -2825,8 +2968,8 @@ impl AppCoordinator {
         );
         // Stop playback before the torrent session so blocked stream reads are
         // cancelled before the runtime/session shuts down.
-        if let Some(flag) = self.inspect_cancel.take() {
-            flag.store(true, Ordering::Relaxed);
+        if let Some(pool) = self.inspect_pool.take() {
+            pool.cancel();
         }
         self.save_playback_position(true);
         self.player.shutdown();

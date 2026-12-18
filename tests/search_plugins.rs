@@ -76,14 +76,64 @@ impl Harness {
             cancel,
             tx,
         );
-        match rx.recv_timeout(Duration::from_secs(60)) {
-            Ok(AppEvent::SearchFinished {
-                results,
-                reports,
-                cancelled,
-                ..
-            }) => (results, reports, cancelled),
-            other => panic!("unexpected search event: {other:?}"),
+        // Engines stream their own result sets first; the final event carries
+        // the merged, deduplicated union.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(AppEvent::SearchFinished {
+                    results,
+                    reports,
+                    cancelled,
+                    ..
+                }) => return (results, reports, cancelled),
+                Ok(AppEvent::SearchEngineFinished { .. }) => continue,
+                Ok(_) => continue,
+                Err(error) => panic!("unexpected search event: {error:?}"),
+            }
+        }
+    }
+
+    /// Run a search and return the streamed per-engine events in arrival order.
+    fn search_streamed(
+        &mut self,
+        query: &str,
+        engines: &[&str],
+    ) -> Vec<(
+        String,
+        usize,
+        usize,
+        Vec<torrent_video_player::search::SearchResult>,
+    )> {
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.manager.search(
+            SearchRequest {
+                query: query.to_string(),
+                category: "all".to_string(),
+                engines: engines.iter().map(|e| e.to_string()).collect(),
+            },
+            1,
+            cancel,
+            tx,
+        );
+        let mut streamed = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(AppEvent::SearchEngineFinished {
+                    completed,
+                    total,
+                    results,
+                    report,
+                    ..
+                }) => streamed.push((report.engine, completed, total, results)),
+                Ok(AppEvent::SearchFinished { .. }) => return streamed,
+                Ok(_) => continue,
+                Err(error) => panic!("unexpected search event: {error:?}"),
+            }
         }
     }
 }
@@ -663,4 +713,143 @@ fn real_community_plugins_smoke() {
             report.engine
         );
     }
+}
+
+/// Write a Nova plugin that sleeps for `delay_ms` and then returns one result
+/// with `infohash_char` repeated as its info hash, so several test engines
+/// stay distinguishable after deduplication.
+fn write_sleeping_plugin(dir: &Path, engine: &str, infohash_char: char, delay_ms: u64) -> PathBuf {
+    let path = dir.join(format!("{engine}.py"));
+    let source = format!(
+        r#"# VERSION: 1.0
+# Author: Test Suite
+import time
+from novaprinter import prettyPrinter
+
+
+class {engine}:
+    name = "{engine} Engine"
+    url = "https://{engine}.example/"
+    supported_categories = {{'all': 'all'}}
+
+    def search(self, what, cat='all'):
+        time.sleep({seconds})
+        prettyPrinter({{
+            'link': 'magnet:?xt=urn:btih:{hash}',
+            'name': '{engine} result',
+            'size': 1024,
+            'seeds': 1,
+            'leech': 0,
+            'engine_url': self.url,
+        }})
+"#,
+        seconds = delay_ms as f64 / 1000.0,
+        hash = infohash_char.to_string().repeat(40),
+    );
+    std::fs::write(&path, source).expect("write test plugin");
+    path
+}
+
+/// Every engine result set reaches the UI the moment that engine finishes, so
+/// a fast source is shown while a slow one is still running.
+#[test]
+fn engines_stream_results_before_the_final_event() {
+    let mut h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    h.manager
+        .install_file(
+            &write_sleeping_plugin(dir.path(), "fastengine", 'a', 0),
+            None,
+        )
+        .unwrap();
+    h.manager
+        .install_file(
+            &write_sleeping_plugin(dir.path(), "slowengine", 'b', 900),
+            None,
+        )
+        .unwrap();
+
+    let streamed = h.search_streamed("q", &["fastengine", "slowengine"]);
+    assert_eq!(streamed.len(), 2, "one event per engine: {streamed:?}");
+    assert_eq!((streamed[0].1, streamed[0].2), (1, 2), "progress counters");
+    assert_eq!(
+        streamed[0].3.len(),
+        1,
+        "each streamed event carries that engine's own results"
+    );
+    assert_eq!(
+        streamed[1].3.len(),
+        1,
+        "the second engine streams its own results"
+    );
+    assert_eq!(streamed[1].1, 2, "second engine is the last one finished");
+}
+
+/// The engine pool never runs more than the configured number of plugin
+/// processes at once, so a wide plugin list cannot exhaust the machine.
+#[test]
+fn engine_concurrency_is_bounded() {
+    let mut h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    for (engine, hash_char) in [("oneengine", '1'), ("twoengine", '2'), ("threeengine", '3')] {
+        h.manager
+            .install_file(
+                &write_sleeping_plugin(dir.path(), engine, hash_char, 600),
+                None,
+            )
+            .unwrap();
+    }
+    let engines = ["oneengine", "twoengine", "threeengine"];
+
+    h.manager.set_max_concurrent_engines(1);
+    let started = Instant::now();
+    let (serial_results, serial_reports, _) = h.search("q", "all", &engines);
+    let serial = started.elapsed();
+    assert_eq!(serial_results.len(), 3, "{serial_reports:?}");
+    assert_eq!(serial_reports.len(), 3);
+
+    h.manager.set_max_concurrent_engines(3);
+    let started = Instant::now();
+    let (parallel_results, _, _) = h.search("q", "all", &engines);
+    let parallel = started.elapsed();
+    assert_eq!(parallel_results.len(), 3);
+
+    assert!(
+        serial > parallel + Duration::from_millis(600),
+        "one-at-a-time search ({serial:?}) must be slower than a pooled one ({parallel:?})"
+    );
+}
+
+/// Engines queued behind the concurrency limit start in reliability order, so
+/// the sources that have proven fast and productive answer first.
+#[test]
+fn reliability_orders_the_engine_queue() {
+    use torrent_video_player::search::Reliability;
+
+    let mut h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    for (engine, hash_char) in [("enginea", 'a'), ("engineb", 'b'), ("enginec", 'c')] {
+        h.manager
+            .install_file(
+                &write_sleeping_plugin(dir.path(), engine, hash_char, 0),
+                None,
+            )
+            .unwrap();
+    }
+    // One slot at a time: the queue order decides the order results arrive in.
+    h.manager.set_max_concurrent_engines(1);
+    h.manager
+        .set_engine_reliability("enginea", "all", Reliability::from_parts(0.2, 5, 900));
+    h.manager
+        .set_engine_reliability("engineb", "all", Reliability::from_parts(0.9, 5, 900));
+    h.manager
+        .set_engine_reliability("enginec", "all", Reliability::from_parts(0.5, 5, 900));
+
+    let streamed = h.search_streamed("q", &["enginea", "engineb", "enginec"]);
+    let order: Vec<&str> = streamed.iter().map(|event| event.0.as_str()).collect();
+    assert_eq!(
+        order,
+        vec!["engineb", "enginec", "enginea"],
+        "highest score runs first, weakest last"
+    );
 }

@@ -25,7 +25,7 @@ use crate::torrent::inspect::{InspectOptions, inspect_list_only_blocking};
 use crate::torrent::metadata::TorrentInput;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -50,6 +50,32 @@ struct InspectJob {
     key: String,
     link: String,
     engine: String,
+}
+
+/// A bounded worker pool for metadata inspections belonging to one search
+/// request. New jobs can be pushed while the search is still streaming engine
+/// results; workers wait for work only while the queue has jobs and exit when
+/// it becomes empty.
+pub(crate) struct InspectionPool {
+    request_id: u64,
+    queue: Mutex<VecDeque<InspectJob>>,
+    cancel: Arc<AtomicBool>,
+    active_workers: AtomicUsize,
+}
+
+impl InspectionPool {
+    fn new(request_id: u64) -> Self {
+        Self {
+            request_id,
+            queue: Mutex::new(VecDeque::new()),
+            cancel: Arc::new(AtomicBool::new(false)),
+            active_workers: AtomicUsize::new(0),
+        }
+    }
+
+    pub(crate) fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 fn sanitize_component(value: &str) -> String {
@@ -324,25 +350,40 @@ impl AppCoordinator {
             .insert(key.to_string(), Self::state_for_inspection(inspection));
     }
 
-    /// Run after a plugin search finished: reuse cached metadata or torrent
-    /// file lists where available, then inspect pending results in parallel.
-    pub(crate) fn after_search_finished(&mut self) {
-        if let Some(flag) = self.inspect_cancel.take() {
-            flag.store(true, Ordering::Relaxed);
+    /// Queue inspection jobs for any newly arrived streamed results. Cached
+    /// inspections and torrents already in downloads are reused immediately;
+    /// only results inside the revealed window ([`SearchState::results_visible`])
+    /// are inspected, up to [`MAX_AUTO_INSPECTIONS`] per search.
+    pub(crate) fn queue_inspections_for_results(&mut self, request_id: u64) {
+        if request_id != self.state.search.request_id {
+            return;
         }
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.inspect_cancel = Some(cancel.clone());
-        self.pending_open = None;
-
-        let request_id = self.state.search.request_id;
-        let results = self.state.search.results.clone();
+        let mut results = self.state.search.results.clone();
+        // Prioritize higher-seed results when the auto-inspection budget is
+        // shared across engines streaming at different speeds.
+        results.sort_by_key(|result| std::cmp::Reverse(result.seeds));
+        let visible = self
+            .state
+            .search
+            .results_visible
+            .max(crate::core::state::RESULT_PAGE_SIZE);
         let mut jobs: Vec<InspectJob> = Vec::new();
-        self.state.search.inspect_done = 0;
-        self.state.search.inspections.clear();
-
-        for (index, result) in results.iter().enumerate() {
-            let key = organize::result_key(result);
-            if self.state.search.inspections.contains_key(&key) {
+        for (rank, result) in results.into_iter().enumerate() {
+            let key = organize::result_key(&result);
+            let deferred = matches!(
+                self.state.search.inspections.get(&key),
+                Some(ResultInspection::Deferred)
+            );
+            if self.state.search.inspections.contains_key(&key) && !deferred {
+                continue;
+            }
+            // Results the user cannot see yet stay unchecked until the next
+            // page is revealed, so the inspector is never flooded.
+            if rank >= visible {
+                self.state
+                    .search
+                    .inspections
+                    .insert(key, ResultInspection::Deferred);
                 continue;
             }
             // 1. Cached inspection for this infohash?
@@ -375,7 +416,7 @@ impl AppCoordinator {
                     continue;
                 }
             }
-            if index < MAX_AUTO_INSPECTIONS {
+            if self.state.search.inspect_total + jobs.len() < MAX_AUTO_INSPECTIONS {
                 self.state
                     .search
                     .inspections
@@ -392,36 +433,68 @@ impl AppCoordinator {
                     .insert(key, ResultInspection::Deferred);
             }
         }
-        self.state.search.inspect_total = jobs.len();
-        log(
-            "search",
-            format!(
-                "inspection queue request_id={request_id} jobs={} cached={}",
-                jobs.len(),
-                self.state
-                    .search
-                    .inspections
-                    .len()
-                    .saturating_sub(jobs.len())
-            ),
-        );
-        self.spawn_inspection_workers(request_id, jobs, cancel);
-    }
-
-    fn spawn_inspection_workers(
-        &mut self,
-        request_id: u64,
-        jobs: Vec<InspectJob>,
-        cancel: Arc<AtomicBool>,
-    ) {
         if jobs.is_empty() {
             return;
         }
-        let queue = Arc::new(Mutex::new(VecDeque::from(jobs)));
-        let worker_count = MAX_INSPECTION_WORKERS.min(queue.lock().map(|q| q.len()).unwrap_or(0));
-        for _ in 0..worker_count {
-            let queue = queue.clone();
-            let cancel = cancel.clone();
+        let job_count = jobs.len();
+        self.state.search.inspect_total += job_count;
+        log(
+            "search",
+            format!(
+                "inspection queue request_id={request_id} new_jobs={job_count} total_jobs={}",
+                self.state.search.inspect_total
+            ),
+        );
+        let pool = self.ensure_inspection_pool(request_id);
+        if let Ok(mut queue) = pool.queue.lock() {
+            queue.extend(jobs);
+        }
+        self.spawn_inspection_workers(pool, job_count);
+    }
+
+    /// Reveal the next page of results and extend the inspection window to it.
+    pub(crate) fn reveal_more_results(&mut self) {
+        let total = self.state.search.results.len();
+        if self.state.search.results_visible >= total {
+            return;
+        }
+        self.state.search.results_visible += crate::core::state::RESULT_PAGE_SIZE;
+        let request_id = self.state.search.request_id;
+        log(
+            "search",
+            format!(
+                "reveal more request_id={request_id} visible={}/{} results",
+                self.state.search.results_visible.min(total),
+                total
+            ),
+        );
+        self.queue_inspections_for_results(request_id);
+    }
+
+    fn ensure_inspection_pool(&mut self, request_id: u64) -> Arc<InspectionPool> {
+        if let Some(pool) = &self.inspect_pool
+            && pool.request_id == request_id
+        {
+            return pool.clone();
+        }
+        if let Some(old) = self.inspect_pool.take() {
+            old.cancel();
+        }
+        let pool = Arc::new(InspectionPool::new(request_id));
+        self.inspect_pool = Some(pool.clone());
+        pool
+    }
+
+    fn spawn_inspection_workers(&self, pool: Arc<InspectionPool>, job_count: usize) {
+        if job_count == 0 {
+            return;
+        }
+        let active = pool.active_workers.load(Ordering::SeqCst);
+        let available = MAX_INSPECTION_WORKERS.saturating_sub(active);
+        let to_spawn = job_count.min(available);
+        for _ in 0..to_spawn {
+            pool.active_workers.fetch_add(1, Ordering::SeqCst);
+            let pool = pool.clone();
             let tx = self.event_tx.clone();
             let session = self.manager.session().clone();
             let opts = self.inspect_options();
@@ -430,28 +503,29 @@ impl AppCoordinator {
             let db = self.search_db.clone();
             std::thread::spawn(move || {
                 loop {
-                    if cancel.load(Ordering::Relaxed) {
+                    if pool.cancel.load(Ordering::Relaxed) {
                         break;
                     }
-                    let job = match queue.lock() {
+                    let job = match pool.queue.lock() {
                         Ok(mut guard) => guard.pop_front(),
                         Err(_) => None,
                     };
                     let Some(job) = job else {
                         break;
                     };
-                    if cancel.load(Ordering::Relaxed) {
+                    if pool.cancel.load(Ordering::Relaxed) {
                         break;
                     }
                     let (outcome, prefetched) =
                         run_inspection_job(&session, &opts, &data_dir, db.clone(), &rules, &job);
                     let _ = tx.send(AppEvent::InspectionFinished {
-                        request_id,
+                        request_id: pool.request_id,
                         key: job.key,
                         outcome,
                         prefetched_torrent: prefetched,
                     });
                 }
+                pool.active_workers.fetch_sub(1, Ordering::SeqCst);
             });
         }
     }
@@ -471,17 +545,13 @@ impl AppCoordinator {
             .search
             .inspections
             .insert(key.clone(), ResultInspection::Resolving);
-        let cancel = match &self.inspect_cancel {
-            Some(flag) => flag.clone(),
-            None => {
-                let flag = Arc::new(AtomicBool::new(false));
-                self.inspect_cancel = Some(flag.clone());
-                flag
-            }
-        };
-        self.state.search.inspect_total += 1;
         let request_id = self.state.search.request_id;
-        self.spawn_inspection_workers(request_id, vec![InspectJob { key, link, engine }], cancel);
+        self.state.search.inspect_total += 1;
+        let pool = self.ensure_inspection_pool(request_id);
+        if let Ok(mut queue) = pool.queue.lock() {
+            queue.push_back(InspectJob { key, link, engine });
+        }
+        self.spawn_inspection_workers(pool, 1);
     }
 
     /// Queue the next batch of deferred results.
@@ -510,23 +580,20 @@ impl AppCoordinator {
         if jobs.is_empty() {
             return;
         }
-        let cancel = match &self.inspect_cancel {
-            Some(flag) => flag.clone(),
-            None => {
-                let flag = Arc::new(AtomicBool::new(false));
-                self.inspect_cancel = Some(flag.clone());
-                flag
-            }
-        };
-        self.state.search.inspect_total += jobs.len();
+        let job_count = jobs.len();
+        self.state.search.inspect_total += job_count;
         let request_id = self.state.search.request_id;
-        self.spawn_inspection_workers(request_id, jobs, cancel);
+        let pool = self.ensure_inspection_pool(request_id);
+        if let Ok(mut queue) = pool.queue.lock() {
+            queue.extend(jobs);
+        }
+        self.spawn_inspection_workers(pool, job_count);
     }
 
     /// Stop running inspection workers; queued results become unavailable.
     pub(crate) fn cancel_inspections(&mut self) {
-        if let Some(flag) = self.inspect_cancel.take() {
-            flag.store(true, Ordering::Relaxed);
+        if let Some(pool) = self.inspect_pool.take() {
+            pool.cancel();
         }
         for state in self.state.search.inspections.values_mut() {
             if matches!(

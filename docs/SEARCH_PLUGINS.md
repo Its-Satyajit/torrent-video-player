@@ -40,12 +40,18 @@ explanation instead of being silently accepted.
    install time; the import traceback (which Nova's `import_engine()` swallows)
    is captured with a follow-up Python call and shown to the user.
 4. **Search**: one `python3 -I -B nova2.py <engine> <category> <query>` process
-   per engine, all in parallel from Rust. Nova still does the discovery,
+   per engine, at most six at a time (the rest are queued and start as slots
+   free), driven by a bounded pool from Rust. Nova still does the discovery,
    import and `engine.search()` call; running one engine per process gives
    each plugin its own timeout, cancellation, stdout/stderr attribution and
-   error isolation. Queries are passed as separate arguments (never a shell
-   string) and encoded by Nova exactly as upstream does
-   (`urllib.parse.quote(" ".join(argv[3:]))`).
+   error isolation. Each engine's result set is streamed to the UI as its
+   process exits (`AppEvent::SearchEngineFinished`), so fast sources appear
+   while slow ones are still running; the merged, deduplicated result set
+   follows in `AppEvent::SearchFinished`. A failing or silent engine is logged
+   (`engine=… failed …` / `returned 0 results`) and mentioned as one muted
+   note — it never blocks or errors out the rest of the search. Queries are
+   passed as separate arguments (never a shell string) and encoded by Nova
+   exactly as upstream does (`urllib.parse.quote(" ".join(argv[3:]))`).
 5. **Categories**: the nine Nova categories (`all anime books games movies
    music pictures software tv`); engines are only asked for categories they
    declare, using the `supported_categories` map from Nova's capabilities XML.
@@ -87,7 +93,7 @@ What the app does:
   shell), private per-run working directory, own process group so timeouts and
   cancels kill `multiprocessing` children too, `RLIMIT_AS` memory cap
   (2 GiB virtual address space, Linux), `MALLOC_ARENA_MAX=2` to stop glibc
-  reserving a large arena per plugin thread, stdout/stderr caps (4 MiB / 1 MiB), 45 s search timeout
+  reserving a large arena per plugin thread, stdout/stderr caps (4 MiB / 1 MiB), 30 s search timeout
   (20 s for capability/import checks, 60 s for a torrent download).
 - **Scrubbed environment**: only `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_ALL`,
   `XDG_DATA_HOME`, `XDG_CACHE_HOME` are set. `HOME` is a plugin home owned by
@@ -119,6 +125,38 @@ What it does **not** do — do not read the above as a sandbox:
   Until such a layer exists, the only real protection is installing plugins
   you trust.
 
+## Engine reliability scoring
+
+With more than six enabled plugins the engine pool queues, so the order in
+that queue decides which sources answer first. Each `(engine, category)` pair
+keeps a score in `[0, 1]` that is updated after every finished engine and
+stored in the `engine_reliability` table (per user, never shared):
+
+| Component | Weight | Value |
+|---|---|---|
+| Outcome | 50% | ok with results `1.0`, ok but empty `0.35`, error or timeout `0.0` |
+| Speed | 30% | `1 - elapsed / (2 × median of the engines finished so far)` |
+| Yield | 20% | `results / (results + malformed + 1)` |
+
+`score = score × 0.85 + outcome × 0.15` (the first sample seeds the score), and
+the engine latency is an EWMA with weight 0.3.
+
+- **Queue order**: highest score first. Engines with fewer than three samples
+  use the neutral `0.5` key, so one lucky or unlucky search cannot reorder the
+  pool. A search never hides an engine.
+- **Exploration**: every fifth search promotes the weakest engine to the front,
+  so a fixed, updated or newly reachable plugin can earn its way back instead
+  of being starved in last place forever.
+- **Adaptive timeout**: a trusted engine gets `clamp(3 × latency, 5 s, 30 s)`
+  instead of the flat 30 s, so a historically slow source stops occupying a
+  pool slot for the whole timeout.
+- **Scope**: a score is looked up for the searched category first, then for the
+  engine's `all` score, then the neutral prior.
+- **Where you see it**: every installed plugin card on the Plugins screen
+  shows its score (bar, percentage, number of searches and average latency),
+  with a **Reset score** action that returns the engine to the neutral prior.
+  The same rows appear in the debug state snapshot (`search.reliability`).
+
 ## Testing
 
 `tests/search_plugins.rs` covers the Nova contract with real plugins run
@@ -127,7 +165,8 @@ result, direct torrent URL, custom `download_torrent()`, missing optional
 metadata, Unicode names, `|` in a title, a raising plugin (isolated per
 engine), unsupported import (rejected at install), timeout, cancellation,
 malformed file, packaged archive rejection, install from URL, enable/disable,
-removal and duplicate collapsing. `tests/search_handoff.rs` covers the
+removal and duplicate collapsing, per-engine result streaming and the bounded
+engine pool. `tests/search_handoff.rs` covers the
 coordinator path: magnet result → torrent engine → playback, and Add to
 Library without autoplay.
 

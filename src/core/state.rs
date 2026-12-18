@@ -517,6 +517,11 @@ impl ResultInspection {
     }
 }
 
+/// Number of Discover results revealed per page. The grid renders at most one
+/// page of cards at a time and only those results are queued for metadata
+/// inspection, so a 1000-result search never floods the inspector.
+pub const RESULT_PAGE_SIZE: usize = 20;
+
 /// State of the qBittorrent-compatible plugin search screen.
 #[derive(Clone, Debug)]
 pub struct SearchState {
@@ -526,7 +531,14 @@ pub struct SearchState {
     pub engine: Option<String>,
     pub running: bool,
     pub request_id: u64,
+    /// Number of engines targeted by the current/last search.
+    pub engines_total: usize,
+    /// Number of engine processes that have finished so far.
+    pub engines_done: usize,
     pub results: Vec<crate::search::SearchResult>,
+    /// How many of `results` the Discover grid currently shows (grows by
+    /// [`RESULT_PAGE_SIZE`] through `SearchShowMoreResults`).
+    pub results_visible: usize,
     /// One report per engine of the last search (errors, counts, timing).
     pub reports: Vec<crate::search::EngineReport>,
     pub elapsed_ms: u64,
@@ -569,7 +581,10 @@ impl Default for SearchState {
             engine: None,
             running: false,
             request_id: 0,
+            engines_total: 0,
+            engines_done: 0,
             results: Vec::new(),
+            results_visible: RESULT_PAGE_SIZE,
             reports: Vec::new(),
             elapsed_ms: 0,
             cancelled: false,

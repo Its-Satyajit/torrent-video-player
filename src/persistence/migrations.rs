@@ -107,6 +107,18 @@ CREATE TABLE IF NOT EXISTS media_items (
 CREATE INDEX IF NOT EXISTS idx_media_items_info_hash
     ON media_items(info_hash);
 "#,
+    // v7: per engine/category reliability scores that order the search queue
+    r#"
+CREATE TABLE IF NOT EXISTS engine_reliability (
+    engine TEXT NOT NULL,
+    category TEXT NOT NULL,
+    score REAL NOT NULL,
+    samples INTEGER NOT NULL,
+    latency_ms INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (engine, category)
+);
+"#,
 ];
 
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;

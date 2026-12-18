@@ -947,7 +947,11 @@ fn discover_categories_results_grid_skeletons_and_empty_states() {
         });
         let done = root.read_with(&vcx, |view, _| {
             let search = &view.coordinator().state().search;
-            !search.running && search.last_query.as_deref() == Some("fixture")
+            // Wait for the streamed results too: `running` clears on the final
+            // event, which can land in a slow frame before the rows are pushed.
+            !search.running
+                && search.last_query.as_deref() == Some("fixture")
+                && !search.results.is_empty()
         });
         if done {
             break;
@@ -1437,4 +1441,269 @@ fn redesign_pages_have_search_filters_and_keyboard_tab_activation() {
     assert!(component(&snap, "downloads.heading").is_object());
     assert!(component(&snap, "downloads.add_video").is_object());
     assert!(component(&snap, "downloads.empty").is_object());
+}
+
+/// Discover renders one page of results at a time and reveals the next page on
+/// demand, so a very large result set never becomes thousands of live cards.
+#[test]
+fn discover_pages_results_and_reveals_more() {
+    use torrent_video_player::core::state::{RESULT_PAGE_SIZE, ResultInspection};
+    use torrent_video_player::search::organize::result_key;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+    click(&mut vcx, "nav.search");
+
+    root.update(&mut vcx, |view, cx| {
+        let search = &mut view.coordinator_mut().state_mut().search;
+        search.running = false;
+        search.cancelled = false;
+        search.last_query = Some("paging test".to_string());
+        search.show_all = true;
+        search.results = (0..45)
+            .map(|index| torrent_video_player::search::SearchResult {
+                link: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
+                name: format!("Paging Result {index}"),
+                size_bytes: 1024 * (index as i64 + 1),
+                seeds: 100 - index as i64,
+                leech: 1,
+                engine_url: "https://paging.example/".to_string(),
+                desc_link: None,
+                pub_date: None,
+                engine: "paging".to_string(),
+                engine_name: "Paging Engine".to_string(),
+                extra_sources: Vec::new(),
+            })
+            .collect();
+        // Unavailable rows render in the grid but queue no inspection work.
+        search.inspections = search
+            .results
+            .iter()
+            .map(|result| {
+                (
+                    result_key(result),
+                    ResultInspection::Unavailable("test fixture".to_string()),
+                )
+            })
+            .collect();
+        search.inspect_total = 0;
+        search.inspect_done = 0;
+        search.results_visible = RESULT_PAGE_SIZE;
+        cx.notify();
+    });
+
+    let cards = |snap: &Value| {
+        snap["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|component| component["id"].as_str())
+            .filter(|id| {
+                id.strip_prefix("search.result.")
+                    .is_some_and(|rest| !rest.contains('.'))
+            })
+            .count()
+    };
+
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(cards(&snap), RESULT_PAGE_SIZE, "first page of cards");
+    assert!(has_component(&snap, "search.show_more"));
+
+    // Scrolling to the bottom of the list reveals the next page.
+    for _ in 0..14 {
+        vcx.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+                    position: gpui::point(gpui::px(600.0), gpui::px(400.0)),
+                    delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-400.0))),
+                    modifiers: gpui::Modifiers::default(),
+                    touch_phase: gpui::TouchPhase::Moved,
+                }),
+                cx,
+            );
+        });
+        refresh(&mut vcx);
+    }
+    let revealed = vcx.read_entity(&root, |view, _| {
+        view.coordinator().state().search.results_visible
+    });
+    assert!(
+        revealed > RESULT_PAGE_SIZE,
+        "infinite scroll must reveal more than the first page, got {revealed}"
+    );
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        cards(&snap),
+        revealed.min(45),
+        "revealed cards are rendered"
+    );
+
+    // The button keeps working for keyboard and scrollbar users.
+    if revealed < 45 {
+        if has_component(&snap, "search.show_more") {
+            click(&mut vcx, "search.show_more");
+        }
+        root.update(&mut vcx, |view, _| {
+            view.coordinator_mut()
+                .execute(torrent_video_player::core::commands::Command::SearchShowMoreResults)
+        });
+        let snap = ui_snapshot(&root, &mut vcx);
+        let now = vcx.read_entity(&root, |view, _| {
+            view.coordinator().state().search.results_visible
+        });
+        assert!(now > revealed, "show-more reveals another page");
+        assert_eq!(cards(&snap), now.min(45));
+    }
+
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::SearchShowMoreResults)
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(cards(&snap), 45, "last page is partial and stops there");
+    assert!(
+        !has_component(&snap, "search.show_more"),
+        "no show-more button once every result is revealed"
+    );
+}
+
+/// A failing engine is logged and named in one muted note instead of a full
+/// error card per source.
+#[test]
+fn failing_engine_is_a_muted_note_not_an_error_card() {
+    use torrent_video_player::search::EngineReport;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+    click(&mut vcx, "nav.search");
+    root.update(&mut vcx, |view, cx| {
+        let search = &mut view.coordinator_mut().state_mut().search;
+        search.running = false;
+        search.last_query = Some("failing engine".to_string());
+        search.reports = vec![
+            EngineReport {
+                engine: "boom".to_string(),
+                engine_name: "Boom Engine".to_string(),
+                error: Some("timed out after 30s".to_string()),
+                ..Default::default()
+            },
+            EngineReport {
+                engine: "quiet".to_string(),
+                engine_name: "Quiet Engine".to_string(),
+                ..Default::default()
+            },
+        ];
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(has_component(&snap, "search.sources_failed"));
+    assert!(!has_component(&snap, "search.error.boom"));
+    let note = component(&snap, "search.sources_failed");
+    assert_eq!(note["role"], "Status");
+}
+
+/// The Plugins screen shows each engine's reliability score once it has run,
+/// and offers a reset that returns it to the neutral prior.
+#[test]
+fn plugins_page_shows_and_resets_reliability_scores() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+
+    click(&mut vcx, "nav.plugins");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let unscored = component(&snap, "plugins.discover.reliability");
+    assert_eq!(unscored["role"], "Label");
+    assert!(
+        unscored["label"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("not scored"),
+        "a fresh plugin is unscored: {unscored:?}"
+    );
+    assert!(!has_component(&snap, "plugins.discover.reset_score"));
+
+    // Run one real search so the engine gets a score.
+    click(&mut vcx, "nav.search");
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("search.query_input"), "fixture").unwrap();
+    });
+    click(&mut vcx, "search.submit");
+    let deadline = Instant::now() + Duration::from_secs(40);
+    loop {
+        root.update(&mut vcx, |view, cx| {
+            view.coordinator_mut().process_events();
+            cx.notify();
+        });
+        let done = root.read_with(&vcx, |view, _| {
+            let search = &view.coordinator().state().search;
+            !search.running && !search.results.is_empty()
+        });
+        if done {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the search"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+
+    click(&mut vcx, "nav.plugins");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let scored = component(&snap, "plugins.discover.reliability");
+    let label = scored["label"].as_str().unwrap_or_default().to_string();
+    assert!(
+        label.contains('%'),
+        "the plugin card shows a reliability percentage: {label}"
+    );
+    assert!(has_component(&snap, "plugins.discover.reset_score"));
+
+    click(&mut vcx, "plugins.discover.reset_score");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let reset = component(&snap, "plugins.discover.reliability");
+    assert!(
+        reset["label"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("not scored"),
+        "reset returns the engine to the neutral prior: {reset:?}"
+    );
+    assert!(!has_component(&snap, "plugins.discover.reset_score"));
+    vcx.read_entity(&root, |view, _| {
+        assert!(
+            view.coordinator().search_reliability().is_empty(),
+            "no score rows survive the reset"
+        );
+    });
+}
+
+/// Settings → Data offers backup and restore, with stable ids.
+#[test]
+fn settings_data_section_offers_backup_and_restore() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.settings");
+    click(&mut vcx, "settings.category.data");
+
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.section.data").is_object());
+    let create = component(&snap, "settings.backup.create");
+    assert_eq!(create["role"], "Button");
+    assert_eq!(create["label"], "Back up…");
+    let restore = component(&snap, "settings.backup.restore");
+    assert_eq!(restore["role"], "Button");
+    assert_eq!(restore["label"], "Restore…");
+    assert_eq!(
+        component(&snap, "settings.category.data")["toggled"],
+        "True"
+    );
+
+    // Searching for "backup" finds the section from any category.
+    click(&mut vcx, "settings.category.all");
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("settings.search_input"), "backup").unwrap();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.section.data").is_object());
 }

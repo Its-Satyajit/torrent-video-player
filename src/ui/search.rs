@@ -1,5 +1,6 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
+use crate::core::state::RESULT_PAGE_SIZE;
 use crate::core::state::{DiscoverSizeFilter, Screen, SearchSort, SearchState};
 use crate::search::organize::content_categories;
 use crate::search::{DiscoverEntry, DiscoverSummary, InstalledPlugin};
@@ -9,8 +10,8 @@ use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{button, icon};
 use gpui::{
-    AnyElement, Context, FontWeight, Role, Stateful, Window, div, linear_color_stop,
-    linear_gradient, prelude::*, px, rgb, rgba,
+    AnyElement, Context, FontWeight, Role, ScrollHandle, ScrollWheelEvent, Stateful, Window, div,
+    linear_color_stop, linear_gradient, prelude::*, px, rgb, rgba,
 };
 use gpui_icons::LucideIcon;
 
@@ -186,7 +187,14 @@ fn filter_group(title: &'static str, options: Vec<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
-fn search_scroll(content: impl IntoElement) -> AnyElement {
+fn search_scroll(
+    content: impl IntoElement,
+    scroll: &ScrollHandle,
+    on_wheel: WheelListener,
+) -> AnyElement {
+    let on_wheel = move |event: &ScrollWheelEvent, window: &mut Window, app: &mut gpui::App| {
+        on_wheel(event, window, app)
+    };
     div()
         .id("search.screen")
         .role(Role::Group)
@@ -196,9 +204,18 @@ fn search_scroll(content: impl IntoElement) -> AnyElement {
         .size_full()
         .overflow_y_scroll()
         .restrict_scroll_to_axis()
+        .track_scroll(scroll)
+        .on_scroll_wheel(on_wheel)
         .child(content)
         .into_any_element()
 }
+
+/// Distance from the bottom of the Discover list at which the next page of
+/// results is revealed automatically.
+const INFINITE_SCROLL_MARGIN: f32 = 320.0;
+
+/// Scroll-wheel listener attached to the Discover list.
+type WheelListener = Box<dyn Fn(&ScrollWheelEvent, &mut Window, &mut gpui::App) + 'static>;
 
 fn discover_empty_state(
     id: &'static str,
@@ -893,7 +910,21 @@ impl AppView {
         let enabled_count = plugins.iter().filter(|plugin| plugin.enabled).count();
         let runtime_error = self.coordinator.search_runtime_status().err();
         let summary = self.coordinator.discover_summary();
-        let entries: Vec<DiscoverEntry> = summary.entries.clone();
+        // Only the revealed page is rendered: a 1000-result search keeps 20
+        // cards on screen until the user scrolls or asks for more.
+        let visible = search.results_visible.max(RESULT_PAGE_SIZE);
+        let entries: Vec<DiscoverEntry> = summary.entries.iter().take(visible).cloned().collect();
+        let remaining = search.results.len().saturating_sub(visible);
+        let scroll_handle = self.discover_scroll.clone();
+        let on_wheel: WheelListener =
+            Box::new(cx.listener(|view, _: &ScrollWheelEvent, _window, cx| {
+                let handle = &view.discover_scroll;
+                let from_bottom = handle.max_offset().y + handle.offset().y;
+                if from_bottom <= px(INFINITE_SCROLL_MARGIN) {
+                    view.coordinator.execute(Command::SearchShowMoreResults);
+                    cx.notify();
+                }
+            }));
 
         let mut content = div()
             .flex()
@@ -1092,7 +1123,7 @@ impl AppView {
                 Some(install),
                 LucideIcon::Search,
             ));
-            return search_scroll(content);
+            return search_scroll(content, &scroll_handle, Box::new(|_, _, _| {}));
         }
 
         if enabled_count == 0 {
@@ -1129,7 +1160,7 @@ impl AppView {
                 Some(manage),
                 LucideIcon::SlidersHorizontal,
             ));
-            return search_scroll(content);
+            return search_scroll(content, &scroll_handle, Box::new(|_, _, _| {}));
         }
 
         content = content.child(self.render_discover_toolbar(&search, &summary, cx));
@@ -1138,19 +1169,42 @@ impl AppView {
                 .child(self.render_discover_filters(&search, &plugins, show_adult, compact, cx));
         }
 
-        for report in &search.reports {
+        // A whole-search failure (no runtime, no matching plugin) deserves a
+        // banner; one engine failing does not. Engine errors are logged and
+        // named in a single muted note instead of a card per engine.
+        for report in search.reports.iter().filter(|r| r.engine.is_empty()) {
             if let Some(error) = &report.error {
-                let id = if report.engine.is_empty() {
-                    None
-                } else {
-                    Some(format!("search.error.{}", report.engine))
-                };
-                content = content.child(discover_alert(
-                    id,
-                    format!("{} failed", report.engine_name),
-                    error.clone(),
-                ));
+                content = content.child(discover_alert(None, "Search".to_string(), error.clone()));
             }
+        }
+        let failed_engines: Vec<&str> = search
+            .reports
+            .iter()
+            .filter(|report| !report.engine.is_empty() && report.error.is_some())
+            .map(|report| report.engine_name.as_str())
+            .collect();
+        if !failed_engines.is_empty() {
+            let noun = if failed_engines.len() == 1 {
+                "source"
+            } else {
+                "sources"
+            };
+            content = content.child(
+                div()
+                    .id("search.sources_failed")
+                    .role(Role::Status)
+                    .aria_label("Some search sources did not respond")
+                    .accessibility_id("search.sources_failed")
+                    .debug_selector(|| "search.sources_failed".to_string())
+                    .w_full()
+                    .text_xs()
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child(format!(
+                        "{} {noun} didn’t respond: {}. Continuing with the other sources — details are in the app log.",
+                        failed_engines.len(),
+                        failed_engines.join(", ")
+                    )),
+            );
         }
         if let Some(engine_name) = &search.handoff_pending {
             content = content.child(
@@ -1266,6 +1320,28 @@ impl AppView {
                     .w_full()
                     .children(cards),
             );
+            if remaining > 0 {
+                let noun = if remaining == 1 { "result" } else { "results" };
+                content = content.child(
+                    div().w_full().flex().justify_center().child(
+                        div()
+                            .id("search.show_more_row")
+                            .debug_selector(|| "search.show_more_row".to_string())
+                            .child(
+                                button(
+                                    "search.show_more",
+                                    format!("Show more results ({remaining} {noun} left)"),
+                                )
+                                .on_click(cx.listener(
+                                    |view, _, _, cx| {
+                                        view.coordinator.execute(Command::SearchShowMoreResults);
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
+                    ),
+                );
+            }
         } else if running {
             content = content.child(
                 div()
@@ -1280,11 +1356,21 @@ impl AppView {
                             .gap(px(8.0))
                             .child(div().size(px(7.0)).rounded_full().bg(rgb(theme::ACCENT)))
                             .child(div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
-                                format!(
-                                    "Searching {} for “{}”…",
-                                    category_label(&search.category),
-                                    search.last_query.as_deref().unwrap_or_default()
-                                ),
+                                if search.engines_total > 0 {
+                                    format!(
+                                        "Searching {} for “{}”… {}/{} sources done",
+                                        category_label(&search.category),
+                                        search.last_query.as_deref().unwrap_or_default(),
+                                        search.engines_done.min(search.engines_total),
+                                        search.engines_total
+                                    )
+                                } else {
+                                    format!(
+                                        "Searching {} for “{}”…",
+                                        category_label(&search.category),
+                                        search.last_query.as_deref().unwrap_or_default()
+                                    )
+                                },
                             )),
                     )
                     .child(render_discover_skeleton_grid(metrics)),
@@ -1349,7 +1435,7 @@ impl AppView {
             ));
         }
 
-        search_scroll(content)
+        search_scroll(content, &scroll_handle, on_wheel)
     }
 }
 

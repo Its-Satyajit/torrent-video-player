@@ -1,8 +1,11 @@
 use crate::app::AppView;
+use crate::core::commands::Command;
 use crate::ui::components;
 use crate::ui::theme;
 use crate::ui::widgets::{button, chip, primary_button};
-use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb, rgba};
+use gpui::{
+    AnyElement, Context, FontWeight, PathPromptOptions, Window, div, prelude::*, px, rgb, rgba,
+};
 
 /// Settings category navigation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -14,6 +17,7 @@ pub enum SettingsCategory {
     Network,
     Search,
     Content,
+    Data,
     About,
 }
 
@@ -30,6 +34,7 @@ impl SettingsCategory {
                 "settings.category.content",
                 "Content & Subtitles",
             ),
+            (Self::Data, "settings.category.data", "Data"),
             (Self::About, "settings.category.about", "About"),
         ]
     }
@@ -505,6 +510,108 @@ impl AppView {
             }
         }
 
+        // --- Data (backup & restore) ------------------------------------------------
+        let data_desc = "Back up or restore your library, plugins and torrent state.";
+        let data_section_match = include_section_all("Data", data_desc);
+        let mut data_rows: Vec<AnyElement> = Vec::new();
+        {
+            let label = "Back up library and plugins";
+            let desc = "Saves library metadata, playback history, plugins, posters and torrent state to one .tvpbackup file. Downloaded videos are not included — they can be downloaded again.";
+            if data_section_match || matches_query(&query, &[label, desc, "backup", "export"]) {
+                data_rows.push(setting_row(
+                    label,
+                    desc,
+                    div()
+                        .child(
+                            button("settings.backup.create", "Back up…").on_click(cx.listener(
+                                |_view, _, _, cx| {
+                                    let directory = dirs::home_dir()
+                                        .unwrap_or_else(|| std::path::PathBuf::from("."));
+                                    let suggested = crate::backup::suggested_file_name();
+                                    let receiver =
+                                        cx.prompt_for_new_path(&directory, Some(&suggested));
+                                    cx.spawn(async move |view, cx| match receiver.await {
+                                        Ok(Ok(Some(path))) => {
+                                            let _ = view.update(cx, |view, cx| {
+                                                view.coordinator.execute(Command::BackupCreate {
+                                                    path: path.to_string_lossy().to_string(),
+                                                });
+                                                cx.notify();
+                                            });
+                                        }
+                                        Ok(Ok(None)) => {}
+                                        Ok(Err(error)) => {
+                                            let _ = view.update(cx, |view, cx| {
+                                                view.coordinator.report_error(format!(
+                                                    "Save dialog unavailable: {error}"
+                                                ));
+                                                cx.notify();
+                                            });
+                                        }
+                                        Err(_) => {}
+                                    })
+                                    .detach();
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                        .into_any_element(),
+                ));
+            }
+            let label = "Restore from backup";
+            let desc = "Replaces the library and installed plugins with the backup (plugins are code, so only restore files you trust), keeps a pre-restore snapshot next to it, then asks you to restart.";
+            if data_section_match || matches_query(&query, &[label, desc, "restore", "import"]) {
+                data_rows.push(setting_row(
+                    label,
+                    desc,
+                    div()
+                        .child(
+                            button("settings.backup.restore", "Restore…").on_click(cx.listener(
+                                |_view, _, _, cx| {
+                                    let receiver = cx.prompt_for_paths(PathPromptOptions {
+                                        files: true,
+                                        directories: false,
+                                        multiple: false,
+                                        prompt: Some(gpui::SharedString::from(
+                                            "Open a .tvpbackup file",
+                                        )),
+                                    });
+                                    cx.spawn(async move |view, cx| match receiver.await {
+                                        Ok(Ok(Some(paths))) => {
+                                            if let Some(path) = paths.into_iter().next() {
+                                                let _ = view.update(cx, |view, cx| {
+                                                    view.coordinator.execute(
+                                                        Command::BackupRestore {
+                                                            path: path
+                                                                .to_string_lossy()
+                                                                .to_string(),
+                                                        },
+                                                    );
+                                                    cx.notify();
+                                                });
+                                            }
+                                        }
+                                        Ok(Ok(None)) => {}
+                                        Ok(Err(error)) => {
+                                            let _ = view.update(cx, |view, cx| {
+                                                view.coordinator.report_error(format!(
+                                                    "File dialog unavailable: {error}"
+                                                ));
+                                                cx.notify();
+                                            });
+                                        }
+                                        Err(_) => {}
+                                    })
+                                    .detach();
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                        .into_any_element(),
+                ));
+            }
+        }
+
         // --- About ------------------------------------------------------------------
         let about_desc = "Application version, license and privacy facts.";
         let about_row_match = matches_query(
@@ -631,6 +738,14 @@ impl AppView {
                 "Content & Subtitles",
                 content_desc,
                 content_rows,
+            ));
+        }
+        if show_category(SettingsCategory::Data) && !data_rows.is_empty() {
+            sections.push(section_panel(
+                "settings.section.data",
+                "Data",
+                data_desc,
+                data_rows,
             ));
         }
         if about_visible {

@@ -8,19 +8,22 @@
 
 use crate::core::events::AppEvent;
 use crate::core::state::now_unix;
+use crate::logging::log;
 use crate::persistence::Database;
+use crate::persistence::reliability::{SavedReliability, reliability_map};
 use crate::persistence::search_plugins::SavedSearchPlugin;
 use crate::search::nova::{self, Limits, PythonRuntime, Workspace};
 use crate::search::plugin::{
     EngineCapability, engine_supports_category, parse_capabilities, parse_engine_names,
     parse_header, validate_engine_name,
 };
+use crate::search::reliability::{EngineOutcome, Reliability, median_latency};
 use crate::search::results::{SearchResult, dedupe_results, parse_results};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Maximum size of a plugin source file or a URL-fetched plugin body.
@@ -28,9 +31,16 @@ pub const MAX_PLUGIN_BYTES: u64 = 1024 * 1024;
 /// Maximum size of a torrent downloaded through a plugin handler.
 pub const MAX_DOWNLOADED_TORRENT_BYTES: u64 = 5 * 1024 * 1024;
 
-pub const DEFAULT_SEARCH_TIMEOUT: Duration = Duration::from_secs(45);
+pub const DEFAULT_SEARCH_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_CONTROL_TIMEOUT: Duration = Duration::from_secs(20);
 pub const DEFAULT_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
+/// Maximum number of plugin search processes running at once. Four installed
+/// plugins run together; 30+ plugins are queued instead of spawning 30+
+/// Python processes simultaneously.
+pub const DEFAULT_MAX_CONCURRENT_ENGINES: usize = 6;
+/// Every Nth search promotes the weakest-scoring engine to the front of the
+/// queue, so a fixed or updated plugin can climb back out of last place.
+pub const RELIABILITY_EXPLORATION_EVERY: u64 = 5;
 
 /// An installed plugin, merged from the database, the file system and the
 /// Nova capabilities output.
@@ -145,6 +155,10 @@ pub struct SearchPluginManager {
     search_timeout: Duration,
     control_timeout: Duration,
     download_timeout: Duration,
+    max_concurrent_engines: usize,
+    /// Live `(engine, category)` scores, loaded from the database and updated
+    /// after every finished engine. Shared with the search thread.
+    reliability: Arc<Mutex<HashMap<(String, String), Reliability>>>,
 }
 
 impl SearchPluginManager {
@@ -162,6 +176,11 @@ impl SearchPluginManager {
             Some(error) => Err(error.clone()),
             None => nova::detect_python(),
         };
+        let reliability = db
+            .as_ref()
+            .and_then(|db| db.load_engine_reliability().ok())
+            .map(reliability_map)
+            .unwrap_or_default();
         let mut manager = Self {
             paths,
             db,
@@ -171,6 +190,8 @@ impl SearchPluginManager {
             search_timeout: DEFAULT_SEARCH_TIMEOUT,
             control_timeout: DEFAULT_CONTROL_TIMEOUT,
             download_timeout: DEFAULT_DOWNLOAD_TIMEOUT,
+            max_concurrent_engines: DEFAULT_MAX_CONCURRENT_ENGINES,
+            reliability: Arc::new(Mutex::new(reliability)),
         };
         manager.reload_from_disk();
         manager
@@ -181,6 +202,11 @@ impl SearchPluginManager {
         self.search_timeout = search;
         self.control_timeout = control;
         self.download_timeout = download;
+    }
+
+    /// Override the bounded per-search engine concurrency (tests / tuning).
+    pub fn set_max_concurrent_engines(&mut self, max_concurrent: usize) {
+        self.max_concurrent_engines = max_concurrent.max(1);
     }
 
     pub fn paths(&self) -> &SearchPaths {
@@ -591,9 +617,49 @@ impl SearchPluginManager {
         }
         if let Some(db) = &self.db {
             let _ = db.delete_search_plugin(engine);
+            let _ = db.clear_engine_reliability(engine);
+        }
+        if let Ok(mut scores) = self.reliability.lock() {
+            scores.retain(|(known, _), _| known != engine);
         }
         self.plugins.retain(|plugin| plugin.engine != engine);
         Ok(())
+    }
+
+    /// Every known `(engine, category)` score, sorted, for the debug snapshot.
+    pub fn reliability_snapshot(&self) -> Vec<(String, String, Reliability)> {
+        let Ok(scores) = self.reliability.lock() else {
+            return Vec::new();
+        };
+        let mut rows: Vec<(String, String, Reliability)> = scores
+            .iter()
+            .map(|((engine, category), score)| (engine.clone(), category.clone(), *score))
+            .collect();
+        rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        rows
+    }
+
+    /// Seed an engine's score (tests and tuning).
+    pub fn set_engine_reliability(&mut self, engine: &str, category: &str, score: Reliability) {
+        if let Ok(mut scores) = self.reliability.lock() {
+            scores.insert((engine.to_string(), category.to_string()), score);
+        }
+    }
+
+    /// Forget an engine's score everywhere, so it starts from the neutral prior.
+    pub fn reset_engine_reliability(&mut self, engine: &str) {
+        if let Ok(mut scores) = self.reliability.lock() {
+            scores.retain(|(known, _), _| known != engine);
+        }
+        if let Some(db) = &self.db
+            && let Err(error) = db.clear_engine_reliability(engine)
+        {
+            log(
+                "search",
+                format!("failed to reset reliability for {engine}: {error}"),
+            );
+        }
+        log("search", format!("reliability reset engine={engine}"));
     }
 
     pub fn set_enabled(&mut self, engine: &str, enabled: bool) -> std::result::Result<(), String> {
@@ -620,9 +686,11 @@ impl SearchPluginManager {
             .collect()
     }
 
-    /// Run a search in the background: one Nova process per engine, all in
-    /// parallel, merged and deduplicated into one `AppEvent::SearchFinished`.
-    /// Returns immediately.
+    /// Run a search in the background: one Nova process per engine with
+    /// bounded concurrency. Results are streamed with
+    /// `AppEvent::SearchEngineFinished` as each engine finishes, then merged and
+    /// deduplicated into one final `AppEvent::SearchFinished`. Returns
+    /// immediately.
     pub fn search(
         &self,
         request: SearchRequest,
@@ -650,105 +718,200 @@ impl SearchPluginManager {
             });
             return;
         };
-        let engines = self.resolve_engines(&request);
+        let mut engines = self.resolve_engines(&request);
         let nova_dir = self.paths.nova_dir.clone();
         let work_root = self.paths.work_dir.clone();
         let plugin_home = self.paths.plugin_home.clone();
         let timeout = self.search_timeout;
+        let max_concurrent = self.max_concurrent_engines.max(1);
         let query = request.query.clone();
         let category = request.category.clone();
 
+        // Reliability steers the queue: engines that have proven reliable for
+        // this category start first, and every fifth search the weakest engine
+        // is promoted so a fixed or updated plugin can earn its way back.
+        let scores = self
+            .reliability
+            .lock()
+            .map(|scores| scores.clone())
+            .unwrap_or_default();
+        engines.sort_by(|a, b| {
+            let left = reliability_lookup(&scores, &a.0, &category).ordering_key();
+            let right = reliability_lookup(&scores, &b.0, &category).ordering_key();
+            right
+                .partial_cmp(&left)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        if request_id.is_multiple_of(RELIABILITY_EXPLORATION_EVERY)
+            && engines.len() > 2
+            && let Some(underdog) = engines.pop()
+        {
+            engines.insert(0, underdog);
+        }
+        let engine_timeouts: HashMap<String, Duration> = engines
+            .iter()
+            .map(|(engine, _)| {
+                (
+                    engine.clone(),
+                    reliability_lookup(&scores, engine, &category).timeout(timeout),
+                )
+            })
+            .collect();
+        let reliability = self.reliability.clone();
+        let reliability_db = self.db.clone();
+        let total = engines.len();
+
         std::thread::spawn(move || {
             let started = Instant::now();
-            let (done_tx, done_rx) = std::sync::mpsc::channel();
-            let engine_count = engines.len();
-            for (engine, engine_name) in engines {
-                let done_tx = done_tx.clone();
-                let python = python.path.clone();
-                let nova_dir = nova_dir.clone();
-                let plugin_home = plugin_home.clone();
-                let workdir = work_root.join(format!("search-{request_id}-{engine}"));
-                let query = query.clone();
-                let category = category.clone();
-                let cancel = cancel.clone();
-                std::thread::spawn(move || {
-                    let outcome = nova::run_nova(
-                        &python,
-                        &nova_dir,
-                        "nova2.py",
-                        &[engine.clone(), category.clone(), query.clone()],
-                        Workspace {
-                            workdir: &workdir,
-                            home: &plugin_home,
-                        },
-                        Limits::new(timeout),
-                        Some(cancel.as_ref()),
-                    );
-                    let _ = std::fs::remove_dir_all(&workdir);
-                    let (results, report) = match outcome {
-                        Ok(outcome) => {
-                            let mut report = EngineReport {
-                                engine: engine.clone(),
-                                engine_name: engine_name.clone(),
-                                elapsed_ms: outcome.duration_ms,
-                                ..Default::default()
-                            };
-                            if outcome.cancelled {
-                                // A cancelled engine is not an error.
-                                (Vec::new(), report)
-                            } else if outcome.timed_out {
-                                report.error =
-                                    Some(format!("timed out after {}s", timeout.as_secs()));
-                                (Vec::new(), report)
-                            } else {
-                                let (results, malformed) =
-                                    parse_results(&outcome.stdout, &engine, &engine_name);
-                                report.malformed = malformed;
-                                report.result_count = results.len();
-                                if outcome.exit_code != Some(0) {
-                                    report.error = Some(error_from_outcome(&outcome));
-                                    report.result_count = 0;
+            let (done_tx, done_rx) = std::sync::mpsc::channel::<(
+                String,
+                String,
+                Vec<SearchResult>,
+                EngineReport,
+                (bool, bool),
+            )>();
+            let mut pending_engines = engines.into_iter();
+            let mut in_flight = 0usize;
+            let mut completed = 0usize;
+            let mut finished_latencies: Vec<u64> = Vec::new();
+            let mut all_results: Vec<SearchResult> = Vec::new();
+            let mut all_reports: Vec<EngineReport> = Vec::new();
+
+            loop {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                while in_flight < max_concurrent
+                    && !cancel.load(Ordering::Relaxed)
+                    && let Some((engine, engine_name)) = pending_engines.next()
+                {
+                    let done_tx = done_tx.clone();
+                    let python = python.path.clone();
+                    let nova_dir = nova_dir.clone();
+                    let plugin_home = plugin_home.clone();
+                    let workdir = work_root.join(format!("search-{request_id}-{engine}"));
+                    let query = query.clone();
+                    let category = category.clone();
+                    let cancel = cancel.clone();
+                    let engine_timeout = engine_timeouts.get(&engine).copied().unwrap_or(timeout);
+                    in_flight += 1;
+                    std::thread::spawn(move || {
+                        let outcome = nova::run_nova(
+                            &python,
+                            &nova_dir,
+                            "nova2.py",
+                            &[engine.clone(), category.clone(), query.clone()],
+                            Workspace {
+                                workdir: &workdir,
+                                home: &plugin_home,
+                            },
+                            Limits::new(engine_timeout),
+                            Some(cancel.as_ref()),
+                        );
+                        let mut flags = (false, false);
+                        let _ = std::fs::remove_dir_all(&workdir);
+                        let (results, report) = match outcome {
+                            Ok(outcome) => {
+                                let mut report = EngineReport {
+                                    engine: engine.clone(),
+                                    engine_name: engine_name.clone(),
+                                    elapsed_ms: outcome.duration_ms,
+                                    ..Default::default()
+                                };
+                                if outcome.cancelled {
+                                    // A cancelled engine is not an error, and
+                                    // it says nothing about the engine.
+                                    flags.0 = true;
+                                    (Vec::new(), report)
+                                } else if outcome.timed_out {
+                                    flags.1 = true;
+                                    report.error = Some(format!(
+                                        "timed out after {}s",
+                                        engine_timeout.as_secs()
+                                    ));
                                     (Vec::new(), report)
                                 } else {
-                                    (results, report)
+                                    let (results, malformed) =
+                                        parse_results(&outcome.stdout, &engine, &engine_name);
+                                    report.malformed = malformed;
+                                    report.result_count = results.len();
+                                    if outcome.exit_code != Some(0) {
+                                        report.error = Some(error_from_outcome(&outcome));
+                                        report.result_count = 0;
+                                        (Vec::new(), report)
+                                    } else {
+                                        (results, report)
+                                    }
                                 }
                             }
-                        }
-                        Err(error) => (
-                            Vec::new(),
-                            EngineReport {
-                                engine: engine.clone(),
-                                engine_name: engine_name.clone(),
-                                error: Some(error),
-                                ..Default::default()
-                            },
-                        ),
+                            Err(error) => (
+                                Vec::new(),
+                                EngineReport {
+                                    engine: engine.clone(),
+                                    engine_name: engine_name.clone(),
+                                    error: Some(error),
+                                    ..Default::default()
+                                },
+                            ),
+                        };
+                        let _ = done_tx.send((engine, engine_name, results, report, flags));
+                    });
+                }
+                if in_flight == 0 {
+                    break;
+                }
+                let Ok((engine, engine_name, results, report, flags)) = done_rx.recv() else {
+                    break;
+                };
+                in_flight -= 1;
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                completed += 1;
+                log_engine_report(&engine, &engine_name, &report);
+                let (engine_cancelled, engine_timed_out) = flags;
+                if !engine_cancelled {
+                    let outcome = EngineOutcome {
+                        ok: report.error.is_none(),
+                        timed_out: engine_timed_out,
+                        results: report.result_count,
+                        malformed: report.malformed,
+                        elapsed_ms: report.elapsed_ms,
+                        reference_ms: median_latency(&finished_latencies),
                     };
-                    let _ = done_tx.send((results, report));
+                    finished_latencies.push(report.elapsed_ms);
+                    record_reliability(
+                        &reliability,
+                        reliability_db.as_ref(),
+                        &engine,
+                        &category,
+                        &outcome,
+                    );
+                }
+                let event_results = results.clone();
+                all_results.extend(results);
+                all_reports.push(report.clone());
+                let _ = tx.send(AppEvent::SearchEngineFinished {
+                    request_id,
+                    results: event_results,
+                    report,
+                    completed,
+                    total,
+                    elapsed_ms: started.elapsed().as_millis() as u64,
                 });
             }
             drop(done_tx);
 
-            let mut results: Vec<SearchResult> = Vec::new();
-            let mut reports: Vec<EngineReport> = Vec::new();
-            for _ in 0..engine_count {
-                match done_rx.recv() {
-                    Ok((mut engine_results, report)) => {
-                        results.append(&mut engine_results);
-                        reports.push(report);
-                    }
-                    Err(_) => break,
-                }
-            }
-            reports.sort_by(|a, b| a.engine.cmp(&b.engine));
+            all_reports.sort_by(|a, b| a.engine.cmp(&b.engine));
             let cancelled = cancel.load(Ordering::Relaxed);
             // Highest seed count first; unknown seed counts sink to the end.
-            results.sort_by_key(|result| std::cmp::Reverse(result.seeds));
-            let results = dedupe_results(results);
+            all_results.sort_by_key(|result| std::cmp::Reverse(result.seeds));
+            let results = dedupe_results(all_results);
             let _ = tx.send(AppEvent::SearchFinished {
                 request_id,
                 results,
-                reports,
+                reports: all_reports,
                 elapsed_ms: started.elapsed().as_millis() as u64,
                 cancelled,
             });
@@ -850,6 +1013,92 @@ impl SearchPluginManager {
 /// True when the bytes look like a bencoded torrent with an `info`
 /// dictionary — enough to reject HTML error pages and partial downloads
 /// before the torrent engine sees them.
+/// Score of one engine for one category, falling back to its `all` score and
+/// finally to the neutral prior.
+fn reliability_lookup(
+    scores: &HashMap<(String, String), Reliability>,
+    engine: &str,
+    category: &str,
+) -> Reliability {
+    scores
+        .get(&(engine.to_string(), category.to_string()))
+        .or_else(|| scores.get(&(engine.to_string(), "all".to_string())))
+        .copied()
+        .unwrap_or_else(Reliability::neutral)
+}
+
+/// Fold one finished engine into the shared score map and persist it.
+fn record_reliability(
+    scores: &Arc<Mutex<HashMap<(String, String), Reliability>>>,
+    db: Option<&Arc<Database>>,
+    engine: &str,
+    category: &str,
+    outcome: &EngineOutcome,
+) {
+    let updated = {
+        let Ok(mut guard) = scores.lock() else {
+            return;
+        };
+        let entry = guard
+            .entry((engine.to_string(), category.to_string()))
+            .or_insert_with(Reliability::neutral);
+        entry.record(outcome);
+        *entry
+    };
+    log(
+        "search",
+        format!(
+            "reliability engine={engine} category={category} score={:.3} samples={} latency_ms={}",
+            updated.score, updated.samples, updated.latency_ms
+        ),
+    );
+    let Some(db) = db else {
+        return;
+    };
+    let row = SavedReliability {
+        engine: engine.to_string(),
+        category: category.to_string(),
+        score: updated.score,
+        samples: updated.samples,
+        latency_ms: updated.latency_ms,
+        updated_at: now_unix(),
+    };
+    if let Err(error) = db.save_engine_reliability(&row) {
+        log(
+            "search",
+            format!("failed to persist reliability for {engine}: {error}"),
+        );
+    }
+}
+
+fn log_engine_report(engine: &str, engine_name: &str, report: &EngineReport) {
+    if let Some(error) = &report.error {
+        log(
+            "search",
+            format!(
+                "engine={engine} name={engine_name:?} failed elapsed_ms={} error={error}",
+                report.elapsed_ms
+            ),
+        );
+    } else if report.result_count == 0 {
+        log(
+            "search",
+            format!(
+                "engine={engine} name={engine_name:?} returned 0 results elapsed_ms={}",
+                report.elapsed_ms
+            ),
+        );
+    } else {
+        log(
+            "search",
+            format!(
+                "engine={engine} name={engine_name:?} results={} malformed={} elapsed_ms={}",
+                report.result_count, report.malformed, report.elapsed_ms
+            ),
+        );
+    }
+}
+
 pub fn looks_like_torrent(bytes: &[u8]) -> bool {
     if bytes.len() < 16 || bytes[0] != b'd' || bytes[bytes.len() - 1] != b'e' {
         return false;

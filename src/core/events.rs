@@ -49,6 +49,17 @@ pub enum AppEvent {
         message: String,
         is_error: bool,
     },
+    /// One search engine finished while other engines are still running.
+    /// Results are streamed to the UI immediately so one slow source never
+    /// blocks the rest. `completed`/`total` drive the progress indicator.
+    SearchEngineFinished {
+        request_id: u64,
+        results: Vec<SearchResult>,
+        report: EngineReport,
+        completed: usize,
+        total: usize,
+        elapsed_ms: u64,
+    },
     /// A plugin search finished (or was cancelled): merged, deduplicated
     /// results plus one report per engine.
     SearchFinished {

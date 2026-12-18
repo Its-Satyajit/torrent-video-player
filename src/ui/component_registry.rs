@@ -850,6 +850,27 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "settings.section.data",
+        component_type: "section",
+        screen: "settings",
+        description: "Data section (back up and restore the library)",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.backup.create",
+        component_type: "button",
+        screen: "settings",
+        description: "Back up library and plugins to a .tvpbackup file",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.backup.restore",
+        component_type: "button",
+        screen: "settings",
+        description: "Restore the library and plugins from a .tvpbackup file",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "settings.section.about",
         component_type: "section",
         screen: "settings",
@@ -1669,6 +1690,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "settings.category.data",
+        component_type: "button",
+        screen: "settings",
+        description: "Show data backup and restore settings",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "settings.category.about",
         component_type: "button",
         screen: "settings",
@@ -1866,6 +1894,17 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if let Some(rest) = suffix_after(&id, "plugins.", ".remove") {
         crate::search::plugin::validate_engine_name(rest).ok()?;
         dynamic(&id, "button", "search_plugins", "Remove the plugin")
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".reset_score") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(
+            &id,
+            "button",
+            "search_plugins",
+            "Reset the plugin reliability score",
+        )
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".reliability") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(&id, "label", "search_plugins", "Plugin reliability score")
     } else if let Some(rest) = suffix_after(&id, "plugins.", ".category.") {
         let (engine, category) = rest.split_once('.').unwrap_or((rest, ""));
         crate::search::plugin::validate_engine_name(engine).ok()?;

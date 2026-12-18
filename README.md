@@ -145,7 +145,19 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
   underline category tabs (All, Anime, Movies, TV Shows, Games, Music, Books,
   Software — switching tabs re-runs the current query for that Nova category),
   and a collapsed **Filters** drawer with torrent sources, content types,
-  minimum seeders, file size, sort and **Video torrents only**. Results appear
+  minimum seeders, file size, sort and **Video torrents only**. Sources are
+  searched in a bounded pool and each engine's results stream in as it
+  finishes, so fast sources show first and a slow or failing plugin never
+  holds the page back (failures are logged and named in one muted note). The
+  grid renders 20 results per page: scrolling to the bottom or **Show more
+  results (N left)** reveals the next page, and only the revealed results are
+  queued for metadata inspection, so a 1000-result search stays responsive
+  and never floods the torrent inspector. Sources are queued by a persisted
+  per-category reliability score (outcome, relative speed and yield), the
+  weakest engine is retried first every fifth search, and historically slow
+  engines get a shorter timeout. Each plugin card on the **Plugins** screen shows
+  that score (bar, percentage, searches, average latency) with **Reset score**.
+  See [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md). Results appear
   as a responsive 16:9 card grid with cached poster artwork or a graceful
   placeholder, cleaned title, year, quality/resolution, size, seeders and
   leechers, source, and **Stream**, **Add**, **Details**, **Description** and
@@ -161,13 +173,16 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
   [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md) and
   [`docs/MEDIA.md`](docs/MEDIA.md). The shell uses the **Geist** / **Geist Mono**
   fonts and the embedded **gpui-icons** Lucide icon set (`gpuicn.toml`).
-- **Settings**: Playback, Downloads, Network, Search, Content & Subtitles and
-  About groups — download directory, max concurrent downloads, rate limits,
+- **Settings**: Playback, Downloads, Network, Search, Content & Subtitles, Data
+  and About groups — download directory, max concurrent downloads, rate limits,
   resume/restore/autoplay toggles, default search category, plugin management
   shortcut, Show adult content (off by default), Auto-select subtitles,
-  Preferred subtitle language, the video extension list, and optional external
-  metadata (TMDB-compatible, needs `TVP_TMDB_API_KEY`). Unsaved edits are
-  called out next to **Save changes**.
+  Preferred subtitle language, the video extension list, optional external
+  metadata (TMDB-compatible, needs `TVP_TMDB_API_KEY`), and **Data → Back up
+  library… / Restore from backup…** for one-file `.tvpbackup` snapshots of the
+  library, plugins, posters and torrent state (see
+  [`docs/BACKUP.md`](docs/BACKUP.md)). Unsaved edits are called out next to
+  **Save changes**.
 
 ## Public tracker list
 

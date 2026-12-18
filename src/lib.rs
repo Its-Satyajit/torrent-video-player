@@ -1,5 +1,6 @@
 pub mod app;
 pub mod assets;
+pub mod backup;
 pub mod coordinator;
 pub mod core;
 pub mod debug;
