@@ -8,6 +8,12 @@ the design-system rules and the slice plan. Implementation tickets live in
 > replaced by a responsive horizontal top navigation bar with centered content,
 > horizontal Home shelves and responsive Library grids; see
 > `.scratch/nav-redesign/spec.md` and `docs/UI_DESIGN.md`.
+>
+> Discover redesign follow-up (2026-12-18): the Discover screen was rebuilt as
+> a cinematic streaming discovery page with Geist typography, gpui-icons
+> Lucide icons, a large search field, underline category tabs, a collapsed
+> advanced filter drawer and a responsive 16:9 result card grid; see
+> `.scratch/discover-redesign/spec.md` and `docs/UI_DESIGN.md`.
 
 ## Brief
 

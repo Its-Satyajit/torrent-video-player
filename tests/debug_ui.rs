@@ -2,6 +2,7 @@ mod common;
 
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
 use serde_json::Value;
+use std::time::{Duration, Instant};
 use torrent_video_player::app::{AppView, register_keybindings};
 use torrent_video_player::coordinator::AppCoordinator;
 use torrent_video_player::core::state::Screen;
@@ -11,6 +12,41 @@ fn open_app(tmp: &tempfile::TempDir) -> (Entity<AppView>, VisualTestContext) {
     let data_dir = tmp.path().join("data");
     let download_dir = tmp.path().join("downloads");
     let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    let mut cx = TestAppContext::single();
+    cx.update(register_keybindings);
+    let (root, vcx) =
+        cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
+    let mut vcx = vcx.clone();
+    vcx.update(|window, _| window.set_a11y_forced(true));
+    refresh(&mut vcx);
+    (root, vcx)
+}
+
+fn open_app_with_plugin(tmp: &tempfile::TempDir) -> (Entity<AppView>, VisualTestContext) {
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    let plugin =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugins/discover.py");
+    coordinator.execute(
+        torrent_video_player::core::commands::Command::SearchInstallPluginFromFile { path: plugin },
+    );
+    let deadline = Instant::now() + Duration::from_secs(40);
+    loop {
+        coordinator.process_events();
+        if coordinator
+            .search_plugins()
+            .iter()
+            .any(|p| p.last_error.is_none() && p.name == "Discover Test Engine")
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out installing test plugin"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
     let mut cx = TestAppContext::single();
     cx.update(register_keybindings);
     let (root, vcx) =
@@ -673,31 +709,105 @@ fn drag_and_drop_overlay_and_torrent_drop_work() {
 #[test]
 fn discover_filters_media_library_and_content_settings_ui() {
     let tmp = tempfile::tempdir().unwrap();
-    let (root, mut vcx) = open_app(&tmp);
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
 
-    // Discover exposes content filters, sorting and the video-only toggle even
-    // before a search, so remembered preferences are visible.
+    // Discover has the new header, large search field, category tabs and an
+    // intentional initial empty state. Advanced filters stay hidden.
     click(&mut vcx, "nav.search");
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(snap["screen"], "search");
-    assert!(component(&snap, "search.content.all").is_object());
+    assert_eq!(component(&snap, "search.heading")["registered"], true);
+    assert_eq!(component(&snap, "search.subtitle")["registered"], true);
+    assert_eq!(
+        component(&snap, "search.query_input")["label"],
+        "Search movies, anime, shows, torrents..."
+    );
+    assert!(component(&snap, "search.empty_initial").is_object());
+    assert!(component(&snap, "search.category.all").is_object());
+    assert_eq!(component(&snap, "search.category.all")["toggled"], "True");
+    for id in [
+        "search.category.anime",
+        "search.category.movies",
+        "search.category.tv",
+        "search.category.games",
+        "search.category.music",
+        "search.category.books",
+        "search.category.software",
+    ] {
+        assert!(has_component(&snap, id), "missing Discover category {id}");
+    }
+    assert!(!has_component(&snap, "search.filters_panel"));
+    assert!(!has_component(&snap, "search.content.all"));
+    assert!(!has_component(&snap, "search.sort.seeds"));
+    assert!(!has_component(&snap, "search.video_only"));
+    assert_eq!(
+        component(&snap, "search.filters_toggle")["toggled"],
+        "False"
+    );
+
+    // Open the advanced filter drawer: all controls are present and working.
+    click(&mut vcx, "search.filters_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "search.filters_panel").is_object());
+    assert_eq!(component(&snap, "search.filters_toggle")["toggled"], "True");
     assert_eq!(component(&snap, "search.content.all")["toggled"], "True");
     assert!(!has_component(&snap, "search.content.adult"));
     assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "True");
-    assert_eq!(component(&snap, "search.show_all")["toggled"], "False");
-    click(&mut vcx, "search.show_all");
+    assert_eq!(component(&snap, "search.video_only")["toggled"], "True");
+    assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "True");
+    assert_eq!(component(&snap, "search.size.any")["toggled"], "True");
+    assert_eq!(component(&snap, "search.engine.all")["toggled"], "True");
+    assert!(component(&snap, "search.engine.discover").is_object());
+
+    click(&mut vcx, "search.video_only");
     click(&mut vcx, "search.sort.size");
+    click(&mut vcx, "search.min_seeders.10");
+    click(&mut vcx, "search.size.500mb_2gb");
+    click(&mut vcx, "search.content.movie");
+    click(&mut vcx, "search.engine.discover");
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "search.show_all")["toggled"], "True");
+    assert_eq!(component(&snap, "search.video_only")["toggled"], "False");
     assert_eq!(component(&snap, "search.sort.size")["toggled"], "True");
     assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "False");
+    assert_eq!(component(&snap, "search.min_seeders.10")["toggled"], "True");
+    assert_eq!(component(&snap, "search.size.500mb_2gb")["toggled"], "True");
+    assert_eq!(component(&snap, "search.content.movie")["toggled"], "True");
+    assert_eq!(
+        component(&snap, "search.engine.discover")["toggled"],
+        "True"
+    );
     vcx.read_entity(&root, |view, _| {
-        assert!(view.coordinator().state().search.show_all);
+        let search = &view.coordinator().state().search;
+        assert!(search.show_all);
         assert_eq!(
-            view.coordinator().state().search.sort,
+            search.sort,
             torrent_video_player::core::state::SearchSort::Size
         );
+        assert_eq!(search.min_seeders, 10);
+        assert_eq!(
+            search.size_filter,
+            torrent_video_player::core::state::DiscoverSizeFilter::From500MbTo2Gb
+        );
+        assert_eq!(search.content_category, "movie");
+        assert_eq!(search.engine.as_deref(), Some("discover"));
     });
+
+    // Reset clears every advanced filter back to defaults.
+    click(&mut vcx, "search.filters_reset");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.video_only")["toggled"], "True");
+    assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "True");
+    assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "True");
+    assert_eq!(component(&snap, "search.size.any")["toggled"], "True");
+    assert_eq!(component(&snap, "search.content.all")["toggled"], "True");
+    assert_eq!(component(&snap, "search.engine.all")["toggled"], "True");
+
+    // Keep a non-default sort and show-all to verify remembered prefs below.
+    click(&mut vcx, "search.video_only");
+    click(&mut vcx, "search.sort.size");
+    click(&mut vcx, "search.filters_close");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "search.filters_panel"));
 
     // Library starts with the media section (empty state) above the raw
     // torrent/local file sections.
@@ -745,11 +855,111 @@ fn discover_filters_media_library_and_content_settings_ui() {
         assert!(!settings.auto_subtitles);
     });
 
-    // With adult content enabled, the Adult category filter appears in Discover.
+    // With adult content enabled, the Adult content type appears in the
+    // drawer and the remembered sort/video-only selections are still clear.
     click(&mut vcx, "nav.search");
+    click(&mut vcx, "search.filters_toggle");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "search.content.adult").is_object());
     assert_eq!(component(&snap, "search.sort.size")["toggled"], "True");
+    assert_eq!(component(&snap, "search.video_only")["toggled"], "False");
+}
+
+#[test]
+fn discover_categories_results_grid_skeletons_and_empty_states() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+    click(&mut vcx, "nav.search");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "search.empty_initial").is_object());
+
+    // Clicking a category updates the Nova category and active state.
+    click(&mut vcx, "search.category.movies");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "search.category.movies")["toggled"],
+        "True"
+    );
+    assert_eq!(component(&snap, "search.category.all")["toggled"], "False");
+    vcx.read_entity(&root, |view, _| {
+        assert_eq!(view.coordinator().state().search.category, "movies");
+    });
+
+    // With a query typed, changing category immediately re-runs the search so
+    // the tab truly filters the displayed results.
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("search.query_input"), "fixture").unwrap();
+    });
+    click(&mut vcx, "search.category.tv");
+    let deadline = Instant::now() + Duration::from_secs(40);
+    loop {
+        root.update(&mut vcx, |view, cx| {
+            view.coordinator_mut().process_events();
+            cx.notify();
+        });
+        let done = root.read_with(&vcx, |view, _| {
+            let search = &view.coordinator().state().search;
+            !search.running && search.last_query.as_deref() == Some("fixture")
+        });
+        if done {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for category search"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    vcx.read_entity(&root, |view, _| {
+        let state = view.coordinator().state();
+        assert_eq!(state.search.category, "tv");
+        assert_eq!(state.search.query, "fixture");
+        assert!(!view.coordinator().discover_summary().entries.is_empty());
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "search.results_grid").is_object());
+    assert!(component(&snap, "search.result.0").is_object());
+    assert!(component(&snap, "search.result.0.play").is_object());
+    assert!(component(&snap, "search.result.0.library").is_object());
+    assert!(component(&snap, "search.result.0.details").is_object());
+    assert!(component(&snap, "search.result.0.desc").is_object());
+    assert!(component(&snap, "search.result.0.state").is_object());
+    assert!(!has_component(&snap, "search.skeleton_grid"));
+    assert_eq!(component(&snap, "search.category.tv")["toggled"], "True");
+
+    // Running a search renders loading skeleton cards, not result cards.
+    root.update(&mut vcx, |view, cx| {
+        let search = &mut view.coordinator_mut().state_mut().search;
+        search.running = true;
+        search.results.clear();
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "search.skeleton_grid").is_object());
+    assert!(component(&snap, "search.skeleton.0").is_object());
+    assert!(!has_component(&snap, "search.results_grid"));
+    assert!(!has_component(&snap, "search.result.0"));
+
+    // A finished search without matching results shows the empty state.
+    root.update(&mut vcx, |view, cx| {
+        let search = &mut view.coordinator_mut().state_mut().search;
+        search.running = false;
+        search.results.clear();
+        search.inspections.clear();
+        search.inspect_total = 0;
+        search.inspect_done = 0;
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "search.no_results").is_object());
+
+    // Before any search the intentional Discover guidance state is shown.
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().state_mut().search.last_query = None;
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "search.empty_initial").is_object());
 }
 
 #[test]

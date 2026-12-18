@@ -1,17 +1,43 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
-use crate::core::state::{
-    ResultInspection, Screen, SearchSort, SearchState, format_bytes, format_date,
-};
-use crate::media::classify::{ConfidenceBand, confidence_band};
-use crate::media::inspect::Inspection;
+use crate::core::state::{DiscoverSizeFilter, Screen, SearchSort, SearchState};
 use crate::search::organize::content_categories;
-use crate::search::{CATEGORIES, DiscoverEntry};
+use crate::search::{DiscoverEntry, DiscoverSummary, InstalledPlugin};
+use crate::ui::discover_card::render_discover_skeleton_card;
+use crate::ui::layout;
 use crate::ui::theme;
-use crate::ui::widgets::{button, card, chip, empty_state, ghost_button, primary_button};
-use gpui::{AnyElement, Context, FontWeight, Window, div, img, prelude::*, px, rgb};
+use crate::ui::widgets::{button, icon};
+use gpui::{
+    AnyElement, Context, FontWeight, Role, Stateful, Window, div, linear_color_stop,
+    linear_gradient, prelude::*, px, rgb, rgba,
+};
+use gpui_icons::LucideIcon;
 
-/// Nova category labels shown on the chips; the ids stay the Nova names.
+/// Primary Discover category navigation, in display order. The ids are the
+/// upstream qBittorrent Nova category names.
+const DISCOVER_CATEGORIES: [(&str, &str); 8] = [
+    ("all", "All"),
+    ("anime", "Anime"),
+    ("movies", "Movies"),
+    ("tv", "TV Shows"),
+    ("games", "Games"),
+    ("music", "Music"),
+    ("books", "Books"),
+    ("software", "Software"),
+];
+
+/// Minimum seeder preset options shown in the advanced filter drawer.
+const MIN_SEEDER_OPTIONS: [(i64, &str); 7] = [
+    (0, "Any"),
+    (1, "1+"),
+    (5, "5+"),
+    (10, "10+"),
+    (25, "25+"),
+    (50, "50+"),
+    (100, "100+"),
+];
+
+/// Nova category labels; the ids stay the Nova names.
 fn category_label(category: &str) -> &'static str {
     match category {
         "all" => "All",
@@ -22,78 +48,824 @@ fn category_label(category: &str) -> &'static str {
         "music" => "Music",
         "pictures" => "Pictures",
         "software" => "Software",
-        "tv" => "TV",
+        "tv" => "TV Shows",
         _ => "All",
     }
 }
 
-fn format_size(size_bytes: i64) -> String {
-    if size_bytes <= 0 {
-        "—".to_string()
+fn result_count_label(count: usize) -> String {
+    if count == 1 {
+        "1 result".to_string()
     } else {
-        format_bytes(size_bytes as u64)
+        format!("{count} results")
     }
 }
 
-fn format_count(value: i64) -> String {
-    if value < 0 {
-        "—".to_string()
-    } else {
-        value.to_string()
+fn source_count_label(enabled: usize, total: usize) -> String {
+    let noun = if total == 1 { "source" } else { "sources" };
+    format!("{enabled} of {total} {noun} enabled")
+}
+
+/// Number of advanced filters differing from their defaults, used for the
+/// Filters button badge and active state.
+fn active_filter_count(search: &SearchState) -> usize {
+    let mut count = 0;
+    if search.engine.is_some() {
+        count += 1;
+    }
+    if search.content_category != "all" {
+        count += 1;
+    }
+    if search.min_seeders > 0 {
+        count += 1;
+    }
+    if search.size_filter != DiscoverSizeFilter::Any {
+        count += 1;
+    }
+    if search.sort != SearchSort::Seeds {
+        count += 1;
+    }
+    if search.show_all {
+        count += 1;
+    }
+    count
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct DiscoverGridMetrics {
+    columns: u16,
+    gap: f32,
+    card_width: f32,
+    image_height: f32,
+}
+
+/// Responsive Discover grid sizing: 16:9 cards whose image height follows the
+/// computed card width so every card has the same dimensions and ratio.
+fn discover_grid_metrics(viewport_width: f32, compact: bool) -> DiscoverGridMetrics {
+    let horizontal_padding = if compact { 16.0 } else { 32.0 };
+    let available =
+        (viewport_width.min(layout::MAX_CONTENT_WIDTH) - horizontal_padding * 2.0).max(180.0);
+    let gap = 16.0;
+    let min_card_width = 200.0;
+    let columns = (((available + gap) / (min_card_width + gap)).floor() as u16).clamp(1, 5);
+    let card_width =
+        ((available - gap * (columns.saturating_sub(1) as f32)) / columns as f32).max(120.0);
+    let image_height = (card_width * 9.0 / 16.0).round();
+    DiscoverGridMetrics {
+        columns,
+        gap,
+        card_width,
+        image_height,
     }
 }
 
-/// Small stat used in a result row ("Seeds 12").
-fn stat(label: &str, value: String, color: u32) -> AnyElement {
+fn filter_option(id: String, label: impl Into<String>, active: bool) -> Stateful<gpui::Div> {
+    let label = label.into();
+    let debug_id = id.clone();
+    let mut el = div()
+        .id(id.clone())
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .aria_selected(active)
+        .aria_toggled(gpui::Toggled::from(active))
+        .accessibility_id(id)
+        .debug_selector(move || debug_id.clone())
+        .px(px(12.0))
+        .py(px(6.0))
+        .rounded(px(7.0))
+        .border_1()
+        .text_xs()
+        .cursor_pointer();
+    if active {
+        el = el
+            .flex()
+            .items_center()
+            .gap(px(5.0))
+            .bg(rgba(0x8B5CF62E))
+            .border_color(rgba(0x8B5CF699))
+            .text_color(rgb(theme::TEXT))
+            .font_weight(FontWeight::MEDIUM)
+            .child(
+                icon(LucideIcon::Check)
+                    .size(px(12.0))
+                    .text_color(rgb(theme::ACCENT)),
+            )
+            .child(label);
+    } else {
+        el = el
+            .bg(rgb(theme::ELEVATED))
+            .border_color(rgba(theme::SUBTLE_BORDER))
+            .text_color(rgb(theme::TEXT_MUTED))
+            .hover(|style| style.bg(rgb(theme::BORDER)).text_color(rgb(theme::TEXT)))
+            .child(label);
+    }
+    el
+}
+
+fn filter_group(title: &'static str, options: Vec<AnyElement>) -> AnyElement {
     div()
         .flex()
-        .items_center()
-        .gap_1()
-        .text_xs()
+        .flex_col()
+        .gap(px(8.0))
         .child(
             div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(theme::TEXT_MUTED))
-                .child(format!("{label} ")),
+                .child(title),
         )
-        .child(div().text_color(rgb(color)).child(value))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.0))
+                .children(options),
+        )
         .into_any_element()
 }
 
-/// Confidence note used on cards and in details: never hides uncertainty.
-pub fn confidence_note(confidence: f32) -> Option<&'static str> {
-    match confidence_band(confidence) {
-        ConfidenceBand::High => None,
-        ConfidenceBand::Medium => Some("uncertain"),
-        ConfidenceBand::Low => Some("low confidence"),
-    }
+fn discover_empty_state(
+    id: &'static str,
+    title: impl Into<String>,
+    body: impl Into<String>,
+    action: Option<AnyElement>,
+    icon_kind: LucideIcon,
+) -> AnyElement {
+    let title = title.into();
+    let body = body.into();
+    div()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(title.clone())
+        .accessibility_id(id)
+        .debug_selector(|| id.to_string())
+        .flex()
+        .w_full()
+        .justify_center()
+        .child(
+            div()
+                .relative()
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(14.0))
+                .w_full()
+                .px(px(24.0))
+                .py(px(44.0))
+                .rounded(px(20.0))
+                .bg(linear_gradient(
+                    135.0,
+                    linear_color_stop(rgb(0x181822), 0.0),
+                    linear_color_stop(rgb(0x101014), 1.0),
+                ))
+                .border_1()
+                .border_color(rgba(theme::SUBTLE_BORDER))
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(-110.0))
+                        .right(px(-70.0))
+                        .size(px(260.0))
+                        .rounded_full()
+                        .bg(rgba(0x8B5CF614)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .bottom(px(-130.0))
+                        .left(px(-50.0))
+                        .size(px(220.0))
+                        .rounded_full()
+                        .bg(rgba(0x8B5CF60A)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(58.0))
+                        .rounded(px(18.0))
+                        .bg(linear_gradient(
+                            135.0,
+                            linear_color_stop(rgba(0x8B5CF63D), 0.0),
+                            linear_color_stop(rgba(0x8B5CF614), 1.0),
+                        ))
+                        .border_1()
+                        .border_color(rgba(0x8B5CF666))
+                        .child(
+                            icon(icon_kind)
+                                .size(px(25.0))
+                                .text_color(rgb(theme::ACCENT)),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_xl()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::TEXT))
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .max_w(px(460.0))
+                        .text_center()
+                        .text_sm()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child(body),
+                )
+                .when_some(action, |el, action| el.child(action)),
+        )
+        .into_any_element()
 }
 
-fn subtitle_languages_text(inspection: Option<&Inspection>) -> Option<String> {
-    let inspection = inspection?;
-    let languages = inspection.subtitle_languages();
-    if languages.is_empty() {
-        return None;
+fn discover_alert(id: Option<String>, title: String, body: String) -> AnyElement {
+    let title_row = div()
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(theme::DANGER_TEXT))
+        .child(title.clone());
+    let body_row = div()
+        .text_xs()
+        .text_color(rgb(theme::TEXT_MUTED))
+        .child(body);
+    if let Some(id) = id {
+        let debug_id = id.clone();
+        return div()
+            .id(id.clone())
+            .role(Role::Status)
+            .aria_label(title)
+            .accessibility_id(id)
+            .debug_selector(move || debug_id.clone())
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .w_full()
+            .p(px(14.0))
+            .rounded(px(10.0))
+            .bg(rgb(theme::DANGER_BG))
+            .border_1()
+            .border_color(rgba(0xFCA5A533))
+            .child(title_row)
+            .child(body_row)
+            .into_any_element();
     }
-    let names: Vec<String> = languages
-        .iter()
-        .map(|code| {
-            crate::media::subtitles::language_name(code)
-                .unwrap_or(code.as_str())
-                .to_string()
-        })
-        .collect();
-    Some(format!("Subtitles: {}", names.join(", ")))
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .w_full()
+        .p(px(14.0))
+        .rounded(px(10.0))
+        .bg(rgb(theme::DANGER_BG))
+        .border_1()
+        .border_color(rgba(0xFCA5A533))
+        .child(title_row)
+        .child(body_row)
+        .into_any_element()
+}
+
+fn render_discover_skeleton_grid(metrics: DiscoverGridMetrics) -> AnyElement {
+    let count = (metrics.columns as usize * 2).max(4);
+    div()
+        .id("search.skeleton_grid")
+        .role(Role::Group)
+        .aria_label("Loading results")
+        .accessibility_id("search.skeleton_grid")
+        .debug_selector(|| "search.skeleton_grid".to_string())
+        .grid()
+        .grid_cols(metrics.columns)
+        .gap(px(metrics.gap))
+        .w_full()
+        .children(
+            (0..count).map(|index| render_discover_skeleton_card(index, metrics.image_height)),
+        )
+        .into_any_element()
 }
 
 impl AppView {
-    pub(crate) fn render_search(
-        &mut self,
-        _window: &mut Window,
+    fn run_discover_search(&mut self, cx: &mut Context<Self>) {
+        let query = self.search_input.read(cx).text().to_string();
+        self.coordinator.execute(Command::SearchSetQuery { query });
+        self.coordinator.execute(Command::SearchRun);
+        cx.notify();
+    }
+
+    /// Change the Nova category used for searches. When a query is already
+    /// present (or was the last search), re-run it immediately so the category
+    /// tabs actually update the results instead of only changing a visual tab.
+    fn select_discover_category(&mut self, category: &'static str, cx: &mut Context<Self>) {
+        if self.coordinator.state().search.category == category {
+            return;
+        }
+        self.coordinator.execute(Command::SearchSetCategory {
+            category: category.to_string(),
+        });
+        let input = self.search_input.read(cx).text().trim().to_string();
+        let query = if input.is_empty() {
+            self.coordinator
+                .state()
+                .search
+                .last_query
+                .clone()
+                .unwrap_or_default()
+        } else {
+            input
+        };
+        let has_enabled_source = self
+            .coordinator
+            .search_plugins()
+            .iter()
+            .any(|plugin| plugin.enabled && plugin.last_error.is_none());
+        if !query.is_empty() && has_enabled_source {
+            self.coordinator.execute(Command::SearchSetQuery { query });
+            self.coordinator.execute(Command::SearchRun);
+        }
+        cx.notify();
+    }
+
+    fn render_discover_category_nav(
+        &self,
+        search: &SearchState,
+        compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let gap = if compact { 20.0 } else { 28.0 };
+        let mut row = div()
+            .id("search.categories")
+            .flex()
+            .flex_row()
+            .flex_nowrap()
+            .items_center()
+            .gap(px(gap))
+            .w_full()
+            .overflow_x_scroll()
+            .border_b_1()
+            .border_color(rgba(theme::SUBTLE_BORDER));
+        for (category, label) in DISCOVER_CATEGORIES {
+            let active = search.category == category;
+            let id = format!("search.category.{category}");
+            let debug_id = id.clone();
+            row = row.child(
+                div()
+                    .id(id.clone())
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .aria_selected(active)
+                    .aria_toggled(gpui::Toggled::from(active))
+                    .accessibility_id(id)
+                    .debug_selector(move || debug_id.clone())
+                    .flex_none()
+                    .pt(px(2.0))
+                    .pb(px(10.0))
+                    .border_b_2()
+                    .border_color(if active {
+                        rgb(theme::ACCENT)
+                    } else {
+                        rgba(0xFFFFFF00)
+                    })
+                    .text_sm()
+                    .font_weight(if active {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(if active {
+                        rgb(theme::TEXT)
+                    } else {
+                        rgb(theme::TEXT_MUTED)
+                    })
+                    .cursor_pointer()
+                    .hover(|style| style.text_color(rgb(theme::TEXT)))
+                    .child(label)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.select_discover_category(category, cx);
+                    })),
+            );
+        }
+        row.into_any_element()
+    }
+
+    fn render_discover_toolbar(
+        &self,
+        search: &SearchState,
+        summary: &DiscoverSummary,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let status_text = if search.running {
+            format!(
+                "Searching for “{}”…",
+                search.last_query.as_deref().unwrap_or_default()
+            )
+        } else if let Some(query) = &search.last_query {
+            format!(
+                "{} for “{query}”",
+                result_count_label(summary.entries.len())
+            )
+        } else {
+            "Search across your enabled sources".to_string()
+        };
+        let active_count = active_filter_count(search);
+        let open = self.discover_filters_open;
+        let filters_button = div()
+            .id("search.filters_toggle")
+            .role(Role::Button)
+            .aria_label("Filters")
+            .aria_toggled(gpui::Toggled::from(open))
+            .accessibility_id("search.filters_toggle")
+            .debug_selector(|| "search.filters_toggle".to_string())
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .flex_shrink_0()
+            .h(px(34.0))
+            .px(px(12.0))
+            .rounded(px(9.0))
+            .bg(if open {
+                rgb(theme::ELEVATED)
+            } else {
+                rgb(theme::SURFACE)
+            })
+            .border_1()
+            .border_color(if active_count > 0 || open {
+                rgba(0x8B5CF680)
+            } else {
+                rgba(theme::SUBTLE_BORDER)
+            })
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(rgb(if open || active_count > 0 {
+                theme::TEXT
+            } else {
+                theme::TEXT_MUTED
+            }))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(theme::ELEVATED)).text_color(rgb(theme::TEXT)))
+            .child(
+                icon(LucideIcon::SlidersHorizontal)
+                    .size(px(15.0))
+                    .text_color(rgb(if open || active_count > 0 {
+                        theme::ACCENT
+                    } else {
+                        theme::TEXT_MUTED
+                    })),
+            )
+            .child("Filters")
+            .when(active_count > 0, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .min_w(px(18.0))
+                        .h(px(18.0))
+                        .px(px(4.0))
+                        .rounded(px(5.0))
+                        .bg(rgb(theme::ACCENT))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::INK))
+                        .child(active_count.to_string()),
+                )
+            })
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.discover_filters_open = !view.discover_filters_open;
+                cx.notify();
+            }));
+
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .w_full()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .truncate()
+                    .child(status_text),
+            )
+            .child(filters_button)
+            .into_any_element()
+    }
+
+    fn render_discover_filters(
+        &self,
+        search: &SearchState,
+        plugins: &[InstalledPlugin],
+        show_adult: bool,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut source_options = vec![
+            filter_option(
+                "search.engine.all".to_string(),
+                "All enabled",
+                search.engine.is_none(),
+            )
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.coordinator
+                    .execute(Command::SearchSetEngine { engine: None });
+                cx.notify();
+            }))
+            .into_any_element(),
+        ];
+        for plugin in plugins.iter().filter(|plugin| plugin.enabled) {
+            let engine = plugin.engine.clone();
+            let active = search.engine.as_deref() == Some(plugin.engine.as_str());
+            source_options.push(
+                filter_option(
+                    format!("search.engine.{}", plugin.engine),
+                    plugin.name.clone(),
+                    active,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.coordinator.execute(Command::SearchSetEngine {
+                        engine: Some(engine.clone()),
+                    });
+                    cx.notify();
+                }))
+                .into_any_element(),
+            );
+        }
+
+        let mut content_options: Vec<AnyElement> = Vec::new();
+        for (id, label) in content_categories(show_adult) {
+            let category = id.to_string();
+            let active = search.content_category == id;
+            content_options.push(
+                filter_option(format!("search.content.{id}"), label, active)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.coordinator.execute(Command::SearchSetContentCategory {
+                            category: category.clone(),
+                        });
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+
+        let mut seeder_options: Vec<AnyElement> = Vec::new();
+        for (value, label) in MIN_SEEDER_OPTIONS {
+            let active = search.min_seeders == value;
+            seeder_options.push(
+                filter_option(format!("search.min_seeders.{value}"), label, active)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.coordinator
+                            .execute(Command::SearchSetMinSeeders { min_seeders: value });
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+
+        let mut size_options: Vec<AnyElement> = Vec::new();
+        for filter in DiscoverSizeFilter::ALL {
+            let active = search.size_filter == *filter;
+            size_options.push(
+                filter_option(
+                    format!("search.size.{}", filter.as_str()),
+                    filter.label(),
+                    active,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.coordinator.execute(Command::SearchSetSizeFilter {
+                        filter: filter.as_str().to_string(),
+                    });
+                    cx.notify();
+                }))
+                .into_any_element(),
+            );
+        }
+
+        let mut sort_options: Vec<AnyElement> = Vec::new();
+        for sort in SearchSort::ALL {
+            let active = search.sort == *sort;
+            sort_options.push(
+                filter_option(
+                    format!("search.sort.{}", sort.as_str()),
+                    sort.label(),
+                    active,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.coordinator.execute(Command::SearchSetSort {
+                        sort: sort.as_str().to_string(),
+                    });
+                    cx.notify();
+                }))
+                .into_any_element(),
+            );
+        }
+
+        let video_only = !search.show_all;
+        let video_only_toggle = div()
+            .id("search.video_only")
+            .role(Role::Button)
+            .aria_label("Video torrents only")
+            .aria_selected(video_only)
+            .aria_toggled(gpui::Toggled::from(video_only))
+            .accessibility_id("search.video_only")
+            .debug_selector(|| "search.video_only".to_string())
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(16.0))
+            .w_full()
+            .cursor_pointer()
+            .on_click(cx.listener(|view, _, _, cx| {
+                let show_all = !view.coordinator.state().search.show_all;
+                view.coordinator
+                    .execute(Command::SearchSetShowAll { show_all });
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(theme::TEXT))
+                            .child("Video torrents only"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Hide non-video, unavailable and not-yet-checked results."),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_none()
+                    .w(px(38.0))
+                    .h(px(20.0))
+                    .p(px(2.0))
+                    .rounded_full()
+                    .bg(rgb(if video_only {
+                        theme::ACCENT
+                    } else {
+                        theme::ELEVATED
+                    }))
+                    .border_1()
+                    .border_color(if video_only {
+                        rgba(0x8B5CF699)
+                    } else {
+                        rgba(theme::SUBTLE_BORDER)
+                    })
+                    .when(video_only, |el| el.justify_end())
+                    .child(div().size(px(14.0)).rounded_full().bg(rgb(if video_only {
+                        theme::TEXT
+                    } else {
+                        theme::TEXT_MUTED
+                    }))),
+            )
+            .into_any_element();
+
+        let reset_button = div()
+            .id("search.filters_reset")
+            .role(Role::Button)
+            .aria_label("Reset filters")
+            .accessibility_id("search.filters_reset")
+            .debug_selector(|| "search.filters_reset".to_string())
+            .flex()
+            .items_center()
+            .gap(px(5.0))
+            .px(px(10.0))
+            .py(px(5.0))
+            .rounded(px(7.0))
+            .text_xs()
+            .text_color(rgb(theme::TEXT_MUTED))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(theme::ELEVATED)).text_color(rgb(theme::TEXT)))
+            .child(
+                icon(LucideIcon::RotateCcw)
+                    .size(px(12.0))
+                    .text_color(rgb(theme::TEXT_MUTED)),
+            )
+            .child("Reset")
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.coordinator
+                    .execute(Command::SearchSetEngine { engine: None });
+                view.coordinator.execute(Command::SearchSetContentCategory {
+                    category: "all".to_string(),
+                });
+                view.coordinator
+                    .execute(Command::SearchSetMinSeeders { min_seeders: 0 });
+                view.coordinator.execute(Command::SearchSetSizeFilter {
+                    filter: "any".to_string(),
+                });
+                view.coordinator.execute(Command::SearchSetSort {
+                    sort: "seeds".to_string(),
+                });
+                view.coordinator
+                    .execute(Command::SearchSetShowAll { show_all: false });
+                cx.notify();
+            }));
+
+        let close_button = div()
+            .id("search.filters_close")
+            .role(Role::Button)
+            .aria_label("Done")
+            .accessibility_id("search.filters_close")
+            .debug_selector(|| "search.filters_close".to_string())
+            .flex()
+            .items_center()
+            .gap(px(5.0))
+            .px(px(12.0))
+            .py(px(5.0))
+            .rounded(px(7.0))
+            .bg(rgb(theme::ELEVATED))
+            .border_1()
+            .border_color(rgba(theme::SUBTLE_BORDER))
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(rgb(theme::TEXT))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(theme::BORDER)))
+            .child(
+                icon(LucideIcon::Check)
+                    .size(px(12.0))
+                    .text_color(rgb(theme::TEXT)),
+            )
+            .child("Done")
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.discover_filters_open = false;
+                cx.notify();
+            }));
+
+        let groups = div()
+            .grid()
+            .grid_cols(if compact { 1 } else { 3 })
+            .gap(px(if compact { 18.0 } else { 22.0 }))
+            .children([
+                filter_group("Torrent sources", source_options),
+                filter_group("Content types", content_options),
+                filter_group("Minimum seeders", seeder_options),
+                filter_group("File size", size_options),
+                filter_group("Sort by", sort_options),
+                filter_group("Visibility", vec![video_only_toggle]),
+            ]);
+
+        div()
+            .id("search.filters_panel")
+            .role(Role::Group)
+            .aria_label("Advanced filters")
+            .accessibility_id("search.filters_panel")
+            .debug_selector(|| "search.filters_panel".to_string())
+            .flex()
+            .flex_col()
+            .gap(px(18.0))
+            .w_full()
+            .p(px(if compact { 16.0 } else { 20.0 }))
+            .rounded(px(14.0))
+            .bg(rgb(theme::SURFACE))
+            .border_1()
+            .border_color(rgba(theme::SUBTLE_BORDER))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::TEXT))
+                            .child("Advanced filters"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(reset_button)
+                            .child(close_button),
+                    ),
+            )
+            .child(groups)
+            .into_any_element()
+    }
+
+    pub(crate) fn render_search(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let viewport_width = window.viewport_size().width.as_f32();
+        let compact = viewport_width < 720.0;
+        let metrics = discover_grid_metrics(viewport_width, compact);
         let search = self.coordinator.state().search.clone();
         let show_adult = self.coordinator.state().settings.show_adult_content;
-        let plugins: Vec<crate::search::InstalledPlugin> = self
+        let plugins: Vec<InstalledPlugin> = self
             .coordinator
             .search_plugins()
             .iter()
@@ -103,316 +875,305 @@ impl AppView {
         let enabled_count = plugins.iter().filter(|plugin| plugin.enabled).count();
         let runtime_error = self.coordinator.search_runtime_status().err();
         let summary = self.coordinator.discover_summary();
-        let confirmed_count = summary.confirmed;
-        let checking_count = summary.checking;
+        let entries: Vec<DiscoverEntry> = summary.entries.clone();
 
         let mut root = div()
             .id("search.screen")
-            .role(gpui::Role::Group)
+            .role(Role::Group)
             .aria_label("Discover")
             .accessibility_id("search.screen")
             .debug_selector(|| "search.screen".to_string())
             .size_full()
             .overflow_y_scroll()
-            .p_6()
             .flex()
             .flex_col()
-            .gap_4()
+            .when(compact, |el| el.p(px(16.0)).gap(px(20.0)))
+            .when(!compact, |el| el.px(px(32.0)).py(px(32.0)).gap(px(24.0)));
+
+        // --- Header ---------------------------------------------------------
+        let header_left = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
             .child(
                 div()
+                    .id("search.heading")
+                    .role(Role::Group)
+                    .aria_label("Discover")
+                    .accessibility_id("search.heading")
+                    .debug_selector(|| "search.heading".to_string())
+                    .text_3xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(theme::TEXT))
+                    .child("Discover"),
+            )
+            .child(
+                div()
+                    .id("search.subtitle")
+                    .role(Role::Group)
+                    .aria_label("Find something worth watching.")
+                    .accessibility_id("search.subtitle")
+                    .debug_selector(|| "search.subtitle".to_string())
+                    .text_sm()
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child("Find something worth watching."),
+            );
+        let manage_plugins = div()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child(source_count_label(enabled_count, plugins.len())),
+            )
+            .child(
+                div()
+                    .id("search.manage_plugins")
+                    .role(Role::Button)
+                    .aria_label("Manage plugins")
+                    .accessibility_id("search.manage_plugins")
+                    .debug_selector(|| "search.manage_plugins".to_string())
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .gap_4()
+                    .gap(px(6.0))
+                    .px(px(8.0))
+                    .py(px(4.0))
+                    .rounded(px(7.0))
+                    .text_xs()
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(theme::ELEVATED)).text_color(rgb(theme::TEXT)))
                     .child(
-                        div()
-                            .text_3xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
-                            .child("Discover"),
+                        icon(LucideIcon::Plug)
+                            .size(px(13.0))
+                            .text_color(rgb(theme::TEXT_MUTED)),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .child(div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
-                                format!("{enabled_count} of {} plugin(s) enabled", plugins.len()),
-                            ))
-                            .child(button("search.manage_plugins", "Manage plugins").on_click(
-                                cx.listener(|view, _, _, cx| {
-                                    view.coordinator.navigate(Screen::SearchPlugins);
-                                    cx.notify();
-                                }),
-                            )),
-                    ),
+                    .child("Manage plugins")
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.coordinator.navigate(Screen::SearchPlugins);
+                        cx.notify();
+                    })),
             );
+        root = root.child(
+            div()
+                .flex()
+                .w_full()
+                .when(compact, |el| el.flex_col().items_start().gap(px(8.0)))
+                .when(!compact, |el| {
+                    el.items_end().justify_between().gap(px(16.0))
+                })
+                .child(header_left)
+                .child(manage_plugins),
+        );
 
-        // --- Query row --------------------------------------------------------
+        // --- Search section -------------------------------------------------
         let running = search.running;
         let mut query_row = div()
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(12.0))
+            .w_full()
             .child(div().flex_1().min_w_0().child(self.search_input.clone()));
         if running {
-            query_row = query_row.child(button("search.cancel", "Cancel").on_click(cx.listener(
-                |view, _, _, cx| {
-                    view.coordinator.execute(Command::SearchCancel);
-                    cx.notify();
-                },
-            )));
+            query_row = query_row.child(
+                div()
+                    .id("search.cancel")
+                    .role(Role::Button)
+                    .aria_label("Cancel")
+                    .accessibility_id("search.cancel")
+                    .debug_selector(|| "search.cancel".to_string())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(52.0))
+                    .px(px(20.0))
+                    .rounded(px(14.0))
+                    .bg(rgb(theme::SURFACE))
+                    .border_1()
+                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(theme::TEXT))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(theme::ELEVATED)))
+                    .child("Cancel")
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.coordinator.execute(Command::SearchCancel);
+                        cx.notify();
+                    })),
+            );
         } else {
-            query_row = query_row.child(primary_button("search.submit", "Search").on_click(
-                cx.listener(|view, _, _, cx| {
-                    let query = view.search_input.read(cx).text().to_string();
-                    view.coordinator.execute(Command::SearchSetQuery { query });
-                    view.coordinator.execute(Command::SearchRun);
-                    cx.notify();
-                }),
-            ));
+            query_row = query_row.child(
+                div()
+                    .id("search.submit")
+                    .role(Role::Button)
+                    .aria_label("Search")
+                    .accessibility_id("search.submit")
+                    .debug_selector(|| "search.submit".to_string())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.0))
+                    .h(px(52.0))
+                    .px(px(22.0))
+                    .rounded(px(14.0))
+                    .bg(rgb(theme::ACCENT))
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(theme::INK))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+                    .active(|style| style.bg(rgb(theme::ACCENT_ACTIVE)))
+                    .child(
+                        icon(LucideIcon::Search)
+                            .size(px(16.0))
+                            .text_color(rgb(theme::INK)),
+                    )
+                    .child("Search")
+                    .on_click(cx.listener(|view, _, _, cx| view.run_discover_search(cx))),
+            );
         }
         root = root.child(query_row);
 
-        // --- Provider query category chips (what plugins are asked for) -------
-        let mut category_row = div().flex().flex_wrap().items_center().gap_2().child(
-            div()
-                .w(px(64.0))
-                .text_xs()
-                .text_color(rgb(theme::TEXT_MUTED))
-                .child("Ask for"),
-        );
-        for category in CATEGORIES {
-            let label = category_label(category);
-            let active = search.category == category;
-            category_row = category_row.child(
-                chip(format!("search.category.{category}"), label, active).on_click(cx.listener(
-                    move |view, _, _, cx| {
-                        view.coordinator.execute(Command::SearchSetCategory {
-                            category: category.to_string(),
-                        });
-                        cx.notify();
-                    },
-                )),
-            );
-        }
-        root = root.child(category_row);
-
-        // --- Provider chips ---------------------------------------------------
-        if !plugins.is_empty() {
-            let mut provider_row = div().flex().flex_wrap().items_center().gap_2().child(
-                div()
-                    .w(px(64.0))
-                    .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
-                    .child("Source"),
-            );
-            provider_row = provider_row.child(
-                chip("search.engine.all", "All enabled", search.engine.is_none()).on_click(
-                    cx.listener(|view, _, _, cx| {
-                        view.coordinator
-                            .execute(Command::SearchSetEngine { engine: None });
-                        cx.notify();
-                    }),
-                ),
-            );
-            for plugin in plugins.iter().filter(|plugin| plugin.enabled) {
-                let engine = plugin.engine.clone();
-                let active = search.engine.as_deref() == Some(plugin.engine.as_str());
-                provider_row = provider_row.child(
-                    chip(
-                        format!("search.engine.{}", plugin.engine),
-                        plugin.name.clone(),
-                        active,
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.coordinator.execute(Command::SearchSetEngine {
-                            engine: Some(engine.clone()),
-                        });
-                        cx.notify();
-                    })),
-                );
-            }
-            root = root.child(provider_row);
-        }
-
-        // --- Runtime / empty states ------------------------------------------
         if let Some(error) = runtime_error.clone() {
-            root = root.child(
-                card().child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(theme::DANGER_TEXT))
-                                .child("Search plugins are unavailable"),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(theme::TEXT_MUTED))
-                                .child(error),
-                        ),
-                ),
-            );
-        } else if plugins.is_empty() {
-            root = root.child(empty_state(
-                "search.empty_plugins",
-                "No search plugins yet",
-                "Search plugins are qBittorrent-compatible .py engines. Install one from a URL or a file, then search across your enabled sources.",
-                Some(
-                    primary_button("search.empty_manage_plugins", "Install search plugins")
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.coordinator.navigate(Screen::SearchPlugins);
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                ),
+            root = root.child(discover_alert(
+                Some("search.runtime_error".to_string()),
+                "Search plugins are unavailable".to_string(),
+                error,
             ));
         }
 
-        // --- Search status ----------------------------------------------------
+        root = root.child(self.render_discover_category_nav(&search, compact, cx));
+
+        if plugins.is_empty() {
+            let install = div()
+                .id("search.empty_manage_plugins")
+                .role(Role::Button)
+                .aria_label("Install search plugins")
+                .accessibility_id("search.empty_manage_plugins")
+                .debug_selector(|| "search.empty_manage_plugins".to_string())
+                .flex()
+                .items_center()
+                .justify_center()
+                .px(px(16.0))
+                .py(px(8.0))
+                .rounded(px(9.0))
+                .bg(rgb(theme::ACCENT))
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::INK))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+                .child("Install search plugins")
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.coordinator.navigate(Screen::SearchPlugins);
+                    cx.notify();
+                }))
+                .into_any_element();
+            root = root.child(discover_empty_state(
+                "search.empty_plugins",
+                "No sources connected",
+                "Search plugins are qBittorrent-compatible .py engines. Install one from a URL or a file, then search across your enabled sources.",
+                Some(install),
+                LucideIcon::Search,
+            ));
+            return root.into_any_element();
+        }
+
+        if enabled_count == 0 {
+            let manage = div()
+                .id("search.empty_manage_plugins")
+                .role(Role::Button)
+                .aria_label("Manage search plugins")
+                .accessibility_id("search.empty_manage_plugins")
+                .debug_selector(|| "search.empty_manage_plugins".to_string())
+                .flex()
+                .items_center()
+                .justify_center()
+                .px(px(16.0))
+                .py(px(8.0))
+                .rounded(px(9.0))
+                .bg(rgb(theme::ACCENT))
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::INK))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+                .child("Manage search plugins")
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.coordinator.navigate(Screen::SearchPlugins);
+                    cx.notify();
+                }))
+                .into_any_element();
+            root = root.child(discover_empty_state(
+                "search.no_sources",
+                "No enabled sources",
+                "All installed search plugins are disabled. Enable a plugin or install another source to start searching.",
+                Some(manage),
+                LucideIcon::SlidersHorizontal,
+            ));
+            return root.into_any_element();
+        }
+
+        root = root.child(self.render_discover_toolbar(&search, &summary, cx));
+        if self.discover_filters_open {
+            root = root
+                .child(self.render_discover_filters(&search, &plugins, show_adult, compact, cx));
+        }
+
+        for report in &search.reports {
+            if let Some(error) = &report.error {
+                let id = if report.engine.is_empty() {
+                    None
+                } else {
+                    Some(format!("search.error.{}", report.engine))
+                };
+                root = root.child(discover_alert(
+                    id,
+                    format!("{} failed", report.engine_name),
+                    error.clone(),
+                ));
+            }
+        }
         if let Some(engine_name) = &search.handoff_pending {
             root = root.child(
                 div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
                     .text_sm()
                     .text_color(rgb(theme::ACCENT))
+                    .child(div().size(px(6.0)).rounded_full().bg(rgb(theme::ACCENT)))
                     .child(format!("Fetching torrent through {engine_name}…")),
             );
         }
-        if running {
-            root = root.child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(theme::ACCENT))
-                    .child(format!(
-                        "Searching {} category…",
-                        category_label(&search.category)
-                    )),
-            );
-        }
-        for report in &search.reports {
-            if let Some(error) = &report.error {
-                root = root.child(
-                    div()
-                        .id(format!("search.error.{}", report.engine))
-                        .role(gpui::Role::Status)
-                        .aria_label(format!("{} failed", report.engine_name))
-                        .accessibility_id(format!("search.error.{}", report.engine))
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .p_3()
-                        .rounded(px(theme::RADIUS_MD))
-                        .bg(rgb(theme::DANGER_BG))
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(theme::DANGER_TEXT))
-                                .child(format!("{} failed", report.engine_name)),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(theme::TEXT_MUTED))
-                                .child(error.clone()),
-                        ),
-                );
-            }
-        }
 
-        // --- Content filters, sort, video-only toggle -------------------------
-        if runtime_error.is_none() {
-            let mut content_row = div().flex().flex_wrap().items_center().gap_2().child(
-                div()
-                    .w(px(64.0))
-                    .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
-                    .child("Show"),
-            );
-            for (id, label) in content_categories(show_adult) {
-                let active = search.content_category == id;
-                content_row = content_row.child(
-                    chip(format!("search.content.{id}"), label, active).on_click(cx.listener(
-                        move |view, _, _, cx| {
-                            view.coordinator.execute(Command::SearchSetContentCategory {
-                                category: id.to_string(),
-                            });
-                            cx.notify();
-                        },
-                    )),
-                );
-            }
-            root = root.child(content_row);
-
-            let mut sort_row = div().flex().flex_wrap().items_center().gap_2().child(
-                div()
-                    .w(px(64.0))
-                    .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
-                    .child("Sort"),
-            );
-            for sort in SearchSort::ALL {
-                let active = search.sort == *sort;
-                sort_row = sort_row.child(
-                    chip(
-                        format!("search.sort.{}", sort.as_str()),
-                        sort.label(),
-                        active,
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.coordinator.execute(Command::SearchSetSort {
-                            sort: sort.as_str().to_string(),
-                        });
-                        cx.notify();
-                    })),
-                );
-            }
-            sort_row = sort_row.child(
-                chip(
-                    "search.show_all",
-                    if search.show_all {
-                        "Showing all results"
-                    } else {
-                        "Video torrents only"
-                    },
-                    search.show_all,
-                )
-                .aria_toggled(gpui::Toggled::from(search.show_all))
-                .on_click(cx.listener(|view, _, _, cx| {
-                    let show_all = !view.coordinator.state().search.show_all;
-                    view.coordinator
-                        .execute(Command::SearchSetShowAll { show_all });
-                    cx.notify();
-                })),
-            );
-            root = root.child(sort_row);
-        }
-
-        // --- Inspect progress / summary --------------------------------------
-        if !search.results.is_empty() {
+        if !entries.is_empty() {
             let ok_reports = search
                 .reports
                 .iter()
                 .filter(|r| r.error.is_none() && !r.engine.is_empty())
                 .count();
+            let torrent_word = if summary.confirmed == 1 {
+                "torrent"
+            } else {
+                "torrents"
+            };
+            let source_word = if ok_reports == 1 { "source" } else { "sources" };
             let mut line = if search.cancelled {
                 format!(
-                    "{} confirmed video torrent(s) — search cancelled",
-                    confirmed_count
+                    "{} confirmed video {} — search cancelled",
+                    summary.confirmed, torrent_word
                 )
             } else {
                 format!(
-                    "{} confirmed video torrent(s) from {} source(s) in {} ms",
-                    confirmed_count, ok_reports, search.elapsed_ms
+                    "{} confirmed video {} from {} {} in {} ms",
+                    summary.confirmed, torrent_word, ok_reports, source_word, search.elapsed_ms
                 )
             };
-            if checking_count > 0 {
+            if summary.checking > 0 {
                 line.push_str(&format!(
                     "  •  checking video contents ({}/{})",
                     search.inspect_done, search.inspect_total
@@ -433,63 +1194,104 @@ impl AppView {
             if summary.deferred > 0 {
                 line.push_str(&format!("  •  {} not checked yet", summary.deferred));
             }
-            let mut summary_row = div().flex().flex_wrap().items_center().gap_3().child(
-                div()
-                    .id("search.inspect_progress")
-                    .role(gpui::Role::Status)
-                    .aria_label(line.clone())
-                    .accessibility_id("search.inspect_progress")
-                    .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
-                    .child(line),
-            );
-            if summary.deferred > 0 {
-                summary_row = summary_row.child(
-                    button("search.inspect_more", "Check next results").on_click(cx.listener(
-                        |view, _, _, cx| {
-                            view.coordinator.execute(Command::SearchInspectMore);
-                            cx.notify();
-                        },
-                    )),
-                );
-            }
+            let summary_row = div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .flex_wrap()
+                .gap(px(8.0))
+                .w_full()
+                .child(
+                    div()
+                        .id("search.inspect_progress")
+                        .role(Role::Status)
+                        .aria_label(line.clone())
+                        .accessibility_id("search.inspect_progress")
+                        .debug_selector(|| "search.inspect_progress".to_string())
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child(line),
+                )
+                .when(summary.deferred > 0, |el| {
+                    el.child(
+                        button("search.inspect_more", "Check next results").on_click(cx.listener(
+                            |view, _, _, cx| {
+                                view.coordinator.execute(Command::SearchInspectMore);
+                                cx.notify();
+                            },
+                        )),
+                    )
+                });
             root = root.child(summary_row);
-        }
-
-        // --- Results ----------------------------------------------------------
-        let entries: Vec<DiscoverEntry> = summary.entries.clone();
-        if !entries.is_empty() {
-            let mut list = div().flex().flex_col().gap_2();
-            for entry in &entries {
-                list = list.child(self.render_search_result(entry, &search, cx));
-            }
-            root = root.child(list);
-        } else if !running
-            && let Some(query) = &search.last_query
+            let cards: Vec<AnyElement> = entries
+                .iter()
+                .map(|entry| {
+                    self.render_discover_result_card(entry, &search, metrics.image_height, cx)
+                })
+                .collect();
+            root = root.child(
+                div()
+                    .id("search.results_grid")
+                    .role(Role::Group)
+                    .aria_label("Search results")
+                    .accessibility_id("search.results_grid")
+                    .debug_selector(|| "search.results_grid".to_string())
+                    .grid()
+                    .grid_cols(metrics.columns)
+                    .gap(px(metrics.gap))
+                    .w_full()
+                    .children(cards),
+            );
+        } else if running {
+            root = root.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.0))
+                    .w_full()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(div().size(px(7.0)).rounded_full().bg(rgb(theme::ACCENT)))
+                            .child(div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
+                                format!(
+                                    "Searching {} for “{}”…",
+                                    category_label(&search.category),
+                                    search.last_query.as_deref().unwrap_or_default()
+                                ),
+                            )),
+                    )
+                    .child(render_discover_skeleton_grid(metrics)),
+            );
+        } else if let Some(query) = &search.last_query
             && search
                 .reports
                 .iter()
                 .all(|r| r.error.is_none() || r.engine.is_empty())
         {
             if summary.checking > 0 {
-                root = root.child(
-                    card().child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(theme::TEXT_MUTED))
-                            .child("Checking the video contents of the results…"),
-                    ),
-                );
+                root = root.child(discover_empty_state(
+                    "search.checking",
+                    "Checking video contents",
+                    format!("Confirming which results for “{query}” contain playable video…"),
+                    None,
+                    LucideIcon::Play,
+                ));
             } else if summary.hidden_adult > 0 && summary.entries.is_empty() {
                 let body = format!(
                     "{} adult result(s) for “{query}” are hidden. Turn on “Show adult content” under Settings → Content & Subtitles to include them in Discover.",
                     summary.hidden_adult
                 );
-                root = root.child(empty_state(
+                root = root.child(discover_empty_state(
                     "search.no_results",
                     "Adult results hidden",
                     body,
                     None,
+                    LucideIcon::Search,
                 ));
             } else {
                 let body = if !search.results.is_empty() {
@@ -507,350 +1309,25 @@ impl AppView {
                 } else {
                     "No results"
                 };
-                root = root.child(empty_state("search.no_results", title, body, None));
+                root = root.child(discover_empty_state(
+                    "search.no_results",
+                    title,
+                    body,
+                    None,
+                    LucideIcon::Search,
+                ));
             }
+        } else if search.last_query.is_none() {
+            root = root.child(discover_empty_state(
+                "search.empty_initial",
+                "Find something worth watching",
+                "Search for a movie, show, anime or torrent above, or pick a category. Results are checked for playable video before they appear here.",
+                None,
+                LucideIcon::Search,
+            ));
         }
 
         root.into_any_element()
-    }
-
-    fn render_search_result(
-        &mut self,
-        entry: &DiscoverEntry,
-        search: &SearchState,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let index = entry.index;
-        let result = &entry.result;
-        let link = result.link.clone();
-        let link_library = result.link.clone();
-        let engine = result.engine.clone();
-        let engine_library = result.engine.clone();
-        let desc_link = result.desc_link.clone();
-        let key = crate::search::organize::result_key(result);
-        let key_details = key.clone();
-        let link_check = result.link.clone();
-        let engine_check = result.engine.clone();
-        let magnet = crate::search::is_magnet(&result.link);
-        let busy = search.handoff_pending.is_some();
-
-        let inspection = entry.inspection.inspection();
-        let title = inspection
-            .and_then(|i| i.classification.title.clone())
-            .filter(|t| !t.trim().is_empty())
-            .unwrap_or_else(|| {
-                if result.name.trim().is_empty() {
-                    result.link.clone()
-                } else {
-                    result.name.clone()
-                }
-            });
-        let show_original =
-            !result.name.trim().is_empty() && result.name != title && inspection.is_some();
-
-        // Inspection state line (never claims confirmed video for unchecked results).
-        let (state_text, state_color, state_is_error) = match &entry.inspection {
-            ResultInspection::Confirmed(_) => ("Video detected".to_string(), theme::SUCCESS, false),
-            ResultInspection::Pending => ("Queued for checking…".to_string(), theme::ACCENT, false),
-            ResultInspection::Resolving => (
-                "Resolving magnet metadata and checking video contents…".to_string(),
-                theme::ACCENT,
-                false,
-            ),
-            ResultInspection::Deferred => ("Not checked yet".to_string(), theme::TEXT_MUTED, false),
-            ResultInspection::NoVideo(_) => (
-                "No supported video found".to_string(),
-                theme::DANGER_TEXT,
-                true,
-            ),
-            ResultInspection::Unavailable(message) => (
-                format!("Metadata unavailable: {message}"),
-                theme::DANGER_TEXT,
-                true,
-            ),
-        };
-        let play_enabled = !busy
-            && !matches!(
-                entry.inspection,
-                ResultInspection::NoVideo(_) | ResultInspection::Unavailable(_)
-            );
-
-        let mut meta = div().flex().flex_wrap().items_center().gap_3();
-        if let Some(inspection) = inspection {
-            let classification = &inspection.classification;
-            let category_text = match confidence_note(classification.confidence) {
-                Some(note) => format!("{} ({note})", classification.primary_category.label()),
-                None => classification.primary_category.label().to_string(),
-            };
-            meta = meta.child(
-                div()
-                    .px_2()
-                    .py_0p5()
-                    .rounded_sm()
-                    .bg(rgb(theme::SELECTED_BG))
-                    .text_xs()
-                    .text_color(rgb(theme::ACCENT))
-                    .child(category_text),
-            );
-            if classification.format != crate::media::VideoFormat::Unknown {
-                meta = meta.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child(classification.format.label()),
-                );
-            }
-            if let Some(year) = classification.year {
-                meta = meta.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child(year.to_string()),
-                );
-            }
-            if let Some(resolution) = &classification.resolution {
-                meta = meta.child(
-                    div()
-                        .px_2()
-                        .py_0p5()
-                        .rounded_sm()
-                        .bg(rgb(theme::BG))
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT))
-                        .child(resolution.clone()),
-                );
-            }
-            meta = meta
-                .child(stat(
-                    "Size",
-                    format_bytes(inspection.total_size),
-                    theme::TEXT,
-                ))
-                .child(stat("Seeds", format_count(result.seeds), theme::SUCCESS))
-                .child(stat(
-                    "Leechers",
-                    format_count(result.leech),
-                    theme::TEXT_MUTED,
-                ));
-            if inspection.videos.len() > 1 {
-                meta = meta.child(stat(
-                    "Videos",
-                    inspection.videos.len().to_string(),
-                    theme::TEXT_MUTED,
-                ));
-            }
-            if let Some(subtitles) = subtitle_languages_text(Some(inspection)) {
-                meta = meta.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child(subtitles),
-                );
-            }
-        } else {
-            meta = meta
-                .child(stat("Size", format_size(result.size_bytes), theme::TEXT))
-                .child(stat("Seeds", format_count(result.seeds), theme::SUCCESS))
-                .child(stat(
-                    "Leechers",
-                    format_count(result.leech),
-                    theme::TEXT_MUTED,
-                ));
-        }
-        if let Some(timestamp) = result.pub_date {
-            meta = meta.child(stat("Added", format_date(timestamp), theme::TEXT_MUTED));
-        }
-        let provider_text = if entry.provider_count > 1 {
-            format!("{} +{} more", result.engine_name, entry.provider_count - 1)
-        } else {
-            result.engine_name.clone()
-        };
-        meta = meta.child(
-            div()
-                .text_xs()
-                .text_color(rgb(theme::TEXT_MUTED))
-                .child(provider_text),
-        );
-        meta = meta.child(
-            div()
-                .text_xs()
-                .text_color(rgb(theme::TEXT_MUTED))
-                .child(if magnet {
-                    "Magnet link"
-                } else {
-                    "Torrent file via plugin"
-                }),
-        );
-
-        // Poster (only when validated local artwork exists).
-        let preview: AnyElement = match &entry.poster {
-            Some(path) => img(path.clone())
-                .w(px(92.0))
-                .h(px(132.0))
-                .rounded(px(theme::RADIUS_MD))
-                .object_fit(gpui::ObjectFit::Cover)
-                .into_any_element(),
-            None => div()
-                .w(px(92.0))
-                .h(px(132.0))
-                .rounded(px(theme::RADIUS_MD))
-                .bg(rgb(theme::BG))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    gpui::svg()
-                        .path("icons/play.svg")
-                        .size_6()
-                        .text_color(rgb(theme::BORDER)),
-                )
-                .into_any_element(),
-        };
-
-        let mut actions = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(
-                primary_button(format!("search.result.{index}.play"), "Play / Stream")
-                    .aria_disabled(!play_enabled)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.coordinator.execute(Command::SearchOpenResult {
-                            link: link.clone(),
-                            engine: engine.clone(),
-                            autoplay: true,
-                        });
-                        cx.notify();
-                    })),
-            )
-            .child(
-                button(format!("search.result.{index}.library"), "Add to Library")
-                    .aria_disabled(!play_enabled)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.coordinator.execute(Command::SearchOpenResult {
-                            link: link_library.clone(),
-                            engine: engine_library.clone(),
-                            autoplay: false,
-                        });
-                        cx.notify();
-                    })),
-            )
-            .child(
-                button(format!("search.result.{index}.details"), "View Details").on_click(
-                    cx.listener(move |view, _, _, cx| {
-                        view.coordinator.state_mut().search.details_key = Some(key_details.clone());
-                        cx.notify();
-                    }),
-                ),
-            );
-        if matches!(entry.inspection, ResultInspection::Deferred) {
-            actions = actions.child(
-                ghost_button(format!("search.result.{index}.check"), "Check contents").on_click(
-                    cx.listener(move |view, _, _, cx| {
-                        view.coordinator.execute(Command::SearchInspectResult {
-                            link: link_check.clone(),
-                            engine: engine_check.clone(),
-                        });
-                        cx.notify();
-                    }),
-                ),
-            );
-        }
-        if let Some(desc) = desc_link {
-            actions = actions.child(
-                ghost_button(format!("search.result.{index}.desc"), "Description").on_click(
-                    cx.listener(move |view, _, _, cx| {
-                        if let Err(error) = open_in_browser(&desc) {
-                            view.coordinator.report_error(error);
-                        }
-                        cx.notify();
-                    }),
-                ),
-            );
-        }
-
-        let mut body = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(theme::TEXT))
-                                    .truncate()
-                                    .child(title.clone()),
-                            )
-                            .when(show_original, |el| {
-                                el.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(theme::TEXT_MUTED))
-                                        .truncate()
-                                        .child(result.name.clone()),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .px_2()
-                            .py_0p5()
-                            .rounded_sm()
-                            .bg(rgb(theme::SELECTED_BG))
-                            .text_xs()
-                            .text_color(rgb(theme::ACCENT))
-                            .child(result.engine_name.clone()),
-                    ),
-            )
-            .child(
-                div()
-                    .id(format!("search.result.{index}.state"))
-                    .role(gpui::Role::Status)
-                    .aria_label(state_text.clone())
-                    .accessibility_id(format!("search.result.{index}.state"))
-                    .text_xs()
-                    .text_color(rgb(state_color))
-                    .child(state_text),
-            )
-            .child(meta)
-            .child(actions);
-        if state_is_error {
-            body = body.opacity(0.85);
-        }
-
-        div()
-            .id(format!("search.result.{index}"))
-            .role(gpui::Role::Group)
-            .aria_label(title.clone())
-            .accessibility_id(format!("search.result.{index}"))
-            .flex()
-            .gap_3()
-            .p_4()
-            .rounded(px(theme::RADIUS_LG))
-            .bg(rgb(theme::SURFACE))
-            .border_1()
-            .border_color(rgb(theme::ELEVATED))
-            .hover(|style| style.border_color(rgb(theme::ACCENT)))
-            .child(preview)
-            .child(body)
-            .into_any_element()
     }
 }
 
@@ -885,21 +1362,70 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sizes_and_counts_render_unknown_values_as_dash() {
-        assert_eq!(format_size(-1), "—");
-        assert_eq!(format_size(0), "—");
-        assert_eq!(format_count(-1), "—");
-        assert_eq!(format_count(42), "42");
-        assert!(format_size(2048).contains("KB"));
-    }
-
-    #[test]
     fn category_labels_cover_every_nova_category() {
-        for category in CATEGORIES {
+        for category in crate::search::CATEGORIES {
             assert!(!category_label(category).is_empty());
         }
         assert_eq!(category_label("movies"), "Movies");
-        assert_eq!(category_label("tv"), "TV");
+        assert_eq!(category_label("tv"), "TV Shows");
+        assert_eq!(category_label("pictures"), "Pictures");
+    }
+
+    #[test]
+    fn discover_navigation_uses_requested_categories() {
+        let labels: Vec<&str> = DISCOVER_CATEGORIES
+            .iter()
+            .map(|(_, label)| *label)
+            .collect();
+        assert_eq!(
+            labels,
+            vec![
+                "All", "Anime", "Movies", "TV Shows", "Games", "Music", "Books", "Software"
+            ]
+        );
+        for (id, _) in DISCOVER_CATEGORIES {
+            assert!(crate::search::is_known_category(id));
+        }
+    }
+
+    #[test]
+    fn grid_metrics_keep_uniform_card_ratio_and_fit_width() {
+        for (width, compact) in [
+            (320.0, true),
+            (600.0, true),
+            (720.0, false),
+            (800.0, false),
+            (1100.0, false),
+            (1400.0, false),
+            (2400.0, false),
+        ] {
+            let metrics = discover_grid_metrics(width, compact);
+            let padding = if compact { 16.0 } else { 32.0 };
+            let available = width.min(layout::MAX_CONTENT_WIDTH) - padding * 2.0;
+            assert!(metrics.columns >= 1 && metrics.columns <= 5);
+            assert!(metrics.card_width <= available);
+            let expected_image = (metrics.card_width * 9.0 / 16.0).round();
+            assert_eq!(metrics.image_height, expected_image);
+        }
+        let compact_metrics = discover_grid_metrics(600.0, true);
+        assert_eq!(compact_metrics.columns, 2);
+        let desktop_metrics = discover_grid_metrics(1100.0, false);
+        assert_eq!(desktop_metrics.columns, 4);
+        let wide_metrics = discover_grid_metrics(1400.0, false);
+        assert_eq!(wide_metrics.columns, 5);
+    }
+
+    #[test]
+    fn active_filter_count_tracks_advanced_filters() {
+        let mut search = SearchState::default();
+        assert_eq!(active_filter_count(&search), 0);
+        search.engine = Some("minimal".to_string());
+        search.content_category = "movie".to_string();
+        search.min_seeders = 10;
+        search.size_filter = DiscoverSizeFilter::From500MbTo2Gb;
+        search.sort = SearchSort::Size;
+        search.show_all = true;
+        assert_eq!(active_filter_count(&search), 6);
     }
 
     #[test]
@@ -907,12 +1433,5 @@ mod tests {
         assert!(open_in_browser("javascript:alert(1)").is_err());
         assert!(open_in_browser("file:///etc/passwd").is_err());
         assert!(open_in_browser("not a url").is_err());
-    }
-
-    #[test]
-    fn confidence_notes_flag_uncertain_classifications() {
-        assert_eq!(confidence_note(0.9), None);
-        assert_eq!(confidence_note(0.6), Some("uncertain"));
-        assert_eq!(confidence_note(0.2), Some("low confidence"));
     }
 }

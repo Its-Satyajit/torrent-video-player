@@ -174,11 +174,12 @@ description and shortcut metadata. Dynamic list items use patterns:
 | `library.torrent.{id}.{card,details,play,pause,resume,remove}` | Library torrent cards |
 | `library.local.{id}.{card,play}` | Library local cards |
 | `history.entry.{id}.continue` | History rows |
-| `search.category.{category}`, `search.engine.{engine}` | Search filter chips |
-| `search.result.{index}` + `.play` `.library` `.desc` | Search result rows and actions |
+| `search.category.{category}`, `search.engine.{engine}` | Discover category tabs and source filters |
+| `search.result.{index}` + `.play` `.library` `.desc` | Discover result cards and actions |
 | `search.error.{engine}` | Per-engine search error |
 | `plugins.{engine}.toggle` `.remove` `.category.{category}` | Search plugin rows |
-| `search.content.{category}`, `search.sort.{sort}` | Discover content category and sort chips |
+| `search.content.{category}`, `search.sort.{sort}`, `search.min_seeders.{n}`, `search.size.{filter}` | Discover advanced filter options |
+| `search.skeleton.{index}` | Discover loading skeleton cards |
 | `history.entry.{id}.remove` | Remove one playback history entry |
 | `history.entry.{id}.continue` | Continue playback from a history entry |
 | `add_video.paste` | Paste clipboard text into the Add Video input |
@@ -192,7 +193,7 @@ description and shortcut metadata. Dynamic list items use patterns:
 
 Key static IDs include `app.root`, `dropped.overlay`, `topnav`, `topnav.{search,profile,profile_menu,menu,menu_panel}`,
 `nav.{home,search,library,downloads,settings}`, `home.shelf.{recent,library}`,
-`search.{screen,manage_plugins,query_input,submit,cancel,engine.all,empty_plugins,empty_manage_plugins,no_results,content.all,show_all,inspect_progress,inspect_more}`,
+`search.{screen,heading,subtitle,categories,filters_toggle,filters_panel,filters_reset,filters_close,video_only,manage_plugins,query_input,submit,cancel,engine.all,empty_plugins,empty_manage_plugins,no_sources,empty_initial,checking,no_results,results_grid,skeleton_grid,runtime_error,inspect_progress,inspect_more}`,
 `library.{section.media,section.series,section.other}`,
 `add_video.{dialog,input,paste,submit,close,open_video_file,open_torrent_file}`,
 `history.{clear,browse_library,open_library}`,

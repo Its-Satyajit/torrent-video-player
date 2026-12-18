@@ -2,7 +2,9 @@ use crate::app::AppView;
 use crate::core::state::Screen;
 use crate::ui::layout;
 use crate::ui::theme;
-use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb, svg};
+use crate::ui::widgets::icon;
+use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb, rgba};
+use gpui_icons::LucideIcon;
 
 const COMPACT_NAV_BREAKPOINT: f32 = 720.0;
 
@@ -15,10 +17,25 @@ impl AppView {
     ) -> AnyElement {
         let compact = window.viewport_size().width.as_f32() < COMPACT_NAV_BREAKPOINT;
         let nav_items = [
-            (Screen::Home, "Home", "nav.home"),
-            (Screen::Search, "Discover", "nav.search"),
-            (Screen::Library, "Library", "nav.library"),
-            (Screen::Downloads, "Downloads", "nav.downloads"),
+            (Screen::Home, "Home", "nav.home", LucideIcon::House),
+            (
+                Screen::Search,
+                "Discover",
+                "nav.search",
+                LucideIcon::Compass,
+            ),
+            (
+                Screen::Library,
+                "Library",
+                "nav.library",
+                LucideIcon::Library,
+            ),
+            (
+                Screen::Downloads,
+                "Downloads",
+                "nav.downloads",
+                LucideIcon::Download,
+            ),
         ];
 
         let brand = div()
@@ -35,8 +52,7 @@ impl AppView {
                     .rounded(px(theme::RADIUS_MD))
                     .bg(rgb(theme::ACCENT))
                     .child(
-                        svg()
-                            .path("icons/play.svg")
+                        icon(LucideIcon::Clapperboard)
                             .size(px(16.0))
                             .text_color(rgb(theme::INK)),
                     ),
@@ -53,22 +69,20 @@ impl AppView {
                     }),
             );
 
-        let center =
-            if compact {
-                div().flex_1()
-            } else {
-                div()
-                    .flex()
-                    .flex_1()
-                    .items_center()
-                    .justify_center()
-                    .gap_1()
-                    .children(nav_items.into_iter().map(|(screen, label, id)| {
-                        self.top_nav_link(screen, label, id, current, cx)
-                    }))
-            };
+        let center = if compact {
+            div().flex_1()
+        } else {
+            div()
+                .flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .gap_1()
+                .children(nav_items.into_iter().map(|(screen, label, id, icon_kind)| {
+                    self.top_nav_link(screen, label, id, icon_kind, current, cx)
+                }))
+        };
 
-        let add_label = if compact { "+" } else { "Add Video" };
         let add_video = div()
             .id("shell.add_video")
             .role(gpui::Role::Button)
@@ -78,8 +92,10 @@ impl AppView {
             .flex()
             .items_center()
             .justify_center()
+            .gap(px(6.0))
             .h(px(34.0))
-            .px_3()
+            .when(compact, |el| el.w(px(34.0)))
+            .when(!compact, |el| el.px(px(12.0)))
             .rounded(px(theme::RADIUS_MD))
             .bg(rgb(theme::ACCENT))
             .text_color(rgb(theme::INK))
@@ -88,7 +104,12 @@ impl AppView {
             .cursor_pointer()
             .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
             .active(|style| style.bg(rgb(theme::ACCENT_ACTIVE)))
-            .child(add_label)
+            .child(
+                icon(LucideIcon::Plus)
+                    .size(px(15.0))
+                    .text_color(rgb(theme::INK)),
+            )
+            .when(!compact, |el| el.child("Add Video"))
             .on_click(cx.listener(|view, _, window, cx| {
                 view.profile_menu_open = false;
                 view.topnav_menu_open = false;
@@ -99,7 +120,7 @@ impl AppView {
             .top_nav_icon_button(
                 "topnav.search",
                 "Search",
-                "icons/search.svg",
+                LucideIcon::Search,
                 current == Screen::Search || current == Screen::SearchPlugins,
             )
             .on_click(cx.listener(|view, _, _, cx| {
@@ -112,7 +133,7 @@ impl AppView {
             .top_nav_icon_button(
                 "nav.settings",
                 "Settings",
-                "icons/settings.svg",
+                LucideIcon::Settings,
                 current == Screen::Settings,
             )
             .on_click(cx.listener(|view, _, _, cx| {
@@ -125,7 +146,7 @@ impl AppView {
             .top_nav_icon_button(
                 "topnav.profile",
                 "Local profile",
-                "icons/user.svg",
+                LucideIcon::User,
                 self.profile_menu_open,
             )
             .on_click(cx.listener(|view, _, _, cx| {
@@ -150,7 +171,7 @@ impl AppView {
                 .top_nav_icon_button(
                     "topnav.menu",
                     "Menu",
-                    "icons/menu.svg",
+                    LucideIcon::Menu,
                     self.topnav_menu_open,
                 )
                 .on_click(cx.listener(|view, _, _, cx| {
@@ -176,7 +197,7 @@ impl AppView {
             .h(px(layout::TOP_NAV_HEIGHT))
             .flex_shrink_0()
             .px_5()
-            .bg(gpui::rgba(0x101319F2))
+            .bg(gpui::rgba(0x0B0B0FF2))
             .border_b_1()
             .border_color(rgb(theme::BORDER))
             .child(brand)
@@ -190,6 +211,7 @@ impl AppView {
         screen: Screen,
         label: &'static str,
         id: &'static str,
+        icon_kind: LucideIcon,
         current: Screen,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -211,8 +233,9 @@ impl AppView {
             .debug_selector(move || id.to_string())
             .flex()
             .items_center()
-            .px_4()
-            .py_2()
+            .gap(px(7.0))
+            .px(px(13.0))
+            .py(px(7.0))
             .rounded(px(theme::RADIUS_MD))
             .text_sm()
             .font_weight(if selected {
@@ -226,8 +249,9 @@ impl AppView {
             .when(selected, |el| {
                 el.bg(rgb(theme::SELECTED_BG))
                     .border_1()
-                    .border_color(rgb(theme::ELEVATED))
+                    .border_color(rgba(0x8B5CF666))
             })
+            .child(icon(icon_kind).size(px(15.0)).text_color(rgb(fg)))
             .child(label)
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.profile_menu_open = false;
@@ -242,7 +266,7 @@ impl AppView {
         &self,
         id: &'static str,
         label: &'static str,
-        icon_path: &'static str,
+        icon_kind: LucideIcon,
         selected: bool,
     ) -> gpui::Stateful<gpui::Div> {
         let fg = if selected {
@@ -267,11 +291,11 @@ impl AppView {
             .text_color(rgb(fg))
             .hover(|style| style.bg(rgb(theme::SURFACE)).text_color(rgb(theme::TEXT)))
             .when(selected, |el| el.bg(rgb(theme::SELECTED_BG)))
-            .child(svg().path(icon_path).size(px(18.0)).text_color(rgb(fg)))
+            .child(icon(icon_kind).size(px(17.0)).text_color(rgb(fg)))
     }
 
     pub(crate) fn render_profile_menu(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let item = |label: &'static str, id: &'static str| {
+        let item = |label: &'static str, id: &'static str, icon_kind: LucideIcon| {
             div()
                 .id(id)
                 .role(gpui::Role::Button)
@@ -289,7 +313,18 @@ impl AppView {
                 .text_color(rgb(theme::TEXT))
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(theme::ELEVATED)))
-                .child(label)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .child(
+                            icon(icon_kind)
+                                .size(px(15.0))
+                                .text_color(rgb(theme::TEXT_MUTED)),
+                        )
+                        .child(label),
+                )
         };
         let mut panel = div()
             .id("topnav.profile_menu")
@@ -308,44 +343,79 @@ impl AppView {
             .rounded(px(theme::RADIUS_LG))
             .bg(rgb(theme::SURFACE))
             .border_1()
-            .border_color(rgb(theme::ELEVATED))
+            .border_color(rgba(theme::SUBTLE_BORDER))
             .occlude()
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .gap_0p5()
+                    .items_center()
+                    .gap(px(10.0))
                     .px_2()
-                    .pb_2()
+                    .pb_3()
                     .child(
                         div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
-                            .child("Local profile"),
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(32.0))
+                            .rounded_full()
+                            .bg(rgba(0x8B5CF624))
+                            .border_1()
+                            .border_color(rgba(0x8B5CF659))
+                            .child(
+                                icon(LucideIcon::User)
+                                    .size(px(15.0))
+                                    .text_color(rgb(theme::ACCENT)),
+                            ),
                     )
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
-                            .child("No account needed"),
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.0))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT))
+                                    .child("Local profile"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child("No account needed"),
+                            ),
                     ),
             );
-        for (label, id, screen) in [
-            ("History", "topnav.profile.history", Screen::History),
+        for (label, id, screen, menu_icon) in [
+            (
+                "History",
+                "topnav.profile.history",
+                Screen::History,
+                LucideIcon::RotateCcwClock,
+            ),
             (
                 "Search plugins",
                 "topnav.profile.plugins",
                 Screen::SearchPlugins,
+                LucideIcon::Plug,
             ),
-            ("Settings", "topnav.profile.settings", Screen::Settings),
+            (
+                "Settings",
+                "topnav.profile.settings",
+                Screen::Settings,
+                LucideIcon::Settings,
+            ),
         ] {
-            panel = panel.child(item(label, id).on_click(cx.listener(move |view, _, _, cx| {
-                view.profile_menu_open = false;
-                view.topnav_menu_open = false;
-                view.coordinator.navigate(screen);
-                cx.notify();
-            })));
+            panel = panel.child(item(label, id, menu_icon).on_click(cx.listener(
+                move |view, _, _, cx| {
+                    view.profile_menu_open = false;
+                    view.topnav_menu_open = false;
+                    view.coordinator.navigate(screen);
+                    cx.notify();
+                },
+            )));
         }
         panel
             .child(
@@ -370,16 +440,42 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let nav_items = [
-            (Screen::Home, "Home", "nav.home"),
-            (Screen::Search, "Discover", "nav.search"),
-            (Screen::Library, "Library", "nav.library"),
-            (Screen::Downloads, "Downloads", "nav.downloads"),
-            (Screen::History, "History", "topnav.menu.history"),
-            (Screen::Settings, "Settings", "topnav.menu.settings"),
+            (Screen::Home, "Home", "nav.home", LucideIcon::House),
+            (
+                Screen::Search,
+                "Discover",
+                "nav.search",
+                LucideIcon::Compass,
+            ),
+            (
+                Screen::Library,
+                "Library",
+                "nav.library",
+                LucideIcon::Library,
+            ),
+            (
+                Screen::Downloads,
+                "Downloads",
+                "nav.downloads",
+                LucideIcon::Download,
+            ),
+            (
+                Screen::History,
+                "History",
+                "topnav.menu.history",
+                LucideIcon::RotateCcwClock,
+            ),
+            (
+                Screen::Settings,
+                "Settings",
+                "topnav.menu.settings",
+                LucideIcon::Settings,
+            ),
             (
                 Screen::SearchPlugins,
                 "Search plugins",
                 "topnav.menu.plugins",
+                LucideIcon::Plug,
             ),
         ];
         div()
@@ -400,7 +496,7 @@ impl AppView {
             .border_b_1()
             .border_color(rgb(theme::BORDER))
             .occlude()
-            .children(nav_items.into_iter().map(|(screen, label, id)| {
+            .children(nav_items.into_iter().map(|(screen, label, id, icon_kind)| {
                 let selected = current == screen
                     || (screen == Screen::Home && current == Screen::History)
                     || (screen == Screen::Search && current == Screen::SearchPlugins);
@@ -413,15 +509,25 @@ impl AppView {
                     .debug_selector(move || id.to_string())
                     .flex()
                     .items_center()
+                    .gap(px(10.0))
                     .w_full()
                     .px_3()
                     .py_2()
                     .rounded(px(theme::RADIUS_MD))
                     .text_sm()
-                    .text_color(rgb(if selected { theme::ACCENT } else { theme::TEXT }))
-                    .when(selected, |el| el.bg(rgb(theme::SELECTED_BG)))
+                    .text_color(rgb(theme::TEXT))
+                    .when(selected, |el| {
+                        el.bg(rgba(0x8B5CF624))
+                            .border_1()
+                            .border_color(rgba(0x8B5CF666))
+                    })
                     .cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme::SURFACE)))
+                    .hover(|style| style.bg(rgb(theme::ELEVATED)))
+                    .child(icon(icon_kind).size(px(16.0)).text_color(rgb(if selected {
+                        theme::ACCENT
+                    } else {
+                        theme::TEXT_MUTED
+                    })))
                     .child(label)
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.topnav_menu_open = false;

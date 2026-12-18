@@ -790,7 +790,105 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "search.screen",
         component_type: "container",
         screen: "search",
-        description: "Search screen for qBittorrent-compatible search plugins",
+        description: "Discover screen: search, categories and media result grid",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.heading",
+        component_type: "text",
+        screen: "search",
+        description: "Discover page heading",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.subtitle",
+        component_type: "text",
+        screen: "search",
+        description: "Discover page subtitle",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.categories",
+        component_type: "navigation",
+        screen: "search",
+        description: "Horizontal Discover category navigation",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.filters_toggle",
+        component_type: "button",
+        screen: "search",
+        description: "Open or collapse the Discover advanced filter drawer",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.filters_panel",
+        component_type: "container",
+        screen: "search",
+        description: "Collapsible Discover advanced filter drawer",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.filters_reset",
+        component_type: "button",
+        screen: "search",
+        description: "Reset Discover advanced filters to their defaults",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.filters_close",
+        component_type: "button",
+        screen: "search",
+        description: "Close the Discover advanced filter drawer",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.video_only",
+        component_type: "toggle",
+        screen: "search",
+        description: "Show only confirmed and checking video torrents",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.empty_initial",
+        component_type: "empty_state",
+        screen: "search",
+        description: "Discover guidance before the first search",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.checking",
+        component_type: "empty_state",
+        screen: "search",
+        description: "Discover inspecting result video contents",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.no_sources",
+        component_type: "empty_state",
+        screen: "search",
+        description: "All installed search plugins are disabled",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.results_grid",
+        component_type: "container",
+        screen: "search",
+        description: "Responsive Discover result card grid",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.skeleton_grid",
+        component_type: "container",
+        screen: "search",
+        description: "Loading skeleton card grid while a search runs",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.runtime_error",
+        component_type: "status",
+        screen: "search",
+        description: "Search runtime unavailable error",
         shortcut: None,
     },
     ComponentSpec {
@@ -938,13 +1036,6 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "button",
         screen: "*",
         description: "Confirm trust and install the plugin",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "search.show_all",
-        component_type: "toggle",
-        screen: "search",
-        description: "Show non-video and not-yet-checked results",
         shortcut: None,
     },
     ComponentSpec {
@@ -1289,16 +1380,25 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         }
     } else if let Some(rest) = suffix_after(&id, "search.category.", "") {
         if crate::search::is_known_category(rest) {
-            dynamic(&id, "chip", "search", "Search category filter")
+            dynamic(&id, "button", "search", "Discover category tab")
         } else {
             None
         }
     } else if let Some(rest) = suffix_after(&id, "search.engine.", "") {
         if rest == "all" || crate::search::plugin::validate_engine_name(rest).is_ok() {
-            dynamic(&id, "chip", "search", "Search source filter")
+            dynamic(&id, "button", "search", "Discover source filter")
         } else {
             None
         }
+    } else if let Some(rest) = suffix_after(&id, "search.min_seeders.", "") {
+        rest.parse::<i64>().ok()?;
+        dynamic(&id, "button", "search", "Discover minimum seeders filter")
+    } else if let Some(rest) = suffix_after(&id, "search.size.", "") {
+        crate::core::state::DiscoverSizeFilter::parse(rest)?;
+        dynamic(&id, "button", "search", "Discover file size filter")
+    } else if let Some(rest) = suffix_after(&id, "search.skeleton.", "") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "skeleton", "search", "Discover loading skeleton card")
     } else if let Some(rest) = suffix_after(&id, "search.result.", ".play") {
         rest.parse::<usize>().ok()?;
         dynamic(&id, "button", "search", "Play or stream this result")
@@ -1308,9 +1408,11 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if let Some(rest) = suffix_after(&id, "search.result.", ".desc") {
         rest.parse::<usize>().ok()?;
         dynamic(&id, "button", "search", "Open the result description page")
-    } else if let Some(rest) = suffix_after(&id, "search.result.", "") {
-        rest.parse::<usize>().ok()?;
-        dynamic(&id, "card", "search", "Search result row")
+    } else if let Some(rest) = suffix_after(&id, "search.result.", "")
+        && !rest.contains('.')
+        && rest.parse::<usize>().is_ok()
+    {
+        dynamic(&id, "card", "search", "Discover result card")
     } else if let Some(rest) = suffix_after(&id, "search.error.", "") {
         crate::search::plugin::validate_engine_name(rest).ok()?;
         dynamic(&id, "status", "search", "Search engine error")
@@ -1334,13 +1436,13 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "chip", "search_plugins", "Plugin category")
     } else if let Some(rest) = suffix_after(&id, "search.content.", "") {
         if rest == "all" || crate::media::VideoCategory::parse(rest).is_some() {
-            dynamic(&id, "chip", "search", "Discover content category filter")
+            dynamic(&id, "button", "search", "Discover content type filter")
         } else {
             None
         }
     } else if let Some(rest) = suffix_after(&id, "search.sort.", "") {
         crate::core::state::SearchSort::parse(rest)?;
-        dynamic(&id, "chip", "search", "Discover sort order")
+        dynamic(&id, "button", "search", "Discover sort order")
     } else if let Some(rest) = suffix_after(&id, "search.result.", ".check") {
         rest.parse::<usize>().ok()?;
         dynamic(

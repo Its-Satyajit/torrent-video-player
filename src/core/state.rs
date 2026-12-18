@@ -398,6 +398,73 @@ impl SearchSort {
     }
 }
 
+/// File-size range filter for Discover advanced filters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiscoverSizeFilter {
+    Any,
+    Under500Mb,
+    From500MbTo2Gb,
+    From2GbTo10Gb,
+    Over10Gb,
+}
+
+impl Default for DiscoverSizeFilter {
+    fn default() -> Self {
+        Self::Any
+    }
+}
+
+impl DiscoverSizeFilter {
+    pub const ALL: &'static [Self] = &[
+        Self::Any,
+        Self::Under500Mb,
+        Self::From500MbTo2Gb,
+        Self::From2GbTo10Gb,
+        Self::Over10Gb,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Any => "any",
+            Self::Under500Mb => "under_500mb",
+            Self::From500MbTo2Gb => "500mb_2gb",
+            Self::From2GbTo10Gb => "2gb_10gb",
+            Self::Over10Gb => "over_10gb",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|filter| filter.as_str() == value)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Any => "Any size",
+            Self::Under500Mb => "Under 500 MB",
+            Self::From500MbTo2Gb => "500 MB – 2 GB",
+            Self::From2GbTo10Gb => "2 GB – 10 GB",
+            Self::Over10Gb => "Over 10 GB",
+        }
+    }
+
+    /// True when a known byte size falls inside this range. Unknown
+    /// (`<= 0`) sizes only match "Any size".
+    pub fn matches(self, bytes: i64) -> bool {
+        const MB: i64 = 1024 * 1024;
+        const GB: i64 = 1024 * MB;
+        match self {
+            Self::Any => true,
+            Self::Under500Mb => bytes > 0 && bytes < 500 * MB,
+            Self::From500MbTo2Gb => bytes >= 500 * MB && bytes <= 2 * GB,
+            Self::From2GbTo10Gb => bytes > 2 * GB && bytes <= 10 * GB,
+            Self::Over10Gb => bytes > 10 * GB,
+        }
+    }
+}
+
 /// Inspection state of one Discover result (keyed by the result's reliable
 /// dedupe key: magnet infohash or normalized link).
 #[derive(Clone, Debug)]
@@ -475,6 +542,10 @@ pub struct SearchState {
     pub content_category: String,
     /// Sort order for Discover results.
     pub sort: SearchSort,
+    /// Minimum seeder count for Discover advanced filters (`0` = any).
+    pub min_seeders: i64,
+    /// File-size range for Discover advanced filters.
+    pub size_filter: DiscoverSizeFilter,
     /// Per-result inspection state keyed by the result's dedupe key.
     pub inspections: std::collections::HashMap<String, ResultInspection>,
     /// Number of results queued for automatic inspection in this search.
@@ -508,6 +579,8 @@ impl Default for SearchState {
             plugin_message: None,
             content_category: "all".to_string(),
             sort: SearchSort::Seeds,
+            min_seeders: 0,
+            size_filter: DiscoverSizeFilter::Any,
             inspections: std::collections::HashMap::new(),
             inspect_total: 0,
             inspect_done: 0,

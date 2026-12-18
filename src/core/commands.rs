@@ -119,6 +119,12 @@ pub enum Command {
     SearchSetSort {
         sort: String,
     },
+    SearchSetMinSeeders {
+        min_seeders: i64,
+    },
+    SearchSetSizeFilter {
+        filter: String,
+    },
     SearchSetShowAll {
         show_all: bool,
     },

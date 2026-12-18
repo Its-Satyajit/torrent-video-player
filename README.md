@@ -138,26 +138,29 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
   pointer over the video or window,
   or press a playback key, to show them. On startup the most recent playback is
   restored (position and autoplay follow Settings).
-- **Discover (Search)**: qBittorrent-compatible search plugins shown as a
-  video-only streaming view. Query field, Nova "Ask for" category chips,
-  source chips, progress and per-source errors. Every result is checked against
-  its actual torrent file list (magnets resolved metadata-only through the
-  existing engine; torrent links fetched through the plugin's own download
-  handler and reused for handoff) and only confirmed video torrents appear by
-  default, with clear *checking… / video detected / no supported video /
-  metadata unavailable* states. Content filter chips (All Videos, Movie, TV
-  Show, Anime, Music Video, Concert, Sports, Documentary, Educational, Adult
-  only when enabled, Other), sort (Seeders, Size, Newest, Relevance, Title), a
-  *Video torrents only* toggle and remembered filter preferences. Cards show
-  the cleaned title, category with uncertainty note, format, year, resolution,
-  size, seeds/leechers, date, provider(s), detected subtitle languages, cached
-  poster artwork and actions **Play / Stream**, **Add to Library**,
-  **View Details**, **Description**. Duplicates across providers are merged by
-  infohash while keeping every provider link. **Manage plugins** opens the
-  plugin screen (runtime status, third-party-code warning, install from URL or
-  local `.py` file behind a trust confirmation, installed list with
-  enable/disable and remove). See [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md)
-  and [`docs/MEDIA.md`](docs/MEDIA.md).
+- **Discover (Search)**: a cinematic streaming discovery view over
+  qBittorrent-compatible search plugins. Header **Discover** /
+  *Find something worth watching.*, a large search field with embedded Lucide
+  search icon, `Ctrl K` shortcut hint and accent Search button, compact
+  underline category tabs (All, Anime, Movies, TV Shows, Games, Music, Books,
+  Software — switching tabs re-runs the current query for that Nova category),
+  and a collapsed **Filters** drawer with torrent sources, content types,
+  minimum seeders, file size, sort and **Video torrents only**. Results appear
+  as a responsive 16:9 card grid with cached poster artwork or a graceful
+  placeholder, cleaned title, year, quality/resolution, size, seeders and
+  leechers, source, and **Stream**, **Add**, **Details**, **Description** and
+  **Check contents** actions where supported. Skeleton cards load while
+  searching, and intentional empty states cover no sources, no search yet, no
+  results, adult-hidden results and video-content checking. Every result is
+  still checked against its actual torrent file list (magnets resolved
+  metadata-only through the existing engine; torrent links fetched through the
+  plugin download handler and reused for handoff) with clear *Queued /
+  Checking / Not checked / Video detected / No video / Unavailable* states and
+  confidence notes. Duplicates merge by infohash while keeping every provider
+  link. **Manage plugins** remains accessible from the Discover header. See
+  [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md) and
+  [`docs/MEDIA.md`](docs/MEDIA.md). The shell uses the **Geist** / **Geist Mono**
+  fonts and the embedded **gpui-icons** Lucide icon set (`gpuicn.toml`).
 - **Settings**: Playback, Downloads, Network, Search, Content & Subtitles and
   About groups — download directory, max concurrent downloads, rate limits,
   resume/restore/autoplay toggles, default search category, plugin management
