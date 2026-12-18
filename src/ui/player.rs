@@ -151,20 +151,44 @@ impl AppView {
                     })
                     .when_some(overlay, |el, overlay| el.child(overlay)),
             );
+        let embedded_subtitles: Vec<_> = player
+            .subtitle_tracks
+            .iter()
+            .filter(|track| !track.external)
+            .cloned()
+            .collect();
+        let external_tracks: Vec<_> = player
+            .subtitle_tracks
+            .iter()
+            .filter(|track| track.external)
+            .cloned()
+            .collect();
+        let has_audio_choice = player.audio_tracks.len() > 1;
+        let has_subtitles = !embedded_subtitles.is_empty() || !external_tracks.is_empty();
+        let has_subtitle_assets = !player.available_subtitles.is_empty();
+        let has_tracks_row = has_audio_choice || has_subtitles;
+        let has_timing_row = has_subtitles || has_subtitle_assets;
+        let panel_rows = layout::PlayerPanelRows {
+            tracks: has_tracks_row,
+            files: has_subtitle_assets,
+            timing: has_timing_row,
+            info: self.player_info_open,
+        };
         if self.player_controls.is_visible() {
-            let info_extra = if self.player_info_open {
-                layout::PLAYER_INFO_HEIGHT
-            } else {
-                0.0
-            };
-            let panel_height = layout::PLAYER_CONTROLS_HEIGHT + info_extra;
+            let panel_height = layout::player_panel_height(panel_rows);
 
             // --- Row 1: source and status -----------------------------------------
             let mut panel = div()
+                .id("player.controls")
+                .role(gpui::Role::Group)
+                .aria_label("Player controls")
+                .accessibility_id("player.controls")
+                .debug_selector(|| "player.controls".to_string())
                 .flex()
                 .flex_col()
                 .gap_2()
                 .h(px(panel_height))
+                .overflow_hidden()
                 .p_3()
                 .bg(rgb(theme::BG))
                 .border_t_1()
@@ -358,23 +382,15 @@ impl AppView {
                 );
 
             // --- Row 4: audio, embedded subtitle tracks and external subtitles ---
-            let embedded_subtitles: Vec<_> = player
-                .subtitle_tracks
-                .iter()
-                .filter(|track| !track.external)
-                .cloned()
-                .collect();
-            let external_tracks: Vec<_> = player
-                .subtitle_tracks
-                .iter()
-                .filter(|track| track.external)
-                .cloned()
-                .collect();
-            let has_audio_choice = player.audio_tracks.len() > 1;
-            let has_subtitles = !embedded_subtitles.is_empty() || !external_tracks.is_empty();
-            let has_subtitle_assets = !player.available_subtitles.is_empty();
-            if has_audio_choice || has_subtitles {
-                let mut tracks_row = div().flex().flex_wrap().items_center().gap_2();
+            if has_tracks_row {
+                let mut tracks_row = div()
+                    .id("player.tracks_row")
+                    .flex()
+                    .flex_nowrap()
+                    .items_center()
+                    .gap_2()
+                    .h(px(33.0))
+                    .overflow_x_scroll();
                 if has_audio_choice {
                     tracks_row = tracks_row.child(
                         div()
@@ -390,6 +406,7 @@ impl AppView {
                                 track.title.clone(),
                                 track.selected,
                             )
+                            .flex_none()
                             .on_click(cx.listener(
                                 move |view, _, _, cx| {
                                     view.handle_command(
@@ -410,14 +427,14 @@ impl AppView {
                             .child("Subtitles"),
                     );
                     tracks_row = tracks_row.child(
-                        chip("player.subtitle.off", "Off", !any_selected).on_click(cx.listener(
-                            |view, _, _, cx| {
+                        chip("player.subtitle.off", "Off", !any_selected)
+                            .flex_none()
+                            .on_click(cx.listener(|view, _, _, cx| {
                                 view.handle_command(
                                     Command::SelectSubtitleTrack { track_id: None },
                                     cx,
                                 );
-                            },
-                        )),
+                            })),
                     );
                     // Tracks embedded in the video container.
                     for track in &embedded_subtitles {
@@ -428,6 +445,7 @@ impl AppView {
                                 track.title.clone(),
                                 track.selected,
                             )
+                            .flex_none()
                             .on_click(cx.listener(
                                 move |view, _, _, cx| {
                                     view.handle_command(
@@ -447,6 +465,7 @@ impl AppView {
                                 format!("File: {}", track.title),
                                 track.selected,
                             )
+                            .flex_none()
                             .on_click(cx.listener(
                                 move |view, _, _, cx| {
                                     view.handle_command(
@@ -463,12 +482,21 @@ impl AppView {
 
             // External subtitle files detected in the torrent (retrieved on demand).
             if has_subtitle_assets {
-                let mut files_row = div().flex().flex_wrap().items_center().gap_2().child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child("Subtitle files"),
-                );
+                let mut files_row = div()
+                    .id("player.files_row")
+                    .flex()
+                    .flex_nowrap()
+                    .items_center()
+                    .gap_2()
+                    .h(px(33.0))
+                    .overflow_x_scroll()
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Subtitle files"),
+                    );
                 let torrent_id = player.torrent_id.clone().unwrap_or_default();
                 for (index, subtitle) in player.available_subtitles.iter().enumerate() {
                     let subtitle_id = subtitle.id.clone();
@@ -487,8 +515,9 @@ impl AppView {
                     let active = subtitle.preferred
                         && subtitle.status == crate::core::state::SubtitleFetchStatus::Ready;
                     files_row = files_row.child(
-                        chip(format!("player.subfile.{index}"), label, active).on_click(
-                            cx.listener(move |view, _, _, cx| {
+                        chip(format!("player.subfile.{index}"), label, active)
+                            .flex_none()
+                            .on_click(cx.listener(move |view, _, _, cx| {
                                 view.handle_command(
                                     Command::PlaySubtitleAsset {
                                         torrent_id: torrent_id.clone(),
@@ -496,21 +525,28 @@ impl AppView {
                                     },
                                     cx,
                                 );
-                            }),
-                        ),
+                            })),
                     );
                 }
                 panel = panel.child(files_row);
             }
 
             // Subtitle timing and appearance (mpv sub-delay / sub-font-size).
-            if has_subtitles || has_subtitle_assets {
-                let mut timing_row = div().flex().flex_wrap().items_center().gap_2().child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
-                        .child("Subtitle delay"),
-                );
+            if has_timing_row {
+                let mut timing_row = div()
+                    .id("player.timing_row")
+                    .flex()
+                    .flex_nowrap()
+                    .items_center()
+                    .gap_2()
+                    .h(px(36.0))
+                    .overflow_x_scroll()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Subtitle delay"),
+                    );
                 timing_row = timing_row
                     .child(
                         button("player.sub_delay_minus", "-0.5s").on_click(cx.listener(
@@ -600,9 +636,12 @@ impl AppView {
                     },
                 );
                 let mut info = div()
+                    .id("player.info_panel")
                     .flex()
                     .flex_col()
                     .gap_1()
+                    .h(px(layout::PLAYER_INFO_HEIGHT - 8.0))
+                    .overflow_y_scroll()
                     .pt_2()
                     .border_t_1()
                     .border_color(rgb(theme::ELEVATED))

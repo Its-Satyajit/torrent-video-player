@@ -190,7 +190,7 @@ Key static IDs include `app.root`, `dropped.overlay`, `sidebar`, `nav.{home,sear
 `search.{screen,manage_plugins,query_input,submit,cancel,engine.all,empty_plugins,empty_manage_plugins,no_results,content.all,show_all,inspect_progress,inspect_more}`,
 `library.{section.media,section.series,section.other}`,
 `media_details.{dialog,play,delete,close,poster.reset,art.refresh}`, `series_details.dialog`, `search_details.{dialog,play,library,check,close}`,
-`player.{sub_delay_minus,sub_delay_label,sub_delay_plus,sub_size_down,sub_size_label,sub_size_up,media_info}`,
+`player.controls` (control panel bounds/height), `player.{sub_delay_minus,sub_delay_label,sub_delay_plus,sub_size_down,sub_size_label,sub_size_up,media_info}`,
 `settings.{section.content,adult_toggle,auto_subtitles_toggle,subtitle_lang.none,external_metadata_toggle,video_extensions_input}`,
 `plugins.{screen,back,open_search,refresh,trust_warning,url_input,install_url,install_file,empty,message}`,
 `plugin_trust.{dialog,cancel,confirm}`,

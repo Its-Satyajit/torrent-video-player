@@ -268,11 +268,23 @@ service in this environment (no API key), so live availability is unverified.
   round trip.
 - GPUI interaction test: `discover_filters_media_library_and_content_settings_ui`
   in `tests/debug_ui.rs`.
-- Live verification: local fixture torrent served over HTTP, installed through
-  the real plugin URL/trust flow, inspected (`Movie · Feature film · 2023 ·
-  1080p · confidence 70% · Subtitles: English · poster.jpg · 2 other files not
-  selected`), details dialog, category filter, Settings content section and
-  Library media section; screenshots in `.scratch/media-discovery/live/`.
+- Live verification: local fixture torrent served over HTTP + a local seeder
+  and tracker, installed through the real plugin URL/trust flow and inspected
+  (`Movie · Feature film · 2023 · 1080p · confidence 70% · Subtitles: English ·
+  poster.jpg · 2 other files not selected`). Played in the real player
+  (`Adventure.Movie.2023.1080p.mkv`, 5 s, Completed download), clicked the
+  external subtitle chip to fetch and select `English` (file written under
+  `<data_dir>/subtitles/`, mpv external track selected), adjusted subtitle
+  delay to 1.0 s and font size to 52, opened the Info panel (validated 300×450
+  poster, classification and technical lines fully visible), opened the media
+  details dialog (fits the window, Escape closes), category filter, Settings
+  content section and Library poster card. Screenshots in
+  `.scratch/media-discovery/live/`: `d1-discover-confirmed.png`,
+  `d2-discover-details-dialog.png`, `d3-discover-movies-filter.png`,
+  `d4-library-media.png`, `d5-settings-content.png`, `d6-player-info.png`,
+  `d7-library-poster.png`, `d8-media-details.png`. The fixture poster is a
+  solid-colour JPEG, so the poster areas show that real blue image rather than
+  a placeholder.
 - Not covered end to end: VobSub `.idx/.sub` retrieval against a real VobSub
   torrent (pairing/validation unit-tested only), AVIF decoding (unsupported),
   live TMDB lookups.

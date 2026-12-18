@@ -396,7 +396,7 @@ mod tests {
                 x: 216,
                 y: 0,
                 width: 884,
-                height: 592,
+                height: 644,
             }
         );
     }
@@ -411,7 +411,7 @@ mod tests {
                 x: 0,
                 y: 0,
                 width: 1920,
-                height: 912,
+                height: 964,
             }
         );
     }
@@ -426,7 +426,7 @@ mod tests {
             false,
             PLAYER_CONTROLS_HEIGHT + PLAYER_INFO_HEIGHT,
         );
-        assert_eq!(bounds.height, 816);
+        assert_eq!(bounds.height, 768);
     }
 
     #[test]
@@ -435,7 +435,7 @@ mod tests {
         assert_eq!(bounds.x, 216);
         assert_eq!(bounds.y, 44);
         assert_eq!(bounds.width, 884);
-        assert_eq!(bounds.height, 548);
+        assert_eq!(bounds.height, 600);
     }
 
     #[test]
@@ -448,7 +448,7 @@ mod tests {
                 x: 270,
                 y: 0,
                 width: 855,
-                height: 603,
+                height: 668,
             }
         );
     }

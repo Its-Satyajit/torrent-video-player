@@ -8,7 +8,7 @@ use crate::media::classify::VideoCategory;
 use crate::media::model::{MediaItem, SeasonGroup, SeriesGroup};
 use crate::ui::theme;
 use crate::ui::widgets::{button, chip, danger_button, primary_button};
-use gpui::{AnyElement, Context, FontWeight, div, img, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, FontWeight, div, img, prelude::*, px, relative, rgb};
 
 /// Shared overlay + dialog frame for every media dialog.
 fn dialog_frame(id: &'static str, title: String, body: AnyElement) -> AnyElement {
@@ -36,7 +36,7 @@ fn dialog_frame(id: &'static str, title: String, body: AnyElement) -> AnyElement
                 .occlude()
                 .w_full()
                 .max_w(px(720.0))
-                .max_h(px(720.0))
+                .max_h(relative(0.86))
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()

@@ -18,3 +18,15 @@ Files: src/media/artwork.rs, src/coordinator/discover.rs, src/ui/library.rs, src
   URL/trust flow; screenshots in `.scratch/media-discovery/live/`.
 - Limits and untested paths are listed in `docs/MEDIA.md` (VobSub retrieval not
   e2e tested, AVIF unsupported, live TMDB not verified).
+
+## Follow-up (2026-12-18)
+
+Live playback verification found the player controls panel and media details
+dialog could extend below a 760 px window once the new subtitle and Info rows
+were added. Fixed by making the player panel height a function of its optional
+rows (`ui::layout::player_panel_height`, shared by the UI and embedded video
+surface geometry), single-line horizontally scrollable subtitle chip rows,
+and a viewport-relative max height for media dialogs. Verified live: panel
+bounds end exactly at the window bottom, subtitle delay/font-size controls are
+clickable, Info panel/poster and technical lines are visible, and the media
+details dialog fits (y 74–686 at 1100×760).

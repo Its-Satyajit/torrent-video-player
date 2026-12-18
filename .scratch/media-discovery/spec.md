@@ -18,8 +18,9 @@ persistence intact.
 - Architecture, classification rules, formats, selection behaviour, limits and
   testing: `docs/MEDIA.md`
 - Screenshots: `.scratch/media-discovery/live/` (d1 Discover confirmed,
-  d2 details dialog, d3 category filter, d4 library media section,
-  d5 settings content)
+  d2 result details dialog, d3 category filter, d4 library media section,
+  d5 settings content, d6 player Info panel with poster and subtitle controls,
+  d7 library poster card, d8 media details dialog)
 
 ## Design decisions
 

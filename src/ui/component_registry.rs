@@ -941,6 +941,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "player.controls",
+        component_type: "group",
+        screen: "player",
+        description: "Player control panel below the video surface",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "player.media_info",
         component_type: "group",
         screen: "player",

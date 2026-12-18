@@ -433,12 +433,15 @@ impl AppView {
         }
         let viewport = window.viewport_size();
         let controls_height = if self.player_controls.is_visible() {
-            crate::ui::layout::PLAYER_CONTROLS_HEIGHT
-                + if self.player_info_open {
-                    crate::ui::layout::PLAYER_INFO_HEIGHT
-                } else {
-                    0.0
-                }
+            let player = &self.coordinator.state().player;
+            let has_subtitles = !player.subtitle_tracks.is_empty();
+            let has_subtitle_assets = !player.available_subtitles.is_empty();
+            crate::ui::layout::player_panel_height(crate::ui::layout::PlayerPanelRows {
+                tracks: player.audio_tracks.len() > 1 || has_subtitles,
+                files: has_subtitle_assets,
+                timing: has_subtitles || has_subtitle_assets,
+                info: self.player_info_open,
+            })
         } else {
             0.0
         };
