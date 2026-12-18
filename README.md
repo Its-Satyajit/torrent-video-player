@@ -98,7 +98,7 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
 
 ## Using the app
 
-- **Add Video** (always in the sidebar, and on Home): paste clipboard text with
+- **Add Video** (always in the top navigation bar and on Home): paste clipboard text with
   **Paste** or type a magnet link, a `.torrent` path or HTTP(S) `.torrent` URL
   and press Enter or **Add**, or use
   **Open video file…** / **Open .torrent file…**, or drop a file anywhere on the

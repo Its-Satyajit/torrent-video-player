@@ -15,6 +15,8 @@ impl AssetSource for Assets {
             "icons/settings.svg" => Some(include_bytes!("../assets/icons/settings.svg")),
             "icons/play.svg" => Some(include_bytes!("../assets/icons/play.svg")),
             "icons/search.svg" => Some(include_bytes!("../assets/icons/search.svg")),
+            "icons/user.svg" => Some(include_bytes!("../assets/icons/user.svg")),
+            "icons/menu.svg" => Some(include_bytes!("../assets/icons/menu.svg")),
             _ => None,
         };
         Ok(bytes.map(Cow::Borrowed))
@@ -29,6 +31,8 @@ impl AssetSource for Assets {
             "icons/settings.svg".into(),
             "icons/play.svg".into(),
             "icons/search.svg".into(),
+            "icons/user.svg".into(),
+            "icons/menu.svg".into(),
         ])
     }
 }

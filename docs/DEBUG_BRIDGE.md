@@ -190,7 +190,8 @@ description and shortcut metadata. Dynamic list items use patterns:
 | `player.subfile.{index}` | External subtitle file chips |
 | `settings.subtitle_lang.{code}` | Preferred subtitle language chips |
 
-Key static IDs include `app.root`, `dropped.overlay`, `sidebar`, `nav.{home,search,library,downloads,history,settings}`,
+Key static IDs include `app.root`, `dropped.overlay`, `topnav`, `topnav.{search,profile,profile_menu,menu,menu_panel}`,
+`nav.{home,search,library,downloads,settings}`, `home.shelf.{recent,library}`,
 `search.{screen,manage_plugins,query_input,submit,cancel,engine.all,empty_plugins,empty_manage_plugins,no_results,content.all,show_all,inspect_progress,inspect_more}`,
 `library.{section.media,section.series,section.other}`,
 `add_video.{dialog,input,paste,submit,close,open_video_file,open_torrent_file}`,

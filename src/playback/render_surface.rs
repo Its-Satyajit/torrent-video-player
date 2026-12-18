@@ -34,31 +34,24 @@ pub fn compute_surface_bounds(
     viewport_width: f32,
     viewport_height: f32,
     scale_factor: f32,
-    sidebar_visible: bool,
-    notification_visible: bool,
+    top_nav_visible: bool,
     controls_height_logical: f32,
 ) -> SurfaceBounds {
-    use crate::ui::layout::{NOTIFICATION_HEIGHT, SIDEBAR_WIDTH};
+    use crate::ui::layout::TOP_NAV_HEIGHT;
 
     let scale = scale_factor.max(0.01);
     let full_width = (viewport_width.max(0.0) * scale).round().max(1.0) as u32;
     let full_height = (viewport_height.max(0.0) * scale).round().max(1.0) as u32;
-    let sidebar_width = if sidebar_visible {
-        (SIDEBAR_WIDTH * scale).round() as u32
-    } else {
-        0
-    };
-    let top = if notification_visible {
-        (NOTIFICATION_HEIGHT * scale).round() as u32
+    let top = if top_nav_visible {
+        (TOP_NAV_HEIGHT * scale).round() as u32
     } else {
         0
     };
     let controls_height = (controls_height_logical.max(0.0) * scale).round() as u32;
-    let width = full_width.saturating_sub(sidebar_width).max(1);
+    let width = full_width.max(1);
     let height = full_height.saturating_sub(top + controls_height).max(1);
-    let x = sidebar_width.min(full_width.saturating_sub(width));
     SurfaceBounds {
-        x: x as i32,
+        x: 0,
         y: top.min(full_height.saturating_sub(height)) as i32,
         width,
         height,
@@ -387,24 +380,22 @@ mod tests {
     use crate::ui::layout::{PLAYER_CONTROLS_HEIGHT, PLAYER_INFO_HEIGHT};
 
     #[test]
-    fn windowed_surface_respects_sidebar_and_controls() {
-        let bounds =
-            compute_surface_bounds(1100.0, 760.0, 1.0, true, false, PLAYER_CONTROLS_HEIGHT);
+    fn windowed_surface_uses_full_width_below_top_nav() {
+        let bounds = compute_surface_bounds(1100.0, 760.0, 1.0, true, PLAYER_CONTROLS_HEIGHT);
         assert_eq!(
             bounds,
             SurfaceBounds {
-                x: 216,
-                y: 0,
-                width: 884,
-                height: 644,
+                x: 0,
+                y: 56,
+                width: 1100,
+                height: 588,
             }
         );
     }
 
     #[test]
-    fn fullscreen_surface_leaves_controls_visible() {
-        let bounds =
-            compute_surface_bounds(1920.0, 1080.0, 1.0, false, false, PLAYER_CONTROLS_HEIGHT);
+    fn fullscreen_surface_uses_full_window() {
+        let bounds = compute_surface_bounds(1920.0, 1080.0, 1.0, false, PLAYER_CONTROLS_HEIGHT);
         assert_eq!(
             bounds,
             SurfaceBounds {
@@ -423,39 +414,37 @@ mod tests {
             1080.0,
             1.0,
             false,
-            false,
             PLAYER_CONTROLS_HEIGHT + PLAYER_INFO_HEIGHT,
         );
         assert_eq!(bounds.height, 768);
     }
 
     #[test]
-    fn notification_offsets_surface_below_banner() {
-        let bounds = compute_surface_bounds(1100.0, 760.0, 1.0, true, true, PLAYER_CONTROLS_HEIGHT);
-        assert_eq!(bounds.x, 216);
-        assert_eq!(bounds.y, 44);
-        assert_eq!(bounds.width, 884);
-        assert_eq!(bounds.height, 600);
+    fn top_nav_offsets_surface_below_bar() {
+        let bounds = compute_surface_bounds(1100.0, 760.0, 1.0, true, PLAYER_CONTROLS_HEIGHT);
+        assert_eq!(bounds.x, 0);
+        assert_eq!(bounds.y, 56);
+        assert_eq!(bounds.width, 1100);
+        assert_eq!(bounds.height, 588);
     }
 
     #[test]
     fn surface_bounds_scale_with_window_scale_factor() {
-        let bounds =
-            compute_surface_bounds(900.0, 650.0, 1.25, true, false, PLAYER_CONTROLS_HEIGHT);
+        let bounds = compute_surface_bounds(900.0, 650.0, 1.25, true, PLAYER_CONTROLS_HEIGHT);
         assert_eq!(
             bounds,
             SurfaceBounds {
-                x: 270,
-                y: 0,
-                width: 855,
-                height: 668,
+                x: 0,
+                y: 70,
+                width: 1125,
+                height: 598,
             }
         );
     }
 
     #[test]
     fn tiny_viewport_never_produces_zero_sized_surface() {
-        let bounds = compute_surface_bounds(100.0, 50.0, 1.0, true, true, PLAYER_CONTROLS_HEIGHT);
+        let bounds = compute_surface_bounds(100.0, 50.0, 1.0, true, PLAYER_CONTROLS_HEIGHT);
         assert!(bounds.width >= 1);
         assert!(bounds.height >= 1);
         assert!(bounds.x >= 0 && bounds.x < 100);

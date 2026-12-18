@@ -117,6 +117,8 @@ pub struct AppView {
     pub(crate) notification_seen: Option<(String, Instant)>,
     pub(crate) downloads_advanced: std::collections::HashSet<String>,
     pub(crate) downloads_compact: bool,
+    pub(crate) topnav_menu_open: bool,
+    pub(crate) profile_menu_open: bool,
     pub(crate) details_torrent_id: Option<String>,
     pub(crate) details_show_technical: bool,
     pub(crate) details_show_other_files: bool,
@@ -349,6 +351,8 @@ impl AppView {
             notification_seen: None,
             downloads_advanced: std::collections::HashSet::new(),
             downloads_compact: false,
+            topnav_menu_open: false,
+            profile_menu_open: false,
             details_torrent_id: None,
             details_show_technical: false,
             details_show_other_files: false,
@@ -452,7 +456,6 @@ impl AppView {
             viewport.height.as_f32(),
             window.scale_factor(),
             !window.is_fullscreen(),
-            false,
             controls_height,
         );
         self.coordinator.player_mut().set_surface_bounds(
@@ -1118,8 +1121,8 @@ impl AppView {
                 .accessibility_id("notification.banner")
                 .debug_selector(|| "notification.banner".to_string())
                 .absolute()
-                .top(px(16.0))
-                .right(px(16.0))
+                .top(px(crate::ui::layout::TOP_NAV_HEIGHT + 12.0))
+                .right(px(20.0))
                 .w(px(420.0))
                 .flex()
                 .items_center()
@@ -1156,9 +1159,9 @@ impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_backend(window);
         let current = self.coordinator.state().screen;
-        let show_sidebar = !(current == Screen::Player && window.is_fullscreen());
-        let sidebar = if show_sidebar {
-            Some(self.render_sidebar(current, window, cx))
+        let show_topnav = !(current == Screen::Player && window.is_fullscreen());
+        let top_nav = if show_topnav {
+            Some(self.render_top_nav(current, window, cx))
         } else {
             None
         };
@@ -1222,6 +1225,12 @@ impl Render for AppView {
                     cx.notify();
                     return;
                 }
+                if view.profile_menu_open || view.topnav_menu_open {
+                    view.profile_menu_open = false;
+                    view.topnav_menu_open = false;
+                    cx.notify();
+                    return;
+                }
                 let search = &mut view.coordinator.state_mut().search;
                 if search.details_item.take().is_some()
                     || search.details_series_key.take().is_some()
@@ -1259,23 +1268,43 @@ impl Render for AppView {
             .on_drop(cx.listener(|view, paths: &ExternalPaths, _window, cx| {
                 view.handle_dropped_paths(paths.paths(), cx);
             }))
+            .relative()
             .size_full()
             .flex()
-            .flex_row()
+            .flex_col()
             .bg(rgb(crate::ui::theme::BG))
             .text_color(rgb(crate::ui::theme::TEXT))
             .font_family(crate::ui::theme::FONT_UI)
-            .when_some(sidebar, |root, sidebar| root.child(sidebar))
+            .when_some(top_nav, |root, nav| root.child(nav))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .h_full()
-                    .child(div().flex_1().min_h_0().w_full().child(content)),
+                    .min_h_0()
+                    .w_full()
+                    .when(current != Screen::Player, |el| el.items_center())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .when(current != Screen::Player, |el| {
+                                el.max_w(px(crate::ui::layout::MAX_CONTENT_WIDTH))
+                            })
+                            .child(div().flex_1().min_h_0().w_full().child(content)),
+                    ),
             )
             .when_some(notification, |root, notif| root.child(notif));
+        if self.profile_menu_open {
+            root = root.child(self.render_profile_menu(cx));
+        }
+        if self.topnav_menu_open {
+            root = root.child(self.render_compact_nav_menu(current, cx));
+        }
         if self.add_video_open {
             root = root.child(self.render_add_video_dialog(cx));
         }

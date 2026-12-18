@@ -13,9 +13,10 @@ use gpui::{AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude
 impl AppView {
     pub(crate) fn render_home(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let compact = window.viewport_size().width.as_f32() < 720.0;
         let state = self.coordinator.state().clone();
         let history = state.history.clone();
         let active: Vec<TorrentView> = state
@@ -42,10 +43,10 @@ impl AppView {
             .debug_selector(|| "home.screen".to_string())
             .size_full()
             .overflow_y_scroll()
-            .p_6()
+            .when(compact, |el| el.p_4().gap_4())
+            .when(!compact, |el| el.px_8().py_8().gap_8())
             .flex()
             .flex_col()
-            .gap_6()
             .child(
                 div()
                     .flex()
@@ -103,14 +104,14 @@ impl AppView {
             let entry_for_click = entry.clone();
             let preview: AnyElement = match thumbnail {
                 Some(path) => img(path)
-                    .w(px(288.0))
-                    .h(px(162.0))
+                    .when(compact, |el| el.w_full().h(px(200.0)))
+                    .when(!compact, |el| el.w(px(288.0)).h(px(162.0)))
                     .rounded(px(theme::RADIUS_LG))
                     .object_fit(ObjectFit::Cover)
                     .into_any_element(),
                 None => div()
-                    .w(px(288.0))
-                    .h(px(162.0))
+                    .when(compact, |el| el.w_full().h(px(200.0)))
+                    .when(!compact, |el| el.w(px(288.0)).h(px(162.0)))
                     .rounded(px(theme::RADIUS_LG))
                     .bg(rgb(theme::BG))
                     .flex()
@@ -132,8 +133,8 @@ impl AppView {
                     .accessibility_id("home.continue_hero")
                     .debug_selector(|| "home.continue_hero".to_string())
                     .flex()
-                    .items_center()
-                    .gap_6()
+                    .when(compact, |el| el.flex_col().items_start().gap_4())
+                    .when(!compact, |el| el.items_center().gap_6())
                     .p_5()
                     .rounded(px(theme::RADIUS_XL))
                     .bg(rgb(theme::SURFACE))
@@ -218,7 +219,7 @@ impl AppView {
         let recent: Vec<&HistoryEntry> = history.iter().skip(1).collect();
         if !recent.is_empty() {
             let mut row_cards: Vec<AnyElement> = Vec::new();
-            for entry in recent.iter().take(6) {
+            for entry in recent.iter().take(12) {
                 let entry_click = (*entry).clone();
                 let fraction = if entry.duration > 0.0 {
                     (entry.position / entry.duration).clamp(0.0, 1.0) as f32
@@ -273,14 +274,7 @@ impl AppView {
                                     .into_any_element(),
                             ),
                         ))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .items_start()
-                                .gap_4()
-                                .children(row_cards),
-                        ),
+                        .child(horizontal_shelf("home.shelf.recent", row_cards)),
                 );
             }
         } else if !history.is_empty() {
@@ -298,7 +292,7 @@ impl AppView {
         // --- Your Library ---------------------------------------------------------------
         if !completed.is_empty() || !local_entries.is_empty() {
             let mut cards: Vec<AnyElement> = Vec::new();
-            for t in completed.iter().take(6) {
+            for t in completed.iter().take(12) {
                 let file_index = t.selected_file;
                 let id_details = t.id.clone();
                 let id_play = t.id.clone();
@@ -355,7 +349,7 @@ impl AppView {
                     .into_any_element(),
                 );
             }
-            for entry in local_entries.iter().take(6) {
+            for entry in local_entries.iter().take(12) {
                 let path = entry.local_path.clone();
                 let thumbnail = entry
                     .local_path
@@ -408,14 +402,7 @@ impl AppView {
                                 .into_any_element(),
                         ),
                     ))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_start()
-                            .gap_4()
-                            .children(cards),
-                    ),
+                    .child(horizontal_shelf("home.shelf.library", cards)),
             );
         }
 
@@ -560,4 +547,19 @@ impl AppView {
             })
             .into_any_element()
     }
+}
+
+fn horizontal_shelf(id: &'static str, cards: Vec<AnyElement>) -> AnyElement {
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .flex_nowrap()
+        .items_start()
+        .gap_4()
+        .w_full()
+        .pb_1()
+        .overflow_x_scroll()
+        .children(cards.into_iter().map(|card| div().flex_none().child(card)))
+        .into_any_element()
 }

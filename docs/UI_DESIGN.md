@@ -9,14 +9,16 @@ It is being superseded screen by screen by the premium streaming redesign in
 
 A native desktop media application: dark charcoal foundation, soft indigo
 accent, clear typographic hierarchy, restrained cards and borders, and a
-permanent left sidebar. The interface prioritises the video and download state
-over technical dashboards.
+compact horizontal top navigation bar (the former left sidebar was removed).
+The interface prioritises the video and download state over technical
+dashboards.
 
 > Superseded screen-by-screen by the premium streaming redesign in
 > [`UX_REDESIGN.md`](UX_REDESIGN.md), which also added the Discover/Search
 > screen, media library, player subtitle controls, media details dialogs and
-> the **Add Video** dialog. The gaps tracked below are kept current with the
-> code.
+> the **Add Video** dialog. Navigation was later redesigned from a left
+> sidebar to a horizontal top bar (see `.scratch/nav-redesign/spec.md`). The
+> gaps tracked below are kept current with the code.
 
 ## Design tokens
 
@@ -26,7 +28,6 @@ contrast unit test.
 | Token | Hex | Use |
 |---|---|---|
 | `BG` | `#101319` | Application background and inset rows |
-| `SIDEBAR` | `#171C25` | Permanent navigation sidebar |
 | `SURFACE` | `#1D2430` | Cards and content panels |
 | `ELEVATED` | `#293343` | Buttons, badges, progress tracks |
 | `ACCENT` | `#8998FF` | Primary actions, progress fill, active nav |
@@ -35,15 +36,15 @@ contrast unit test.
 | `TEXT` | `#E7EBF3` | Primary text |
 | `TEXT_MUTED` | `#A0A8B7` | Secondary labels and statistics |
 | `BORDER` | `#2A3342` | Subtle borders and input outlines |
-| `SELECTED_BG` | `#24304A` | Selected sidebar item / neutral notification |
+| `SELECTED_BG` | `#24304A` | Selected nav item / neutral notification |
 | `SUCCESS_BG` / `SUCCESS` | `#1F3D33` / `#6EE7B7` | Enabled toggles and success badges |
 | `DANGER_BG` / `DANGER_HOVER` / `DANGER_TEXT` | `#5B1F24` / `#743038` / `#FCA5A5` | Destructive actions and errors |
 | `INK` | `#0B0E14` | Text on accent fills |
 
 Verified contrast ratios (sRGB relative luminance):
 
-- `TEXT` on `BG` / `SIDEBAR` / `SURFACE`: 15.56 / 14.30 / 13.05 (>= 7.0, AAA)
-- `TEXT_MUTED` on `BG` / `SIDEBAR` / `SURFACE`: 7.77 / 7.14 / 6.52 (>= 4.5, AA)
+- `TEXT` on `BG` / `SURFACE`: 15.56 / 13.05 (>= 7.0, AAA)
+- `TEXT_MUTED` on `BG` / `SURFACE`: 7.77 / 6.52 (>= 4.5, AA)
 - `INK` on `ACCENT`: 7.08 (>= 4.5, AA)
 
 ## Typography
@@ -75,39 +76,53 @@ Outline SVG icons from Lucide are bundled under
 - `clock.svg` saved as `history.svg` (History)
 - `settings.svg` (Settings)
 - `play.svg` (brand mark)
+- `search.svg` (Search action)
+- `user.svg` (Profile menu)
+- `menu.svg` (compact navigation menu)
 
 No icon-font dependency is used; GPUI renders the SVGs through its asset source.
 
 ## Layout and navigation
 
-- Permanent left sidebar, 216 px wide, with brand block, primary navigation
-  (Home, Library, Downloads, History), a flexible spacer, Settings anchored at
-  the bottom, and the version label.
-- Selected item uses `SELECTED_BG`, an indigo leading border, accent text, and
-  a medium font weight. Unselected items have hover feedback.
-- Main content fills the remaining width with independent vertical scrolling.
-- The sidebar remains available on every screen except while the Player is in
-  fullscreen.
+- Compact horizontal top navigation bar (`topnav`, 56 px) spanning the full
+  window width with a subtly elevated dark background and bottom border.
+- Left: brand mark and application name. Center: Home, Discover, Library and
+  Downloads links (`nav.home`, `nav.search`, `nav.library`, `nav.downloads`).
+  Right: Add Video, Search (`topnav.search`), Settings (`nav.settings`) and
+  Local profile (`topnav.profile`) actions. The profile menu links to History,
+  Search plugins and Settings and shows the version.
+- Active route uses accent text, a medium weight and a `SELECTED_BG` pill with
+  a subtle border; hover uses a restrained `SURFACE` background.
+- Responsive: below 720 px logical width the center links move into a compact
+  menu (`topnav.menu`, `topnav.menu_panel`) with Home, Discover, Library,
+  Downloads, History, Settings and Search plugins; the brand shortens to
+  `TVP`.
+- Main content fills the full width below the top bar and is centered within
+  `MAX_CONTENT_WIDTH` (1400 px); the Player screen uses the full width. Home
+  uses generous spacing and horizontally scrollable shelves; Library uses
+  responsive grid columns computed from the window width.
+- The top navigation bar remains available on every screen except while the
+  Player is in fullscreen.
 - Player controls auto-hide after 3 s of inactivity while Playing and stay
   visible in every non-Playing state. Activity comes from GPUI mouse events
   (window chrome and Wayland UI) plus `XQueryPointer` polling of the native X11
   video child window; without an X11 child (Wayland) the X11 poll is skipped
   and GPUI events drive visibility. Hidden controls collapse so the video
   surface expands, and reappear on pointer/keyboard activity.
-- Notifications appear above the content area inside the main column.
-- Shared layout constants live in `src/ui/layout.rs`: sidebar 216 px,
-  notification banner 44 px, player controls panel base 116 px plus rows for
+- Notifications appear as a toast at the top right below the navigation bar.
+- Shared layout constants live in `src/ui/layout.rs`: top navigation 56 px,
+  max content width 1400 px, player controls panel base 116 px plus rows for
   audio/subtitle chips, subtitle files, subtitle timing and the optional Info
   panel (`player_panel_height`). The embedded X11 video child window is
-  positioned from the same function so the sidebar and player controls are
-  never covered; fullscreen removes the sidebar but keeps the controls panel
+  positioned from the same constants so the top bar and player controls are
+  never covered; fullscreen removes the top bar but keeps the controls panel
   visible below the video surface.
 
 ## Screens
 
 | Screen | Implemented state | Remaining design work |
 |---|---|---|
-| Home | Continue Watching hero, downloading/preparing row, recently watched, Library preview, guided empty state, global **Add Video** dialog with clipboard **Paste**, file pickers, drag-and-drop `.torrent`/video input with overlay | — |
+| Home | Continue Watching hero, downloading/preparing row, horizontal Recently watched and Your Library shelves, guided empty state, global **Top bar Add Video** dialog with clipboard **Paste**, file pickers, drag-and-drop `.torrent`/video input with overlay | — |
 | Torrent details | Metadata info, file tree, multi-file Select/Deselect toggles, Select all videos / Deselect all, SELECTED/PRIMARY badges, per-selected-video Play, multi-file summary, progress/stats, play/pause/resume/retry, remove keep/delete | — |
 | Downloads | Per-torrent progress, speeds, peers, priority, pause/resume/play/remove, **Comfortable / Compact** density chips (compact hides thumbnails and filename/size details) | — |
 | Library | Media items (movies, series/seasons/episodes, other) with validated posters, plus torrent/local cards, filter chips and sorting | — |
@@ -132,7 +147,7 @@ Reusable primitives live in [`src/ui/widgets.rs`](../src/ui/widgets.rs):
 - Modal dialogs are implemented per flow (Add Video, plugin trust, media
   details/series/result); there is no shared reusable dialog primitive, toast
   stack or dropdown component, and no unified focus-visible ring. Feedback uses
-  the dismissible notification banner and inline status text.
+  the dismissible notification toast and inline status text.
 - Torrent selection supports multiple files and bulk select-all-videos, but
   playback remains a single stream at a time.
 - Accessibility is keyboard-driven for playback shortcuts, with roles/labels

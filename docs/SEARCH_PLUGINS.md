@@ -154,7 +154,7 @@ plugins on the list were not tested and are not claimed as compatible.
 
 ## Using it
 
-- **Search** (sidebar): type a query, pick a category chip, optionally limit
+- **Discover** (top navigation): type a query, pick a category chip, optionally limit
   the source, then **Search**. Results show the title, source badge, size,
   seeds/leechers, date (when the plugin provides one), whether the link is a
   magnet or goes through the plugin's download handler, and **Play / Stream**,
