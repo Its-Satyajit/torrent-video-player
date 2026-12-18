@@ -399,19 +399,14 @@ impl SearchSort {
 }
 
 /// File-size range filter for Discover advanced filters.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DiscoverSizeFilter {
+    #[default]
     Any,
     Under500Mb,
     From500MbTo2Gb,
     From2GbTo10Gb,
     Over10Gb,
-}
-
-impl Default for DiscoverSizeFilter {
-    fn default() -> Self {
-        Self::Any
-    }
 }
 
 impl DiscoverSizeFilter {
@@ -458,7 +453,7 @@ impl DiscoverSizeFilter {
         match self {
             Self::Any => true,
             Self::Under500Mb => bytes > 0 && bytes < 500 * MB,
-            Self::From500MbTo2Gb => bytes >= 500 * MB && bytes <= 2 * GB,
+            Self::From500MbTo2Gb => (500 * MB..=2 * GB).contains(&bytes),
             Self::From2GbTo10Gb => bytes > 2 * GB && bytes <= 10 * GB,
             Self::Over10Gb => bytes > 10 * GB,
         }
