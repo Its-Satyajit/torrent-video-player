@@ -342,10 +342,19 @@ impl TorrentSession {
         if !handle.is_paused() {
             return Ok(());
         }
-        self.session
-            .unpause(handle)
-            .await
-            .map_err(|e| AppError::Torrent(format!("failed to resume torrent: {e:#}")))
+        if let Err(error) = self.session.unpause(handle).await {
+            // Another caller — playback opening a stream, a parallel artwork
+            // fetch, the download queue — can make the torrent live between the
+            // check above and this call. Reaching "running" is the goal, so that
+            // race is not a failure.
+            if !handle.is_paused() || format!("{error:#}").contains("already live") {
+                return Ok(());
+            }
+            return Err(AppError::Torrent(format!(
+                "failed to resume torrent: {error:#}"
+            )));
+        }
+        Ok(())
     }
 
     pub async fn update_only_files(

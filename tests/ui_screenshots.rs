@@ -1,0 +1,361 @@
+//! Renders the real UI offscreen into PNG files so the pixels can be reviewed.
+//!
+//! Ignored by default because it writes screenshots under `target/ui-screens/`
+//! and the player screens need ffmpeg:
+//!
+//! ```text
+//! cargo test --test ui_screenshots -- --ignored --nocapture
+//! ```
+
+mod common;
+
+use gpui::{AnyWindowHandle, AppContext, Entity, HeadlessAppContext};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use torrent_video_player::app::{AppView, register_keybindings};
+use torrent_video_player::assets::Assets;
+use torrent_video_player::coordinator::AppCoordinator;
+use torrent_video_player::core::commands::Command;
+use torrent_video_player::core::state::{PlaybackStatus, ResultInspection, Screen};
+use torrent_video_player::debug::actions;
+use torrent_video_player::media::MediaFile;
+use torrent_video_player::media::inspect::Inspection;
+use torrent_video_player::media::kinds::MediaRules;
+use torrent_video_player::persistence::Database;
+use torrent_video_player::search::SearchResult;
+
+const SHOW_HASH: &str = "1111111111111111111111111111111111111111";
+
+struct Harness {
+    // Declared first so the entity is dropped before the context that owns it,
+    // otherwise gpui reports a leaked handle at shutdown.
+    root: Entity<AppView>,
+    window: AnyWindowHandle,
+    cx: HeadlessAppContext,
+}
+
+impl Harness {
+    fn new(data_dir: PathBuf, download_dir: PathBuf) -> Self {
+        let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+        let platform = gpui_ce_platform::current_platform(true);
+        let mut cx =
+            HeadlessAppContext::with_platform(platform.text_system(), Arc::new(Assets), || {
+                gpui_ce_platform::current_headless_renderer()
+            });
+        cx.update(register_keybindings);
+        let built: Rc<RefCell<Option<Entity<AppView>>>> = Rc::new(RefCell::new(None));
+        let slot = built.clone();
+        let window = cx
+            .open_window(
+                gpui::size(gpui::px(1280.0), gpui::px(800.0)),
+                |window, cx| {
+                    let entity = cx.new(|cx| AppView::new(window, cx, coordinator, None, false));
+                    *slot.borrow_mut() = Some(entity.clone());
+                    entity
+                },
+            )
+            .expect("open app window");
+        let root = built.borrow().clone().expect("app entity");
+        let window: AnyWindowHandle = window.into();
+        Self { root, window, cx }
+    }
+
+    fn update(&mut self, f: impl FnOnce(&mut AppView, &mut gpui::Context<AppView>)) {
+        let root = self.root.clone();
+        self.cx.update(|cx| {
+            root.update(cx, |view, cx| {
+                f(view, cx);
+                cx.notify();
+            })
+        });
+    }
+
+    fn read<R>(&mut self, f: impl FnOnce(&AppView) -> R) -> R {
+        let root = self.root.clone();
+        self.cx.update(|cx| root.read_with(cx, |view, _| f(view)))
+    }
+
+    /// Process coordinator events and render one frame.
+    fn pump(&mut self) {
+        let root = self.root.clone();
+        self.cx.update(|cx| {
+            root.update(cx, |view, cx| {
+                view.coordinator_mut().process_events();
+                view.tick_player_ui_for_test(cx);
+                cx.notify();
+            })
+        });
+        self.frame();
+    }
+
+    fn frame(&mut self) {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                actions::ensure_frame(window, cx)
+            })
+            .expect("draw frame");
+    }
+
+    fn shot(&mut self, name: &str) {
+        self.frame();
+        let image = self
+            .cx
+            .capture_screenshot(self.window)
+            .unwrap_or_else(|error| panic!("capture {name}: {error}"));
+        let path = out_dir().join(format!("{name}.png"));
+        image.save(&path).expect("save screenshot");
+        println!(
+            "screenshot {} ({}x{})",
+            path.display(),
+            image.width(),
+            image.height()
+        );
+    }
+}
+
+fn out_dir() -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ui-screens");
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn seeded_library(data_dir: &Path, download_dir: &Path) {
+    let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+    let shows = [
+        (SHOW_HASH, "My.Show.S01E01.1080p.mkv", Some("Demo Engine")),
+        (
+            "2222222222222222222222222222222222222222",
+            "My.Show.S01E02.1080p.mkv",
+            None,
+        ),
+        (
+            "3333333333333333333333333333333333333333",
+            "Another.Movie.2021.1080p.mkv",
+            None,
+        ),
+    ];
+    for (hash, file, engine) in shows {
+        db.save_torrent(
+            hash,
+            &format!("magnet:?xt=urn:btih:{hash}"),
+            engine,
+            file,
+            download_dir.to_str().unwrap(),
+            "completed",
+            Some(0),
+            0,
+            &[(0, file.to_string(), 1_048_576, true, true)],
+            1_700_000_000,
+            1_700_000_000,
+        )
+        .unwrap();
+        db.record_playback(Some(hash), Some(0), file, None, 30.0, 1400.0)
+            .unwrap();
+    }
+}
+
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_library_downloads_details_and_discover() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    let mut harness = Harness::new(data_dir, download_dir);
+
+    harness.shot("01-home");
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::Library));
+    harness.shot("02-library");
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::Downloads));
+    harness.shot("03-downloads");
+    harness.update(|view, _| view.coordinator_mut().select_torrent(SHOW_HASH.to_string()));
+    harness.shot("04-torrent-details");
+
+    // The Discover screen only renders results once a source exists.
+    let plugin = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugins/discover.py");
+    harness.update(|view, _| {
+        view.coordinator_mut()
+            .execute(Command::SearchInstallPluginFromFile { path: plugin })
+    });
+    wait_for(&mut harness, "test plugin installed", |harness| {
+        harness.read(|view| {
+            view.coordinator()
+                .search_plugins()
+                .iter()
+                .any(|plugin| plugin.last_error.is_none() && plugin.name == "Discover Test Engine")
+        })
+    });
+
+    // Discover with two infohashes for the same release (duplicate warning).
+    let hash_a = "a".repeat(40);
+    let hash_b = "b".repeat(40);
+    let make_result = |hash: &str, engine: &str, seeds: i64| SearchResult {
+        link: format!("magnet:?xt=urn:btih:{hash}&dn=Demo.Movie.2020.1080p"),
+        name: "Demo.Movie.2020.1080p".into(),
+        size_bytes: 2_147_483_648,
+        seeds,
+        leech: 4,
+        engine_url: "https://example.org/".into(),
+        desc_link: None,
+        pub_date: None,
+        engine: engine.into(),
+        engine_name: engine.into(),
+        extra_sources: Vec::new(),
+    };
+    let confirmed = |hash: &str| {
+        let files = vec![MediaFile::new(
+            0,
+            "Demo.Movie.2020.1080p.mkv",
+            2_147_483_648,
+        )];
+        ResultInspection::Confirmed(std::sync::Arc::new(Inspection::from_files(
+            hash,
+            "Demo.Movie.2020.1080p",
+            &files,
+            &MediaRules::default(),
+        )))
+    };
+    harness.update(|view, _| {
+        let state = view.coordinator_mut().state_mut();
+        state.search.results = vec![
+            make_result(&hash_a, "Demo Engine", 42),
+            make_result(&hash_b, "Other Engine", 17),
+        ];
+        state.search.inspections = HashMap::from([
+            (format!("btih:{hash_a}"), confirmed(&hash_a)),
+            (format!("btih:{hash_b}"), confirmed(&hash_b)),
+        ]);
+        state.search.results_visible = 10;
+        view.coordinator_mut().navigate(Screen::Search);
+    });
+    harness.shot("05-discover-duplicates");
+
+    harness.update(|view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown)
+    });
+}
+
+#[test]
+#[ignore = "writes screenshots and needs ffmpeg; run explicitly"]
+fn render_player_with_episode_controls_and_end_card() {
+    use common::{Seeder, create_torrent_fixture, generate_video};
+
+    if !common::ffmpeg_available() {
+        eprintln!("skipping: ffmpeg unavailable");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    let season = source_dir.join("Season 1");
+    generate_video(&season, "Show.S01E01.mp4", "mp4", 30.0, Some(400));
+    generate_video(&season, "Show.S01E02.mp4", "mp4", 30.0, Some(400));
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("show.torrent"),
+        Some(32 * 1024),
+    );
+    let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+    let download_dir = tmp.path().join("downloads");
+    let mut harness = Harness::new(tmp.path().join("data"), download_dir.clone());
+
+    let torrent_path = fixture.torrent_path.to_string_lossy().to_string();
+    harness.update(|view, _| {
+        view.coordinator_mut()
+            .ensure_headless_player_for_test()
+            .unwrap();
+        view.coordinator_mut()
+            .set_initial_peers_for_test(vec![seeder.addr]);
+        view.coordinator_mut().execute(Command::AddTorrent {
+            reference: torrent_path,
+            download_dir: Some(download_dir),
+        });
+    });
+    wait_for(&mut harness, "metadata", |harness| {
+        harness.read(|view| {
+            view.coordinator()
+                .state()
+                .torrents
+                .iter()
+                .any(|torrent| torrent.files.len() == 2)
+        })
+    });
+    let (torrent_id, first) = harness.read(|view| {
+        let state = view.coordinator().state();
+        let torrent = state
+            .torrents
+            .iter()
+            .find(|torrent| torrent.files.len() == 2)
+            .unwrap();
+        let index = torrent
+            .files
+            .iter()
+            .find(|file| file.relative_path.ends_with("S01E01.mp4"))
+            .unwrap()
+            .file_index;
+        (torrent.info_hash.clone(), index)
+    });
+    harness.update(|view, _| {
+        view.coordinator_mut().execute(Command::PlayTorrent {
+            torrent_id,
+            file_index: first,
+        });
+    });
+    wait_for(&mut harness, "playback", |harness| {
+        harness.read(|view| {
+            let player = &view.coordinator().state().player;
+            player.status == PlaybackStatus::Playing && player.position > 1.0
+        })
+    });
+    harness.shot("06-player-episodes");
+
+    let handle = harness.window;
+    harness
+        .cx
+        .update_window(handle, |_, window, cx| {
+            actions::click_element(window, cx, "player.episodes").expect("episodes click");
+        })
+        .unwrap();
+    harness.shot("07-player-episodes-menu");
+    harness
+        .cx
+        .update_window(handle, |_, window, cx| {
+            actions::press_key(window, cx, "escape").ok();
+        })
+        .unwrap();
+
+    // Run to the end so the end card shows.
+    let duration = harness.read(|view| view.coordinator().state().player.duration);
+    harness.update(|view, _| {
+        view.coordinator_mut().execute(Command::PlaybackSeek {
+            position: (duration - 0.3).max(0.0),
+        })
+    });
+    wait_for(&mut harness, "end of episode", |harness| {
+        harness.read(|view| view.coordinator().state().player.status == PlaybackStatus::Ended)
+    });
+    for _ in 0..20 {
+        harness.pump();
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    harness.shot("08-player-end-card");
+
+    harness.update(|view, _| view.coordinator_mut().execute(Command::Shutdown));
+    seeder.stop();
+}
+
+fn wait_for(harness: &mut Harness, what: &str, mut done: impl FnMut(&mut Harness) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(45);
+    loop {
+        harness.pump();
+        if done(harness) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}

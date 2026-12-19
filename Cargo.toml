@@ -36,6 +36,10 @@ libc = "0.2"
 [dev-dependencies]
 tempfile = "3"
 gpui-ce = { version = "0.3.0", features = ["test-support"] }
+# Screenshot tests save the rendered window as a PNG.
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+# Headless GPU renderer used by the screenshot tests (test builds only).
+gpui_ce_platform = { version = "0.3.0", features = ["test-support"] }
 
 [profile.dev]
 debug = 0

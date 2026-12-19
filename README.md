@@ -82,6 +82,7 @@ cargo test --test search_handoff  # search result -> torrent engine -> playback
 cargo test --test media_pipeline   # video-only Discover, classification, subtitles, artwork
 cargo test --test external_metadata # optional external metadata flow against a mock TMDB server
 TVP_VOBSUB_SAMPLE_IDX=/path/to/sample.idx cargo test --test media_pipeline real_vobsub -- --ignored
+cargo test --test ui_screenshots -- --ignored --nocapture  # render real UI pixels to target/ui-screens/
 ```
 
 Community plugin smoke test (needs network and downloaded plugin `.py` files):
@@ -95,6 +96,12 @@ Tests generate small MP4/MKV/WebM fixtures with `ffmpeg` and seed torrents on
 loopback. Codec-specific tests (HEVC, AV1) skip with a message when the local
 `ffmpeg` lacks the encoder. `tests/debug_ui.rs` uses GPUI's `test-support`
 dev-dependency to drive the real layout/accessibility tree and input dispatch.
+
+`tests/debug_ui.rs` proves structure, not looks. For the pixels,
+`tests/ui_screenshots.rs` renders the real windows offscreen through GPUI's
+headless WGPU renderer and writes PNGs to `target/ui-screens/` (home, library,
+downloads, torrent details, Discover duplicates, player episodes, episode menu,
+end card). The player shots need `ffmpeg`.
 
 ## Using the app
 

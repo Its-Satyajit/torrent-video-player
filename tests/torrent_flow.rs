@@ -768,3 +768,61 @@ fn multiple_selected_files_download_and_unselected_stay_absent() {
     manager.remove_torrent(&id, false).unwrap();
     seeder.stop();
 }
+
+/// Resuming a torrent that another caller just made live must not fail: the
+/// artwork fetcher and playback both unpause the same handle, and losing that
+/// race used to abort the fetch ("torrent is already live").
+#[test]
+fn resuming_a_torrent_that_someone_else_made_live_is_not_an_error() {
+    use common::create_torrent_fixture;
+    use torrent_video_player::torrent::manager::TorrentManager;
+    use torrent_video_player::torrent::metadata::TorrentInput;
+    use torrent_video_player::torrent::session::{AddTorrentParams, SessionConfig};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("src");
+    std::fs::create_dir_all(&source_dir).unwrap();
+    std::fs::write(source_dir.join("clip.mp4"), vec![0x22u8; 96 * 1024]).unwrap();
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("clip.torrent"),
+        Some(16 * 1024),
+    );
+    let download_dir = tmp.path().join("dl");
+    let manager =
+        TorrentManager::new(SessionConfig::local_test(download_dir.clone(), None)).unwrap();
+    let added = manager
+        .add_torrent_blocking(
+            &TorrentInput::TorrentFile(fixture.torrent_path.clone()),
+            &download_dir,
+            AddTorrentParams {
+                disable_trackers: true,
+                ..Default::default()
+            },
+        )
+        .expect("add torrent");
+
+    // Several callers unpause the same paused handle at once; exactly one wins
+    // the race and the rest must still report success.
+    for round in 0..5 {
+        manager.pause_download(&added.info_hash).expect("pause");
+        let results: Vec<_> = (0..8)
+            .map(|_| {
+                let manager = manager.clone();
+                let id = added.info_hash.clone();
+                std::thread::spawn(move || {
+                    let handle = manager.handle(&id).expect("handle");
+                    manager
+                        .session()
+                        .block_on(manager.session().unpause(&handle))
+                })
+            })
+            .collect();
+        for result in results {
+            result
+                .join()
+                .expect("unpause thread")
+                .unwrap_or_else(|error| panic!("round {round}: unpause failed: {error}"));
+        }
+    }
+}
