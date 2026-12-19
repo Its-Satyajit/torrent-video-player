@@ -2,7 +2,7 @@
 
 **Depends on:** [Slice 0](slice-00-feasibility.md) · **Next:** [Slice 3 — Download and manage a selected video →](slice-03-download-manager.md)
 
-**Implementation status:** Implemented — `src/torrent/metadata.rs`, `src/torrent/files.rs`, `src/ui/torrent_details.rs` (folder hierarchy); coverage in `tests/torrent_flow.rs`. Spec: `.scratch/slice-ui-completeness/`.
+**Implementation status:** Implemented — `src/torrent/metadata.rs`, `src/torrent/files.rs`, `src/ui/torrent_details.rs`; coverage in `tests/torrent_flow.rs`. Spec: `.scratch/slice-ui-completeness/`. **One gap:** `flatten_file_tree` / `FileTreeRow` exist and are unit-tested but the details UI still renders a flat file list (Video / Other sections, full `relative_path` per row), so folder rows are not shown yet — tracked as open in `.scratch/slice-ui-completeness/issues/01-folder-hierarchy.md` and `.scratch/next-session/plan.md`.
 
 **User story**
 

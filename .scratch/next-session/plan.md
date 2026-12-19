@@ -1,0 +1,112 @@
+# Next session — 2026-12-20
+
+Status: open
+
+Remaining work as of `d263847` (master, in sync with `origin`). Written from a
+repo audit, not from ticket statuses: several `.scratch` status lines are stale,
+so each item below was checked against the code.
+
+Current health: `cargo fmt --check` clean, `cargo clippy --tests` 0 warnings,
+full suite green (161 lib + 22 `debug_ui` + all integration suites).
+No `TODO`, `FIXME` or `todo!()` anywhere in `src/`.
+
+---
+
+## 1. Torrent details: folder hierarchy (only real code gap)
+
+Status: open — this is the item to start with
+
+`src/torrent/files.rs` already has `build_file_entries`, `flatten_file_tree`
+and `FileTreeRow`, covered by `builds_hierarchy_entries`. Nothing outside that
+module calls `flatten_file_tree`, so it is dead code reachable only from its
+own tests, and `src/ui/torrent_details.rs` (the `video_files` / `other_files`
+loops around lines 343 and 376) renders a flat list. A torrent laid out as
+`Show/Season 1/ep1.mkv` shows bare filenames with no folder rows.
+
+Ticket: `.scratch/slice-ui-completeness/issues/01-folder-hierarchy.md`
+(its boxes were never ticked because the UI half was never done).
+
+Work:
+
+- [ ] Render `flatten_file_tree` rows in `TorrentDetails`: folder row with a
+      collapse toggle and a per-folder select all/none, files indented under
+      their folder.
+- [ ] Keep the current Video / Other split; group within each section.
+- [ ] Keep `accessibility_id` / `debug_selector` on every row
+      (`torrent.file.<index>`, `torrent.folder.<path>`) so snapshots see them.
+- [ ] `debug_ui` test: a torrent with two season folders renders folder rows,
+      indented files, and toggling a folder selects exactly its files.
+- [ ] Screenshot: add a multi-folder fixture to
+      `tests/ui_screenshots.rs` (shot `04-torrent-details`) and re-seed the
+      baseline with `TVP_UPDATE_SCREENSHOTS=1`.
+- [ ] Delete the roadmap claim corrected below once it is true.
+
+## 2. Bookkeeping: stale ticket statuses
+
+Status: open — mechanical, do after item 1
+
+15 files still say `Status: in progress (2026-12-18)` / `(2026-12-19)` although
+the work shipped:
+
+- `.scratch/app-wide-redesign/{spec.md,issues/01..06}`
+- `.scratch/player-redesign/{spec.md,issues/01..05}`
+- `.scratch/{backup-restore,plugin-reliability,search-streaming}/spec.md`
+
+Also 85 unticked `- [ ]` boxes in specs whose features exist: `slice-07-release`
+(packaging script, `docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`, ADRs 0001–0004
+all present), `slice-05-queue-priority`, `slice-05-thumbnails`,
+`slice-06-playback-restore`, `roadmap-modularization`, `slice-ui-completeness`.
+
+Work:
+
+- [ ] Set each stale status to `implemented and verified`, citing the test file
+      that proves it.
+- [ ] Tick boxes that are true; leave item 1's UI boxes unticked until done.
+- [ ] Leave `slice-ui-completeness/issues/01-folder-hierarchy.md` open.
+
+## 3. Windows and macOS packaging
+
+Status: open — explicitly future work in
+`docs/roadmap/slices/slice-07-release.md`; Linux is complete.
+
+- [ ] Portable data/config paths (`directories` crate or platform equivalents).
+- [ ] Bundle libmpv and the GPUI/wgpu backend; document per-OS install steps.
+- [ ] Generalise `scripts/package-linux.sh` (or add siblings) and extend
+      `docs/PACKAGING.md`.
+- [ ] Validate on real hardware — no Windows/macOS runner here, so this needs
+      access before it can be called done.
+
+## 4. Optional polish
+
+- [ ] Commit pixel baselines or cache them on a CI runner so the visual gate
+      runs in CI. Baselines default to `target/` because rasterisation differs
+      between drivers, so they must be seeded where the job runs.
+- [ ] Provider label truncates to `Source · Demo En…` once the `×2` duplicate
+      badge is present. Cosmetic; only revisit if it hides real information.
+- [ ] Human pass over real art: posters and episode stills are placeholder
+      letters in every fixture, so poster layout has never been seen with real
+      images.
+
+## 5. Decisions — do not implement without asking
+
+- Overlapping Discover releases are **warned, never merged** (heuristic matching
+  could hide results or drop providers). Keep it that way.
+- Infohash is the global torrent identity; the source plugin is attribution
+  only, preserved with `COALESCE` on re-save.
+- `TorrentInput::Url` has no infohash until it is fetched, so duplicate
+  handling there is the engine's.
+- The end card is the single end-of-playback surface; auto-advance is 8 s.
+- `resume_position` treats the last 3 s as "finished" so finished media
+  restarts. Judgement call.
+
+## Verification for every item
+
+```sh
+cargo fmt --check
+cargo clippy --tests
+cargo test
+cargo test --test ui_screenshots -- --ignored --nocapture   # after UI changes
+```
+
+Regressions must fail when reverted; UI changes need an a11y assertion and,
+for anything visible, a screenshot diff.
