@@ -16,7 +16,7 @@ use crate::persistence::Database;
 use crate::playback::PlayerController;
 use crate::search::{SearchPluginManager, SearchRequest};
 use crate::torrent::manager::TorrentManager;
-use crate::torrent::metadata::parse_torrent_input;
+use crate::torrent::metadata::{TorrentInput, parse_torrent_input, torrent_file_infohash};
 use crate::torrent::session::{AddTorrentParams, SessionConfig};
 use librqbit::limits::LimitsConfig;
 use std::collections::{HashMap, HashSet};
@@ -63,6 +63,8 @@ impl AppPaths {
 struct PendingRequest {
     provisional_id: String,
     restore: Option<RestoreTarget>,
+    /// Search plugin that handed this torrent over, kept for attribution.
+    source_engine: Option<String>,
     /// `Some(true)` forces playback when the torrent resolves (explicit Play
     /// from a search result), `Some(false)` suppresses it (Add to Library),
     /// `None` follows the autoplay setting.
@@ -599,6 +601,7 @@ impl AppCoordinator {
                 info_hash: item.info_hash.clone(),
                 name: item.torrent_name.clone(),
                 source_reference: item.source_reference.clone(),
+                source_engine: item.source_engine.clone(),
                 download_dir: PathBuf::from(&item.download_directory),
                 status: saved_status,
                 priority: item.priority,
@@ -645,6 +648,7 @@ impl AppCoordinator {
                 request_id.clone(),
                 PendingRequest {
                     provisional_id: item.info_hash.clone(),
+                    source_engine: item.source_engine.clone(),
                     restore: Some(RestoreTarget {
                         selected_file,
                         selected_files: selected_files.clone(),
@@ -701,6 +705,36 @@ impl AppCoordinator {
         self.submit_torrent_with(reference, download_dir, None);
     }
 
+    /// Submit a torrent that came from a search plugin, so the app can record
+    /// where it came from.
+    pub(crate) fn submit_torrent_from_engine(
+        &mut self,
+        reference: String,
+        download_dir: Option<PathBuf>,
+        autoplay: Option<bool>,
+        source_engine: String,
+    ) {
+        self.submit_torrent_with_source(reference, download_dir, autoplay, Some(source_engine));
+    }
+
+    /// The already-resolved torrent for this infohash, when the app manages one.
+    fn reusable_torrent(&self, info_hash: &str) -> Option<TorrentView> {
+        self.state
+            .torrents
+            .iter()
+            .find(|t| t.info_hash == info_hash && !t.files.is_empty())
+            .cloned()
+    }
+
+    /// Show a torrent that is already managed, playing its main video when
+    /// asked to. Used instead of adding the same torrent a second time.
+    fn reuse_torrent(&mut self, existing: &TorrentView, play: bool) {
+        match (play, main_video_index(&existing.files)) {
+            (true, Some(index)) => self.play_torrent(&existing.id, index, None),
+            _ => self.select_torrent(existing.id.clone()),
+        }
+    }
+
     /// Submit a torrent with an explicit autoplay decision: `Some(true)` plays
     /// the main video as soon as metadata resolves (Play from a search
     /// result), `Some(false)` only adds it (Add to Library), `None` follows the
@@ -710,6 +744,16 @@ impl AppCoordinator {
         reference: String,
         download_dir: Option<PathBuf>,
         autoplay: Option<bool>,
+    ) {
+        self.submit_torrent_with_source(reference, download_dir, autoplay, None);
+    }
+
+    fn submit_torrent_with_source(
+        &mut self,
+        reference: String,
+        download_dir: Option<PathBuf>,
+        autoplay: Option<bool>,
+        source_engine: Option<String>,
     ) {
         log(
             "torrent",
@@ -725,6 +769,36 @@ impl AppCoordinator {
                 return;
             }
         };
+        // A torrent this app already manages is never added again: the engine
+        // would answer with the existing handle, but with the folder requested
+        // now, which desyncs the saved path from where the files actually live.
+        let known_infohash = match &input {
+            TorrentInput::Magnet(raw) => crate::media::infohash_from_magnet(raw),
+            TorrentInput::TorrentFile(path) => torrent_file_infohash(path),
+            // A URL's infohash is only known after fetching it, so that add is
+            // left to the engine's own duplicate handling.
+            TorrentInput::Url(_) => None,
+        };
+        if let Some(existing) = known_infohash.and_then(|hash| self.reusable_torrent(&hash)) {
+            log(
+                "torrent",
+                format!(
+                    "submit reuses existing torrent id={} requested_download_dir={:?}",
+                    existing.id, download_dir
+                ),
+            );
+            self.state
+                .notify("This torrent is already in your downloads");
+            let idle = matches!(
+                self.state.player.status,
+                PlaybackStatus::Idle | PlaybackStatus::Ended | PlaybackStatus::Failed
+            );
+            let want_autoplay = autoplay.unwrap_or(self.state.settings.autoplay_on_open)
+                && idle
+                && self.player.has_backend();
+            self.reuse_torrent(&existing, want_autoplay);
+            return;
+        }
         let download_dir = download_dir.unwrap_or_else(|| self.state.settings.download_dir.clone());
         if let Err(e) = std::fs::create_dir_all(&download_dir) {
             self.state.error(format!(
@@ -739,6 +813,7 @@ impl AppCoordinator {
             info_hash: String::new(),
             name: "Resolving metadata...".into(),
             source_reference: reference.clone(),
+            source_engine: source_engine.clone(),
             download_dir: download_dir.clone(),
             status: TorrentStatus::ResolvingMetadata,
             priority: 0,
@@ -763,6 +838,7 @@ impl AppCoordinator {
             PendingRequest {
                 provisional_id: request_id.clone(),
                 restore: None,
+                source_engine,
                 autoplay,
             },
         );
@@ -1534,6 +1610,7 @@ impl AppCoordinator {
             request_id.clone(),
             PendingRequest {
                 provisional_id: torrent_id.to_string(),
+                source_engine: view.source_engine.clone(),
                 restore: Some(RestoreTarget {
                     selected_file: view.selected_file,
                     selected_files: view.selected_file_indices(),
@@ -1852,12 +1929,20 @@ impl AppCoordinator {
                 entry.title, entry.torrent_id, entry.file_index, entry.position
             ),
         );
+        let resume = crate::library::manager::resume_position(entry.position, entry.duration);
+        log(
+            "player",
+            format!(
+                "continue_history resume={resume:?} (stored {:.2}/{:.2})",
+                entry.position, entry.duration
+            ),
+        );
         if let (Some(torrent_id), Some(file_index)) = (&entry.torrent_id, entry.file_index) {
             let status = self.state.torrent(torrent_id).map(|t| t.status);
             let streamable =
                 self.manager.handle(torrent_id).is_some() && status != Some(TorrentStatus::Failed);
             if streamable {
-                self.play_torrent(torrent_id, file_index, Some(entry.position));
+                self.play_torrent(torrent_id, file_index, resume);
                 return;
             }
             let fallback_allowed = matches!(
@@ -1867,9 +1952,9 @@ impl AppCoordinator {
             if fallback_allowed && self.open_history_fallback(entry) {
                 return;
             }
-            self.play_torrent(torrent_id, file_index, Some(entry.position));
+            self.play_torrent(torrent_id, file_index, resume);
         } else if let Some(path) = &entry.source_path {
-            self.open_local(PathBuf::from(path), entry.position);
+            self.open_local(PathBuf::from(path), resume.unwrap_or(0.0));
         } else {
             self.state
                 .error("This history entry has no playable source");
@@ -1893,7 +1978,8 @@ impl AppCoordinator {
                 entry.position
             ),
         );
-        self.open_local(path, entry.position);
+        let resume = crate::library::manager::resume_position(entry.position, entry.duration);
+        self.open_local(path, resume.unwrap_or(0.0));
         true
     }
 
@@ -1947,7 +2033,9 @@ impl AppCoordinator {
                         entry.position
                     ),
                 );
-                self.play_torrent(&torrent_id, file_index, Some(entry.position));
+                let resume =
+                    crate::library::manager::resume_position(entry.position, entry.duration);
+                self.play_torrent(&torrent_id, file_index, resume);
                 return true;
             }
             log(
@@ -1962,15 +2050,18 @@ impl AppCoordinator {
         if let Some(path) = &entry.source_path {
             let path = PathBuf::from(path);
             if path.is_file() {
+                let resume =
+                    crate::library::manager::resume_position(entry.position, entry.duration);
                 log(
                     "restore",
                     format!(
-                        "restoring local playback path={} at {:.2}",
+                        "restoring local playback path={} at {:?} (stored {:.2})",
                         path.display(),
+                        resume,
                         entry.position
                     ),
                 );
-                self.open_local(path, entry.position);
+                self.open_local(path, resume.unwrap_or(0.0));
                 return true;
             }
         }
@@ -2339,6 +2430,7 @@ impl AppCoordinator {
                     info_hash: info_hash.clone(),
                     name,
                     source_reference,
+                    source_engine: pending.source_engine.clone(),
                     download_dir,
                     status,
                     priority,
@@ -2479,7 +2571,9 @@ impl AppCoordinator {
                     if self.state.settings.restore_playback_position {
                         self.library
                             .history_for(&torrent_id, file_index)
-                            .map(|h| h.position)
+                            .and_then(|h| {
+                                crate::library::manager::resume_position(h.position, h.duration)
+                            })
                     } else {
                         None
                     }
@@ -2645,10 +2739,11 @@ impl AppCoordinator {
                         torrent_path.display()
                     ),
                 );
-                self.submit_torrent_with(
+                self.submit_torrent_from_engine(
                     torrent_path.to_string_lossy().to_string(),
                     None,
                     Some(autoplay),
+                    engine_name.clone(),
                 );
                 self.state
                     .notify(format!("Added torrent from {engine_name}"));
@@ -2994,6 +3089,15 @@ impl AppCoordinator {
             });
         }));
     }
+}
+
+/// The video file to start with: the first non-sample video, else any video.
+fn main_video_index(files: &[TorrentFileEntry]) -> Option<usize> {
+    files
+        .iter()
+        .find(|f| f.is_video && !f.relative_path.to_ascii_lowercase().contains("sample"))
+        .or_else(|| files.iter().find(|f| f.is_video))
+        .map(|f| f.file_index)
 }
 
 impl Drop for AppCoordinator {

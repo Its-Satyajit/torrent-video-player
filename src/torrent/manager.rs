@@ -423,6 +423,7 @@ impl TorrentManager {
             info_hash: id.to_string(),
             name,
             source_reference: source_reference.to_string(),
+            source_engine: None,
             download_dir: dir,
             status,
             priority: 0,

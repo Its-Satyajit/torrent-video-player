@@ -1,6 +1,6 @@
 //! Player bottom overlay and reusable GPUI-CE controls (gpuicn/Nova styling).
 
-use super::{PlayerAction, PlayerMenu, format_speed};
+use super::{PlayerAction, PlayerMenu, episode_context, format_speed};
 use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{PlaybackStatus, PlayerState, format_time};
@@ -43,6 +43,8 @@ fn control_tab_index(id: &str) -> isize {
         "player.back" => 1,
         "player.more" => 2,
         "player.seek_bar" => 10,
+        "player.previous_episode" => 8,
+        "player.next_episode" => 9,
         "player.back_10" => 11,
         "player.play_pause" => 12,
         "player.forward_10" => 13,
@@ -54,6 +56,7 @@ fn control_tab_index(id: &str) -> isize {
         "player.settings" => 19,
         "player.fullscreen" => 20,
         "player.diagnostics.close" => 21,
+        "player.episodes" => 22,
         _ => 30,
     }
 }
@@ -73,7 +76,12 @@ pub(crate) fn player_icon_button(
 ) -> Stateful<Div> {
     let menu_trigger = matches!(
         id,
-        "player.more" | "player.subtitles" | "player.audio" | "player.speed" | "player.settings"
+        "player.more"
+            | "player.episodes"
+            | "player.subtitles"
+            | "player.audio"
+            | "player.speed"
+            | "player.settings"
     );
     let focus = view.player_focus_handle(cx, id, control_tab_index(id));
     let click_focus = focus.clone();
@@ -141,8 +149,55 @@ pub(crate) fn player_icon_button(
         )
 }
 
+/// Episode skip button. Renders dimmed and inert when there is no neighbour,
+/// so the transport row never shifts as episodes start and end.
+fn player_episode_button(
+    view: &mut AppView,
+    cx: &mut Context<AppView>,
+    id: &str,
+    label: &str,
+    icon_kind: LucideIcon,
+    action: Option<PlayerAction>,
+) -> Stateful<Div> {
+    let Some(action) = action else {
+        let debug_id = id.to_string();
+        return div()
+            .id(id.to_string())
+            .role(gpui::Role::Button)
+            .aria_label(format!("{label} (unavailable)"))
+            .accessibility_id(id.to_string())
+            .debug_selector(move || debug_id.clone())
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(PlayerButtonSize::Md.pixels()))
+            .rounded(px(10.0))
+            .border_2()
+            .border_color(rgba(0x00000000))
+            .opacity(0.35)
+            .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+            .child(
+                icon(icon_kind)
+                    .size(px(PlayerButtonSize::Md.icon_pixels()))
+                    .text_color(rgb(theme::PLAYER_TEXT_MUTED)),
+            );
+    };
+    player_icon_button(
+        view,
+        cx,
+        id,
+        label,
+        icon_kind,
+        PlayerButtonSize::Md,
+        false,
+        false,
+        action,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
-fn player_text_button(
+pub(crate) fn player_text_button(
     view: &mut AppView,
     cx: &mut Context<AppView>,
     id: &str,
@@ -218,7 +273,8 @@ fn player_play_button(
 ) -> Stateful<Div> {
     let (label, icon_kind) = match player.status {
         PlaybackStatus::Playing => ("Pause", LucideIcon::Pause),
-        PlaybackStatus::Ended => ("Replay", LucideIcon::RotateCcw),
+        // A finished video only has one sensible primary action: start over.
+        PlaybackStatus::Ended => ("Replay from the beginning", LucideIcon::RotateCcw),
         _ => ("Play", LucideIcon::Play),
     };
     let focus = view.player_focus_handle(cx, "player.play_pause", 12);
@@ -622,6 +678,49 @@ impl AppView {
             false,
             PlayerAction::SeekBy(10.0),
         );
+        let episode_context = episode_context(
+            self.coordinator.media_items(),
+            player.torrent_id.as_deref(),
+            player.file_index,
+        );
+        let episode_action = |item: Option<crate::media::model::MediaItem>| {
+            item.map(|item| PlayerAction::PlayEpisode {
+                torrent_id: item.info_hash.clone(),
+                file_index: item.video.torrent_file_index,
+            })
+        };
+        let mut previous_episode = None;
+        let mut next_episode = None;
+        let mut episodes_trigger = None;
+        if let Some(context) = &episode_context {
+            previous_episode = Some(player_episode_button(
+                self,
+                cx,
+                "player.previous_episode",
+                "Previous episode",
+                LucideIcon::SkipBack,
+                episode_action(context.previous.clone()),
+            ));
+            next_episode = Some(player_episode_button(
+                self,
+                cx,
+                "player.next_episode",
+                "Next episode",
+                LucideIcon::SkipForward,
+                episode_action(context.next.clone()),
+            ));
+            episodes_trigger = Some(player_icon_button(
+                self,
+                cx,
+                "player.episodes",
+                "Episodes",
+                LucideIcon::ListVideo,
+                PlayerButtonSize::Md,
+                self.player_menu == Some(PlayerMenu::Episodes),
+                self.player_menu == Some(PlayerMenu::Episodes),
+                PlayerAction::OpenMenu(PlayerMenu::Episodes),
+            ));
+        }
         let play = player_play_button(self, cx, player);
         let muted = player.muted || player.volume <= 0.05;
         let volume_icon = if muted {
@@ -665,13 +764,24 @@ impl AppView {
                     .child(format!("/ {}", format_time(player.duration))),
             );
 
-        let mut left = div()
-            .flex()
-            .items_center()
-            .gap(px(4.0))
-            .child(back_10)
-            .child(play)
-            .child(forward_10)
+        // At the end of a video the ±10s steps have nothing left to seek, so the
+        // transport keeps only what works: previous / replay / next.
+        let seeking_makes_sense = player.status != PlaybackStatus::Ended;
+        let mut left = div().flex().items_center().gap(px(4.0));
+        if let Some(previous) = previous_episode {
+            left = left.child(previous);
+        }
+        if seeking_makes_sense {
+            left = left.child(back_10);
+        }
+        left = left.child(play);
+        if seeking_makes_sense {
+            left = left.child(forward_10);
+        }
+        if let Some(next) = next_episode {
+            left = left.child(next);
+        }
+        left = left
             .child(div().w(px(6.0)))
             .child(time_label)
             .child(div().w(px(6.0)))
@@ -680,7 +790,11 @@ impl AppView {
             left = left.child(self.render_volume_slider(player, cx));
         }
 
-        let mut right = div().flex().items_center().gap(px(2.0)).child(subtitles);
+        let mut right = div().flex().items_center().gap(px(2.0));
+        if let Some(episodes) = episodes_trigger {
+            right = right.child(episodes);
+        }
+        right = right.child(subtitles);
         if !player.audio_tracks.is_empty() {
             right = right.child(audio);
         }

@@ -368,3 +368,100 @@ fn single_video_torrent_auto_selects_and_starts_playback() {
     coord.execute(Command::Shutdown);
     seeder.stop();
 }
+
+/// A torrent video that finished replays from the beginning, not from the end.
+#[test]
+fn replaying_a_finished_torrent_video_starts_from_the_beginning() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("src");
+    generate_video(&source_dir, "episode.mp4", "mp4", 5.0, Some(300));
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("episode.torrent"),
+        Some(16 * 1024),
+    );
+    let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+    let download_dir = tmp.path().join("dl");
+    let mut coord =
+        AppCoordinator::new_local_test(tmp.path().join("data"), download_dir.clone()).unwrap();
+    coord.set_initial_peers_for_test(vec![seeder.addr]);
+    coord.ensure_headless_player_for_test().unwrap();
+    coord.execute(Command::AddTorrent {
+        reference: fixture.torrent_path.to_string_lossy().to_string(),
+        download_dir: Some(download_dir),
+    });
+    let info_hash = {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            coord.process_events();
+            if let Some(view) = coord.state().torrents.iter().find(|t| !t.files.is_empty()) {
+                break view.info_hash.clone();
+            }
+            assert!(Instant::now() < deadline, "torrent never resolved");
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    };
+    coord.execute(Command::PlayTorrent {
+        torrent_id: info_hash.clone(),
+        file_index: 0,
+    });
+    wait_until(
+        || {
+            coord.process_events();
+            let player = &coord.state().player;
+            matches!(
+                player.status,
+                PlaybackStatus::Playing | PlaybackStatus::Buffering
+            ) && player.duration > 1.0
+        },
+        Duration::from_secs(20),
+        "torrent playback start",
+    );
+    let duration = coord.state().player.duration;
+    coord.execute(Command::PlaybackSeek {
+        position: duration - 0.2,
+    });
+    wait_until(
+        || {
+            coord.process_events();
+            coord.state().player.status == PlaybackStatus::Ended
+        },
+        Duration::from_secs(15),
+        "torrent video reaching its end",
+    );
+    coord.execute(Command::PlaybackPause);
+    coord.process_events();
+    let entry = coord
+        .state()
+        .history
+        .first()
+        .cloned()
+        .expect("the finished video is in history");
+    assert!(
+        entry.duration > 0.0 && entry.position >= entry.duration - 0.5,
+        "history stores the end position: {} of {}",
+        entry.position,
+        entry.duration
+    );
+
+    // Playing it again goes through `StreamReady`, which would otherwise resume
+    // at the stored end position.
+    coord.execute(Command::PlayTorrent {
+        torrent_id: info_hash,
+        file_index: 0,
+    });
+    wait_until(
+        || {
+            coord.process_events();
+            let player = &coord.state().player;
+            matches!(
+                player.status,
+                PlaybackStatus::Playing | PlaybackStatus::Buffering
+            ) && player.position < 1.5
+        },
+        Duration::from_secs(20),
+        "replay from the beginning",
+    );
+    coord.execute(Command::Shutdown);
+    seeder.stop();
+}

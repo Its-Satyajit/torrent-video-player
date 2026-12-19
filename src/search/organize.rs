@@ -61,6 +61,9 @@ pub struct DiscoverEntry {
     pub inspection: ResultInspection,
     pub provider_count: usize,
     pub poster: Option<PathBuf>,
+    /// How many results (including this one) look like the same release under
+    /// different infohashes. `1` means no likely duplicate.
+    pub same_content: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -104,16 +107,21 @@ pub fn organize_results(
             inspection,
             provider_count: 1 + result.extra_sources.len(),
             poster: None,
+            same_content: 1,
         });
     }
 
-    // 2. Deduplicate confirmed results by inspected infohash (a magnet and a
-    // torrent-file result can point at the same torrent).
+    // 2. Deduplicate inspected results by infohash: a magnet and a torrent-file
+    // result can point at the same torrent, and providers often return the same
+    // release twice. Results that could not be inspected have no infohash, so
+    // they stay as they are.
     let mut confirmed_pos: HashMap<String, usize> = HashMap::new();
     let mut seen = 0;
     while seen < entries.len() {
         let infohash = match &entries[seen].inspection {
-            ResultInspection::Confirmed(inspection) => Some(inspection.info_hash.clone()),
+            ResultInspection::Confirmed(inspection) | ResultInspection::NoVideo(inspection) => {
+                Some(inspection.info_hash.clone())
+            }
             _ => None,
         };
         if let Some(hash) = infohash.clone()
@@ -154,6 +162,28 @@ pub fn organize_results(
             confirmed_pos.insert(hash, seen);
         }
         seen += 1;
+    }
+
+    // 2b. Flag likely duplicates: a different infohash for the same release
+    // (re-uploaded) is never merged, but the card warns about it.
+    {
+        let mut by_content: HashMap<String, Vec<usize>> = HashMap::new();
+        for (position, entry) in entries.iter().enumerate() {
+            let Some(inspection) = entry.inspection.inspection() else {
+                continue;
+            };
+            if let Some(key) = inspection.content_key() {
+                by_content.entry(key).or_default().push(position);
+            }
+        }
+        for positions in by_content.values() {
+            if positions.len() < 2 {
+                continue;
+            }
+            for position in positions {
+                entries[*position].same_content = positions.len();
+            }
+        }
     }
 
     // 3. Counters, adult visibility, provider filter and video-only filtering.
@@ -424,6 +454,102 @@ mod tests {
         let sources = merged.result.sources();
         let engines: Vec<&str> = sources.iter().map(|s| s.engine.as_str()).collect();
         assert!(engines.contains(&"e1") && engines.contains(&"e2"));
+    }
+
+    #[test]
+    fn duplicates_without_video_are_merged_by_infohash_too() {
+        let hex = "ffffffffffffffffffffffffffffffffffffffff";
+        let link = format!("magnet:?xt=urn:btih:{hex}|Linux.ISO|-1|50|1|u||-1");
+        let first = result(&link, "e1");
+        let mut second = result(&link, "e2");
+        second.seeds = 90;
+        let mut inspections = HashMap::new();
+        inspections.insert(
+            format!("btih:{hex}"),
+            ResultInspection::NoVideo(inspection(hex, "Linux.ISO", &["Linux.ISO"])),
+        );
+        let filters = DiscoverFilters {
+            show_all: true,
+            ..Default::default()
+        };
+        let summary = organize_results(&[first, second], &inspections, &filters, |_| None);
+        assert_eq!(
+            summary.entries.len(),
+            1,
+            "the same torrent from two providers is one row, even without video"
+        );
+        assert_eq!(summary.no_video, 1);
+        let merged = &summary.entries[0];
+        assert_eq!(merged.provider_count, 2);
+        let sources = merged.result.sources();
+        let engines: Vec<&str> = sources
+            .iter()
+            .map(|source| source.engine.as_str())
+            .collect();
+        assert!(engines.contains(&"e1") && engines.contains(&"e2"));
+        assert_eq!(merged.result.seeds, 90, "the better-seeded provider wins");
+    }
+
+    #[test]
+    fn warns_about_the_same_release_under_another_infohash() {
+        let first_hash = "1111111111111111111111111111111111111111";
+        let second_hash = "2222222222222222222222222222222222222222";
+        let results = vec![
+            result(
+                &format!("magnet:?xt=urn:btih:{first_hash}|Movie.2020.1080p|-1|50|1|u||-1"),
+                "e1",
+            ),
+            result(
+                &format!("magnet:?xt=urn:btih:{second_hash}|Movie.2020.1080p|-1|40|1|u||-1"),
+                "e2",
+            ),
+        ];
+        let mut inspections = HashMap::new();
+        inspections.insert(
+            format!("btih:{first_hash}"),
+            ResultInspection::Confirmed(inspection(
+                first_hash,
+                "Movie.2020.1080p",
+                &["Movie.2020.1080p.mkv"],
+            )),
+        );
+        inspections.insert(
+            format!("btih:{second_hash}"),
+            ResultInspection::Confirmed(inspection(
+                second_hash,
+                "Movie.2020.1080p",
+                &["Movie.2020.1080p.mkv"],
+            )),
+        );
+        let summary = organize_results(&results, &inspections, &DiscoverFilters::default(), |_| {
+            None
+        });
+        assert_eq!(
+            summary.entries.len(),
+            2,
+            "different infohashes stay separate results"
+        );
+        assert!(
+            summary.entries.iter().all(|entry| entry.same_content == 2),
+            "both rows know they look like the same release"
+        );
+
+        // A different size means different content, so no warning.
+        inspections.insert(
+            format!("btih:{second_hash}"),
+            ResultInspection::Confirmed(inspection(
+                second_hash,
+                "Movie.2020.720p",
+                &["Movie.2020.720p.mkv", "sample.mkv"],
+            )),
+        );
+        let summary = organize_results(&results, &inspections, &DiscoverFilters::default(), |_| {
+            None
+        });
+        assert!(
+            summary.entries.iter().all(|entry| entry.same_content == 1),
+            "a different release is not flagged"
+        );
     }
 
     #[test]

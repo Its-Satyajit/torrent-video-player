@@ -254,6 +254,10 @@ impl TorrentSession {
         let handle = response
             .into_handle()
             .ok_or_else(|| AppError::Torrent("torrent was added in list-only mode".into()))?;
+        // The engine answers a duplicate infohash with the handle it already
+        // manages, and that handle keeps writing to its own folder. Report the
+        // folder the files actually land in instead of the one requested now.
+        let output_folder = handle.output_folder().to_path_buf();
 
         match tokio::time::timeout(params.metadata_timeout, handle.wait_until_initialized()).await {
             Ok(Ok(())) => {}
@@ -286,7 +290,7 @@ impl TorrentSession {
                 .collect();
             let entries = build_file_entries(&file_list)?;
             for entry in &entries {
-                safe_join(download_dir, Path::new(&entry.relative_path))?;
+                safe_join(&output_folder, Path::new(&entry.relative_path))?;
             }
             let total = metadata.lengths().total_length();
             Ok::<_, AppError>((entries, total))
@@ -309,7 +313,7 @@ impl TorrentSession {
             name,
             files,
             total_size,
-            download_dir: download_dir.to_path_buf(),
+            download_dir: output_folder,
         })
     }
 

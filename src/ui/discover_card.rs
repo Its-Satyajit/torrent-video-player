@@ -317,6 +317,50 @@ impl AppView {
             (Some(badge), None)
         };
 
+        // A different infohash with the same title and video bytes is almost
+        // certainly the same release re-uploaded; warn, never merge.
+        let duplicate_badge: Option<AnyElement> = if entry.same_content > 1 && confirmed {
+            let duplicate_id = format!("search.result.{index}.duplicate");
+            let aria = format!(
+                "Likely the same release as {} other result{}",
+                entry.same_content - 1,
+                if entry.same_content == 2 { "" } else { "s" }
+            );
+            let debug_id = duplicate_id.clone();
+            Some(
+                div()
+                    .id(duplicate_id)
+                    .role(Role::Status)
+                    .aria_label(aria.clone())
+                    .accessibility_id(format!("search.result.{index}.duplicate"))
+                    .debug_selector(move || debug_id.clone())
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .py_0p5()
+                    .rounded(px(5.0))
+                    .border_1()
+                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .child(
+                        icon(LucideIcon::Copy)
+                            .size(px(12.0))
+                            .text_color(rgb(theme::WARNING)),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(theme::WARNING))
+                            .child(format!("×{}", entry.same_content)),
+                    )
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
+
         let artwork: AnyElement = match &entry.poster {
             Some(path) => img(path.clone())
                 .size_full()
@@ -702,7 +746,8 @@ impl AppView {
                                     .truncate()
                                     .child(format!("Source · {provider_text}")),
                             )
-                            .when_some(confirmed_badge, |el, tick| el.child(tick)),
+                            .when_some(confirmed_badge, |el, tick| el.child(tick))
+                            .when_some(duplicate_badge, |el, badge| el.child(badge)),
                     )
                     .when_some(check_action, |el, action| el.child(action))
                     .child(

@@ -392,6 +392,7 @@ fn torrent_snapshot(torrent: &crate::core::state::TorrentView) -> Value {
         "priority": torrent.priority,
         "download_dir": torrent.download_dir.display().to_string(),
         "source_reference": redact(&torrent.source_reference),
+        "source_engine": torrent.source_engine.as_deref().map(redact),
         "selected_file": torrent.selected_file,
         "selected_files": torrent.selected_file_indices(),
         "files": files,

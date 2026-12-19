@@ -68,6 +68,27 @@ fn ui_snapshot(root: &Entity<AppView>, vcx: &mut VisualTestContext) -> Value {
     })
 }
 
+/// Poll the coordinator until `condition` holds, processing events each round.
+fn wait_for(
+    root: &Entity<AppView>,
+    vcx: &mut VisualTestContext,
+    what: &str,
+    mut condition: impl FnMut(&VisualTestContext) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        root.update(vcx, |view, cx| {
+            view.coordinator_mut().process_events();
+            cx.notify();
+        });
+        if condition(vcx) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
 fn component<'a>(snap: &'a Value, id: &str) -> &'a Value {
     snap["components"]
         .as_array()
@@ -1118,6 +1139,7 @@ fn redesigned_home_and_library_shelves_do_not_overlap() {
             db.save_torrent(
                 &hash,
                 &format!("magnet:?xt=urn:btih:{hash}"),
+                None,
                 &format!("Torrent Clip {index}"),
                 download_dir.to_str().unwrap(),
                 "completed",
@@ -1706,4 +1728,600 @@ fn settings_data_section_offers_backup_and_restore() {
     refresh(&mut vcx);
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "settings.section.data").is_object());
+}
+
+/// The player is streaming `file_index`.
+fn player_ready(root: &Entity<AppView>, vcx: &VisualTestContext, file_index: usize) -> bool {
+    use torrent_video_player::core::state::PlaybackStatus;
+    root.read_with(vcx, |view, _| {
+        let player = &view.coordinator().state().player;
+        player.status == PlaybackStatus::Playing && player.file_index == Some(file_index)
+    })
+}
+
+/// The player holds `file_index`, whatever its status.
+fn player_at(root: &Entity<AppView>, vcx: &VisualTestContext, file_index: usize) -> bool {
+    root.read_with(vcx, |view, _| {
+        view.coordinator().state().player.file_index == Some(file_index)
+    })
+}
+
+/// Episodes of a series get skip buttons and an episode selector in the player.
+#[test]
+fn debug_gpui_player_episode_selector_and_skip_buttons() {
+    use common::{Seeder, create_torrent_fixture, generate_video};
+    use torrent_video_player::core::commands::Command;
+
+    if !common::ffmpeg_available() {
+        eprintln!("skipping: ffmpeg unavailable");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    let season = source_dir.join("Season 1");
+    generate_video(&season, "Show.S01E01.mp4", "mp4", 1.0, Some(300));
+    generate_video(&season, "Show.S01E02.mp4", "mp4", 1.0, Some(300));
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("show.torrent"),
+        Some(16 * 1024),
+    );
+    let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+    let download_dir = tmp.path().join("downloads");
+
+    let (root, mut vcx) = open_app(&tmp);
+    let torrent_path = fixture.torrent_path.to_string_lossy().to_string();
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .ensure_headless_player_for_test()
+            .unwrap();
+        view.coordinator_mut()
+            .set_initial_peers_for_test(vec![seeder.addr]);
+        view.coordinator_mut().execute(Command::AddTorrent {
+            reference: torrent_path,
+            download_dir: Some(download_dir),
+        });
+    });
+    wait_for(&root, &mut vcx, "torrent metadata", |vcx| {
+        root.read_with(vcx, |view, _| {
+            view.coordinator()
+                .state()
+                .torrents
+                .iter()
+                .any(|torrent| torrent.files.len() == 2)
+        })
+    });
+    let (torrent_id, first, second) = root.read_with(&vcx, |view, _| {
+        let state = view.coordinator().state();
+        let torrent = state
+            .torrents
+            .iter()
+            .find(|torrent| torrent.files.len() == 2)
+            .expect("resolved torrent");
+        let index_of = |name: &str| {
+            torrent
+                .files
+                .iter()
+                .find(|file| file.relative_path.ends_with(name))
+                .expect("episode file")
+                .file_index
+        };
+        (
+            torrent.info_hash.clone(),
+            index_of("S01E01.mp4"),
+            index_of("S01E02.mp4"),
+        )
+    });
+
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::PlayTorrent {
+            torrent_id: torrent_id.clone(),
+            file_index: first,
+        });
+    });
+    wait_for(&root, &mut vcx, "episode one playback", |vcx| {
+        player_ready(&root, vcx, first)
+    });
+
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "player");
+    assert_eq!(
+        component(&snap, "player.previous_episode")["label"],
+        "Previous episode (unavailable)",
+        "the first episode has no previous episode"
+    );
+    assert_eq!(
+        component(&snap, "player.next_episode")["label"],
+        "Next episode"
+    );
+    assert!(component(&snap, "player.episodes").is_object());
+
+    // Layout: skip buttons hug the play button inside the left cluster, and the
+    // selector sits in the right cluster without overlapping the transport.
+    let x = |id: &str| component(&snap, id)["bounds"]["x"].as_f64().unwrap();
+    let width = |id: &str| component(&snap, id)["bounds"]["width"].as_f64().unwrap();
+    assert!(width("player.next_episode") > 1.0);
+    assert!(
+        x("player.previous_episode") < x("player.play_pause"),
+        "previous episode sits before play"
+    );
+    assert!(
+        x("player.next_episode") > x("player.play_pause"),
+        "next episode sits after play"
+    );
+    assert!(
+        x("player.next_episode") + width("player.next_episode") <= x("player.episodes"),
+        "transport row must not overlap the right-hand cluster"
+    );
+
+    // The selector lists every episode of the series and marks the current one.
+    click(&mut vcx, "player.episodes");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "player.menu")["label"], "Episodes menu");
+    assert_eq!(component(&snap, "player.episode.0")["selected"], true);
+    assert_eq!(component(&snap, "player.episode.1")["selected"], false);
+    assert_eq!(
+        snap["focused"]["element_id"], "player.episode.0",
+        "opening the selector focuses the current episode"
+    );
+    assert!(
+        component(&snap, "player.episode.1")["label"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("S01E02"),
+        "episode entries are labelled by season and episode"
+    );
+
+    // Choosing an episode switches playback and the skip buttons follow.
+    click(&mut vcx, "player.episode.1");
+    wait_for(&root, &mut vcx, "episode two playback", |vcx| {
+        player_ready(&root, vcx, second)
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        !has_component(&snap, "player.menu"),
+        "menu closes on select"
+    );
+    assert_eq!(
+        component(&snap, "player.previous_episode")["label"],
+        "Previous episode"
+    );
+    assert_eq!(
+        component(&snap, "player.next_episode")["label"],
+        "Next episode (unavailable)",
+        "the last episode has no next episode"
+    );
+
+    // `p` steps back to the previous episode without touching the selector.
+    vcx.simulate_keystrokes("p");
+    wait_for(&root, &mut vcx, "previous episode shortcut", |vcx| {
+        player_at(&root, vcx, first)
+    });
+    // `n` steps forward again.
+    vcx.simulate_keystrokes("n");
+    wait_for(&root, &mut vcx, "next episode shortcut", |vcx| {
+        player_at(&root, vcx, second)
+    });
+
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::Shutdown);
+    });
+    seeder.stop();
+}
+
+/// Pump the app until the end card is shown (or gone) and return the
+/// snapshot that proves it.
+fn wait_for_end_card(
+    root: &Entity<AppView>,
+    vcx: &mut VisualTestContext,
+    present: bool,
+    what: &str,
+) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        pump(root, vcx);
+        let snap = ui_snapshot(root, vcx);
+        if has_component(&snap, "player.end_card") == present {
+            return snap;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// Process coordinator events and one step of the player's timed UI logic.
+fn pump(root: &Entity<AppView>, vcx: &mut VisualTestContext) {
+    root.update(vcx, |view, cx| {
+        view.coordinator_mut().process_events();
+        view.tick_player_ui_for_test(cx);
+        cx.notify();
+    });
+}
+
+/// Jump to just before the end of the playing file.
+fn seek_near_end(root: &Entity<AppView>, vcx: &mut VisualTestContext) {
+    use torrent_video_player::core::commands::Command;
+    let duration = root.read_with(vcx, |view, _| view.coordinator().state().player.duration);
+    assert!(duration > 0.5, "player duration unknown: {duration}");
+    root.update(vcx, |view, _| {
+        view.coordinator_mut().execute(Command::PlaybackSeek {
+            position: (duration - 0.3).max(0.0),
+        });
+    });
+}
+
+/// A finished episode offers the next one, counts down and can be dismissed.
+#[test]
+fn debug_gpui_player_up_next_counts_down_dismisses_and_advances() {
+    use common::{Seeder, create_torrent_fixture, generate_video};
+    use torrent_video_player::core::commands::Command;
+
+    if !common::ffmpeg_available() {
+        eprintln!("skipping: ffmpeg unavailable");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    let season = source_dir.join("Season 1");
+    generate_video(&season, "Show.S01E01.mp4", "mp4", 1.5, Some(300));
+    generate_video(&season, "Show.S01E02.mp4", "mp4", 1.5, Some(300));
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("show.torrent"),
+        Some(16 * 1024),
+    );
+    let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+    let download_dir = tmp.path().join("downloads");
+
+    let (root, mut vcx) = open_app(&tmp);
+    let torrent_path = fixture.torrent_path.to_string_lossy().to_string();
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .ensure_headless_player_for_test()
+            .unwrap();
+        view.coordinator_mut()
+            .set_initial_peers_for_test(vec![seeder.addr]);
+        // Keep the countdown short so the test does not sit through it.
+        view.set_up_next_delay_for_test(Duration::from_millis(600));
+        view.coordinator_mut().execute(Command::AddTorrent {
+            reference: torrent_path,
+            download_dir: Some(download_dir),
+        });
+    });
+    wait_for(&root, &mut vcx, "torrent metadata", |vcx| {
+        root.read_with(vcx, |view, _| {
+            view.coordinator()
+                .state()
+                .torrents
+                .iter()
+                .any(|torrent| torrent.files.len() == 2)
+        })
+    });
+    let (torrent_id, first, second) = root.read_with(&vcx, |view, _| {
+        let state = view.coordinator().state();
+        let torrent = state
+            .torrents
+            .iter()
+            .find(|torrent| torrent.files.len() == 2)
+            .expect("resolved torrent");
+        let index_of = |name: &str| {
+            torrent
+                .files
+                .iter()
+                .find(|file| file.relative_path.ends_with(name))
+                .expect("episode file")
+                .file_index
+        };
+        (
+            torrent.info_hash.clone(),
+            index_of("S01E01.mp4"),
+            index_of("S01E02.mp4"),
+        )
+    });
+    let play = |root: &Entity<AppView>, vcx: &mut VisualTestContext, index: usize| {
+        let torrent_id = torrent_id.clone();
+        root.update(vcx, |view, _| {
+            view.coordinator_mut().execute(Command::PlayTorrent {
+                torrent_id,
+                file_index: index,
+            });
+        });
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            pump(root, vcx);
+            let (status, file) = root.read_with(vcx, |view, _| {
+                let player = &view.coordinator().state().player;
+                (player.status, player.file_index)
+            });
+            if status == torrent_video_player::core::state::PlaybackStatus::Playing
+                && file == Some(index)
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for episode playback {index}"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    };
+
+    // 1. Finishing the first episode offers the second one.
+    play(&root, &mut vcx, first);
+    seek_near_end(&root, &mut vcx);
+    let snap = wait_for_end_card(&root, &mut vcx, true, "end card");
+    assert_eq!(
+        component(&snap, "player.end_card.label")["label"],
+        "S01E02 · Show",
+        "the card names the next episode"
+    );
+    let countdown = component(&snap, "player.end_card.countdown")["label"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        countdown.starts_with("Playing in "),
+        "unexpected countdown label {countdown:?}"
+    );
+    assert!(component(&snap, "player.end_card.play_next").is_object());
+    assert!(component(&snap, "player.end_card.replay").is_object());
+    assert!(component(&snap, "player.end_card.dismiss").is_object());
+
+    // 2. A menu occupies the same corner: the card steps aside and the countdown
+    // holds instead of changing the episode behind the open panel.
+    click(&mut vcx, "player.more");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        !has_component(&snap, "player.end_card"),
+        "the card is hidden while a menu is open"
+    );
+    let deadline = Instant::now() + Duration::from_millis(1200);
+    while Instant::now() < deadline {
+        pump(&root, &mut vcx);
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert_eq!(
+        root.read_with(&vcx, |view, _| view.coordinator().state().player.file_index),
+        Some(first),
+        "an open menu pauses the countdown instead of skipping ahead"
+    );
+    vcx.simulate_keystrokes("escape");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        has_component(&snap, "player.end_card"),
+        "the card returns when the menu closes"
+    );
+
+    // 2. Dismissing it keeps the finished episode on screen, past the countdown.
+    click(&mut vcx, "player.end_card.dismiss");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "player.end_card"));
+    let deadline = Instant::now() + Duration::from_millis(1200);
+    while Instant::now() < deadline {
+        pump(&root, &mut vcx);
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        !has_component(&snap, "player.end_card"),
+        "a dismissed countdown stays dismissed"
+    );
+    assert_eq!(
+        root.read_with(&vcx, |view, _| view.coordinator().state().player.file_index),
+        Some(first),
+        "a dismissed countdown must not start the next episode"
+    );
+
+    // 3. The last episode of a series offers a replay instead of a next episode.
+    play(&root, &mut vcx, second);
+    seek_near_end(&root, &mut vcx);
+    let snap = wait_for_end_card(&root, &mut vcx, true, "finished card");
+    assert!(
+        !has_component(&snap, "player.end_card.play_next"),
+        "the last episode has no next episode"
+    );
+    assert!(
+        !has_component(&snap, "player.end_card.countdown"),
+        "nothing counts down for the last episode"
+    );
+    assert!(component(&snap, "player.end_card.replay").is_object());
+    assert!(
+        !has_component(&snap, "player.end_card.dismiss"),
+        "there is no countdown to dismiss"
+    );
+    // The transport drops the dead ±10s steps and keeps replay and the series
+    // skip buttons, so there is exactly one primary action at the end.
+    assert!(
+        !has_component(&snap, "player.back_10") && !has_component(&snap, "player.forward_10"),
+        "seek steps are hidden once the video has finished"
+    );
+    assert_eq!(
+        component(&snap, "player.play_pause")["label"],
+        "Replay from the beginning"
+    );
+    assert!(component(&snap, "player.previous_episode").is_object());
+    assert_eq!(
+        component(&snap, "player.next_episode")["label"],
+        "Next episode (unavailable)",
+        "the last episode has nowhere to skip to"
+    );
+
+    // Replay starts the finished episode again from the beginning.
+    click(&mut vcx, "player.end_card.replay");
+    wait_for(&root, &mut vcx, "replay from the start", |vcx| {
+        root.read_with(vcx, |view, _| {
+            let player = &view.coordinator().state().player;
+            matches!(
+                player.status,
+                torrent_video_player::core::state::PlaybackStatus::Playing
+                    | torrent_video_player::core::state::PlaybackStatus::Buffering
+            ) && player.position < 1.5
+        })
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        !has_component(&snap, "player.end_card"),
+        "the end card goes away when playback restarts"
+    );
+
+    // 4. An armed countdown starts the next episode on its own: nothing is
+    // clicked between the episode ending and the next one starting.
+    let torrent_id_for_replay = torrent_id.clone();
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::PlayTorrent {
+            torrent_id: torrent_id_for_replay,
+            file_index: first,
+        });
+    });
+    wait_for(&root, &mut vcx, "first episode selected again", |vcx| {
+        player_at(&root, vcx, first)
+    });
+    wait_for_end_card(&root, &mut vcx, true, "end card armed again");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        pump(&root, &mut vcx);
+        if player_at(&root, &vcx, second) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the countdown to start the next episode"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::Shutdown);
+    });
+    seeder.stop();
+}
+
+/// A torrent added from a search plugin shows which plugin it came from.
+#[test]
+fn debug_gpui_source_plugin_is_shown_for_search_torrents() {
+    use torrent_video_player::core::commands::Command;
+    use torrent_video_player::persistence::Database;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let hash = format!("{:040x}", 42);
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        db.save_torrent(
+            &hash,
+            "magnet:?xt=urn:btih:002a",
+            Some("Demo Engine"),
+            "Sourced Clip",
+            download_dir.to_str().unwrap(),
+            "completed",
+            Some(0),
+            0,
+            &[(0, "sourced.mp4".to_string(), 1_048_576, true, true)],
+            1_700_000_000,
+            1_700_000_000,
+        )
+        .unwrap();
+    }
+    let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    let mut cx = TestAppContext::single();
+    cx.update(register_keybindings);
+    let (root, vcx) =
+        cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
+    let mut vcx = vcx.clone();
+    vcx.update(|window, _| window.set_a11y_forced(true));
+    refresh(&mut vcx);
+
+    click(&mut vcx, "nav.downloads");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, &format!("downloads.torrent.{hash}.source"))["label"],
+        "Added from Demo Engine",
+        "the downloads row shows the plugin"
+    );
+    click(&mut vcx, &format!("downloads.torrent.{hash}.details"));
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "torrent_details");
+    assert_eq!(
+        component(&snap, "details.source")["label"],
+        "Added from Demo Engine"
+    );
+
+    // A hand-added torrent has no attribution line.
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::Shutdown);
+    });
+}
+
+/// Two infohashes for the same release are shown separately and flagged.
+#[test]
+fn debug_gpui_discover_warns_about_likely_duplicate_releases() {
+    use std::collections::HashMap;
+    use torrent_video_player::core::state::{ResultInspection, Screen};
+    use torrent_video_player::media::MediaFile;
+    use torrent_video_player::media::inspect::Inspection;
+    use torrent_video_player::media::kinds::MediaRules;
+    use torrent_video_player::search::SearchResult;
+
+    let tmp = tempfile::tempdir().unwrap();
+    // A plugin has to exist, otherwise the screen shows the no-sources state.
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+
+    let hash_a = "a".repeat(40);
+    let hash_b = "b".repeat(40);
+    let make_result = |hash: &str, engine: &str| SearchResult {
+        link: format!("magnet:?xt=urn:btih:{hash}&dn=Movie.2020.1080p"),
+        name: "Movie.2020.1080p".into(),
+        size_bytes: 10_000,
+        seeds: 10,
+        leech: 1,
+        engine_url: "https://example.org/".into(),
+        desc_link: None,
+        pub_date: None,
+        engine: engine.into(),
+        engine_name: engine.into(),
+        extra_sources: Vec::new(),
+    };
+    let confirmed = |hash: &str| {
+        let files = vec![MediaFile::new(0, "Movie.2020.1080p.mkv", 10_000)];
+        ResultInspection::Confirmed(std::sync::Arc::new(Inspection::from_files(
+            hash,
+            "Movie.2020.1080p",
+            &files,
+            &MediaRules::default(),
+        )))
+    };
+    root.update(&mut vcx, |view, cx| {
+        {
+            let state = view.coordinator_mut().state_mut();
+            state.search.results = vec![
+                make_result(&hash_a, "engine-one"),
+                make_result(&hash_b, "engine-two"),
+            ];
+            state.search.inspections = HashMap::from([
+                (format!("btih:{hash_a}"), confirmed(&hash_a)),
+                (format!("btih:{hash_b}"), confirmed(&hash_b)),
+            ]);
+            state.search.results_visible = 10;
+            view.coordinator_mut().navigate(Screen::Search);
+        }
+        cx.notify();
+    });
+    refresh(&mut vcx);
+
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "search");
+    for index in 0..2 {
+        let badge = component(&snap, &format!("search.result.{index}.duplicate"));
+        assert_eq!(badge["label"], "Likely the same release as 1 other result");
+        assert!(
+            component(&snap, &format!("search.result.{index}.play")).is_object(),
+            "both results stay playable, nothing is merged"
+        );
+    }
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
 }

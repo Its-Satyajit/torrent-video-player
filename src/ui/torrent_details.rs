@@ -119,7 +119,20 @@ impl AppView {
                                 .font_family(theme::FONT_MONO)
                                 .text_color(rgb(theme::TEXT_MUTED))
                                 .child(subtitle),
-                        ),
+                        )
+                        .when_some(view.source_engine.clone(), |el, engine| {
+                            el.child(
+                                div()
+                                    .id("details.source")
+                                    .role(gpui::Role::Group)
+                                    .accessibility_id("details.source")
+                                    .text_sm()
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .aria_label(format!("Added from {engine}"))
+                                    .debug_selector(|| "details.source".to_string())
+                                    .child(format!("Added from {engine}")),
+                            )
+                        }),
                 )
                 .child(
                     div()

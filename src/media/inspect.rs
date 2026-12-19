@@ -176,6 +176,34 @@ impl Inspection {
             VideoFormat::TvEpisode | VideoFormat::SeriesCollection
         )
     }
+
+    /// Identity of the *content* rather than of the torrent: the same release
+    /// re-uploaded gets a new infohash but keeps its title and its video bytes.
+    /// Deliberately coarse — it is only used to warn about likely duplicates,
+    /// never to merge or hide anything.
+    pub fn content_key(&self) -> Option<String> {
+        if self.videos.is_empty() {
+            return None;
+        }
+        let title = self
+            .classification
+            .title
+            .clone()
+            .or_else(|| self.classification.series_title.clone())?;
+        let normalized: String = title
+            .to_lowercase()
+            .chars()
+            .filter(|ch| ch.is_alphanumeric())
+            .collect();
+        if normalized.is_empty() {
+            return None;
+        }
+        let video_bytes: u64 = self.videos.iter().map(|video| video.size).sum();
+        if video_bytes == 0 {
+            return None;
+        }
+        Some(format!("{normalized}:{video_bytes}"))
+    }
 }
 
 #[cfg(test)]

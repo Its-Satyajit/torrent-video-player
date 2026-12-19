@@ -1,7 +1,7 @@
 //! Video canvas, top overlay, loading/error states and optional diagnostics.
 
-use super::controls::{PlayerButtonSize, player_icon_button};
-use super::{PlayerAction, format_speed};
+use super::controls::{PlayerButtonSize, player_icon_button, player_text_button};
+use super::{PlayerAction, episode_context, format_speed};
 use crate::app::AppView;
 use crate::core::state::{PlaybackStatus, PlayerState, TorrentView, format_bytes, format_time};
 use crate::media::model::MediaItem;
@@ -12,6 +12,7 @@ use gpui::{
 };
 use gpui_icons::LucideIcon;
 use std::sync::Arc;
+use std::time::Instant;
 
 /// Transient/empty state label for the video canvas.
 pub fn overlay_label(status: PlaybackStatus) -> Option<&'static str> {
@@ -19,7 +20,7 @@ pub fn overlay_label(status: PlaybackStatus) -> Option<&'static str> {
         PlaybackStatus::Opening => Some("Opening video…"),
         PlaybackStatus::Buffering => Some("Buffering…"),
         PlaybackStatus::Seeking => Some("Seeking…"),
-        PlaybackStatus::Ended => Some("Playback finished"),
+        // `Ended` is covered by the end card (Replay / Up next).
         _ => None,
     }
 }
@@ -42,6 +43,168 @@ impl AppView {
         if changed {
             cx.notify();
         }
+    }
+
+    /// Card shown when playback finishes: replay, or start the next episode.
+    /// The countdown text only appears once `tick_up_next` has armed it, so the
+    /// card itself never flickers in and out while an episode ends.
+    pub(crate) fn render_end_card(
+        &mut self,
+        title: &str,
+        subtitle: &str,
+        viewport_width: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let player = self.coordinator.state().player.clone();
+        if player.status != PlaybackStatus::Ended {
+            return None;
+        }
+        if self
+            .up_next
+            .as_ref()
+            .is_some_and(|up_next| up_next.dismissed)
+        {
+            return None;
+        }
+        if self.player_menu.is_some() || self.player_diagnostics_open {
+            // Menus and the diagnostics panel use the same corner.
+            return None;
+        }
+        let compact = viewport_width < 720.0;
+        let next = episode_context(
+            self.coordinator.media_items(),
+            player.torrent_id.as_deref(),
+            player.file_index,
+        )
+        .and_then(|context| context.next);
+        let seconds = self
+            .up_next
+            .as_ref()
+            .filter(|up_next| !up_next.dismissed)
+            .map(|up_next| up_next.remaining_secs(Instant::now()));
+        let heading = if next.is_some() {
+            "Up next"
+        } else {
+            "Finished"
+        };
+        let label = match &next {
+            Some(next) => next.episode_entry_label(),
+            None => {
+                if subtitle.is_empty() {
+                    title.to_string()
+                } else {
+                    format!("{title} · {subtitle}")
+                }
+            }
+        };
+
+        let mut actions = div().flex().items_center().gap(px(6.0));
+        if let Some(next) = &next {
+            actions = actions.child(player_text_button(
+                self,
+                cx,
+                "player.end_card.play_next",
+                &format!("Play {} now", next.episode_entry_label()),
+                "Play now",
+                true,
+                false,
+                PlayerAction::PlayEpisode {
+                    torrent_id: next.info_hash.clone(),
+                    file_index: next.video.torrent_file_index,
+                },
+            ));
+        }
+        actions = actions.child(player_text_button(
+            self,
+            cx,
+            "player.end_card.replay",
+            "Replay from the beginning",
+            "Replay",
+            false,
+            false,
+            PlayerAction::ReplayPlayback,
+        ));
+        if seconds.is_some() {
+            actions = actions.child(player_text_button(
+                self,
+                cx,
+                "player.end_card.dismiss",
+                "Keep the finished video on screen",
+                "Dismiss",
+                false,
+                false,
+                PlayerAction::DismissUpNext,
+            ));
+        }
+
+        let mut card = div()
+            .id("player.end_card")
+            .role(gpui::Role::Group)
+            .aria_label(match seconds {
+                Some(seconds) => format!("{heading}: {label}, playing in {seconds} seconds"),
+                None => format!("Playback finished: {label}"),
+            })
+            .accessibility_id("player.end_card")
+            .debug_selector(|| "player.end_card".to_string())
+            .occlude()
+            .absolute()
+            .bottom(px(if compact { 96.0 } else { 104.0 }))
+            .right(px(22.0))
+            .w(px(340.0))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .p(px(12.0))
+            .rounded(px(16.0))
+            .bg(rgb(theme::PLAYER_SURFACE))
+            .border_1()
+            .border_color(rgba(theme::PLAYER_BORDER))
+            .shadow_lg()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .text_size(px(11.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .child(
+                        icon(if next.is_some() {
+                            LucideIcon::SkipForward
+                        } else {
+                            LucideIcon::CircleCheck
+                        })
+                        .size(px(14.0))
+                        .text_color(rgb(theme::PLAYER_PROGRESS_FILL)),
+                    )
+                    .child(heading),
+            )
+            .child(
+                div()
+                    .id("player.end_card.label")
+                    .role(gpui::Role::Heading)
+                    .aria_label(label.clone())
+                    .accessibility_id("player.end_card.label")
+                    .debug_selector(|| "player.end_card.label".to_string())
+                    .text_size(px(14.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(theme::PLAYER_TEXT))
+                    .child(label),
+            );
+        if let Some(seconds) = seconds {
+            card = card.child(
+                div()
+                    .id("player.end_card.countdown")
+                    .role(gpui::Role::Status)
+                    .aria_label(format!("Playing in {seconds} seconds"))
+                    .accessibility_id("player.end_card.countdown")
+                    .debug_selector(|| "player.end_card.countdown".to_string())
+                    .text_size(px(12.5))
+                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .child(format!("Playing in {seconds}s")),
+            );
+        }
+        Some(card.child(actions).into_any_element())
     }
 
     pub(crate) fn render_video_canvas(
@@ -431,11 +594,7 @@ fn render_state_overlay(
             )
         }
         status if !has_software_frame => overlay_label(status).map(|label| {
-            let icon_kind = if status == PlaybackStatus::Ended {
-                LucideIcon::CircleCheck
-            } else {
-                LucideIcon::LoaderCircle
-            };
+            let icon_kind = LucideIcon::LoaderCircle;
             div()
                 .id("player.state_overlay")
                 .role(gpui::Role::Status)
@@ -486,7 +645,8 @@ mod tests {
         assert_eq!(overlay_label(PlaybackStatus::Seeking), Some("Seeking…"));
         assert_eq!(
             overlay_label(PlaybackStatus::Ended),
-            Some("Playback finished")
+            None,
+            "the end card covers the finished state"
         );
         assert_eq!(overlay_label(PlaybackStatus::Playing), None);
         assert_eq!(overlay_label(PlaybackStatus::Paused), None);

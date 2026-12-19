@@ -15,10 +15,31 @@ use crate::core::state::{PlaybackStatus, TorrentStatus};
 use crate::media::model::MediaItem;
 use crate::ui::theme;
 use gpui::{AnyElement, Context, FocusHandle, Window, div, prelude::*, px, rgb};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Selectable playback speeds shown by the speed control and settings menu.
 pub(crate) const SPEED_STEPS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+/// How long the "Up next" card waits before starting the next episode.
+pub(crate) const UP_NEXT_DELAY: Duration = Duration::from_secs(8);
+
+/// Countdown to the next episode, shown when an episode finishes.
+#[derive(Clone, Debug)]
+pub(crate) struct UpNext {
+    pub torrent_id: String,
+    pub file_index: usize,
+    pub deadline: Instant,
+    /// The user dismissed the card; it does not come back for this episode.
+    pub dismissed: bool,
+}
+
+impl UpNext {
+    fn remaining_secs(&self, now: Instant) -> u64 {
+        let remaining = self.deadline.saturating_duration_since(now);
+        // Round up so the label counts 5, 4, 3, 2, 1 rather than hitting 0 early.
+        remaining.as_secs() + u64::from(remaining.subsec_millis() > 0)
+    }
+}
 
 pub(crate) fn format_speed(speed: f64) -> String {
     if (speed - speed.round()).abs() < 0.001 {
@@ -31,6 +52,7 @@ pub(crate) fn format_speed(speed: f64) -> String {
 /// The active player popover/menu. Only one can be open at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PlayerMenu {
+    Episodes,
     Subtitles,
     Audio,
     Speed,
@@ -41,6 +63,7 @@ pub(crate) enum PlayerMenu {
 impl PlayerMenu {
     pub(crate) fn trigger_id(self) -> &'static str {
         match self {
+            PlayerMenu::Episodes => "player.episodes",
             PlayerMenu::Subtitles => "player.subtitles",
             PlayerMenu::Audio => "player.audio",
             PlayerMenu::Speed => "player.speed",
@@ -56,6 +79,7 @@ impl PlayerMenu {
             PlayerMenu::Audio => 17,
             PlayerMenu::Speed => 18,
             PlayerMenu::Settings => 19,
+            PlayerMenu::Episodes => 22,
         }
     }
 }
@@ -73,6 +97,18 @@ pub(crate) enum PlayerAction {
     SetSpeed(f64),
     SelectAudio(i64),
     SelectSubtitle(Option<i64>),
+    /// Start another episode of the series currently playing.
+    PlayEpisode {
+        torrent_id: String,
+        file_index: usize,
+    },
+    PlayAdjacentEpisode {
+        forward: bool,
+    },
+    /// Play the finished video again from the beginning.
+    ReplayPlayback,
+    /// Keep watching the finished episode; stop the countdown.
+    DismissUpNext,
     PlaySubtitleAsset {
         torrent_id: String,
         subtitle_id: String,
@@ -113,6 +149,43 @@ pub(crate) fn media_item_for_player(
                 })
                 .cloned()
         })
+}
+
+/// Episode playlist context for the item the player is showing.
+pub(crate) struct EpisodeContext {
+    /// Every episode of the series, in playback order.
+    pub playlist: Vec<MediaItem>,
+    /// Position of the current episode inside `playlist`.
+    pub position: usize,
+    pub previous: Option<MediaItem>,
+    pub next: Option<MediaItem>,
+}
+
+/// Episode context for the playing item, when it is one of several episodes of
+/// the same series.
+pub(crate) fn episode_context(
+    media_items: &[MediaItem],
+    torrent_id: Option<&str>,
+    file_index: Option<usize>,
+) -> Option<EpisodeContext> {
+    let current = media_item_for_player(media_items, torrent_id, file_index)?;
+    if !current.is_series() {
+        return None;
+    }
+    let playlist = crate::media::model::series_playlist(media_items, &current);
+    if playlist.len() < 2 {
+        return None;
+    }
+    let position = playlist.iter().position(|item| item.id == current.id)?;
+    Some(EpisodeContext {
+        previous: position
+            .checked_sub(1)
+            .and_then(|index| playlist.get(index))
+            .cloned(),
+        next: playlist.get(position + 1).cloned(),
+        position,
+        playlist,
+    })
 }
 
 /// Title, episode/metadata subtitle and accessible summary for the top overlay.
@@ -247,6 +320,17 @@ impl AppView {
                 ))
             }
             PlayerMenu::More => Some("player.menu.000.player.more.settings".to_string()),
+            PlayerMenu::Episodes => episode_context(
+                self.coordinator.media_items(),
+                player.torrent_id.as_deref(),
+                player.file_index,
+            )
+            .map(|context| {
+                format!(
+                    "player.menu.{:03}.player.episode.{}",
+                    context.position, context.position
+                )
+            }),
         }
     }
 
@@ -353,6 +437,104 @@ impl AppView {
         cx.notify();
     }
 
+    /// Drive the "Up next" countdown: arm it when an episode finishes, keep the
+    /// label redrawing while it runs, and start the next episode when it runs
+    /// out. Returns true when the player needs a redraw.
+    pub(crate) fn tick_up_next(&mut self, cx: &mut Context<Self>) -> bool {
+        let ended = {
+            let state = self.coordinator.state();
+            state.screen == crate::core::state::Screen::Player
+                && state.player.status == PlaybackStatus::Ended
+        };
+        if !ended {
+            return self.up_next.take().is_some();
+        }
+        if self.up_next.is_none() {
+            let player = self.coordinator.state().player.clone();
+            let next = episode_context(
+                self.coordinator.media_items(),
+                player.torrent_id.as_deref(),
+                player.file_index,
+            )
+            .and_then(|context| context.next);
+            let Some(next) = next else {
+                return false;
+            };
+            self.up_next = Some(UpNext {
+                torrent_id: next.info_hash.clone(),
+                file_index: next.video.torrent_file_index,
+                deadline: Instant::now() + self.up_next_delay,
+                dismissed: false,
+            });
+            return true;
+        }
+        let now = Instant::now();
+        let up_next = self.up_next.as_ref().expect("armed above");
+        if up_next.dismissed {
+            return false;
+        }
+        if self.player_menu.is_some() || self.player_diagnostics_open {
+            // A panel covers the card: hold the countdown where it is instead of
+            // changing the episode while the user is looking at something else.
+            let remaining = up_next.deadline.saturating_duration_since(now);
+            if let Some(up_next) = &mut self.up_next {
+                up_next.deadline = now + remaining;
+            }
+            return false;
+        }
+        if now < up_next.deadline {
+            return true;
+        }
+        let up_next = self.up_next.take().expect("armed above");
+        self.handle_command(
+            Command::PlayTorrent {
+                torrent_id: up_next.torrent_id,
+                file_index: up_next.file_index,
+            },
+            cx,
+        );
+        true
+    }
+
+    /// Stop the countdown; the finished episode stays on screen.
+    pub(crate) fn dismiss_up_next(&mut self) {
+        if let Some(up_next) = &mut self.up_next {
+            up_next.dismissed = true;
+        }
+    }
+
+    /// Play the next or previous episode of the series currently playing.
+    pub(crate) fn play_adjacent_episode(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let player = self.coordinator.state().player.clone();
+        let context = episode_context(
+            self.coordinator.media_items(),
+            player.torrent_id.as_deref(),
+            player.file_index,
+        );
+        let target = context.map(|context| {
+            if forward {
+                context.next
+            } else {
+                context.previous
+            }
+        });
+        match target {
+            Some(Some(item)) => self.handle_command(
+                Command::PlayTorrent {
+                    torrent_id: item.info_hash.clone(),
+                    file_index: item.video.torrent_file_index,
+                },
+                cx,
+            ),
+            Some(None) => self.coordinator.report_notice(if forward {
+                "This is the last episode"
+            } else {
+                "This is the first episode"
+            }),
+            None => {}
+        }
+    }
+
     pub(crate) fn toggle_player_subtitles(&mut self, cx: &mut Context<Self>) {
         let player = self.coordinator.state().player.clone();
         if player.subtitle_tracks.iter().any(|track| track.selected) {
@@ -405,6 +587,27 @@ impl AppView {
             PlayerAction::ToggleMute => self.handle_command(Command::ToggleMute, cx),
             PlayerAction::AdjustVolume(delta) => {
                 self.handle_command(Command::AdjustVolume { delta }, cx);
+            }
+            PlayerAction::PlayEpisode {
+                torrent_id,
+                file_index,
+            } => self.handle_command(
+                Command::PlayTorrent {
+                    torrent_id,
+                    file_index,
+                },
+                cx,
+            ),
+            PlayerAction::PlayAdjacentEpisode { forward } => {
+                self.play_adjacent_episode(forward, cx)
+            }
+            PlayerAction::ReplayPlayback => {
+                self.up_next = None;
+                self.handle_command(Command::PlaybackToggle, cx);
+            }
+            PlayerAction::DismissUpNext => {
+                self.dismiss_up_next();
+                cx.notify();
             }
             PlayerAction::OpenMenu(menu) => self.open_player_menu(menu, window, cx),
             PlayerAction::SetSpeed(speed) => {
@@ -562,6 +765,9 @@ impl AppView {
             ));
         }
 
+        if let Some(card) = self.render_end_card(&title, &subtitle, viewport.width.as_f32(), cx) {
+            root = root.child(card);
+        }
         if let Some(menu) = self.player_menu
             && let Some(panel) = self.render_player_menu(
                 menu,

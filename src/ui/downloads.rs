@@ -574,7 +574,28 @@ impl AppView {
                                                 _ => rgb(theme::TEXT_MUTED),
                                             })
                                             .child(status_text),
-                                    ),
+                                    )
+                                    .when_some(t.source_engine.clone(), |el, engine| {
+                                        let source_id =
+                                            format!("downloads.torrent.{}.source", t.id);
+                                        el.child(
+                                            div()
+                                                .id(source_id.clone())
+                                                .role(gpui::Role::Group)
+                                                .aria_label(format!("Added from {engine}"))
+                                                .accessibility_id(source_id.clone())
+                                                .debug_selector(move || source_id.clone())
+                                                .flex_shrink_0()
+                                                .px(px(7.0))
+                                                .py(px(2.0))
+                                                .rounded(px(theme::RADIUS_SM))
+                                                .bg(rgb(theme::ELEVATED))
+                                                .text_xs()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(rgb(theme::TEXT_MUTED))
+                                                .child(engine),
+                                        )
+                                    }),
                             )
                             .child(
                                 div()

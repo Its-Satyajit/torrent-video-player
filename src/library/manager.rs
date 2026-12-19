@@ -167,6 +167,7 @@ impl LibraryManager {
         db.save_torrent(
             &view.info_hash,
             &view.source_reference,
+            view.source_engine.as_deref(),
             &view.name,
             &view.download_dir.to_string_lossy(),
             view.status.as_str(),
@@ -306,4 +307,68 @@ impl LibraryManager {
 /// Statuses that indicate a download is eligible to run.
 pub fn should_resume(status: TorrentStatus) -> bool {
     matches!(status, TorrentStatus::Queued | TorrentStatus::Downloading)
+}
+
+/// How close to the end a stored position counts as "finished".
+pub const FINISHED_MARGIN_SECS: f64 = 3.0;
+
+/// Where playback should start for a stored position, or `None` to start from
+/// the beginning. A position at the very end means the item was finished, so
+/// replaying it starts over instead of dropping straight back at the credits.
+/// Unknown duration (streams that never reported one) keeps the old behaviour.
+pub fn resume_position(position: f64, duration: f64) -> Option<f64> {
+    if position <= 0.5 {
+        return None;
+    }
+    if duration > 0.0 && position >= duration - FINISHED_MARGIN_SECS {
+        return None;
+    }
+    Some(position)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resume_position_skips_the_start_and_finished_media() {
+        assert_eq!(resume_position(0.0, 100.0), None);
+        assert_eq!(resume_position(0.4, 100.0), None, "start of the media");
+        assert_eq!(resume_position(30.0, 100.0), Some(30.0));
+        assert_eq!(
+            resume_position(100.0, 100.0),
+            None,
+            "a finished item replays from the beginning"
+        );
+        assert_eq!(
+            resume_position(98.0, 100.0),
+            None,
+            "the last few seconds count as finished"
+        );
+        assert_eq!(
+            resume_position(96.0, 100.0),
+            Some(96.0),
+            "more than the margin before the end still resumes"
+        );
+        assert_eq!(
+            resume_position(90.0, 100.0),
+            Some(90.0),
+            "ten seconds before the end still resumes"
+        );
+        assert_eq!(
+            resume_position(1.0, 6.0),
+            Some(1.0),
+            "a short clip paused early still resumes"
+        );
+        assert_eq!(
+            resume_position(5.9, 6.0),
+            None,
+            "a short clip that finished replays from the start"
+        );
+        assert_eq!(
+            resume_position(30.0, 0.0),
+            Some(30.0),
+            "unknown duration keeps resuming"
+        );
+    }
 }

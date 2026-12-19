@@ -2,7 +2,7 @@ use crate::coordinator::AppCoordinator;
 use crate::core::commands::Command;
 use crate::core::state::{AppSettings, Screen};
 use crate::logging::log;
-use crate::ui::player::PlayerMenu;
+use crate::ui::player::{PlayerAction, PlayerMenu, UP_NEXT_DELAY, UpNext};
 use crate::ui::player_controls::PlayerControlsState;
 use crate::ui::widgets::{self, TextInput};
 use gpui::{
@@ -60,7 +60,9 @@ actions!(
         FocusNextControl,
         FocusPreviousControl,
         ToggleMute,
-        ToggleSubtitles
+        ToggleSubtitles,
+        NextEpisode,
+        PreviousEpisode
     ]
 );
 
@@ -76,6 +78,8 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new("s", StopPlayback, Some("Player")),
         KeyBinding::new("m", ToggleMute, Some("Player")),
         KeyBinding::new("c", ToggleSubtitles, Some("Player")),
+        KeyBinding::new("n", NextEpisode, Some("Player")),
+        KeyBinding::new("p", PreviousEpisode, Some("Player")),
         KeyBinding::new("tab", FocusNextControl, Some("App")),
         KeyBinding::new("shift-tab", FocusPreviousControl, Some("App")),
         KeyBinding::new("space", ActivateControl, Some("PlayerControl")),
@@ -136,6 +140,10 @@ pub struct AppView {
     pub(crate) settings_category: crate::ui::settings::SettingsCategory,
     pub(crate) player_menu: Option<PlayerMenu>,
     pub(crate) player_diagnostics_open: bool,
+    /// Countdown to the next episode while an episode's end card is showing.
+    pub(crate) up_next: Option<UpNext>,
+    /// How long "Up next" waits before starting the next episode.
+    pub(crate) up_next_delay: std::time::Duration,
     pub(crate) player_focus_handles: std::collections::HashMap<String, FocusHandle>,
     pub(crate) last_rendered_screen: Option<Screen>,
     pub(crate) notification_seen: Option<(String, Instant)>,
@@ -318,6 +326,9 @@ impl AppView {
                     while let Some(frame) = view.coordinator.player_mut().take_stale_frame() {
                         cx.drop_image(frame, None);
                     }
+                    if is_player && view.tick_up_next(cx) {
+                        changed = true;
+                    }
                     let status = view.coordinator.state().player.status;
                     if view
                         .player_controls
@@ -397,6 +408,8 @@ impl AppView {
             settings_video_extensions,
             settings_draft: settings,
             is_fullscreen: false,
+            up_next: None,
+            up_next_delay: UP_NEXT_DELAY,
             pending_auto_open: auto_open,
             startup_restore_done: false,
             focus_handle,
@@ -445,6 +458,17 @@ impl AppView {
     /// Mutable coordinator access for tests that need to drive backend state.
     pub fn coordinator_mut(&mut self) -> &mut AppCoordinator {
         &mut self.coordinator
+    }
+
+    /// Shorten the "Up next" countdown so tests do not wait for it.
+    pub fn set_up_next_delay_for_test(&mut self, delay: std::time::Duration) {
+        self.up_next_delay = delay;
+    }
+
+    /// Advance the player's timed UI logic one step. UI tests call this
+    /// directly because the app's event-loop tick is not pumped in tests.
+    pub fn tick_player_ui_for_test(&mut self, cx: &mut Context<Self>) -> bool {
+        self.tick_up_next(cx)
     }
 
     /// Whether the developer debug overlay is currently visible.
@@ -1297,6 +1321,24 @@ impl Render for AppView {
             .on_action(cx.listener(|view, _: &ToggleSubtitles, _window, cx| {
                 if view.coordinator.state().screen == Screen::Player {
                     view.toggle_player_subtitles(cx);
+                }
+            }))
+            .on_action(cx.listener(|view, _: &NextEpisode, window, cx| {
+                if view.coordinator.state().screen == Screen::Player {
+                    view.perform_player_action(
+                        PlayerAction::PlayAdjacentEpisode { forward: true },
+                        window,
+                        cx,
+                    );
+                }
+            }))
+            .on_action(cx.listener(|view, _: &PreviousEpisode, window, cx| {
+                if view.coordinator.state().screen == Screen::Player {
+                    view.perform_player_action(
+                        PlayerAction::PlayAdjacentEpisode { forward: false },
+                        window,
+                        cx,
+                    );
                 }
             }))
             .on_action(cx.listener(|view, _: &FocusNextControl, window, cx| {

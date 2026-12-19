@@ -119,6 +119,10 @@ CREATE TABLE IF NOT EXISTS engine_reliability (
     PRIMARY KEY (engine, category)
 );
 "#,
+    // v8: which search plugin a torrent came from (NULL when added by hand)
+    r#"
+ALTER TABLE torrents ADD COLUMN source_engine TEXT;
+"#,
 ];
 
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;

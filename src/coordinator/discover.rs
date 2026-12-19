@@ -743,15 +743,20 @@ impl AppCoordinator {
         }
     }
 
+    /// Display name of a search plugin, falling back to its engine id.
+    fn plugin_name(&self, engine: &str) -> String {
+        self.search
+            .plugins()
+            .iter()
+            .find(|plugin| plugin.engine == engine)
+            .map(|plugin| plugin.name.clone())
+            .unwrap_or_else(|| engine.to_string())
+    }
+
     pub(crate) fn complete_handoff(&mut self, link: &str, engine: &str, autoplay: bool, key: &str) {
         if is_magnet(link) {
             if let Some(hash) = infohash_from_magnet(link)
-                && let Some(existing) = self
-                    .state
-                    .torrents
-                    .iter()
-                    .find(|t| t.info_hash == hash && !t.files.is_empty())
-                    .cloned()
+                && let Some(existing) = self.reusable_torrent(&hash)
             {
                 // Never create a duplicate torrent in the session; reuse it.
                 log(
@@ -763,26 +768,15 @@ impl AppCoordinator {
                 );
                 self.state
                     .notify("This torrent is already in your downloads");
-                let video_index = existing
-                    .files
-                    .iter()
-                    .find(|f| {
-                        f.is_video && !f.relative_path.to_ascii_lowercase().contains("sample")
-                    })
-                    .or_else(|| existing.files.iter().find(|f| f.is_video))
-                    .map(|f| f.file_index);
-                if autoplay && let Some(index) = video_index {
-                    self.play_torrent(&existing.id, index, None);
-                } else {
-                    self.select_torrent(existing.id);
-                }
+                self.reuse_torrent(&existing, autoplay);
                 return;
             }
             log(
                 "search",
                 format!("handoff magnet engine={engine} autoplay={autoplay}"),
             );
-            self.submit_torrent_with(link.to_string(), None, Some(autoplay));
+            let engine_name = self.plugin_name(engine);
+            self.submit_torrent_from_engine(link.to_string(), None, Some(autoplay), engine_name);
             return;
         }
         // Torrent links fetched through the plugin handler during inspection
@@ -790,13 +784,7 @@ impl AppCoordinator {
         if let Some(path) = self.prefetched_torrents.get(key).cloned()
             && path.is_file()
         {
-            let engine_name = self
-                .search
-                .plugins()
-                .iter()
-                .find(|plugin| plugin.engine == engine)
-                .map(|plugin| plugin.name.clone())
-                .unwrap_or_else(|| engine.to_string());
+            let engine_name = self.plugin_name(engine);
             log(
                 "search",
                 format!(
@@ -804,7 +792,12 @@ impl AppCoordinator {
                     path.display()
                 ),
             );
-            self.submit_torrent_with(path.to_string_lossy().to_string(), None, Some(autoplay));
+            self.submit_torrent_from_engine(
+                path.to_string_lossy().to_string(),
+                None,
+                Some(autoplay),
+                engine_name.clone(),
+            );
             self.state
                 .notify(format!("Added torrent from {engine_name}"));
             return;

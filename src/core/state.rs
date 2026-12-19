@@ -122,6 +122,8 @@ pub struct TorrentView {
     pub info_hash: String,
     pub name: String,
     pub source_reference: String,
+    /// Search plugin this torrent came from, when added from a search result.
+    pub source_engine: Option<String>,
     pub download_dir: PathBuf,
     pub status: TorrentStatus,
     pub priority: i64,

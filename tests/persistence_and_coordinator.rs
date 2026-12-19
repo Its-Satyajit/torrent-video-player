@@ -29,7 +29,7 @@ fn database_migrations_settings_torrents_and_history() {
     let tmp = tempfile::tempdir().unwrap();
     let db_path = tmp.path().join("state/library.sqlite3");
     let db = Database::open(&db_path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 7);
+    assert_eq!(db.schema_version().unwrap(), 8);
     db.set_setting("volume", "42").unwrap();
     assert_eq!(db.get_setting("volume").unwrap().as_deref(), Some("42"));
 
@@ -56,6 +56,7 @@ fn database_migrations_settings_torrents_and_history() {
         info_hash: "a".repeat(40),
         name: "Test Torrent".into(),
         source_reference: "/tmp/test.torrent".into(),
+        source_engine: Some("Demo Engine".into()),
         download_dir: settings.download_dir.clone(),
         status: TorrentStatus::Downloading,
         priority: 0,
@@ -79,6 +80,16 @@ fn database_migrations_settings_torrents_and_history() {
     let torrents = db.list_torrents().unwrap();
     assert_eq!(torrents.len(), 1);
     assert_eq!(torrents[0].torrent_name, "Test Torrent");
+    assert_eq!(torrents[0].source_engine.as_deref(), Some("Demo Engine"));
+    // A later save without a source keeps the recorded one.
+    let mut without_engine = view.clone();
+    without_engine.source_engine = None;
+    library.save_torrent(&without_engine).unwrap();
+    assert_eq!(
+        db.list_torrents().unwrap()[0].source_engine.as_deref(),
+        Some("Demo Engine"),
+        "the plugin attribution survives a source-less save"
+    );
     assert_eq!(torrents[0].selected_file, Some(0));
     let files = db.list_torrent_files(&view.info_hash).unwrap();
     assert_eq!(files.len(), 1);
@@ -382,6 +393,7 @@ fn torrent_state_and_queue_restore_on_startup() {
                 info_hash: fixture.info_hash.clone(),
                 name: format!("Restored {i}"),
                 source_reference: fixture.torrent_path.to_string_lossy().to_string(),
+                source_engine: None,
                 download_dir: download_dir.clone(),
                 status: TorrentStatus::Queued,
                 priority: i as i64,
@@ -497,6 +509,7 @@ fn failed_startup_restore_marks_torrent_failed_without_crash() {
                 .join("gone.torrent")
                 .to_string_lossy()
                 .to_string(),
+            source_engine: None,
             download_dir: download_dir.clone(),
             status: TorrentStatus::Paused,
             priority: 0,
@@ -672,10 +685,14 @@ PRAGMA user_version = 2;
     }
 
     let db = Database::open(&db_path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 7);
+    assert_eq!(db.schema_version().unwrap(), 8);
     let torrents = db.list_torrents().unwrap();
     assert_eq!(torrents.len(), 1);
     assert_eq!(torrents[0].torrent_name, "Old torrent");
+    assert_eq!(
+        torrents[0].source_engine, None,
+        "rows that predate the column have no plugin attribution"
+    );
     assert_eq!(torrents[0].priority, 0);
     db.set_torrent_priority(&torrents[0].info_hash, 3, 2000)
         .unwrap();
@@ -717,6 +734,7 @@ fn resume_downloads_on_start_false_keeps_restored_torrents_paused() {
         info_hash: fixture.info_hash.clone(),
         name: "No auto resume".into(),
         source_reference: fixture.torrent_path.to_string_lossy().to_string(),
+        source_engine: None,
         download_dir: download_dir.clone(),
         status: TorrentStatus::Queued,
         priority: 0,
@@ -824,6 +842,7 @@ fn resume_after_failed_restore_retries_source_instead_of_sticking_queued() {
             info_hash: fixture.info_hash.clone(),
             name: "Recover me".into(),
             source_reference: missing_source.to_string_lossy().to_string(),
+            source_engine: None,
             download_dir: download_dir.clone(),
             status: TorrentStatus::Paused,
             priority: 0,
@@ -1193,4 +1212,70 @@ fn restoring_a_foreign_file_is_rejected() {
         !tmp.path().join("pre-restore-1.tvpbackup").exists(),
         "a rejected file never triggers a pre-restore snapshot"
     );
+}
+
+/// Replaying a finished video starts over instead of resuming at the credits.
+#[test]
+fn replaying_a_finished_local_video_starts_from_the_beginning() {
+    let tmp = tempfile::tempdir().unwrap();
+    let video = generate_video(tmp.path(), "finished.mp4", "mp4", 5.0, None);
+    let mut coordinator =
+        AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
+            .unwrap();
+    coordinator.ensure_headless_player_for_test().unwrap();
+    coordinator.execute(Command::OpenLocalFile { path: video });
+    wait_until(
+        || {
+            coordinator.process_events();
+            let player = &coordinator.state().player;
+            matches!(
+                player.status,
+                PlaybackStatus::Playing | PlaybackStatus::Buffering
+            ) && player.duration > 1.0
+        },
+        Duration::from_secs(10),
+        "local playback start",
+    );
+    let duration = coordinator.state().player.duration;
+    coordinator.execute(Command::PlaybackSeek {
+        position: duration - 0.2,
+    });
+    wait_until(
+        || {
+            coordinator.process_events();
+            coordinator.state().player.status == PlaybackStatus::Ended
+        },
+        Duration::from_secs(10),
+        "video reaching its end",
+    );
+    coordinator.execute(Command::PlaybackPause);
+    coordinator.process_events();
+
+    let entry = coordinator
+        .state()
+        .history
+        .first()
+        .cloned()
+        .expect("the finished video is in history");
+    assert!(
+        entry.duration > 0.0 && entry.position >= entry.duration - 0.5,
+        "history stores the end position: {} of {}",
+        entry.position,
+        entry.duration
+    );
+
+    coordinator.continue_history(&entry);
+    wait_until(
+        || {
+            coordinator.process_events();
+            let player = &coordinator.state().player;
+            matches!(
+                player.status,
+                PlaybackStatus::Playing | PlaybackStatus::Buffering
+            ) && player.position < 1.5
+        },
+        Duration::from_secs(10),
+        "replay from the beginning",
+    );
+    coordinator.execute(Command::Shutdown);
 }

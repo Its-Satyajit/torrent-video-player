@@ -4,7 +4,10 @@ use super::controls::{
     menu_section_label, menu_separator, player_menu_icon_button, player_menu_item,
     player_menu_option_button,
 };
-use super::{PlayerAction, PlayerMenu, SPEED_STEPS, format_delay, format_speed, title_for_player};
+use super::{
+    PlayerAction, PlayerMenu, SPEED_STEPS, episode_context, format_delay, format_speed,
+    title_for_player,
+};
 use crate::app::AppView;
 use crate::core::state::{MediaTrack, PlayerState, SubtitleFetchStatus, format_time};
 use crate::media::model::MediaItem;
@@ -310,6 +313,7 @@ impl AppView {
         let inset = if compact { 14.0 } else { 22.0 };
         let available = (viewport_width - inset * 2.0).max(220.0);
         let desired: f32 = match menu {
+            PlayerMenu::Episodes => 380.0,
             PlayerMenu::Subtitles => 360.0,
             PlayerMenu::Audio => 320.0,
             PlayerMenu::Speed => 190.0,
@@ -322,6 +326,48 @@ impl AppView {
         let title;
 
         match menu {
+            PlayerMenu::Episodes => {
+                title = "Episodes";
+                match episode_context(
+                    self.coordinator.media_items(),
+                    player.torrent_id.as_deref(),
+                    player.file_index,
+                ) {
+                    Some(context) => {
+                        let mut last_season: Option<Option<u32>> = None;
+                        for (index, episode) in context.playlist.iter().enumerate() {
+                            if last_season != Some(episode.season) {
+                                let label = match episode.season {
+                                    Some(season) => format!("Season {season}"),
+                                    None => "Episodes".to_string(),
+                                };
+                                items.push(menu_section_label(&label).into_any_element());
+                                last_season = Some(episode.season);
+                            }
+                            let id = format!("player.episode.{index}");
+                            push_menu_item(
+                                self,
+                                cx,
+                                &mut items,
+                                &mut slot,
+                                &id,
+                                &episode.episode_entry_label(),
+                                None,
+                                None,
+                                index == context.position,
+                                false,
+                                episode.resolution.clone(),
+                                PlayerAction::PlayEpisode {
+                                    torrent_id: episode.info_hash.clone(),
+                                    file_index: episode.video.torrent_file_index,
+                                },
+                                true,
+                            );
+                        }
+                    }
+                    None => items.push(empty_note("This video is not part of a series.")),
+                }
+            }
             PlayerMenu::Subtitles => {
                 title = "Subtitles";
                 let any_selected = player.subtitle_tracks.iter().any(|track| track.selected);

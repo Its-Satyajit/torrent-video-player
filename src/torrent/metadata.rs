@@ -139,6 +139,21 @@ pub fn read_limited_file(path: &Path, max_bytes: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The infohash of raw `.torrent` bytes, computed without touching the
+/// session. Used to recognise a torrent the app already manages.
+pub fn infohash_from_torrent_bytes(bytes: &[u8]) -> Option<String> {
+    librqbit::torrent_from_bytes(bytes)
+        .ok()
+        .map(|meta| meta.info_hash.as_string())
+}
+
+/// The infohash of a local `.torrent` file, or `None` when it cannot be read or
+/// parsed (the normal add path reports those errors with detail).
+pub fn torrent_file_infohash(path: &Path) -> Option<String> {
+    let bytes = read_limited_file(path, MAX_TORRENT_METADATA_BYTES).ok()?;
+    infohash_from_torrent_bytes(&bytes)
+}
+
 pub async fn fetch_limited_url(
     client: &reqwest::Client,
     url: &str,

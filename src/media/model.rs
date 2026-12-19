@@ -233,6 +233,17 @@ impl MediaItem {
         }
     }
 
+    /// Label for an episode entry in a playlist: `S01E02 · Title`.
+    pub fn episode_entry_label(&self) -> String {
+        match self.episode_label() {
+            Some(label) if !self.title.trim().is_empty() && self.title != label => {
+                format!("{label} · {}", self.title)
+            }
+            Some(label) => label,
+            None => self.title.clone(),
+        }
+    }
+
     pub fn apply_user_category(&mut self, category: VideoCategory) {
         self.category = category;
         self.source = ClassificationSource::UserCorrection;
@@ -552,6 +563,51 @@ pub struct SeriesGroup {
     pub episode_count: usize,
 }
 
+/// Every episode of the same series as `current`, ordered by season and then
+/// episode (the order a player steps through). Empty when `current` is not part
+/// of a series.
+pub fn series_playlist(items: &[MediaItem], current: &MediaItem) -> Vec<MediaItem> {
+    let Some(key) = current.series_key() else {
+        return Vec::new();
+    };
+    let mut episodes: Vec<MediaItem> = items
+        .iter()
+        .filter(|item| item.series_key().as_deref() == Some(key.as_str()))
+        .cloned()
+        .collect();
+    episodes.sort_by(|a, b| {
+        a.season
+            .unwrap_or(u32::MAX)
+            .cmp(&b.season.unwrap_or(u32::MAX))
+            .then_with(|| {
+                a.episode
+                    .unwrap_or(u32::MAX)
+                    .cmp(&b.episode.unwrap_or(u32::MAX))
+            })
+            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    episodes
+}
+
+/// The episodes before and after `current` in its series.
+pub fn episode_neighbors(
+    items: &[MediaItem],
+    current: &MediaItem,
+) -> (Option<MediaItem>, Option<MediaItem>) {
+    let playlist = series_playlist(items, current);
+    let Some(position) = playlist.iter().position(|item| item.id == current.id) else {
+        return (None, None);
+    };
+    (
+        position
+            .checked_sub(1)
+            .and_then(|index| playlist.get(index))
+            .cloned(),
+        playlist.get(position + 1).cloned(),
+    )
+}
+
 /// Library content organized into media items rather than raw torrents.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MediaLibraryView {
@@ -835,6 +891,56 @@ mod tests {
         assert_eq!(merged.title, "Verified Title");
         assert_eq!(merged.external_provider.as_deref(), Some("tmdb"));
         assert_eq!(merged.created_at, existing.created_at);
+    }
+
+    #[test]
+    fn series_playlist_orders_across_seasons_and_finds_neighbors() {
+        let episodes = MediaItem::from_inspection(
+            &inspection(
+                &["Show.S01E01.mkv", "Show.S01E02.mkv", "Show.S02E01.mkv"],
+                "Show.Season.01",
+            ),
+            "hash",
+        );
+        let movie = MediaItem::from_inspection(
+            &inspection(&["Movie.2020.mkv"], "Movie.2020.1080p"),
+            "moviehash",
+        );
+        // Deliberately out of order: the playlist sorts by season then episode.
+        let mut all: Vec<MediaItem> = episodes.iter().rev().cloned().collect();
+        all.extend(movie.iter().cloned());
+        let lookup = |label: &str| {
+            all.iter()
+                .find(|item| item.episode_label().as_deref() == Some(label))
+                .expect("episode present")
+                .clone()
+        };
+
+        let playlist = series_playlist(&all, &lookup("S01E02"));
+        let labels: Vec<String> = playlist
+            .iter()
+            .filter_map(|item| item.episode_label())
+            .collect();
+        assert_eq!(labels, vec!["S01E01", "S01E02", "S02E01"]);
+
+        let (previous, next) = episode_neighbors(&all, &lookup("S01E02"));
+        assert_eq!(
+            previous.and_then(|item| item.episode_label()),
+            Some("S01E01".to_string())
+        );
+        assert_eq!(
+            next.and_then(|item| item.episode_label()),
+            Some("S02E01".to_string())
+        );
+        let (previous_first, _) = episode_neighbors(&all, &lookup("S01E01"));
+        assert!(previous_first.is_none(), "first episode has no previous");
+        let (_, next_last) = episode_neighbors(&all, &lookup("S02E01"));
+        assert!(next_last.is_none(), "last episode has no next");
+
+        let movie_item = &movie[0];
+        assert!(series_playlist(&all, movie_item).is_empty());
+        assert_eq!(episode_neighbors(&all, movie_item), (None, None));
+        assert!(lookup("S01E02").episode_entry_label().contains("S01E02"));
     }
 
     #[test]

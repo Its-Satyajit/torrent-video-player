@@ -139,13 +139,17 @@ fn magnet_search_result_plays_through_the_existing_pipeline() {
         "magnet search result resolves and plays",
     );
     assert_eq!(coord.state().screen, Screen::Player);
-    assert!(
-        coord
-            .state()
-            .torrents
-            .iter()
-            .any(|t| t.info_hash == fixture.info_hash),
-        "the torrent lives in the normal downloads list"
+    let torrent = coord
+        .state()
+        .torrents
+        .iter()
+        .find(|t| t.info_hash == fixture.info_hash)
+        .expect("the torrent lives in the normal downloads list")
+        .clone();
+    assert_eq!(
+        torrent.source_engine.as_deref(),
+        Some("Handoff Test Engine"),
+        "the torrent remembers which plugin it came from"
     );
 
     coord.execute(Command::PlaybackPause);

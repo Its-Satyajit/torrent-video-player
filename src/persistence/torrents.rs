@@ -7,6 +7,8 @@ pub struct SavedTorrent {
     pub id: i64,
     pub info_hash: String,
     pub source_reference: String,
+    /// Search plugin the torrent came from, when it was added from a result.
+    pub source_engine: Option<String>,
     pub torrent_name: String,
     pub download_directory: String,
     pub status: String,
@@ -32,6 +34,7 @@ impl Database {
         &self,
         info_hash: &str,
         source_reference: &str,
+        source_engine: Option<&str>,
         torrent_name: &str,
         download_directory: &str,
         status: &str,
@@ -44,10 +47,12 @@ impl Database {
         let mut conn = self.lock()?;
         let tx = conn.transaction()?;
         tx.execute(
-            "INSERT INTO torrents(info_hash, source_reference, torrent_name, download_directory, status, selected_file, priority, added_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO torrents(info_hash, source_reference, source_engine, torrent_name, download_directory, status, selected_file, priority, added_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(info_hash) DO UPDATE SET
                 source_reference = excluded.source_reference,
+                -- Keep a known source when a later save has none (restore, retry).
+                source_engine = COALESCE(excluded.source_engine, torrents.source_engine),
                 torrent_name = excluded.torrent_name,
                 download_directory = excluded.download_directory,
                 status = excluded.status,
@@ -57,6 +62,7 @@ impl Database {
             params![
                 info_hash,
                 source_reference,
+                source_engine,
                 torrent_name,
                 download_directory,
                 status,
@@ -177,8 +183,8 @@ impl Database {
     pub fn list_torrents(&self) -> Result<Vec<SavedTorrent>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
-            "SELECT id, info_hash, source_reference, torrent_name, download_directory, status,
-                    selected_file, priority, added_at, updated_at
+            "SELECT id, info_hash, source_reference, source_engine, torrent_name,
+                    download_directory, status, selected_file, priority, added_at, updated_at
              FROM torrents ORDER BY added_at ASC, id ASC",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -186,13 +192,14 @@ impl Database {
                 id: row.get(0)?,
                 info_hash: row.get(1)?,
                 source_reference: row.get(2)?,
-                torrent_name: row.get(3)?,
-                download_directory: row.get(4)?,
-                status: row.get(5)?,
-                selected_file: row.get::<_, Option<i64>>(6)?.map(|v| v as usize),
-                priority: row.get(7)?,
-                added_at: row.get(8)?,
-                updated_at: row.get(9)?,
+                source_engine: row.get(3)?,
+                torrent_name: row.get(4)?,
+                download_directory: row.get(5)?,
+                status: row.get(6)?,
+                selected_file: row.get::<_, Option<i64>>(7)?.map(|v| v as usize),
+                priority: row.get(8)?,
+                added_at: row.get(9)?,
+                updated_at: row.get(10)?,
             })
         })?;
         let mut out = Vec::new();
