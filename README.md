@@ -103,6 +103,14 @@ headless WGPU renderer and writes PNGs to `target/ui-screens/` (home, library,
 downloads, torrent details, Discover duplicates, player episodes, episode menu,
 end card). The player shots need `ffmpeg`.
 
+Each shot is compared with a stored baseline, so a visual change fails the run
+with the changed share of pixels and the box that moved, plus a magenta mask in
+`target/ui-screens/diff/`. The first run seeds the baseline; `TVP_UPDATE_SCREENSHOTS=1`
+accepts new pixels, and `TVP_UI_BASELINE_DIR=<dir>` keeps baselines somewhere
+that survives `cargo clean` (or in version control). Up to 0.2% of pixels may
+differ, ignoring per-channel steps of 8/255, because anti-aliasing is not stable
+across machines. A pure accent-colour change trips it at ~0.7%.
+
 ## Using the app
 
 - **Add Video** (always in the top navigation bar and on Home): paste clipboard text with

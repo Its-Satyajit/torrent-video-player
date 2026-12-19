@@ -1,4 +1,5 @@
-//! Renders the real UI offscreen into PNG files so the pixels can be reviewed.
+//! Renders the real UI offscreen into PNG files so the pixels can be reviewed,
+//! and diffs them against a stored baseline so a regression fails the run.
 //!
 //! Ignored by default because it writes screenshots under `target/ui-screens/`
 //! and the player screens need ffmpeg:
@@ -6,6 +7,15 @@
 //! ```text
 //! cargo test --test ui_screenshots -- --ignored --nocapture
 //! ```
+//!
+//! The first run seeds the baseline; later runs compare against it and fail with
+//! the changed-pixel share and the area that moved. `TVP_UPDATE_SCREENSHOTS=1`
+//! accepts the current pixels as the new baseline. Baselines live in
+//! `target/ui-screens/baseline/` because anti-aliasing differs between drivers;
+//! point `TVP_UI_BASELINE_DIR` elsewhere to keep them in version control.
+//!
+//! The comparison itself is covered by `pixel_diff_detects_changes_and_ignores_noise`,
+//! which runs in the normal (non-ignored) suite.
 
 mod common;
 
@@ -114,6 +124,7 @@ impl Harness {
             image.width(),
             image.height()
         );
+        check_against_baseline(name, &image);
     }
 }
 
@@ -121,6 +132,160 @@ fn out_dir() -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ui-screens");
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+fn baseline_dir() -> PathBuf {
+    let dir = std::env::var_os("TVP_UI_BASELINE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| out_dir().join("baseline"));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A per-channel difference at or below this is anti-aliasing or dithering
+/// noise, not a layout or colour change.
+const CHANNEL_TOLERANCE: u8 = 8;
+/// Share of pixels allowed to differ before the run fails.
+const MAX_DIFF_RATIO: f64 = 0.002;
+
+struct PixelDiff {
+    changed: usize,
+    total: usize,
+    /// Inclusive-exclusive bounds `(x0, y0, x1, y1)` of the changed area.
+    bounds: Option<(u32, u32, u32, u32)>,
+}
+
+impl PixelDiff {
+    fn ratio(&self) -> f64 {
+        if self.total == 0 {
+            0.0
+        } else {
+            self.changed as f64 / self.total as f64
+        }
+    }
+}
+
+/// Counts differing pixels and returns the box that contains them all.
+fn diff_images(expected: &image::RgbaImage, actual: &image::RgbaImage) -> PixelDiff {
+    let total = expected.pixels().len();
+    let mut changed = 0;
+    let mut x0 = u32::MAX;
+    let mut y0 = u32::MAX;
+    let mut x1 = 0;
+    let mut y1 = 0;
+    for y in 0..expected.height() {
+        for x in 0..expected.width() {
+            let left = expected.get_pixel(x, y).0;
+            let right = actual.get_pixel(x, y).0;
+            let differs = left
+                .iter()
+                .zip(right.iter())
+                .any(|(a, b)| a.abs_diff(*b) > CHANNEL_TOLERANCE);
+            if differs {
+                changed += 1;
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x + 1);
+                y1 = y1.max(y + 1);
+            }
+        }
+    }
+    PixelDiff {
+        changed,
+        total,
+        bounds: (changed > 0).then_some((x0, y0, x1, y1)),
+    }
+}
+
+/// Paints every differing pixel magenta so the moved area is obvious by eye.
+fn diff_image(expected: &image::RgbaImage, actual: &image::RgbaImage) -> image::RgbaImage {
+    let mut out = image::RgbaImage::from_pixel(
+        expected.width(),
+        expected.height(),
+        image::Rgba([0, 0, 0, 255]),
+    );
+    for (x, y, pixel) in out.enumerate_pixels_mut() {
+        let left = expected.get_pixel(x, y).0;
+        let right = actual.get_pixel(x, y).0;
+        let differs = left
+            .iter()
+            .zip(right.iter())
+            .any(|(a, b)| a.abs_diff(*b) > CHANNEL_TOLERANCE);
+        *pixel = if differs {
+            image::Rgba([255, 0, 255, 255])
+        } else {
+            image::Rgba([0, 0, 0, 255])
+        };
+    }
+    out
+}
+
+fn check_against_baseline(name: &str, image: &image::RgbaImage) {
+    let baseline_path = baseline_dir().join(format!("{name}.png"));
+    let update = std::env::var_os("TVP_UPDATE_SCREENSHOTS").is_some_and(|v| v != "0");
+    if update || !baseline_path.exists() {
+        image.save(&baseline_path).expect("save baseline");
+        let verb = if update { "updated" } else { "seeded" };
+        println!("{verb} baseline {}", baseline_path.display());
+        return;
+    }
+    let expected = image::open(&baseline_path)
+        .unwrap_or_else(|error| panic!("open baseline {}: {error}", baseline_path.display()))
+        .to_rgba8();
+    assert_eq!(
+        (expected.width(), expected.height()),
+        (image.width(), image.height()),
+        "{name}: window size changed, re-seed with TVP_UPDATE_SCREENSHOTS=1"
+    );
+    let diff = diff_images(&expected, image);
+    if diff.ratio() <= MAX_DIFF_RATIO {
+        println!(
+            "{name}: matches baseline ({:.3}% of pixels differ)",
+            diff.ratio() * 100.0
+        );
+        return;
+    }
+    let diff_path = out_dir().join("diff").join(format!("{name}.png"));
+    std::fs::create_dir_all(diff_path.parent().unwrap()).unwrap();
+    diff_image(&expected, image)
+        .save(&diff_path)
+        .expect("save diff image");
+    let (x0, y0, x1, y1) = diff.bounds.expect("changed pixels have bounds");
+    panic!(
+        "{name}: {:.2}% of pixels changed (limit {:.2}%), area x {x0}..{x1} y {y0}..{y1}; \
+         see {} against {} (accept with TVP_UPDATE_SCREENSHOTS=1)",
+        diff.ratio() * 100.0,
+        MAX_DIFF_RATIO * 100.0,
+        diff_path.display(),
+        baseline_path.display()
+    );
+}
+
+#[test]
+fn pixel_diff_detects_changes_and_ignores_noise() {
+    let solid =
+        |value: u8| image::RgbaImage::from_pixel(20, 10, image::Rgba([value, value, value, 255]));
+    let baseline = solid(16);
+
+    let noise = image::RgbaImage::from_fn(20, 10, |x, _| {
+        let base = 16u8;
+        image::Rgba([base.wrapping_add((x % 3) as u8), base, base, 255])
+    });
+    let quiet = diff_images(&baseline, &noise);
+    assert_eq!(quiet.changed, 0, "8/255 steps are noise, not a change");
+    assert_eq!(quiet.bounds, None);
+
+    let mut moved = baseline.clone();
+    moved.put_pixel(4, 2, image::Rgba([200, 40, 40, 255]));
+    moved.put_pixel(6, 5, image::Rgba([200, 40, 40, 255]));
+    let loud = diff_images(&baseline, &moved);
+    assert_eq!(loud.changed, 2);
+    assert_eq!(loud.bounds, Some((4, 2, 7, 6)));
+    assert!(loud.ratio() > MAX_DIFF_RATIO);
+
+    let painted = diff_image(&baseline, &moved).to_vec();
+    assert_eq!(painted.len(), 20 * 10 * 4);
+    assert_eq!(&painted[0..4], &[0, 0, 0, 255]);
 }
 
 fn seeded_library(data_dir: &Path, download_dir: &Path) {

@@ -39,6 +39,27 @@ Screens covered:
 - `gpui_ce_platform` is enabled with `test-support` in `[dev-dependencies]`
   only, so release builds keep the real platform.
 
+## Regression gate
+
+Every shot is diffed against a stored baseline. Differing pixels are counted
+with a per-channel tolerance of 8/255 (anti-aliasing noise); more than 0.2% of
+the window changed fails the run with the changed share and the bounding box,
+and writes a magenta mask to `target/ui-screens/diff/<name>.png`.
+
+- First run seeds `target/ui-screens/baseline/`.
+- `TVP_UPDATE_SCREENSHOTS=1` accepts the current pixels as the new baseline.
+- `TVP_UI_BASELINE_DIR=<dir>` relocates the baselines out of `target/`.
+
+The baseline defaults to `target/` on purpose: font rasterisation and MSAA
+differ between drivers, so a baseline committed for one machine fails on
+another. Seed it where the review happens.
+
+The comparison is unit-tested (`pixel_diff_detects_changes_and_ignores_noise`,
+runs in the normal suite) and was verified end to end by changing `theme::ACCENT`
+from `0x8B5CF6` to `0xE05CF6`: three runs, 0.67% of pixels changed, area
+`x 40..2352 y 21..1020`, mask highlighting exactly the logo, `Add Video` and
+`Resume`. Rendering is otherwise deterministic — repeated runs differ by 0.000%.
+
 ## Result
 
 Reviewed every screen. The source chip, the duplicate badge, the episode
