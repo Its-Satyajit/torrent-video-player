@@ -230,13 +230,13 @@ fn multi_selection_downloads_persists_restores_and_keeps_selection_on_play() {
             original_b
         );
         // The engine writes a straddling piece even when it belongs to an
-        // unselected file, so that file can exist on disk; it must never be
-        // complete, and the selected files above must stay byte-identical.
+        // unselected file and preallocates the file's full length, so the file
+        // can exist at full size on disk; it must never hold the source bytes.
         if let Ok(bytes) = std::fs::read(download_dir.join("Season1/extras.bin")) {
-            assert!(
-                bytes.len() < 96 * 1024,
-                "unselected file was fully downloaded ({} bytes)",
-                bytes.len()
+            assert_ne!(
+                bytes,
+                vec![0x33u8; 96 * 1024],
+                "unselected file was written in full"
             );
         }
 
