@@ -32,7 +32,8 @@ cap plus pausing and resuming torrents.
   exactly those, subject to the concurrency limit; a torrent the user paused, or
   resumed, meanwhile is left as the user left it.
 - The user's own priority is remembered before an automatic change and put back
-  when playback mode ends. Downloads shows a `playback` chip on torrents the
+  when playback mode ends, unless the user changed it during playback - their
+  newer choice wins. Downloads shows a `playback` chip on torrents the
   automatic manager is driving.
 - Switching episodes, exiting the player, or toggling the setting mid-playback
   all re-derive the same state, so no conflicting pause/resume commands are sent.

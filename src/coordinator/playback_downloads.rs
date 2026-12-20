@@ -17,8 +17,9 @@ pub(crate) struct PlaybackDownloads {
     /// Torrents paused because of playback: they were downloading when it
     /// started and the user had not paused them.
     paused: Vec<String>,
-    /// Priorities we overwrote, with the value to put back.
-    priorities: Vec<(String, i64)>,
+    /// Priorities we overwrote: torrent id, the user's value and the value we
+    /// set. Only restored when the torrent still carries our value.
+    priorities: Vec<(String, i64, i64)>,
     /// The immediately following episode we allowed to download in the
     /// background.
     prefetch: Option<(String, usize)>,
@@ -95,7 +96,7 @@ impl AppCoordinator {
             format!("playback downloads start id={torrent_id} file={file_index}"),
         );
         self.playback_downloads.playing = Some(target);
-        self.remember_priority(torrent_id);
+        self.remember_priority(torrent_id, PLAYBACK_PRIORITY);
         self.set_torrent_priority(torrent_id, PLAYBACK_PRIORITY);
         self.prefetch_next_episode(torrent_id, file_index);
         self.pause_unrelated_downloads();
@@ -176,15 +177,26 @@ impl AppCoordinator {
             // Nothing to promote: the season pack is already the top download.
             return;
         }
-        self.remember_priority(&next_torrent);
+        self.remember_priority(&next_torrent, PLAYBACK_PRIORITY);
         self.set_torrent_priority(&next_torrent, PLAYBACK_PRIORITY);
     }
 
     fn leave_playback_downloads(&mut self) {
         self.playback_downloads.playing = None;
         self.playback_downloads.prefetch = None;
-        for (torrent_id, priority) in std::mem::take(&mut self.playback_downloads.priorities) {
-            self.set_torrent_priority(&torrent_id, priority);
+        for (torrent_id, original, applied) in
+            std::mem::take(&mut self.playback_downloads.priorities)
+        {
+            // A priority the user changed while playback was running wins over
+            // the value from before playback.
+            let still_ours = self
+                .state
+                .torrent(&torrent_id)
+                .map(|view| view.priority == applied)
+                .unwrap_or(false);
+            if still_ours {
+                self.set_torrent_priority(&torrent_id, original);
+            }
         }
         let paused = std::mem::take(&mut self.playback_downloads.paused);
         for torrent_id in paused {
@@ -202,19 +214,21 @@ impl AppCoordinator {
     }
 
     /// Remember a torrent's priority before automatic management replaces it.
-    fn remember_priority(&mut self, torrent_id: &str) {
+    fn remember_priority(&mut self, torrent_id: &str, applied: i64) {
         if self
             .playback_downloads
             .priorities
             .iter()
-            .any(|(id, _)| id == torrent_id)
+            .any(|(id, _, _)| id == torrent_id)
         {
             return;
         }
         if let Some(view) = self.state.torrent(torrent_id) {
-            self.playback_downloads
-                .priorities
-                .push((torrent_id.to_string(), view.priority));
+            self.playback_downloads.priorities.push((
+                torrent_id.to_string(),
+                view.priority,
+                applied,
+            ));
         }
     }
 
@@ -287,7 +301,7 @@ impl AppCoordinator {
             // and the torrent keeps the priority of the episode being watched.
             return;
         }
-        self.remember_priority(&next_torrent);
+        self.remember_priority(&next_torrent, PREFETCH_PRIORITY);
         self.set_torrent_priority(&next_torrent, PREFETCH_PRIORITY);
         let status = self.state.torrent(&next_torrent).map(|view| view.status);
         match status {
@@ -493,6 +507,25 @@ mod tests {
         assert_eq!(
             coordinator.playback_downloads.prefetch, None,
             "leaving playback forgets the prefetch"
+        );
+    }
+
+    #[test]
+    fn a_priority_changed_during_playback_is_kept() {
+        let (mut coordinator, _tmp) = coordinator();
+        coordinator.state_mut().settings.auto_download_management = true;
+        coordinator.state_mut().torrents = vec![torrent("a", TorrentStatus::Downloading, 2, 2)];
+
+        coordinator.playback_downloads_started("a", 0);
+        assert_eq!(coordinator.state().torrent("a").unwrap().priority, 9);
+
+        // The user lowers the priority by hand while the video plays.
+        coordinator.set_torrent_priority("a", 3);
+        coordinator.playback_downloads_stopped();
+        assert_eq!(
+            coordinator.state().torrent("a").unwrap().priority,
+            3,
+            "a manual change made during playback is not overwritten on exit"
         );
     }
 
