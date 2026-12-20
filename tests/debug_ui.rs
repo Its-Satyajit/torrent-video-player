@@ -745,6 +745,73 @@ fn has_component(snap: &Value, id: &str) -> bool {
 }
 
 #[test]
+fn library_renders_only_the_visible_rows_of_a_large_collection() {
+    use torrent_video_player::core::state::{
+        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+
+    const TOTAL: usize = 240;
+    root.update(&mut vcx, |view, cx| {
+        let torrents = &mut view.coordinator_mut().state_mut().torrents;
+        for index in 0..TOTAL {
+            torrents.push(TorrentView {
+                id: format!("big-{index}"),
+                info_hash: format!("{:040x}", index + 1),
+                name: format!("Big Library Entry {index}"),
+                source_reference: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
+                source_engine: None,
+                download_dir: tmp.path().to_path_buf(),
+                status: TorrentStatus::Completed,
+                priority: 0,
+                files: vec![TorrentFileEntry {
+                    file_index: 0,
+                    relative_path: format!("Big Library Entry {index}.mkv"),
+                    size: 1024 * 1024,
+                    selected: true,
+                    is_video: true,
+                }],
+                selected_file: Some(0),
+                stats: DownloadStats {
+                    progress_bytes: 1024 * 1024,
+                    total_bytes: 1024 * 1024,
+                    ..Default::default()
+                },
+                error: None,
+                added_at: 0,
+                updated_at: 0,
+            });
+        }
+        cx.notify();
+    });
+
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let cards: Vec<&str> = snap["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|component| component["id"].as_str())
+        .filter(|id| id.starts_with("library.torrent.") && id.ends_with(".card"))
+        .collect();
+    assert!(
+        !cards.is_empty() && cards.len() < 40,
+        "240 library entries must render a screenful of cards, got {}",
+        cards.len()
+    );
+    assert!(
+        has_component(&snap, "library.section.torrents"),
+        "the section heading is on screen"
+    );
+    assert!(
+        !has_component(&snap, "library.torrent.big-200.card"),
+        "a card far down the collection is never built"
+    );
+}
+
+#[test]
 fn library_filter_chips_and_grouped_settings_sections() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -1420,13 +1487,17 @@ fn redesigned_home_and_library_shelves_do_not_overlap() {
             assert!(!overlaps(*a, *b), "library cards overlap: {a:?} vs {b:?}");
         }
     }
-    let local = bounds(&snap, "library.section.local");
-    for card in &card_bounds {
-        assert!(
-            card.1 + card.3 <= local.1,
-            "library card {card:?} overlaps local section start {}",
-            local.1
-        );
+    // Sections are lazy rows now, so the local section is either on screen or
+    // one scroll away; either way it never overlaps the cards above it.
+    if has_component(&snap, "library.section.local") {
+        let local = bounds(&snap, "library.section.local");
+        for card in &card_bounds {
+            assert!(
+                card.1 + card.3 <= local.1,
+                "library card {card:?} overlaps local section start {}",
+                local.1
+            );
+        }
     }
 
     root.update(&mut vcx, |view, _| {

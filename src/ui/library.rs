@@ -9,9 +9,10 @@ use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{button, icon, primary_button, progress_bar};
 use gpui::{
-    AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb, rgba,
+    AnyElement, Context, FontWeight, ObjectFit, Window, div, img, list, prelude::*, px, rgb, rgba,
 };
 use gpui_icons::LucideIcon;
+use std::rc::Rc;
 
 /// Which Library sections to show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -407,401 +408,172 @@ impl AppView {
                 ),
         );
 
-        if filter.shows_media() {
-            content = content.child(self.render_media_library(
-                &media_view,
-                view_mode,
-                card_width,
-                poster_height,
-                grid_cols,
-                compact,
-                &query,
-                cx,
-            ));
-        }
-
-        if filter.shows_torrents() {
-            let cards: Vec<AnyElement> = entries
-                .iter()
-                .map(|entry| {
-                    self.render_torrent_card(entry, view_mode, card_width, poster_height, cx)
-                })
-                .collect();
-            content = content.child(self.render_entry_section(
-                "library.section.torrents",
-                "Torrent library",
-                if query.is_empty() {
-                    format!(
-                        "{} torrent{}",
-                        entries.len(),
-                        if entries.len() == 1 { "" } else { "s" }
-                    )
-                } else {
-                    "Filtered by search".to_string()
-                },
-                "No torrents in the library.",
-                "Add a magnet link or .torrent from Home to see it here.",
-                cards,
-                view_mode,
-                grid_cols,
-                compact,
-                &query,
-            ));
-        }
-
-        if filter.shows_local() {
-            let cards: Vec<AnyElement> = local_entries
-                .iter()
-                .map(|entry| {
-                    self.render_local_card(entry, view_mode, card_width, poster_height, cx)
-                })
-                .collect();
-            content = content.child(self.render_entry_section(
-                "library.section.local",
-                "Local files",
-                if query.is_empty() {
-                    format!(
-                        "{} local file{}",
-                        local_entries.len(),
-                        if local_entries.len() == 1 { "" } else { "s" }
-                    )
-                } else {
-                    "Filtered by search".to_string()
-                },
-                "No local files opened yet.",
-                "Open a local video from Home to build your library.",
-                cards,
-                view_mode,
-                grid_cols,
-                compact,
-                &query,
-            ));
-        }
-
-        library_scroll(content)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn render_entry_section(
-        &self,
-        id: &'static str,
-        title: &'static str,
-        subtitle: String,
-        empty_title: &'static str,
-        empty_body: &'static str,
-        cards: Vec<AnyElement>,
-        view_mode: LibraryView,
-        grid_cols: u16,
-        compact: bool,
-        query: &str,
-    ) -> AnyElement {
-        let heading = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::TEXT))
-                    .child(title),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
-                    .child(subtitle),
-            );
-        let body = if cards.is_empty() {
-            compact_empty_panel(
-                if query.is_empty() {
-                    empty_title
-                } else {
-                    "No matching items"
-                },
-                if query.is_empty() {
-                    empty_body
-                } else {
-                    "Try a different search or clear the search field."
-                },
-            )
-        } else if view_mode == LibraryView::List {
-            div()
-                .flex()
-                .flex_col()
-                .rounded(px(theme::RADIUS_LG))
-                .bg(rgb(theme::SURFACE))
-                .border_1()
-                .border_color(rgba(theme::SUBTLE_BORDER))
-                .overflow_hidden()
-                .children(cards.into_iter().enumerate().map(|(index, card)| {
-                    div()
-                        .when(index > 0, |el| {
-                            el.border_t_1().border_color(rgba(theme::SUBTLE_BORDER))
-                        })
-                        .child(card)
-                }))
-                .into_any_element()
-        } else {
-            div()
-                .flex()
-                .flex_wrap()
-                .items_start()
-                .gap_4()
-                .w_full()
-                .children(cards)
-                .into_any_element()
+        let data = LibraryRowData {
+            movies: Rc::new(media_view.movies),
+            series: Rc::new(media_view.series),
+            other: Rc::new(media_view.other),
+            torrents: Rc::new(entries),
+            local: Rc::new(local_entries),
+            view_mode,
+            card_width,
+            poster_height,
+            compact,
+            columns: if view_mode == LibraryView::List {
+                1
+            } else {
+                grid_cols as usize
+            },
         };
-        let _ = (grid_cols, compact);
-        div()
-            .id(id)
-            .role(gpui::Role::Group)
-            .aria_label(title)
-            .accessibility_id(id)
-            .debug_selector(move || id.to_string())
+        let rows = Rc::new(library_rows(
+            data.movies.len(),
+            data.series.len(),
+            data.other.len(),
+            &data.torrents,
+            &data.local,
+            filter,
+            view_mode,
+            data.columns,
+            query.is_empty(),
+        ));
+        self.library_list_state.reset(rows.len());
+        let data = Rc::new(data);
+        let row_data = data.clone();
+        let row_rows = rows.clone();
+        let view_handle = cx.entity().downgrade();
+        let list = list(
+            self.library_list_state.clone(),
+            move |index, _window, cx| {
+                row_rows
+                    .get(index)
+                    .map(|row| {
+                        view_handle
+                            .update(cx, |view, cx| {
+                                row_data.render_row(view, row, index == 0, cx)
+                            })
+                            .unwrap_or_else(|_| div().into_any_element())
+                    })
+                    .unwrap_or_else(|| div().into_any_element())
+            },
+        )
+        .flex_1()
+        .min_h_0()
+        .w_full();
+
+        let page = div()
             .flex()
             .flex_col()
-            .gap_3()
+            .size_full()
             .w_full()
-            .flex_shrink_0()
-            .child(heading)
-            .child(body)
-            .into_any_element()
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn render_media_library(
-        &self,
-        view: &MediaLibraryView,
-        view_mode: LibraryView,
-        card_width: f32,
-        poster_height: f32,
-        grid_cols: u16,
-        compact: bool,
-        query: &str,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let empty = view.movies.is_empty() && view.series.is_empty() && view.other.is_empty();
-        if empty {
-            let body = if query.is_empty() {
-                let actions = div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        primary_button("library.empty_add_video", "Add Video").on_click(
-                            cx.listener(|view, _, window, cx| view.open_add_video(window, cx)),
-                        ),
-                    )
-                    .child(
-                        button("library.empty_discover", "Browse Discover").on_click(cx.listener(
-                            |view, _, _, cx| {
-                                view.coordinator
-                                    .navigate(crate::core::state::Screen::Search);
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .into_any_element();
+            .child(content)
+            .child(
                 div()
+                    .id("library.rows")
+                    .role(gpui::Role::Group)
+                    .aria_label("Library sections")
+                    .accessibility_id("library.rows")
+                    .debug_selector(|| "library.rows".to_string())
                     .flex()
                     .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap_3()
-                    .py(px(34.0))
-                    .px_4()
-                    .rounded(px(theme::RADIUS_LG))
-                    .bg(rgb(theme::SURFACE))
-                    .border_1()
-                    .border_color(rgba(theme::SUBTLE_BORDER))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(44.0))
-                            .rounded_full()
-                            .bg(rgba(0x8B5CF626))
-                            .child(
-                                icon(LucideIcon::Library)
-                                    .size(px(20.0))
-                                    .text_color(rgb(theme::ACCENT_SOFT)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
-                            .child("No media in your library yet"),
-                    )
-                    .child(
-                        div()
-                            .max_w(px(460.0))
-                            .text_center()
-                            .text_sm()
-                            .text_color(rgb(theme::TEXT_MUTED))
-                            .child("Play or add a video torrent from Discover and it is organized here as a movie or TV series, with its poster and subtitles."),
-                    )
-                    .child(actions)
-                    .into_any_element()
-            } else {
-                compact_empty_panel(
-                    "No matching media",
-                    "Try a different search or filter to find something in your library.",
-                )
-            };
-            return div()
-                .id("library.section.media")
-                .role(gpui::Role::Group)
-                .aria_label("Media library")
-                .accessibility_id("library.section.media")
-                .debug_selector(|| "library.section.media".to_string())
-                .flex()
-                .flex_col()
-                .gap_4()
-                .w_full()
-                .flex_shrink_0()
-                .child(
-                    div().flex().items_center().justify_between().child(
-                        div()
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
-                            .child("Media"),
-                    ),
-                )
-                .child(body)
-                .into_any_element();
-        }
-
-        let mut section = div()
-            .id("library.section.media")
-            .role(gpui::Role::Group)
-            .aria_label("Media library")
-            .accessibility_id("library.section.media")
-            .debug_selector(|| "library.section.media".to_string())
-            .flex()
-            .flex_col()
-            .gap_5()
-            .w_full()
-            .flex_shrink_0();
-
-        if !view.movies.is_empty() {
-            let cards: Vec<AnyElement> = view
-                .movies
-                .iter()
-                .map(|item| {
-                    self.render_media_card(item, view_mode, card_width, poster_height, compact, cx)
-                })
-                .collect();
-            section = section.child(self.render_media_group(
-                "library.section.movies",
-                "Movies",
-                cards,
-                view_mode,
-                grid_cols,
-            ));
-        }
-        if !view.series.is_empty() {
-            let cards: Vec<AnyElement> = view
-                .series
-                .iter()
-                .enumerate()
-                .map(|(index, series)| {
-                    self.render_series_card(
-                        index,
-                        series,
-                        view_mode,
-                        card_width,
-                        poster_height,
-                        compact,
-                        cx,
-                    )
-                })
-                .collect();
-            section = section.child(self.render_media_group(
-                "library.section.series",
-                "TV Shows & Anime",
-                cards,
-                view_mode,
-                grid_cols,
-            ));
-        }
-        if !view.other.is_empty() {
-            let cards: Vec<AnyElement> = view
-                .other
-                .iter()
-                .map(|item| {
-                    self.render_media_card(item, view_mode, card_width, poster_height, compact, cx)
-                })
-                .collect();
-            section = section.child(self.render_media_group(
-                "library.section.other",
-                "Other videos",
-                cards,
-                view_mode,
-                grid_cols,
-            ));
-        }
-        section.into_any_element()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .when(compact, |el| el.px(px(16.0)))
+                    .when(!compact, |el| el.px(px(36.0)))
+                    .child(list),
+            );
+        library_page(page)
     }
 
-    fn render_media_group(
-        &self,
-        id: &'static str,
-        title: &'static str,
-        cards: Vec<AnyElement>,
-        view_mode: LibraryView,
-        grid_cols: u16,
+    /// The "no media yet" panel: a call to action rather than an empty grid.
+    fn render_media_empty_panel(
+        &mut self,
+        query_empty: bool,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
-        let body = if view_mode == LibraryView::List {
+        let body = if query_empty {
+            let actions = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    primary_button("library.empty_add_video", "Add Video").on_click(
+                        cx.listener(|view, _, window, cx| view.open_add_video(window, cx)),
+                    ),
+                )
+                .child(
+                    button("library.empty_discover", "Browse Discover").on_click(cx.listener(
+                        |view, _, _, cx| {
+                            view.coordinator
+                                .navigate(crate::core::state::Screen::Search);
+                            cx.notify();
+                        },
+                    )),
+                )
+                .into_any_element();
             div()
                 .flex()
                 .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .py(px(34.0))
+                .px_4()
                 .rounded(px(theme::RADIUS_LG))
                 .bg(rgb(theme::SURFACE))
                 .border_1()
                 .border_color(rgba(theme::SUBTLE_BORDER))
-                .overflow_hidden()
-                .children(cards.into_iter().enumerate().map(|(index, card)| {
+                .child(
                     div()
-                        .when(index > 0, |el| {
-                            el.border_t_1().border_color(rgba(theme::SUBTLE_BORDER))
-                        })
-                        .child(card)
-                }))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(44.0))
+                        .rounded_full()
+                        .bg(rgba(0x8B5CF626))
+                        .child(
+                            icon(LucideIcon::Library)
+                                .size(px(20.0))
+                                .text_color(rgb(theme::ACCENT_SOFT)),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::TEXT))
+                        .child("No media in your library yet"),
+                )
+                .child(
+                    div()
+                        .max_w(px(460.0))
+                        .text_center()
+                        .text_sm()
+                        .text_color(rgb(theme::TEXT_MUTED))
+                        .child("Play or add a video torrent from Discover and it is organized here as a movie or TV series, with its poster and subtitles."),
+                )
+                .child(actions)
                 .into_any_element()
         } else {
-            div()
-                .flex()
-                .flex_wrap()
-                .items_start()
-                .gap_4()
-                .w_full()
-                .children(cards)
-                .into_any_element()
+            compact_empty_panel(
+                "No matching media",
+                "Try a different search or filter to find something in your library.",
+            )
         };
-        let _ = grid_cols;
         div()
-            .id(id)
-            .role(gpui::Role::Group)
-            .aria_label(title)
-            .accessibility_id(id)
-            .debug_selector(move || id.to_string())
             .flex()
             .flex_col()
-            .gap_3()
+            .gap_4()
             .w_full()
             .flex_shrink_0()
             .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::TEXT))
-                    .child(title),
+                div().flex().items_center().justify_between().child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::TEXT))
+                        .child("Media"),
+                ),
             )
             .child(body)
             .into_any_element()
@@ -1175,7 +947,9 @@ impl AppView {
     }
 }
 
-fn library_scroll(content: impl IntoElement) -> AnyElement {
+/// Library page shell: the header block stays put and the row list under it
+/// owns the scroll, so only the rows in view are built.
+fn library_page(content: impl IntoElement) -> AnyElement {
     div()
         .id("library.screen")
         .role(gpui::Role::Group)
@@ -1183,8 +957,7 @@ fn library_scroll(content: impl IntoElement) -> AnyElement {
         .accessibility_id("library.screen")
         .debug_selector(|| "library.screen".to_string())
         .size_full()
-        .overflow_y_scroll()
-        .restrict_scroll_to_axis()
+        .overflow_hidden()
         .child(content)
         .into_any_element()
 }
@@ -1433,4 +1206,413 @@ mod tests {
         assert!(LibraryFilter::Anime.matches_category(VideoCategory::Anime));
         assert!(LibraryFilter::Other.matches_category(VideoCategory::Documentary));
     }
+}
+
+/// One lazily rendered row of the library page.
+#[derive(Clone)]
+pub(crate) enum LibraryRow {
+    /// A section or group heading ("Movies", "Torrent library", ...).
+    Heading {
+        id: &'static str,
+        title: &'static str,
+        subtitle: Option<String>,
+    },
+    /// Invisible landmark that keeps the media section id present while the
+    /// cards themselves live in lazily rendered rows.
+    Marker {
+        id: &'static str,
+        label: &'static str,
+    },
+    /// A slice of cards from one of the library lists.
+    Cards {
+        kind: LibraryCardKind,
+        start: usize,
+        count: usize,
+        first: bool,
+        last: bool,
+    },
+    /// The "no media yet" panel with its add/browse actions.
+    MediaEmpty { query_empty: bool },
+    /// The short "nothing here" panel for an empty section.
+    SectionEmpty {
+        id: &'static str,
+        title: &'static str,
+        body: &'static str,
+        query_empty: bool,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LibraryCardKind {
+    Movies,
+    Series,
+    Other,
+    Torrents,
+    Local,
+}
+
+/// The data every row renderer reads, held in shared handles so the lazy list
+/// closure can build a row without borrowing the view.
+pub(crate) struct LibraryRowData {
+    movies: Rc<Vec<MediaItem>>,
+    series: Rc<Vec<SeriesGroup>>,
+    other: Rc<Vec<MediaItem>>,
+    torrents: Rc<Vec<LibraryEntry>>,
+    local: Rc<Vec<LibraryEntry>>,
+    view_mode: LibraryView,
+    card_width: f32,
+    poster_height: f32,
+    compact: bool,
+    columns: usize,
+}
+
+impl LibraryRowData {
+    fn len_of(&self, kind: LibraryCardKind) -> usize {
+        match kind {
+            LibraryCardKind::Movies => self.movies.len(),
+            LibraryCardKind::Series => self.series.len(),
+            LibraryCardKind::Other => self.other.len(),
+            LibraryCardKind::Torrents => self.torrents.len(),
+            LibraryCardKind::Local => self.local.len(),
+        }
+    }
+
+    fn render_row(
+        &self,
+        view: &mut AppView,
+        row: &LibraryRow,
+        first_row: bool,
+        cx: &mut Context<AppView>,
+    ) -> AnyElement {
+        let element = self.render_row_inner(view, row, first_row, cx);
+        // The list stacks rows flush, so the spacing the sections used to get
+        // from their container gap is applied per row instead.
+        let (top, bottom) = match row {
+            LibraryRow::Heading { .. } => (if first_row { 0.0 } else { 20.0 }, 12.0),
+            LibraryRow::MediaEmpty { .. } => (0.0, 16.0),
+            LibraryRow::Cards { .. } => (0.0, 16.0),
+            LibraryRow::SectionEmpty { .. } => (0.0, 16.0),
+            LibraryRow::Marker { .. } => (0.0, 0.0),
+        };
+        div()
+            .w_full()
+            .pt(px(top))
+            .pb(px(bottom))
+            .child(element)
+            .into_any_element()
+    }
+
+    // The row models hand out `&&'static str`; the elements take `&str`, so the
+    // explicit deref is the value that compiles.
+    #[allow(clippy::explicit_auto_deref)]
+    fn render_row_inner(
+        &self,
+        view: &mut AppView,
+        row: &LibraryRow,
+        _first_row: bool,
+        cx: &mut Context<AppView>,
+    ) -> AnyElement {
+        match row {
+            LibraryRow::Heading {
+                id,
+                title,
+                subtitle,
+            } => {
+                let heading = div().flex().flex_col().gap_1().child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::TEXT))
+                        .child(*title),
+                );
+                let heading = match subtitle {
+                    Some(subtitle) => heading.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(subtitle.clone()),
+                    ),
+                    None => heading,
+                };
+                div()
+                    .id(*id)
+                    .role(gpui::Role::Group)
+                    .aria_label(*title)
+                    .accessibility_id(*id)
+                    .debug_selector(move || id.to_string())
+                    .w_full()
+                    .flex_shrink_0()
+                    .child(heading)
+                    .into_any_element()
+            }
+            LibraryRow::Marker { id, label } => div()
+                .id(*id)
+                .role(gpui::Role::Group)
+                .aria_label(*label)
+                .accessibility_id(*id)
+                .debug_selector(move || id.to_string())
+                .w_full()
+                .into_any_element(),
+            LibraryRow::MediaEmpty { query_empty } => div()
+                .id("library.section.media")
+                .role(gpui::Role::Group)
+                .aria_label("Media library")
+                .accessibility_id("library.section.media")
+                .debug_selector(|| "library.section.media".to_string())
+                .w_full()
+                .flex_shrink_0()
+                .child(view.render_media_empty_panel(*query_empty, cx))
+                .into_any_element(),
+            LibraryRow::SectionEmpty {
+                id,
+                title,
+                body,
+                query_empty,
+            } => div()
+                .id(*id)
+                .role(gpui::Role::Group)
+                .aria_label(*title)
+                .accessibility_id(*id)
+                .debug_selector(move || id.to_string())
+                .w_full()
+                .flex_shrink_0()
+                .child(compact_empty_panel(
+                    if *query_empty {
+                        *title
+                    } else {
+                        "No matching items"
+                    },
+                    if *query_empty {
+                        body
+                    } else {
+                        "Try a different search or clear the search field."
+                    },
+                ))
+                .into_any_element(),
+            LibraryRow::Cards {
+                kind,
+                start,
+                count,
+                first,
+                last,
+            } => self.render_card_row(view, *kind, *start, *count, *first, *last, cx),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_card_row(
+        &self,
+        view: &mut AppView,
+        kind: LibraryCardKind,
+        start: usize,
+        count: usize,
+        first: bool,
+        last: bool,
+        cx: &mut Context<AppView>,
+    ) -> AnyElement {
+        let end = (start + count).min(self.len_of(kind));
+        let mut cells: Vec<AnyElement> = Vec::with_capacity(end.saturating_sub(start));
+        for index in start..end {
+            let card = match kind {
+                LibraryCardKind::Movies => view.render_media_card(
+                    &self.movies[index],
+                    self.view_mode,
+                    self.card_width,
+                    self.poster_height,
+                    self.compact,
+                    cx,
+                ),
+                LibraryCardKind::Series => view.render_series_card(
+                    index,
+                    &self.series[index],
+                    self.view_mode,
+                    self.card_width,
+                    self.poster_height,
+                    self.compact,
+                    cx,
+                ),
+                LibraryCardKind::Other => view.render_media_card(
+                    &self.other[index],
+                    self.view_mode,
+                    self.card_width,
+                    self.poster_height,
+                    self.compact,
+                    cx,
+                ),
+                LibraryCardKind::Torrents => view.render_torrent_card(
+                    &self.torrents[index],
+                    self.view_mode,
+                    self.card_width,
+                    self.poster_height,
+                    cx,
+                ),
+                LibraryCardKind::Local => view.render_local_card(
+                    &self.local[index],
+                    self.view_mode,
+                    self.card_width,
+                    self.poster_height,
+                    cx,
+                ),
+            };
+            cells.push(card);
+        }
+        if self.view_mode == LibraryView::List {
+            // One card per row, drawn as a slice of the section's card: the
+            // borders line up across rows, so the group still reads as one
+            // panel even though every row is built separately.
+            let mut cell = div()
+                .w_full()
+                .bg(rgb(theme::SURFACE))
+                .border_l_1()
+                .border_r_1()
+                .border_color(rgba(theme::SUBTLE_BORDER))
+                .when(!first, |el| {
+                    el.border_t_1().border_color(rgba(theme::SUBTLE_BORDER))
+                })
+                .when(first, |el| el.rounded_t(px(theme::RADIUS_LG)))
+                .when(last, |el| el.rounded_b(px(theme::RADIUS_LG)))
+                .overflow_hidden()
+                .children(cells);
+            if last {
+                cell = cell.border_b_1().border_color(rgba(theme::SUBTLE_BORDER));
+            }
+            return cell.into_any_element();
+        }
+        div()
+            .flex()
+            .items_start()
+            .gap_4()
+            .w_full()
+            .flex_shrink_0()
+            .children(cells)
+            .into_any_element()
+    }
+}
+
+/// Builds the visible row model for the current filter, sort and search.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn library_rows(
+    movie_count: usize,
+    series_count: usize,
+    other_count: usize,
+    torrents: &[LibraryEntry],
+    local: &[LibraryEntry],
+    filter: LibraryFilter,
+    view_mode: LibraryView,
+    columns: usize,
+    query_empty: bool,
+) -> Vec<LibraryRow> {
+    let columns = columns.max(1);
+    let mut rows: Vec<LibraryRow> = Vec::new();
+    let push_group = |rows: &mut Vec<LibraryRow>, kind: LibraryCardKind, total: usize| {
+        if total == 0 {
+            return;
+        }
+        let per_row = if view_mode == LibraryView::List {
+            1
+        } else {
+            columns
+        };
+        let mut start = 0;
+        while start < total {
+            let count = per_row.min(total - start);
+            rows.push(LibraryRow::Cards {
+                kind,
+                start,
+                count,
+                first: start == 0,
+                last: start + count >= total,
+            });
+            start += count;
+        }
+    };
+
+    if filter.shows_media() {
+        if movie_count == 0 && series_count == 0 && other_count == 0 {
+            rows.push(LibraryRow::MediaEmpty { query_empty });
+        } else {
+            rows.push(LibraryRow::Marker {
+                id: "library.section.media",
+                label: "Media library",
+            });
+            if movie_count > 0 {
+                rows.push(LibraryRow::Heading {
+                    id: "library.section.movies",
+                    title: "Movies",
+                    subtitle: None,
+                });
+                push_group(&mut rows, LibraryCardKind::Movies, movie_count);
+            }
+            if series_count > 0 {
+                rows.push(LibraryRow::Heading {
+                    id: "library.section.series",
+                    title: "TV Shows & Anime",
+                    subtitle: None,
+                });
+                push_group(&mut rows, LibraryCardKind::Series, series_count);
+            }
+            if other_count > 0 {
+                rows.push(LibraryRow::Heading {
+                    id: "library.section.other",
+                    title: "Other videos",
+                    subtitle: None,
+                });
+                push_group(&mut rows, LibraryCardKind::Other, other_count);
+            }
+        }
+    }
+
+    if filter.shows_torrents() {
+        rows.push(LibraryRow::Heading {
+            id: "library.section.torrents",
+            title: "Torrent library",
+            subtitle: Some(if query_empty {
+                format!(
+                    "{} torrent{}",
+                    torrents.len(),
+                    if torrents.len() == 1 { "" } else { "s" }
+                )
+            } else {
+                "Filtered by search".to_string()
+            }),
+        });
+        if torrents.is_empty() {
+            rows.push(LibraryRow::SectionEmpty {
+                id: "library.section.torrents.empty",
+                title: "No torrents in the library.",
+                body: "Add a magnet link or .torrent from Home to see it here.",
+                query_empty,
+            });
+        } else {
+            push_group(&mut rows, LibraryCardKind::Torrents, torrents.len());
+        }
+    }
+
+    if filter.shows_local() {
+        rows.push(LibraryRow::Heading {
+            id: "library.section.local",
+            title: "Local files",
+            subtitle: Some(if query_empty {
+                format!(
+                    "{} local file{}",
+                    local.len(),
+                    if local.len() == 1 { "" } else { "s" }
+                )
+            } else {
+                "Filtered by search".to_string()
+            }),
+        });
+        if local.is_empty() {
+            rows.push(LibraryRow::SectionEmpty {
+                id: "library.section.local.empty",
+                title: "No local files opened yet.",
+                body: "Open a local video from Home to build your library.",
+                query_empty,
+            });
+        } else {
+            push_group(&mut rows, LibraryCardKind::Local, local.len());
+        }
+    }
+
+    rows
 }

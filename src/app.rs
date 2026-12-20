@@ -161,6 +161,8 @@ pub struct AppView {
     /// Scroll position of the Discover list, used to reveal the next page of
     /// results when the user reaches the bottom.
     pub(crate) discover_scroll: gpui::ScrollHandle,
+    /// Rows of the library page, rendered lazily as they scroll into view.
+    pub(crate) library_list_state: gpui::ListState,
     /// Last organised Discover view, keyed by
     /// [`AppCoordinator::discover_summary_fingerprint`]. The Discover screen is
     /// redrawn ~10-30 times a second and organising every result is far too
@@ -452,6 +454,7 @@ impl AppView {
             downloads_compact: false,
             discover_filters_open: false,
             discover_scroll: gpui::ScrollHandle::new(),
+            library_list_state: gpui::ListState::new(0, gpui::ListAlignment::Top, px(600.0)),
             discover_cache: None,
             episode_cache: None,
             media_library_cache: None,
