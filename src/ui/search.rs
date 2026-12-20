@@ -898,6 +898,10 @@ impl AppView {
         let viewport_width = window.viewport_size().width.as_f32();
         let compact = viewport_width < 720.0;
         let metrics = discover_grid_metrics(viewport_width, compact);
+        // Organising every result is the single most expensive thing this
+        // screen could do per frame, so use the cached view. The small clone
+        // below keeps the render helpers' `&SearchState` signatures intact.
+        let summary = self.discover_summary_cached();
         let search = self.coordinator.state().search.clone();
         let show_adult = self.coordinator.state().settings.show_adult_content;
         let plugins: Vec<InstalledPlugin> = self
@@ -909,7 +913,6 @@ impl AppView {
             .collect();
         let enabled_count = plugins.iter().filter(|plugin| plugin.enabled).count();
         let runtime_error = self.coordinator.search_runtime_status().err();
-        let summary = self.coordinator.discover_summary();
         // Only the revealed page is rendered: a 1000-result search keeps 20
         // cards on screen until the user scrolls or asks for more.
         let visible = search.results_visible.max(RESULT_PAGE_SIZE);

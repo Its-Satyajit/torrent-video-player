@@ -19,7 +19,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let compact = window.viewport_size().width.as_f32() < 720.0;
-        let state = self.coordinator.state().clone();
+        let state = self.coordinator.state();
         let history = state.history.clone();
         let active: Vec<TorrentView> = state
             .torrents

@@ -18,8 +18,9 @@ impl AppView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let state = self.coordinator.state().clone();
-        let Some(view) = state.selected_torrent_view().cloned() else {
+        // Clone just the selected torrent: cloning the whole state (every
+        // torrent, media item and search result) per frame is wasteful.
+        let Some(view) = self.coordinator.state().selected_torrent_view().cloned() else {
             return div()
                 .id("details.screen")
                 .role(gpui::Role::Group)

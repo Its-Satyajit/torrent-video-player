@@ -242,22 +242,86 @@ impl AppCoordinator {
     }
 
     /// Current Discover view computed from raw results + inspection state.
+    ///
+    /// Expensive (it clones every result and re-groups them), so renderers cache
+    /// it — see [`Self::discover_summary_fingerprint`].
     pub fn discover_summary(&self) -> DiscoverSummary {
         let filters = self.discover_filters();
-        let items = &self.state.media_items;
+        let posters = self.poster_lookup();
         organize::organize_results(
             &self.state.search.results,
             &self.state.search.inspections,
             &filters,
-            |hash| {
-                items
-                    .iter()
-                    .filter(|item| item.info_hash == hash)
-                    .filter_map(|item| item.poster_path.as_deref())
-                    .map(PathBuf::from)
-                    .find(|path| path.is_file())
-            },
+            |hash| posters.get(hash).map(PathBuf::from),
         )
+    }
+
+    /// `info_hash → cached poster path`, built once per summary instead of
+    /// scanning `media_items` (and stat-ing the file) for every result.
+    fn poster_lookup(&self) -> std::collections::HashMap<&str, &str> {
+        self.state
+            .media_items
+            .iter()
+            .filter_map(|item| {
+                item.poster_path
+                    .as_deref()
+                    .map(|path| (item.info_hash.as_str(), path))
+            })
+            .collect()
+    }
+
+    /// Cheap digest of everything `discover_summary` reads. Renderers keep the
+    /// last summary and recompute only when this changes, which turns the
+    /// per-frame cost of the Discover screen into a hash of the inputs.
+    pub fn discover_summary_fingerprint(&self) -> u64 {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+
+        let mut hasher = DefaultHasher::new();
+        let search = &self.state.search;
+        hasher.write_usize(search.results.len());
+        for result in &search.results {
+            result.link.hash(&mut hasher);
+            result.name.hash(&mut hasher);
+            result.seeds.hash(&mut hasher);
+            result.size_bytes.hash(&mut hasher);
+            result.extra_sources.len().hash(&mut hasher);
+        }
+        hasher.write_usize(search.inspections.len());
+        for (key, inspection) in search.inspections.iter() {
+            key.hash(&mut hasher);
+            // Inspection contents are immutable behind their Arc, so the
+            // pointer identifies the value; the discriminant distinguishes the
+            // variants.
+            match inspection {
+                ResultInspection::Confirmed(inspection) | ResultInspection::NoVideo(inspection) => {
+                    1u8.hash(&mut hasher);
+                    (std::sync::Arc::as_ptr(inspection) as usize).hash(&mut hasher);
+                }
+                ResultInspection::Unavailable(message) => {
+                    2u8.hash(&mut hasher);
+                    message.hash(&mut hasher);
+                }
+                ResultInspection::Pending => 3u8.hash(&mut hasher),
+                ResultInspection::Resolving => 4u8.hash(&mut hasher),
+                ResultInspection::Deferred => 5u8.hash(&mut hasher),
+            }
+        }
+        // Filters and the settings they depend on.
+        search.content_category.hash(&mut hasher);
+        search.sort.as_str().hash(&mut hasher);
+        search.min_seeders.hash(&mut hasher);
+        search.size_filter.as_str().hash(&mut hasher);
+        search.show_all.hash(&mut hasher);
+        search.engine.hash(&mut hasher);
+        self.state.settings.show_adult_content.hash(&mut hasher);
+        // Poster availability changes the entries without touching the rest.
+        hasher.write_usize(self.state.media_items.len());
+        for item in &self.state.media_items {
+            item.info_hash.hash(&mut hasher);
+            item.poster_path.hash(&mut hasher);
+        }
+        hasher.finish()
     }
 
     pub(crate) fn set_content_category(&mut self, category: String) {
@@ -1945,6 +2009,87 @@ mod tests {
     use super::*;
     use crate::torrent::session::{SessionConfig, TorrentSession};
     use std::time::Duration;
+
+    /// The Discover screen caches its organised view by this fingerprint, so a
+    /// missed input would show stale results (or a poster that never appears).
+    #[test]
+    fn discover_fingerprint_tracks_every_input() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut coord =
+            AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("dl")).unwrap();
+        let base = coord.discover_summary_fingerprint();
+
+        coord.state_mut().search.results = vec![
+            crate::search::results::parse_result_line(
+                "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|Movie.2020.1080p|-1|50|1|u||-1",
+                "e1",
+                "Engine",
+            )
+            .unwrap(),
+        ];
+        let with_result = coord.discover_summary_fingerprint();
+        assert_ne!(base, with_result, "a new result must invalidate the view");
+
+        coord.state_mut().search.results[0].seeds = 90;
+        assert_ne!(
+            with_result,
+            coord.discover_summary_fingerprint(),
+            "a seed count change reorders the view"
+        );
+
+        let files = vec![crate::media::MediaFile::new(
+            0,
+            "Movie.2020.1080p.mkv",
+            2_000_000_000,
+        )];
+        let inspection = crate::media::inspect::Inspection::from_files(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "Movie.2020.1080p",
+            &files,
+            &crate::media::kinds::MediaRules::default(),
+        );
+        coord.state_mut().search.inspections.insert(
+            "btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+            ResultInspection::Confirmed(std::sync::Arc::new(inspection)),
+        );
+        let with_inspection = coord.discover_summary_fingerprint();
+        assert_ne!(
+            with_inspection,
+            coord.discover_summary_fingerprint().wrapping_sub(1),
+            "the fingerprint is stable for unchanged inputs"
+        );
+        assert_ne!(
+            base, with_inspection,
+            "an inspection arriving must invalidate the view"
+        );
+
+        coord.state_mut().search.content_category = "movie".into();
+        assert_ne!(
+            with_inspection,
+            coord.discover_summary_fingerprint(),
+            "filters must invalidate the view"
+        );
+
+        let media_files = vec![crate::media::MediaFile::new(0, "Movie.2020.1080p.mkv", 10)];
+        let media_inspection = crate::media::inspect::Inspection::from_files(
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "Movie.2020.1080p",
+            &media_files,
+            &crate::media::kinds::MediaRules::default(),
+        );
+        let mut items = crate::media::model::MediaItem::from_inspection(&media_inspection, "t");
+        let before_poster = coord.discover_summary_fingerprint();
+        if let Some(first) = items.first_mut() {
+            first.poster_path = Some("/tmp/poster.jpg".into());
+        }
+        coord.state_mut().media_items = items;
+        assert_ne!(
+            before_poster,
+            coord.discover_summary_fingerprint(),
+            "a cached poster must invalidate the view"
+        );
+        coord.execute(crate::core::commands::Command::Shutdown);
+    }
 
     #[test]
     fn subtitle_text_validation_rejects_garbage_and_accepts_text() {

@@ -102,23 +102,28 @@ pub fn filter_and_sort(
         LibraryFilter::Torrents => !e.is_local,
         LibraryFilter::Local => e.is_local,
     });
-    entries.sort_by(|a, b| match sort {
-        LibrarySort::Recent => b
-            .added_at
-            .cmp(&a.added_at)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            .then_with(|| a.id.cmp(&b.id)),
-        LibrarySort::Name => a
-            .name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
-            .then_with(|| a.id.cmp(&b.id)),
-        LibrarySort::Size => b
-            .total_bytes
-            .cmp(&a.total_bytes)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            .then_with(|| a.id.cmp(&b.id)),
-    });
+    // Build each comparison key once instead of lowercasing both names on
+    // every comparison: the library is re-sorted on every frame it is shown.
+    match sort {
+        // Recent almost always settles on `added_at` alone, so caching a
+        // lowercased name for every entry would cost more than it saves.
+        LibrarySort::Recent => entries.sort_by(|a, b| {
+            b.added_at
+                .cmp(&a.added_at)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                .then_with(|| a.id.cmp(&b.id))
+        }),
+        LibrarySort::Name => {
+            entries.sort_by_cached_key(|entry| (entry.name.to_lowercase(), entry.id.clone()))
+        }
+        LibrarySort::Size => entries.sort_by_cached_key(|entry| {
+            (
+                std::cmp::Reverse(entry.total_bytes),
+                entry.name.to_lowercase(),
+                entry.id.clone(),
+            )
+        }),
+    }
     entries
 }
 

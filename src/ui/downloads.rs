@@ -118,25 +118,33 @@ impl AppView {
     ) -> AnyElement {
         let viewport_width = window.viewport_size().width.as_f32();
         let compact = viewport_width < 720.0;
-        let state = self.coordinator.state().clone();
-        let all_torrents = state.torrents.clone();
         let filter = self.downloads_filter;
-        let mut visible: Vec<TorrentView> = all_torrents
+        // Status counts come from the state directly; only the rows that are
+        // actually drawn get cloned.
+        let (statuses, max_concurrent): (Vec<TorrentStatus>, u32) = {
+            let state = self.coordinator.state();
+            (
+                state.torrents.iter().map(|t| t.status).collect(),
+                state.settings.max_concurrent_downloads,
+            )
+        };
+        let status_count = |predicate: &dyn Fn(TorrentStatus) -> bool| {
+            statuses.iter().filter(|s| predicate(**s)).count()
+        };
+        // One clone per torrent instead of three, and a sort key built once per
+        // row rather than lowercasing both names on every comparison.
+        let mut visible: Vec<TorrentView> = self
+            .coordinator
+            .state()
+            .torrents
             .iter()
             .filter(|t| filter.matches(t.status))
             .cloned()
             .collect();
-        visible.sort_by_key(|t| (status_priority(t.status), t.name.to_lowercase()));
-        let active: Vec<TorrentView> = visible
-            .iter()
-            .filter(|t| t.status != TorrentStatus::Completed)
-            .cloned()
-            .collect();
-        let completed: Vec<TorrentView> = visible
-            .iter()
-            .filter(|t| t.status == TorrentStatus::Completed)
-            .cloned()
-            .collect();
+        visible.sort_by_cached_key(|t| (status_priority(t.status), t.name.to_lowercase()));
+        let (completed, active): (Vec<TorrentView>, Vec<TorrentView>) = visible
+            .into_iter()
+            .partition(|t| t.status == TorrentStatus::Completed);
 
         let header_action = div()
             .flex()
@@ -162,7 +170,7 @@ impl AppView {
                 Some(header_action),
             ));
 
-        if all_torrents.is_empty() {
+        if statuses.is_empty() {
             content = content.child(
                 div()
                     .flex_1()
@@ -198,14 +206,11 @@ impl AppView {
                     .text_color(rgb(theme::TEXT_MUTED))
                     .child(format!(
                         "{} / {} downloading at once",
-                        all_torrents
-                            .iter()
-                            .filter(|t| matches!(
-                                t.status,
-                                TorrentStatus::Downloading | TorrentStatus::Queued
-                            ))
-                            .count(),
-                        state.settings.max_concurrent_downloads
+                        status_count(&|status| matches!(
+                            status,
+                            TorrentStatus::Downloading | TorrentStatus::Queued
+                        )),
+                        max_concurrent
                     )),
             )
             .child(
@@ -252,12 +257,9 @@ impl AppView {
                 .child(div().flex().flex_wrap().items_center().gap_3().children(
                     DownloadsFilter::tabs().iter().map(|(option, id, label)| {
                         let count = if *option == DownloadsFilter::All {
-                            all_torrents.len()
+                            statuses.len()
                         } else {
-                            all_torrents
-                                .iter()
-                                .filter(|t| option.matches(t.status))
-                                .count()
+                            status_count(&|status| option.matches(status))
                         };
                         components::underline_tab(*id, *label, filter == *option, None)
                             .child(

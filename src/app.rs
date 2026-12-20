@@ -153,6 +153,11 @@ pub struct AppView {
     /// Scroll position of the Discover list, used to reveal the next page of
     /// results when the user reaches the bottom.
     pub(crate) discover_scroll: gpui::ScrollHandle,
+    /// Last organised Discover view, keyed by
+    /// [`AppCoordinator::discover_summary_fingerprint`]. The Discover screen is
+    /// redrawn ~10-30 times a second and organising every result is far too
+    /// expensive to do per frame.
+    pub(crate) discover_cache: Option<(u64, std::rc::Rc<crate::search::organize::DiscoverSummary>)>,
     pub(crate) topnav_menu_open: bool,
     pub(crate) profile_menu_open: bool,
     pub(crate) details_torrent_id: Option<String>,
@@ -432,6 +437,7 @@ impl AppView {
             downloads_compact: false,
             discover_filters_open: false,
             discover_scroll: gpui::ScrollHandle::new(),
+            discover_cache: None,
             topnav_menu_open: false,
             profile_menu_open: false,
             details_torrent_id: None,
@@ -456,6 +462,25 @@ impl AppView {
     /// Read-only coordinator access for tests and development tooling.
     pub fn coordinator(&self) -> &AppCoordinator {
         &self.coordinator
+    }
+
+    /// The organised Discover view, recomputed only when its inputs change.
+    ///
+    /// Organising a large result list costs milliseconds, and the Discover
+    /// screen redraws ten to thirty times a second, so the previous summary is
+    /// kept and its cheap input fingerprint compared instead.
+    pub(crate) fn discover_summary_cached(
+        &mut self,
+    ) -> std::rc::Rc<crate::search::organize::DiscoverSummary> {
+        let fingerprint = self.coordinator.discover_summary_fingerprint();
+        if let Some((cached, summary)) = &self.discover_cache
+            && *cached == fingerprint
+        {
+            return summary.clone();
+        }
+        let summary = std::rc::Rc::new(self.coordinator.discover_summary());
+        self.discover_cache = Some((fingerprint, summary.clone()));
+        summary
     }
 
     /// Mutable coordinator access for tests that need to drive backend state.

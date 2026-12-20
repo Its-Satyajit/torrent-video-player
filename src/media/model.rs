@@ -566,13 +566,42 @@ pub struct SeriesGroup {
 /// Every episode of the same series as `current`, ordered by season and then
 /// episode (the order a player steps through). Empty when `current` is not part
 /// of a series.
+/// True when `title` normalises to `key` (see [`MediaItem::series_key`]).
+///
+/// Comparing without building the key keeps the per-frame playlist scan free of
+/// one heap allocation per media item.
+fn series_key_matches(title: &str, key: &str) -> bool {
+    let mut expected = key.chars();
+    let mut wrote_any = false;
+    let mut pending_separator = false;
+    for ch in title.chars() {
+        if ch.is_alphanumeric() {
+            if wrote_any && pending_separator && expected.next() != Some(' ') {
+                return false;
+            }
+            if expected.next() != Some(ch.to_ascii_lowercase()) {
+                return false;
+            }
+            wrote_any = true;
+            pending_separator = false;
+        } else if wrote_any {
+            pending_separator = true;
+        }
+    }
+    expected.next().is_none()
+}
+
 pub fn series_playlist(items: &[MediaItem], current: &MediaItem) -> Vec<MediaItem> {
     let Some(key) = current.series_key() else {
         return Vec::new();
     };
     let mut episodes: Vec<MediaItem> = items
         .iter()
-        .filter(|item| item.series_key().as_deref() == Some(key.as_str()))
+        .filter(|item| {
+            item.series_title
+                .as_deref()
+                .is_some_and(|title| series_key_matches(title, &key))
+        })
         .cloned()
         .collect();
     episodes.sort_by(|a, b| {
@@ -621,13 +650,19 @@ pub struct MediaLibraryView {
 pub fn group_media_items(items: &[MediaItem], show_adult: bool) -> MediaLibraryView {
     let mut view = MediaLibraryView::default();
     let mut series_map: Vec<SeriesGroup> = Vec::new();
+    // Index into `series_map` by series key and by (series, season) so grouping
+    // stays linear: the library is regrouped on every frame it is shown.
+    let mut series_index: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
+    let mut season_index: std::collections::HashMap<(usize, Option<u32>), usize> =
+        std::collections::HashMap::new();
     for item in items {
         if item.category.is_adult() && !show_adult {
             continue;
         }
         if let Some(key) = item.series_key() {
-            let group = match series_map.iter_mut().find(|g| g.key == key) {
-                Some(group) => group,
+            let group_at = match series_index.get(&key) {
+                Some(index) => *index,
                 None => {
                     series_map.push(SeriesGroup {
                         key: key.clone(),
@@ -643,9 +678,12 @@ pub fn group_media_items(items: &[MediaItem], show_adult: bool) -> MediaLibraryV
                         seasons: Vec::new(),
                         episode_count: 0,
                     });
-                    series_map.last_mut().expect("just pushed")
+                    let index = series_map.len() - 1;
+                    series_index.insert(key, index);
+                    index
                 }
             };
+            let group = &mut series_map[group_at];
             if group.poster_path.is_none() {
                 group.poster_path = item.poster_path.clone();
             }
@@ -658,17 +696,20 @@ pub fn group_media_items(items: &[MediaItem], show_adult: bool) -> MediaLibraryV
             if group.category != VideoCategory::Anime && item.category == VideoCategory::Anime {
                 group.category = VideoCategory::Anime;
             }
-            let season_entry = match group.seasons.iter_mut().find(|s| s.season == item.season) {
-                Some(season) => season,
+            let season_at = match season_index.get(&(group_at, item.season)) {
+                Some(index) => *index,
                 None => {
                     group.seasons.push(SeasonGroup {
                         season: item.season,
                         poster_path: None,
                         episodes: Vec::new(),
                     });
-                    group.seasons.last_mut().expect("just pushed")
+                    let index = group.seasons.len() - 1;
+                    season_index.insert((group_at, item.season), index);
+                    index
                 }
             };
+            let season_entry = &mut series_map[group_at].seasons[season_at];
             if season_entry.poster_path.is_none()
                 && let Some(art) = item.artwork.iter().find(|a| {
                     a.available() && a.role == ArtworkType::SeasonPoster && a.season == item.season
@@ -677,7 +718,7 @@ pub fn group_media_items(items: &[MediaItem], show_adult: bool) -> MediaLibraryV
                 season_entry.poster_path = art.display_path.clone();
             }
             season_entry.episodes.push(item.clone());
-            group.episode_count += 1;
+            series_map[group_at].episode_count += 1;
             continue;
         }
         let is_other = matches!(item.category, VideoCategory::Other | VideoCategory::Unknown)
