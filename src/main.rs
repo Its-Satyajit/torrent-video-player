@@ -1,3 +1,8 @@
+// Release builds are windowed apps on Windows: without this the packaged
+// binary opens a console window alongside the player. Debug builds keep the
+// console so `tracing`/panic output stays visible.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use gpui::{App, AppContext, Bounds, QuitMode, Size, WindowBounds, WindowOptions, px, size};
 use std::path::PathBuf;
 use torrent_video_player::app::{AppView, register_keybindings};

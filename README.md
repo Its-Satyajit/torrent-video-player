@@ -255,8 +255,12 @@ See [`docs/PACKAGING.md`](docs/PACKAGING.md),
 release archive with:
 
 ```sh
-./scripts/package-linux.sh
+./scripts/package-linux.sh     # verified
 ```
+
+macOS (`scripts/package-macos.sh`) and Windows
+(`scripts/package-windows.ps1`) drafts exist but have never been run; see the
+portability status in `docs/PACKAGING.md`.
 
 ## Architecture
 

@@ -1,7 +1,9 @@
-# Packaging (Linux)
+# Packaging
 
-The supported development platform is Linux. Windows and macOS packaging are
-future work.
+Linux is the supported platform and its package is verified. macOS and Windows
+have draft packaging scripts (below) that have never been run, because no such
+machine was available — treat their output as untested until someone builds and
+launches it there.
 
 ## Runtime dependencies
 
@@ -45,6 +47,48 @@ Produces `dist/torrent-video-player-<version>-linux-<arch>.tar.gz` containing:
 `Cargo.lock` is committed so the locked release build is reproducible from a
 fresh clone. `dist/` is generated output and is gitignored. The script does not contact the network beyond Cargo's locked
 build and does not vendor libmpv.
+
+## Package (macOS, draft — untested)
+
+Prerequisites: Rust, `brew install mpv` (libmpv is linked, not bundled), Xcode
+command-line tools for `otool`/`codesign`.
+
+```sh
+./scripts/package-macos.sh
+```
+
+Produces `dist/torrent-video-player-<version>-macos-<arch>.tar.gz` containing
+`Torrent Video Player.app` with:
+
+- `Contents/MacOS/torrent-video-player`
+- `Contents/Info.plist` declaring `.torrent` and common video extensions
+- `Contents/Resources/` with `README.md`, `LICENSE`, this document, the licence
+audit and the same licence notices as the Linux package
+- an ad-hoc `codesign` signature when `codesign` is present, so a local build
+starts; distribution needs a Developer ID identity and notarization
+
+The script warns when the binary links libmpv by absolute path instead of
+`@rpath`/`@loader_path`; fix that with `install_name_tool` (or Homebrew's
+relocation) before shipping, and re-check the video surface embedding described
+under [Portability status](#portability-status-windows--macos).
+
+## Package (Windows, draft — untested)
+
+Prerequisites: Rust (MSVC toolchain), and a Windows mpv build providing
+`mpv-2.dll`.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1
+# or point at the DLL explicitly
+powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1 -MpvDll C:\mpv\mpv-2.dll
+```
+
+Produces `dist/torrent-video-player-<version>-windows-<arch>.zip` containing
+`torrent-video-player.exe`, `mpv-2.dll` when it could be found (the app fails to
+start without it), `README.md`, `LICENSE`, this document, the licence audit and
+the licence notices in `licenses/`. Release builds declare the Windows GUI
+subsystem, so no console window opens; no code signing is configured, so
+`signtool` has to be added before distributing.
 
 ## Install (user-local)
 
@@ -110,9 +154,8 @@ Remaining per-OS work:
 - **Video surface**: X11 embeds through mpv `wid` and native Wayland uses the
   libmpv software renderer. Neither is verified on Windows or macOS; GPUI-CE's
   child-window embedding has to be checked there first.
-- **Packaging**: `scripts/package-linux.sh` is Linux-only. Add a macOS bundle or
-  tarball script and a Windows zip script, plus per-OS install steps and licence
-  notices in this document.
+- **Packaging**: `scripts/package-macos.sh` and `scripts/package-windows.ps1`
+  are drafted (see above) but unbuilt and unrun.
 - **Validation**: re-run the full suite and the screenshot gate on each OS.
 
 ## Version scope

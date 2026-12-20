@@ -78,10 +78,13 @@ Status: open — explicitly future work in
       per-target `xdg-open`/`open`/`explorer` opener; audited 2026-12-20 and
       recorded under "Portability status" in `docs/PACKAGING.md`.
 - [ ] Bundle libmpv and the GPUI/wgpu backend; document per-OS install steps.
-- [ ] Generalise `scripts/package-linux.sh` (or add siblings) and extend
-      `docs/PACKAGING.md`.
-- [ ] Validate on real hardware — no Windows/macOS runner here, so this needs
-      access before it can be called done.
+- [x] Added sibling scripts `scripts/package-macos.sh` (`.app` bundle plus a
+      tarball, ad-hoc signature, rpath/libmpv warning) and
+      `scripts/package-windows.ps1` (zip with `mpv-2.dll`, GUI subsystem
+      release), and documented both in `docs/PACKAGING.md`. Drafts only: never
+      run on those platforms.
+- [ ] Validate on real hardware — no Windows/macOS runner here, so building and
+      launching both packages needs access before this can be called done.
 
 ## 4. Optional polish
 
