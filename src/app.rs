@@ -138,7 +138,6 @@ pub struct AppView {
     pub(crate) settings_draft: AppSettings,
     pub(crate) is_fullscreen: bool,
     pub(crate) pending_auto_open: Option<PathBuf>,
-    pub(crate) startup_restore_done: bool,
     pub(crate) focus_handle: FocusHandle,
     pub(crate) backend_error: Option<String>,
     pub(crate) player_controls: PlayerControlsState,
@@ -468,7 +467,6 @@ impl AppView {
             up_next: None,
             up_next_delay: UP_NEXT_DELAY,
             pending_auto_open: auto_open,
-            startup_restore_done: false,
             focus_handle,
             backend_error: None,
             player_controls: PlayerControlsState::default(),
@@ -643,22 +641,11 @@ impl AppView {
                 }
             }
         }
-        let mut handled_auto_open = false;
         if self.coordinator.player().has_backend()
             && let Some(path) = self.pending_auto_open.take()
         {
             log("ui", format!("auto-open local path={}", path.display()));
             self.coordinator.execute(Command::OpenLocalFile { path });
-            handled_auto_open = true;
-        }
-        if self.coordinator.player().has_backend() && !self.startup_restore_done {
-            self.startup_restore_done = true;
-            if !handled_auto_open {
-                log("ui", "startup restore check");
-                self.coordinator.restore_last_playback_on_start();
-            } else {
-                log("ui", "startup restore skipped due to --open path");
-            }
         }
         self.update_surface_bounds(window);
     }

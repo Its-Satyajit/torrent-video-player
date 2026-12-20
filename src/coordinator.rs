@@ -119,7 +119,6 @@ pub struct AppCoordinator {
     thumbnail_dir: PathBuf,
     thumbnail_attempts: HashSet<(String, usize)>,
     local_thumbnail_attempts: HashSet<PathBuf>,
-    pending_startup_restore: Option<HistoryEntry>,
     /// qBittorrent Nova plugin manager (installed plugins, search, handoff).
     search: SearchPluginManager,
     search_data_dir: PathBuf,
@@ -252,7 +251,6 @@ impl AppCoordinator {
             thumbnail_dir,
             thumbnail_attempts: HashSet::new(),
             local_thumbnail_attempts: HashSet::new(),
-            pending_startup_restore: None,
             search: SearchPluginManager::new(&paths.data_dir, db.clone()),
             search_data_dir: paths.data_dir.clone(),
             search_db,
@@ -316,7 +314,6 @@ impl AppCoordinator {
             thumbnail_dir,
             thumbnail_attempts: HashSet::new(),
             local_thumbnail_attempts: HashSet::new(),
-            pending_startup_restore: None,
             search: SearchPluginManager::new(&paths.data_dir, search_db.clone()),
             search_data_dir: paths.data_dir.clone(),
             search_db,
@@ -1218,7 +1215,6 @@ impl AppCoordinator {
     }
 
     fn open_local(&mut self, path: PathBuf, position: f64) {
-        self.pending_startup_restore = None;
         log(
             "player",
             format!(
@@ -1873,7 +1869,6 @@ impl AppCoordinator {
     }
 
     fn play_torrent(&mut self, torrent_id: &str, file_index: usize, start_position: Option<f64>) {
-        self.pending_startup_restore = None;
         let view_status = self.state.torrent(torrent_id).map(|t| t.status);
         log(
             "player",
@@ -2036,92 +2031,6 @@ impl AppCoordinator {
         let resume = crate::library::manager::resume_position(entry.position, entry.duration);
         self.open_local(path, resume.unwrap_or(0.0));
         true
-    }
-
-    /// Restore the most recent playback after startup, honoring playback
-    /// settings. Local files open immediately; torrent entries wait until their
-    /// metadata/handle is ready and are retried from `process_events`.
-    pub fn restore_last_playback_on_start(&mut self) -> bool {
-        if !self.player.has_backend() || !self.state.settings.restore_playback_position {
-            log(
-                "restore",
-                format!(
-                    "skip playback restore (has_backend={} restore_playback_position={})",
-                    self.player.has_backend(),
-                    self.state.settings.restore_playback_position
-                ),
-            );
-            return false;
-        }
-        let Some(entry) = self.state.history.first().cloned() else {
-            log("restore", "no playback history to restore");
-            return false;
-        };
-        log(
-            "restore",
-            format!(
-                "trying last playback title={:?} torrent_id={:?} file_index={:?} position={:.2}",
-                entry.title, entry.torrent_id, entry.file_index, entry.position
-            ),
-        );
-        self.try_start_playback_restore(entry)
-    }
-
-    fn try_start_playback_restore(&mut self, entry: HistoryEntry) -> bool {
-        if let (Some(torrent_id), Some(file_index)) = (entry.torrent_id.clone(), entry.file_index) {
-            let status = self.state.torrent(&torrent_id).map(|t| t.status);
-            if status == Some(TorrentStatus::Failed) {
-                return self.open_history_fallback(&entry);
-            }
-            let ready = self.manager.handle(&torrent_id).is_some()
-                && self
-                    .state
-                    .torrent(&torrent_id)
-                    .map(|t| t.files.iter().any(|f| f.file_index == file_index))
-                    .unwrap_or(false);
-            if ready {
-                self.pending_startup_restore = None;
-                log(
-                    "restore",
-                    format!(
-                        "torrent playback ready id={torrent_id} file_index={file_index}; restoring at {:.2}",
-                        entry.position
-                    ),
-                );
-                let resume =
-                    crate::library::manager::resume_position(entry.position, entry.duration);
-                self.play_torrent(&torrent_id, file_index, resume);
-                return true;
-            }
-            log(
-                "restore",
-                format!(
-                    "waiting for torrent metadata/handle id={torrent_id} file_index={file_index}"
-                ),
-            );
-            self.pending_startup_restore = Some(entry);
-            return false;
-        }
-        if let Some(path) = &entry.source_path {
-            let path = PathBuf::from(path);
-            if path.is_file() {
-                let resume =
-                    crate::library::manager::resume_position(entry.position, entry.duration);
-                log(
-                    "restore",
-                    format!(
-                        "restoring local playback path={} at {:?} (stored {:.2})",
-                        path.display(),
-                        resume,
-                        entry.position
-                    ),
-                );
-                self.open_local(path, resume.unwrap_or(0.0));
-                return true;
-            }
-        }
-        log("restore", "no playable source for last playback");
-        false
     }
 
     fn save_settings(&mut self, settings: AppSettings) {
@@ -2316,45 +2225,6 @@ impl AppCoordinator {
                     changed = true;
                 }
                 self.playback_downloads_tick();
-            }
-            if let Some(entry) = self.pending_startup_restore.clone() {
-                if let (Some(torrent_id), Some(file_index)) = (&entry.torrent_id, entry.file_index)
-                {
-                    let status = self.state.torrent(torrent_id).map(|t| t.status);
-                    if status == Some(TorrentStatus::Failed) {
-                        log(
-                            "restore",
-                            format!(
-                                "restored torrent failed before playback restore id={torrent_id}; trying history fallback"
-                            ),
-                        );
-                        self.pending_startup_restore = None;
-                        if self.open_history_fallback(&entry) {
-                            changed = true;
-                        }
-                    } else {
-                        let ready = self.manager.handle(torrent_id).is_some()
-                            && self
-                                .state
-                                .torrent(torrent_id)
-                                .map(|t| t.files.iter().any(|f| f.file_index == file_index))
-                                .unwrap_or(false);
-                        if ready {
-                            log(
-                                "restore",
-                                format!(
-                                    "torrent ready for pending playback restore id={torrent_id} file_index={file_index} position={:.2}",
-                                    entry.position
-                                ),
-                            );
-                            self.pending_startup_restore = None;
-                            self.play_torrent(torrent_id, file_index, Some(entry.position));
-                            changed = true;
-                        }
-                    }
-                } else {
-                    self.pending_startup_restore = None;
-                }
             }
             self.save_playback_position(false);
             changed

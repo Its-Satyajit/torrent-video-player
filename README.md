@@ -162,8 +162,9 @@ in the meantime.
   transfer and player buffering are distinguishable. Controls auto-hide after
   3 s while playing and stay visible when paused or not playing; move the
   pointer over the video or window,
-  or press a playback key, to show them. On startup the most recent playback is
-  restored (position and autoplay follow Settings).
+  or press a playback key, to show them. The app always opens on **Home**:
+  nothing resumes by itself, and a video resumes at its saved position when you
+  open it again (the position setting and autoplay decide the details).
 - **Discover (Search)**: a cinematic streaming discovery view over
   qBittorrent-compatible search plugins. Header **Discover** /
   *Find something worth watching.*, a large search field with embedded Lucide

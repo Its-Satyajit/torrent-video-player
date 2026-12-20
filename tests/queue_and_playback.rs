@@ -233,7 +233,7 @@ fn second_download_does_not_interfere_with_playback() {
 }
 
 #[test]
-fn torrent_playback_restores_on_start_after_metadata_ready() {
+fn torrent_playback_resumes_when_opened_by_hand_after_restart() {
     let tmp = tempfile::tempdir().unwrap();
     let source_dir = tmp.path().join("src");
     generate_large_video(&source_dir, "restore.mp4", 8.0);
@@ -293,8 +293,24 @@ fn torrent_playback_restores_on_start_after_metadata_ready() {
     let mut coord = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
     coord.set_initial_peers_for_test(vec![seeder.addr]);
     coord.ensure_headless_player_for_test().unwrap();
-    // Metadata resolution is async; restoration becomes pending then fires.
-    let _ = coord.restore_last_playback_on_start();
+    // The app no longer resumes on launch: it opens on Home and the torrent
+    // waits. Opening it by hand (from History) resumes at the saved position.
+    coord.process_events();
+    std::thread::sleep(Duration::from_millis(500));
+    coord.process_events();
+    assert_eq!(
+        coord.state().screen,
+        torrent_video_player::core::state::Screen::Home,
+        "the app opens on Home instead of resuming playback"
+    );
+    assert_eq!(coord.state().player.status, PlaybackStatus::Idle);
+    let entry = coord
+        .state()
+        .history
+        .first()
+        .cloned()
+        .expect("history keeps the last playback");
+    coord.continue_history(&entry);
     wait_until(
         || {
             coord.process_events();
@@ -307,7 +323,7 @@ fn torrent_playback_restores_on_start_after_metadata_ready() {
                 && p.position >= saved_position - 1.0
         },
         Duration::from_secs(30),
-        "restored torrent playback after restart",
+        "torrent playback resumes when opened by hand after a restart",
     );
     coord.execute(Command::Shutdown);
     seeder.stop();

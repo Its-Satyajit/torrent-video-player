@@ -782,7 +782,6 @@ pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value
             })),
             "backend_error": view.backend_error.as_deref().map(redact),
             "pending_auto_open": view.pending_auto_open.is_some(),
-            "startup_restore_done": view.startup_restore_done,
         },
         "search": search_snapshot,
         "media": media_snapshot,

@@ -207,7 +207,7 @@ impl AppView {
         let mut playback_rows: Vec<AnyElement> = Vec::new();
         {
             let label = "Restore playback position";
-            let desc = "Resume from where you left off when reopening the app or a video.";
+            let desc = "Resume a video from where you left off when you open it again.";
             if playback_section_match || matches_query(&query, &[label, desc]) {
                 playback_rows.push(setting_row(
                     label,

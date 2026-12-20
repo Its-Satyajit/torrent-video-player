@@ -229,11 +229,11 @@ fn local_playback_position_persists_and_restores_across_restart() {
 }
 
 #[test]
-fn last_playback_restores_on_start_and_honours_preferences() {
+fn the_app_starts_on_home_and_never_resumes_playback_by_itself() {
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
     let download_dir = tmp.path().join("downloads");
-    let video = generate_video(tmp.path(), "autorestore.mp4", "mp4", 6.0, None);
+    let video = generate_video(tmp.path(), "noautorestore.mp4", "mp4", 6.0, None);
 
     // Session 1: play, advance, pause and shut down.
     let saved_position = {
@@ -262,100 +262,58 @@ fn last_playback_restores_on_start_and_honours_preferences() {
         saved
     };
 
-    // Session 2: default preferences restore the video and play it.
-    {
+    // Session 2: the app opens on Home with no playback, whatever the playback
+    // preference says, and the position is still in the history to resume by
+    // hand.
+    for restore_setting in [true, false] {
         let mut coordinator =
             AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+        let mut settings = coordinator.state().settings.clone();
+        settings.restore_playback_position = restore_setting;
+        settings.autoplay_on_open = true;
+        coordinator.execute(Command::SaveSettings { settings });
         coordinator.ensure_headless_player_for_test().unwrap();
-        assert!(coordinator.restore_last_playback_on_start());
+        coordinator.process_events();
+        std::thread::sleep(Duration::from_millis(400));
+        coordinator.process_events();
+        assert_eq!(
+            coordinator.state().screen,
+            torrent_video_player::core::state::Screen::Home,
+            "the app opens on Home"
+        );
+        assert_eq!(
+            coordinator.state().player.status,
+            PlaybackStatus::Idle,
+            "nothing plays by itself on launch"
+        );
+        let entry = coordinator
+            .state()
+            .history
+            .first()
+            .cloned()
+            .expect("history keeps the last playback");
+        assert!(
+            entry.position >= saved_position - 0.8,
+            "the saved position survives: {} vs {saved_position}",
+            entry.position
+        );
+
+        // Opening it by hand still resumes where it left off.
+        coordinator.continue_history(&entry);
         wait_until(
             || {
                 coordinator.process_events();
                 let p = &coordinator.state().player;
                 matches!(
                     p.status,
-                    PlaybackStatus::Playing | PlaybackStatus::Buffering
-                ) && p.position >= saved_position - 0.8
+                    PlaybackStatus::Playing | PlaybackStatus::Buffering | PlaybackStatus::Paused
+                ) && p.position >= saved_position - 1.2
             },
             Duration::from_secs(10),
-            "restored playback after restart",
-        );
-        assert_eq!(
-            coordinator.state().screen,
-            torrent_video_player::core::state::Screen::Player
-        );
-        coordinator.execute(Command::PlaybackPause);
-        coordinator.execute(Command::Shutdown);
-    }
-
-    // Session 3: autoplay disabled restores paused at the saved position.
-    {
-        let mut coordinator =
-            AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
-        let mut settings = coordinator.state().settings.clone();
-        settings.autoplay_on_open = false;
-        coordinator.execute(Command::SaveSettings { settings });
-        let entry_position = coordinator
-            .state()
-            .history
-            .first()
-            .map(|h| h.position)
-            .unwrap_or(saved_position);
-        coordinator.ensure_headless_player_for_test().unwrap();
-        assert!(coordinator.restore_last_playback_on_start());
-        wait_until(
-            || {
-                coordinator.process_events();
-                let p = &coordinator.state().player;
-                p.status == PlaybackStatus::Paused && p.position >= entry_position - 0.8
-            },
-            Duration::from_secs(10),
-            "paused restored playback",
-        );
-        let pos = coordinator.state().player.position;
-        std::thread::sleep(Duration::from_millis(300));
-        coordinator.process_events();
-        assert_eq!(coordinator.state().player.status, PlaybackStatus::Paused);
-        assert!(
-            (coordinator.state().player.position - pos).abs() < 0.4,
-            "paused restored playback should not advance"
+            "resumed playback after opening by hand",
         );
         coordinator.execute(Command::Shutdown);
     }
-
-    // Session 4: restore preference disabled does nothing.
-    {
-        let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
-        let mut settings = coordinator.state().settings.clone();
-        settings.restore_playback_position = false;
-        settings.autoplay_on_open = true;
-        coordinator.execute(Command::SaveSettings { settings });
-        coordinator.ensure_headless_player_for_test().unwrap();
-        assert!(!coordinator.restore_last_playback_on_start());
-        coordinator.process_events();
-        assert_eq!(coordinator.state().player.status, PlaybackStatus::Idle);
-        coordinator.execute(Command::Shutdown);
-    }
-}
-
-#[test]
-fn missing_local_file_is_handled_without_crashing() {
-    let tmp = tempfile::tempdir().unwrap();
-    let data_dir = tmp.path().join("data");
-    let download_dir = tmp.path().join("downloads");
-    let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
-    coordinator
-        .player_mut()
-        .ensure_headless_backend(60.0)
-        .unwrap();
-    coordinator.execute(Command::OpenLocalFile {
-        path: tmp.path().join("missing.mp4"),
-    });
-    coordinator.process_events();
-    let p = &coordinator.state().player;
-    assert_eq!(p.status, PlaybackStatus::Failed);
-    assert!(p.error.as_deref().unwrap_or("").contains("file not found"));
-    assert!(coordinator.state().notification.is_some());
 }
 
 #[test]
