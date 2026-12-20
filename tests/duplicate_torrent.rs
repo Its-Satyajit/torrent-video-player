@@ -197,23 +197,30 @@ fn a_magnet_for_an_unknown_torrent_still_adds_normally() {
         AppCoordinator::new_local_test(tmp.path().join("data"), download_dir.clone()).unwrap();
     // No peers and no tracker: metadata never resolves, which is fine — the
     // reuse shortcut must only fire for a torrent that is already known.
+    //
+    // The provisional row is created synchronously by the add path, so the
+    // assertion is made before pumping events: on a machine where the magnet
+    // fails fast (no DHT, sandboxed network) the failure event removes the
+    // provisional row again, which says nothing about the reuse shortcut.
     coord.execute(Command::AddTorrent {
         reference: fixture.magnet.clone(),
         download_dir: Some(download_dir),
     });
-    wait_until(
-        || {
-            coord.process_events();
-            !coord.state().torrents.is_empty()
-        },
-        Duration::from_secs(5),
-        "provisional torrent row",
-    );
+    assert_eq!(coord.state().torrents.len(), 1, "no provisional row added");
     let view = &coord.state().torrents[0];
     assert_eq!(
         view.status,
         torrent_video_player::core::state::TorrentStatus::ResolvingMetadata
     );
     assert!(view.files.is_empty());
+    assert!(view.info_hash.is_empty());
+    assert!(
+        coord
+            .state()
+            .notification
+            .as_ref()
+            .is_none_or(|note| !note.message.contains("already in your downloads")),
+        "an unknown magnet must not be treated as a duplicate"
+    );
     coord.shutdown();
 }
