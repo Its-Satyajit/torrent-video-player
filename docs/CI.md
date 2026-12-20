@@ -28,7 +28,7 @@ Baselines are **not** committed (`target/ui-screens/baseline/`) because
 anti-aliasing differs between GPU drivers, so the job keeps them in the Actions
 cache:
 
-- cache key `tvp-ui-baseline-<os>-v2` (bump the suffix to force a re-seed);
+- cache key `tvp-ui-baseline-<os>-v3` (bump the suffix to force a re-seed);
 - cache miss → seed with `TVP_UPDATE_SCREENSHOTS=1` and let the cache save them;
 - cache hit → run the tests normally, so a visual change fails the job with the
   changed share of pixels and the box that moved.

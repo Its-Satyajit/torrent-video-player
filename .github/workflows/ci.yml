@@ -86,7 +86,7 @@ jobs:
         id: baseline
         with:
           path: target/ui-screens/baseline
-          key: tvp-ui-baseline-${{ runner.os }}-v2
+          key: tvp-ui-baseline-${{ runner.os }}-v3
 
       - name: Seed the pixel baseline (cache miss)
         if: steps.baseline.outputs.cache-hit != 'true'

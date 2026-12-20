@@ -362,6 +362,11 @@ impl AppView {
         } else {
             0.0
         };
+        // How much of the media is already available locally: the downloaded
+        // share of the torrent being streamed, or the whole file when playing
+        // from disk. Shown behind the played span like YouTube's buffer bar.
+        let buffered = self.player_buffered_fraction(player).max(fraction);
+        let buffered_percent = (buffered * 100.0).round().clamp(0.0, 100.0) as u32;
         let focus = self.player_focus_handle(cx, "player.seek_bar", 10);
         let bounds: Rc<Cell<Option<Bounds<gpui::Pixels>>>> = Rc::new(Cell::new(None));
         let down_bounds = bounds.clone();
@@ -371,7 +376,7 @@ impl AppView {
         let debug_id = id.to_string();
         let accessibility_id = id.to_string();
         let aria = format!(
-            "Playback position {} of {}",
+            "Playback position {} of {}, {buffered_percent} percent buffered",
             format_time(player.position),
             format_time(player.duration)
         );
@@ -445,6 +450,19 @@ impl AppView {
                             }
                         },
                     ))
+                    .child(
+                        // Buffered span: from the playhead to the end of what
+                        // has already been fetched.
+                        div()
+                            .id("player.seek_buffered")
+                            .absolute()
+                            .left(relative(fraction))
+                            .top(px(0.0))
+                            .bottom(px(0.0))
+                            .w(relative((buffered - fraction).max(0.0)))
+                            .rounded_full()
+                            .bg(rgb(theme::PLAYER_PROGRESS_BUFFERED)),
+                    )
                     .child(
                         div()
                             .absolute()

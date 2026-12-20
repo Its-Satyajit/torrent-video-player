@@ -2252,6 +2252,16 @@ fn debug_gpui_player_up_next_counts_down_dismisses_and_advances() {
         label.contains("download") && label.contains("upload"),
         "network label must include both rates: {label:?}"
     );
+    // The seek bar reports how much of the stream is already buffered, and the
+    // buffered span sits between the playhead and the downloaded end.
+    let seek_label = component(&snap, "player.seek_bar")["label"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        seek_label.contains("percent buffered"),
+        "seek bar must describe the buffered share: {seek_label:?}"
+    );
     seek_near_end(&root, &mut vcx);
     let snap = wait_for_end_card(&root, &mut vcx, true, "end card");
     assert_eq!(

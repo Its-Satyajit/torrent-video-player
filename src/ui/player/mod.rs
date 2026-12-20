@@ -180,6 +180,31 @@ impl PlayerTorrentBadge {
     }
 }
 
+impl AppView {
+    /// Share of the media that is already available locally: the downloaded
+    /// part of the torrent being streamed, or the whole file when playing from
+    /// disk. Drives the buffered span in the seek bar.
+    pub(crate) fn player_buffered_fraction(&self, player: &crate::core::state::PlayerState) -> f32 {
+        if let Some(torrent) = player
+            .torrent_id
+            .as_ref()
+            .and_then(|id| self.coordinator.state().torrent(id))
+        {
+            let fraction = torrent.stats.progress_fraction();
+            return if torrent.status == crate::core::state::TorrentStatus::Completed {
+                1.0
+            } else {
+                fraction
+            };
+        }
+        if player.local_path.is_some() {
+            // A local file is fully available; nothing left to buffer.
+            return 1.0;
+        }
+        0.0
+    }
+}
+
 /// Episode playlist context for the item the player is showing.
 pub(crate) struct EpisodeContext {
     /// Every episode of the series, in playback order.

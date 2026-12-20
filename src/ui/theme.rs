@@ -46,6 +46,8 @@ pub const PLAYER_TEXT_MUTED: u32 = 0x92929F;
 pub const PLAYER_ACCENT: u32 = 0x8B5CF6;
 pub const PLAYER_PROGRESS_TRACK: u32 = 0x44444E;
 pub const PLAYER_PROGRESS_FILL: u32 = 0xA78BFA;
+/// Downloaded-but-not-yet-played span inside the seek bar (YouTube-style).
+pub const PLAYER_PROGRESS_BUFFERED: u32 = 0x6A617F;
 pub const PLAYER_FOCUS: u32 = 0xA78BFA;
 pub const PLAYER_BORDER: u32 = 0xFFFFFF14;
 pub const PLAYER_HOVER: u32 = 0xFFFFFF1A;
