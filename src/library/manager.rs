@@ -40,6 +40,12 @@ impl LibraryManager {
         if let Some(v) = get("upload_speed_limit_kbps").and_then(|v| v.parse().ok()) {
             settings.upload_speed_limit_kbps = Some(v);
         }
+        if let Some(v) = get("auto_download_management").and_then(|v| v.parse().ok()) {
+            settings.auto_download_management = v;
+        }
+        if let Some(v) = get("low_priority_download_limit_kbps") {
+            settings.low_priority_download_limit_kbps = v.parse().ok();
+        }
         if let Some(v) = get("resume_downloads_on_start").and_then(|v| v.parse().ok()) {
             settings.resume_downloads_on_start = v;
         }
@@ -110,6 +116,15 @@ impl LibraryManager {
             db.set_setting("upload_speed_limit_kbps", &v.to_string())?;
         } else {
             db.set_setting("upload_speed_limit_kbps", "")?;
+        }
+        db.set_setting(
+            "auto_download_management",
+            &settings.auto_download_management.to_string(),
+        )?;
+        if let Some(v) = settings.low_priority_download_limit_kbps {
+            db.set_setting("low_priority_download_limit_kbps", &v.to_string())?;
+        } else {
+            db.set_setting("low_priority_download_limit_kbps", "")?;
         }
         db.set_setting(
             "resume_downloads_on_start",

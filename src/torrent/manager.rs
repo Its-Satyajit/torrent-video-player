@@ -32,6 +32,20 @@ impl TorrentManager {
         })
     }
 
+    /// Cap the whole session's download rate (`None` = uncapped).
+    pub fn set_download_limit_bps(&self, bps: Option<u64>) {
+        self.session().set_download_limit_bps(bps);
+    }
+
+    /// The session-wide download cap currently in force, in bytes per second.
+    pub fn download_limit_bps(&self) -> Option<u64> {
+        self.session()
+            .session()
+            .ratelimits
+            .get_download_bps()
+            .map(|bps| u64::from(bps.get()))
+    }
+
     pub fn session(&self) -> &TorrentSession {
         &self.inner.session
     }

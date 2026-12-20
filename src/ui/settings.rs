@@ -318,6 +318,29 @@ impl AppView {
                         .into_any_element(),
                 ));
             }
+            let label = "Playback download priority";
+            let desc = "While a video plays: lift the speed cap, give it the highest queue priority and pause unrelated downloads, so the next episode can download in the background. The limit on the right applies while nothing is playing.";
+            if network_section_match
+                || matches_query(&query, &[label, desc, "low-priority download limit"])
+            {
+                network_rows.push(setting_row(
+                    label,
+                    desc,
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(toggle(
+                            "settings.auto_downloads_toggle",
+                            "Automatic playback download priority",
+                            draft.auto_download_management,
+                            |s| &mut s.auto_download_management,
+                            cx,
+                        ))
+                        .child(div().w(px(120.0)).child(self.settings_low_limit.clone()))
+                        .into_any_element(),
+                ));
+            }
             let label = "Upload speed limit (KB/s)";
             let desc = "Leave empty for unlimited. Applied when a torrent is added.";
             if network_section_match || matches_query(&query, &[label, desc]) {

@@ -745,6 +745,101 @@ fn has_component(snap: &Value, id: &str) -> bool {
 }
 
 #[test]
+fn downloads_priority_stepper_and_automatic_playback_setting() {
+    use torrent_video_player::core::state::{
+        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut()
+            .state_mut()
+            .torrents
+            .push(TorrentView {
+                id: "stepper".to_string(),
+                info_hash: "b".repeat(40),
+                name: "Stepper.Show.S01E01.mkv".to_string(),
+                source_reference: format!("magnet:?xt=urn:btih:{}", "b".repeat(40)),
+                source_engine: None,
+                download_dir: tmp.path().to_path_buf(),
+                status: TorrentStatus::Downloading,
+                priority: 0,
+                files: vec![TorrentFileEntry {
+                    file_index: 0,
+                    relative_path: "Stepper.Show.S01E01.mkv".to_string(),
+                    size: 1024 * 1024,
+                    selected: true,
+                    is_video: true,
+                }],
+                selected_file: Some(0),
+                stats: DownloadStats::default(),
+                error: None,
+                added_at: 0,
+                updated_at: 0,
+            });
+        cx.notify();
+    });
+
+    click(&mut vcx, "nav.downloads");
+    click(&mut vcx, "downloads.torrent.stepper.advanced");
+    let priority_label = |snap: &Value| {
+        component(snap, "downloads.torrent.stepper.priority_value")["label"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        priority_label(&snap).starts_with("Queue priority 0 of 9"),
+        "unexpected priority label {:?}",
+        priority_label(&snap)
+    );
+
+    // Manual control: the full 0-9 range is reachable from the row.
+    click(&mut vcx, "downloads.torrent.stepper.priority");
+    click(&mut vcx, "downloads.torrent.stepper.priority");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        priority_label(&snap).starts_with("Queue priority 2 of 9"),
+        "unexpected priority label {:?}",
+        priority_label(&snap)
+    );
+    click(&mut vcx, "downloads.torrent.stepper.priority_down");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        priority_label(&snap).starts_with("Queue priority 1 of 9"),
+        "unexpected priority label {:?}",
+        priority_label(&snap)
+    );
+    vcx.read_entity(&root, |view, _| {
+        assert_eq!(
+            view.coordinator()
+                .state()
+                .torrent("stepper")
+                .map(|t| t.priority),
+            Some(1),
+            "the manual change is stored"
+        );
+    });
+
+    // The master switch lives in Settings and persists on save.
+    click(&mut vcx, "nav.settings");
+    click(&mut vcx, "settings.category.network");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.auto_downloads_toggle")["toggled"],
+        "True",
+        "automatic playback download management is on by default"
+    );
+    click(&mut vcx, "settings.auto_downloads_toggle");
+    click(&mut vcx, "settings.save");
+    vcx.read_entity(&root, |view, _| {
+        assert!(!view.coordinator().state().settings.auto_download_management);
+    });
+}
+
+#[test]
 fn library_renders_only_the_visible_rows_of_a_large_collection() {
     use torrent_video_player::core::state::{
         DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
@@ -1171,6 +1266,9 @@ fn discover_filters_media_library_and_content_settings_ui() {
     // Settings: Content & Subtitles section with adult toggle, subtitle
     // preference, auto-subtitles, extension list and external metadata.
     click(&mut vcx, "nav.settings");
+    // The settings page is taller than the window, so narrow it to the section
+    // under test instead of scrolling.
+    click(&mut vcx, "settings.category.content");
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(
         component(&snap, "settings.section.content")["registered"],

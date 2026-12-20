@@ -134,6 +134,15 @@ impl TorrentSession {
         &self.session
     }
 
+    /// Set the session-wide download cap in bytes per second. librqbit's only
+    /// global limiter: every torrent shares it. `None` removes the cap.
+    pub fn set_download_limit_bps(&self, bps: Option<u64>) {
+        let bps = bps
+            .and_then(|value| u32::try_from(value).ok())
+            .and_then(std::num::NonZeroU32::new);
+        self.session.ratelimits.set_download_bps(bps);
+    }
+
     pub fn runtime_handle(&self) -> Handle {
         self.runtime.handle().clone()
     }

@@ -135,8 +135,13 @@ in the meantime.
   played automatically.
 - **Downloads**: progress, pause/resume, play as soon as enough data is
   available, retry after failure, and remove, with **Comfortable / Compact**
-  density chips. Queue priority, delete-files and raw stats live behind the
-  row's **More** disclosure.
+  density chips. Queue priority (0–9, the order queued downloads start in),
+  delete-files and raw stats live behind the row's **More** disclosure.
+- **Playback downloads**: while a video plays the session speed cap is lifted,
+  the video gets the highest queue priority, unrelated downloads pause and only
+  the following episode downloads in the background; leaving the player restores
+  the low-priority limit and resumes what it paused. See
+  [`docs/DOWNLOAD_PRIORITY.md`](docs/DOWNLOAD_PRIORITY.md).
 - **Library**: media items organized as Movies & Videos, TV Shows & Anime
   (grouped by season with episode rows) and Other videos, with portrait poster
   artwork, subtitles detected per item and Details for correcting the category,

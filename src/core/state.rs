@@ -311,6 +311,11 @@ pub struct AppSettings {
     pub max_concurrent_downloads: u32,
     pub download_speed_limit_kbps: Option<u32>,
     pub upload_speed_limit_kbps: Option<u32>,
+    /// Let playback drive download priority and the session speed limit: the
+    /// video being watched is uncapped and unrelated downloads are paused.
+    pub auto_download_management: bool,
+    /// Session-wide cap used when nothing is playing (auto management on).
+    pub low_priority_download_limit_kbps: Option<u32>,
     pub resume_downloads_on_start: bool,
     pub restore_playback_position: bool,
     pub autoplay_on_open: bool,
@@ -340,6 +345,8 @@ impl Default for AppSettings {
             max_concurrent_downloads: 3,
             download_speed_limit_kbps: None,
             upload_speed_limit_kbps: None,
+            auto_download_management: true,
+            low_priority_download_limit_kbps: Some(500),
             resume_downloads_on_start: true,
             restore_playback_position: true,
             autoplay_on_open: true,

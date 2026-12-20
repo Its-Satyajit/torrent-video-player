@@ -601,6 +601,8 @@ fn playback_state_and_settings_commands() {
     let mut settings = coordinator.state().settings.clone();
     settings.max_concurrent_downloads = 5;
     settings.download_speed_limit_kbps = Some(2048);
+    settings.auto_download_management = false;
+    settings.low_priority_download_limit_kbps = Some(750);
     // Simulate a stale settings draft volume: saving unrelated settings must
     // not reset the live volume set from the player controls.
     settings.volume = 70.0;

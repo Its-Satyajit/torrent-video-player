@@ -37,6 +37,7 @@ This file is the index. Each slice has its own file under
 | [`SEARCH_PLUGINS.md`](SEARCH_PLUGINS.md) | qBittorrent Nova 3 search plugin compatibility: pinned upstream, runtime, trust model, tested plugins |
 | [`UX_REDESIGN.md`](UX_REDESIGN.md) | Premium streaming UX redesign brief, UX audit, design system, slice plan (`.scratch/ux-redesign/`) |
 | [`DEBUG_BRIDGE.md`](DEBUG_BRIDGE.md) | Development-only debug bridge, UI/state snapshots, stable IDs, screenshots, overlay, GPUI interaction tests |
+| [`DOWNLOAD_PRIORITY.md`](DOWNLOAD_PRIORITY.md) | Playback-aware download priority: session cap tiers, prefetching the next episode, settings |
 | [`CI.md`](CI.md) | GitHub Actions workflow (currently disabled), what it checks, the screenshot gate, re-activation criteria |
 | [`roadmap/architecture.md`](roadmap/architecture.md) | Modular monolith, module boundaries, architectural rules |
 | [`roadmap/slices/`](roadmap/slices/) | One file per vertical slice, plus [`_template.md`](roadmap/slices/_template.md) |

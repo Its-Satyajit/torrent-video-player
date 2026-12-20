@@ -188,38 +188,48 @@ fn second_download_does_not_interfere_with_playback() {
         "first torrent playback started",
     );
 
+    // A second download started during playback is held back: automatic
+    // playback management keeps the bandwidth for the video being watched and
+    // the episode that follows it.
     let b = s.add_torrent("other", 0.0, true);
     s.select_and_download(&b);
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while Instant::now() < deadline {
+        s.coord.process_events();
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let held_back = s
+        .coord
+        .state()
+        .torrents
+        .iter()
+        .find(|t| t.info_hash == b)
+        .map(|t| t.stats.progress_bytes == 0 || t.status == TorrentStatus::Paused)
+        .unwrap_or(false);
+    let st = &s.coord.state().player;
+    assert!(
+        held_back,
+        "an unrelated download must not compete with the video being watched"
+    );
+    assert_eq!(st.torrent_id.as_deref(), Some(a.as_str()));
+    assert_ne!(st.status, PlaybackStatus::Failed);
+
+    // Leaving the player gives the bandwidth back and the download proceeds.
+    s.coord.execute(Command::StopPlayback);
     wait_until(
         || {
             s.coord.process_events();
-            let st = &s.coord.state().player;
-            let still_ok = matches!(
-                st.status,
-                PlaybackStatus::Playing
-                    | PlaybackStatus::Buffering
-                    | PlaybackStatus::Paused
-                    | PlaybackStatus::Ended
-            ) && st.torrent_id.as_deref() == Some(a.as_str());
-            let b_done = s
-                .coord
+            s.coord
                 .state()
                 .torrents
                 .iter()
                 .find(|t| t.info_hash == b)
                 .map(|t| t.stats.progress_bytes > 0 || t.status == TorrentStatus::Completed)
-                .unwrap_or(false);
-            still_ok && b_done
+                .unwrap_or(false)
         },
         Duration::from_secs(20),
-        "second download progressed while playback continued",
+        "the held-back download resumes once playback ends",
     );
-
-    // Playback is still the first torrent and never failed.
-    let st = &s.coord.state().player;
-    assert_eq!(st.torrent_id.as_deref(), Some(a.as_str()));
-    assert_ne!(st.status, PlaybackStatus::Failed);
-    assert_ne!(st.status, PlaybackStatus::Idle);
 }
 
 #[test]

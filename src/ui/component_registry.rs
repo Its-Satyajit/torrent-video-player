@@ -920,6 +920,20 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "settings.auto_downloads_toggle",
+        component_type: "toggle",
+        screen: "settings",
+        description: "Automatic playback download priority toggle",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.low_limit_input",
+        component_type: "text_input",
+        screen: "settings",
+        description: "Low-priority download limit input",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "settings.resume_toggle",
         component_type: "toggle",
         screen: "settings",
@@ -1806,7 +1820,18 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if suffix_after(&id, "downloads.torrent.", ".resume").is_some() {
         dynamic(&id, "button", "downloads", "Resume torrent")
     } else if suffix_after(&id, "downloads.torrent.", ".priority").is_some() {
-        dynamic(&id, "button", "downloads", "Toggle torrent queue priority")
+        dynamic(&id, "button", "downloads", "Raise torrent queue priority")
+    } else if suffix_after(&id, "downloads.torrent.", ".priority_down").is_some() {
+        dynamic(&id, "button", "downloads", "Lower torrent queue priority")
+    } else if suffix_after(&id, "downloads.torrent.", ".priority_value").is_some() {
+        dynamic(&id, "status", "downloads", "Torrent queue priority")
+    } else if suffix_after(&id, "downloads.torrent.", ".auto").is_some() {
+        dynamic(
+            &id,
+            "chip",
+            "downloads",
+            "Priority set automatically during playback",
+        )
     } else if suffix_after(&id, "downloads.torrent.", ".remove").is_some() {
         dynamic(&id, "button", "downloads", "Remove torrent keeping files")
     } else if suffix_after(&id, "downloads.torrent.", ".advanced").is_some() {
@@ -2102,6 +2127,8 @@ mod tests {
             "player.torrent_progress",
             "player.torrent_network",
             "settings.resume_toggle",
+            "settings.auto_downloads_toggle",
+            "settings.low_limit_input",
             "add_video.paste",
             "history.clear",
             "downloads.density.compact",

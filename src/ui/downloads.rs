@@ -4,7 +4,7 @@ use crate::core::state::{TorrentStatus, TorrentView, format_bytes};
 use crate::ui::components;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button, danger_button, empty_state, ghost_button, icon, primary_button, progress_bar,
+    button, chip, danger_button, empty_state, ghost_button, icon, primary_button, progress_bar,
 };
 use gpui::{
     AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb, rgba,
@@ -444,6 +444,85 @@ impl AppView {
         downloads_scroll(content)
     }
 
+    /// Queue priority 0-9: the order queued downloads start in, never a
+    /// bandwidth control. `automatic` marks a torrent playback mode is driving.
+    fn priority_stepper(
+        id: &str,
+        priority: i64,
+        automatic: bool,
+        cx: &mut Context<AppView>,
+    ) -> AnyElement {
+        let down_id = id.to_string();
+        let up_id = id.to_string();
+        let value_id = format!("downloads.torrent.{id}.priority_value");
+        let aria = format!(
+            "Queue priority {priority} of 9{}. Affects the order queued downloads start in, not bandwidth.",
+            if automatic { ", set automatically" } else { "" }
+        );
+        let mut group = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child("Priority"),
+            )
+            .child(
+                button(format!("downloads.torrent.{id}.priority_down"), "−").on_click(cx.listener(
+                    move |view, _, _, cx| {
+                        view.handle_command(
+                            Command::SetTorrentPriority {
+                                torrent_id: down_id.clone(),
+                                priority: priority.saturating_sub(1).clamp(0, 9),
+                            },
+                            cx,
+                        );
+                    },
+                )),
+            )
+            .child(
+                div()
+                    .id(value_id.clone())
+                    .role(gpui::Role::Status)
+                    .aria_label(aria)
+                    .accessibility_id(value_id.clone())
+                    .debug_selector({
+                        let value_id = value_id.clone();
+                        move || value_id.clone()
+                    })
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .min_w(px(22.0))
+                    .text_xs()
+                    .font_family(theme::FONT_MONO)
+                    .text_color(rgb(theme::TEXT))
+                    .child(priority.to_string()),
+            )
+            .child(
+                button(format!("downloads.torrent.{id}.priority"), "+").on_click(cx.listener(
+                    move |view, _, _, cx| {
+                        view.handle_command(
+                            Command::SetTorrentPriority {
+                                torrent_id: up_id.clone(),
+                                priority: (priority + 1).min(9),
+                            },
+                            cx,
+                        );
+                    },
+                )),
+            );
+        if automatic {
+            group = group.child(
+                chip(format!("downloads.torrent.{id}.auto"), "playback", true)
+                    .aria_label("Priority set automatically while this video plays"),
+            );
+        }
+        group.into_any_element()
+    }
+
     fn render_download_row(
         &self,
         t: &TorrentView,
@@ -457,9 +536,14 @@ impl AppView {
         let id_remove = t.id.clone();
         let id_delete = t.id.clone();
         let id_play = t.id.clone();
-        let id_priority = t.id.clone();
         let id_advanced = t.id.clone();
         let priority = t.priority;
+        let automatic = self.coordinator.playback_downloads_active()
+            && self
+                .coordinator
+                .playback_download_targets()
+                .iter()
+                .any(|id| id == &t.id);
         let play_file = t.selected_file;
         let selected_indices = t.selected_file_indices();
         let selected_count = selected_indices.len();
@@ -807,37 +891,14 @@ impl AppView {
                         .child(format!("state {}", t.stats.engine_state))
                         .child(format!("uploaded {}", format_bytes(t.stats.progress_bytes)))
                         .child(format!("peers {}", t.stats.peers))
-                        .child(format!(
-                            "priority {}",
-                            if priority > 0 { "high" } else { "normal" }
-                        )),
+                        .child(format!("priority {priority}/9")),
                 )
                 .child(
                     div()
                         .flex()
                         .flex_wrap()
                         .gap_2()
-                        .child(
-                            button(
-                                format!("downloads.torrent.{}.priority", t.id),
-                                if priority > 0 {
-                                    "Normal priority"
-                                } else {
-                                    "Prioritize"
-                                },
-                            )
-                            .on_click(cx.listener(
-                                move |view, _, _, cx| {
-                                    view.handle_command(
-                                        Command::SetTorrentPriority {
-                                            torrent_id: id_priority.clone(),
-                                            priority: if priority > 0 { 0 } else { 1 },
-                                        },
-                                        cx,
-                                    );
-                                },
-                            )),
-                        )
+                        .child(Self::priority_stepper(&t.id, priority, automatic, cx))
                         .child(
                             button(format!("downloads.torrent.{}.remove", t.id), "Remove")
                                 .on_click(cx.listener(move |view, _, _, cx| {

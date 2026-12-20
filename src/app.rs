@@ -131,6 +131,8 @@ pub struct AppView {
     pub(crate) settings_download_dir: Entity<TextInput>,
     pub(crate) settings_max_concurrent: Entity<TextInput>,
     pub(crate) settings_dl_limit: Entity<TextInput>,
+    /// Speed cap applied while nothing is playing (automatic management).
+    pub(crate) settings_low_limit: Entity<TextInput>,
     pub(crate) settings_ul_limit: Entity<TextInput>,
     pub(crate) settings_video_extensions: Entity<TextInput>,
     pub(crate) settings_draft: AppSettings,
@@ -295,6 +297,17 @@ impl AppView {
                 cx,
             )
         });
+        let settings_low_limit =
+            cx.new(|cx| TextInput::new(cx, "settings.low_limit_input", "Unlimited"));
+        settings_low_limit.update(cx, |i, cx| {
+            i.set_text(
+                settings
+                    .low_priority_download_limit_kbps
+                    .map(|v| v.to_string())
+                    .unwrap_or_default(),
+                cx,
+            )
+        });
         let settings_ul_limit =
             cx.new(|cx| TextInput::new(cx, "settings.ul_limit_input", "Unlimited"));
         settings_ul_limit.update(cx, |i, cx| {
@@ -447,6 +460,7 @@ impl AppView {
             settings_download_dir,
             settings_max_concurrent,
             settings_dl_limit,
+            settings_low_limit,
             settings_ul_limit,
             settings_video_extensions,
             settings_draft: settings,
@@ -1249,12 +1263,22 @@ impl AppView {
             }
         };
         let dl = self.settings_dl_limit.read(cx).text().to_string();
+        let low = self.settings_low_limit.read(cx).text().to_string();
         let ul = self.settings_ul_limit.read(cx).text().to_string();
         match parse_optional(&dl) {
             Ok(v) => settings.download_speed_limit_kbps = v,
             Err(e) => {
                 self.coordinator
                     .report_error(format!("Download limit: {e}"));
+                cx.notify();
+                return;
+            }
+        }
+        match parse_optional(&low) {
+            Ok(v) => settings.low_priority_download_limit_kbps = v,
+            Err(e) => {
+                self.coordinator
+                    .report_error(format!("Low-priority limit: {e}"));
                 cx.notify();
                 return;
             }

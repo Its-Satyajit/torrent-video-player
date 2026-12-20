@@ -1,4 +1,5 @@
 mod discover;
+mod playback_downloads;
 
 use crate::core::commands::Command;
 use crate::core::errors::{AppError, Result};
@@ -109,6 +110,8 @@ pub struct AppCoordinator {
     last_stats_poll: Instant,
     last_position_save: Instant,
     playback_identity: Option<PlaybackIdentity>,
+    /// Playback-aware download priority and pause bookkeeping.
+    playback_downloads: playback_downloads::PlaybackDownloads,
     pending_play_position: Option<f64>,
     last_saved_error: Option<String>,
     shutdown_done: bool,
@@ -241,6 +244,7 @@ impl AppCoordinator {
             last_stats_poll: Instant::now() - Duration::from_secs(10),
             last_position_save: Instant::now() - Duration::from_secs(10),
             playback_identity: None,
+            playback_downloads: playback_downloads::PlaybackDownloads::default(),
             pending_play_position: None,
             last_saved_error: None,
             shutdown_done: false,
@@ -304,6 +308,7 @@ impl AppCoordinator {
             last_stats_poll: Instant::now() - Duration::from_secs(10),
             last_position_save: Instant::now() - Duration::from_secs(10),
             playback_identity: None,
+            playback_downloads: playback_downloads::PlaybackDownloads::default(),
             pending_play_position: None,
             last_saved_error: None,
             shutdown_done: false,
@@ -330,6 +335,9 @@ impl AppCoordinator {
             inspect_pool: None,
             auto_subtitle_done: false,
         };
+        // Nothing is playing at startup, so the idle cap applies from the first
+        // byte (the user's limit when automatic management is off).
+        coordinator.apply_download_cap();
         coordinator.spawn_search_plugin_refresh();
         coordinator.restore_saved_torrents();
         coordinator.load_media_library();
@@ -463,7 +471,13 @@ impl AppCoordinator {
 
     pub fn navigate(&mut self, screen: Screen) {
         log("ui", format!("navigate screen={screen:?}"));
+        let was_player = self.state.screen == Screen::Player;
         self.state.screen = screen;
+        if was_player && screen != Screen::Player {
+            // Leaving the player is leaving playback: give the bandwidth and
+            // the paused downloads back.
+            self.playback_downloads_stopped();
+        }
     }
 
     pub fn select_torrent(&mut self, id: String) {
@@ -980,6 +994,7 @@ impl AppCoordinator {
                         self.state.error(e.to_string());
                     }
                     self.playback_identity = None;
+                    self.playback_downloads_stopped();
                     self.sync_player_state();
                     self.state.screen = Screen::Home;
                     log("ui", "screen -> Home (playback stopped)");
@@ -2143,6 +2158,7 @@ impl AppCoordinator {
             return;
         }
         self.state.settings = settings;
+        self.refresh_automatic_downloads();
         self.refresh_media_config();
         self.sync_player_state();
         self.state.notify("Settings saved");
@@ -2191,11 +2207,24 @@ impl AppCoordinator {
         if budget == 0 {
             return;
         }
+        let playback_targets = if self.playback_downloads_active() {
+            Some(self.playback_download_targets())
+        } else {
+            None
+        };
         let mut queued: Vec<(String, i64, i64)> = self
             .state
             .torrents
             .iter()
             .filter(|t| t.status == TorrentStatus::Queued)
+            // While a video plays only it and the next episode may take a slot;
+            // the rest wait for playback to end.
+            .filter(|t| {
+                playback_targets
+                    .as_ref()
+                    .map(|targets| targets.contains(&t.id))
+                    .unwrap_or(true)
+            })
             .map(|t| (t.id.clone(), t.priority, t.added_at))
             .collect();
         queued.sort_by(|a, b| b.1.cmp(&a.1).then(a.2.cmp(&b.2)).then(a.0.cmp(&b.0)));
@@ -2286,6 +2315,7 @@ impl AppCoordinator {
                 if self.poll_torrent_stats() {
                     changed = true;
                 }
+                self.playback_downloads_tick();
             }
             if let Some(entry) = self.pending_startup_restore.clone() {
                 if let (Some(torrent_id), Some(file_index)) = (&entry.torrent_id, entry.file_index)
@@ -2652,6 +2682,7 @@ impl AppCoordinator {
                         self.sync_player_state();
                         self.state.screen = Screen::Player;
                         log("ui", "screen -> Player (torrent stream)");
+                        self.playback_downloads_started(&torrent_id, file_index);
                         self.maybe_auto_select_subtitles(&torrent_id, file_index);
                     }
                     Err(e) => {
