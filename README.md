@@ -101,7 +101,8 @@ dev-dependency to drive the real layout/accessibility tree and input dispatch.
 `tests/ui_screenshots.rs` renders the real windows offscreen through GPUI's
 headless WGPU renderer and writes PNGs to `target/ui-screens/` (home, library,
 downloads, torrent details, Discover duplicates, player episodes, episode menu,
-end card). The player shots need `ffmpeg`.
+end card, plus library and Discover at 600x900 for the compact layouts). The
+player shots need `ffmpeg`.
 
 Each shot is compared with a stored baseline, so a visual change fails the run
 with the changed share of pixels and the box that moved, plus a magenta mask in

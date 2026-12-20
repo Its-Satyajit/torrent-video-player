@@ -110,6 +110,19 @@ impl Harness {
             .expect("draw frame");
     }
 
+    /// Shrinks the window to a narrow, tall viewport so the compact layouts
+    /// (stacked browser chrome, single-column grids) get the same pixel gate.
+    fn resize(&mut self, width: f32, height: f32) {
+        let window = self.window;
+        self.cx
+            .update_window(window, |_, window, cx| {
+                window.resize(gpui::size(gpui::px(width), gpui::px(height)));
+                window.bounds_changed(cx);
+            })
+            .expect("resize window");
+        self.frame();
+    }
+
     fn shot(&mut self, name: &str) {
         self.frame();
         let image = self
@@ -441,6 +454,74 @@ fn render_library_downloads_details_and_discover() {
         view.coordinator_mut().navigate(Screen::Search);
     });
     harness.shot("05-discover-duplicates");
+
+    harness.update(|view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown)
+    });
+}
+
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_compact_layouts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    let mut harness = Harness::new(data_dir, download_dir);
+    harness.resize(600.0, 900.0);
+
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::Library));
+    harness.shot("09-library-compact");
+
+    // Discover needs a source and results before it renders the compact
+    // toolbar with cards under it.
+    let plugin = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugins/discover.py");
+    harness.update(|view, _| {
+        view.coordinator_mut()
+            .execute(Command::SearchInstallPluginFromFile { path: plugin })
+    });
+    wait_for(&mut harness, "test plugin installed", |harness| {
+        harness.read(|view| {
+            view.coordinator()
+                .search_plugins()
+                .iter()
+                .any(|plugin| plugin.last_error.is_none() && plugin.name == "Discover Test Engine")
+        })
+    });
+    let hash = "c".repeat(40);
+    harness.update(|view, _| {
+        let state = view.coordinator_mut().state_mut();
+        state.search.results = vec![SearchResult {
+            link: format!("magnet:?xt=urn:btih:{hash}&dn=Compact.Movie.2021.1080p"),
+            name: "Compact.Movie.2021.1080p".into(),
+            size_bytes: 1_073_741_824,
+            seeds: 31,
+            leech: 2,
+            engine_url: "https://example.org/".into(),
+            desc_link: None,
+            pub_date: None,
+            engine: "Demo Engine".into(),
+            engine_name: "Demo Engine".into(),
+            extra_sources: Vec::new(),
+        }];
+        state.search.inspections = HashMap::from([(
+            format!("btih:{hash}"),
+            ResultInspection::Confirmed(std::sync::Arc::new(Inspection::from_files(
+                &hash,
+                "Compact.Movie.2021.1080p",
+                &[MediaFile::new(
+                    0,
+                    "Compact.Movie.2021.1080p.mkv",
+                    1_073_741_824,
+                )],
+                &MediaRules::default(),
+            ))),
+        )]);
+        state.search.results_visible = 10;
+        view.coordinator_mut().navigate(Screen::Search);
+    });
+    harness.shot("10-discover-compact");
 
     harness.update(|view, _| {
         view.coordinator_mut()

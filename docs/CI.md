@@ -53,7 +53,7 @@ cache:
 - cache hit → run the tests normally, so a visual change fails the job with the
   changed share of pixels and the box that moved.
 
-Verified 2026-12-20: all eight shots render on the runner, a run with the cache
+Verified 2026-12-20: every shot renders on the runner, a run with the cache
 seeded matched the baseline, and a deliberately widened indent in the torrent
 tree failed the gate with `04-torrent-details: 1.52% of pixels changed (limit
 0.20%)` while every other shot still matched.
