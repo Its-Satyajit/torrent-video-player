@@ -1718,7 +1718,12 @@ fn discover_pages_results_and_reveals_more() {
     };
 
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(cards(&snap), RESULT_PAGE_SIZE, "first page of cards");
+    // Only the rows in view are built, never the whole revealed page.
+    let first_page_cards = cards(&snap);
+    assert!(
+        first_page_cards > 0 && first_page_cards < RESULT_PAGE_SIZE,
+        "the grid renders the visible rows only, got {first_page_cards} cards"
+    );
     assert!(has_component(&snap, "search.show_more"));
 
     // Scrolling to the bottom of the list reveals the next page.
@@ -1726,7 +1731,7 @@ fn discover_pages_results_and_reveals_more() {
         vcx.update(|window, cx| {
             window.dispatch_event(
                 gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
-                    position: gpui::point(gpui::px(600.0), gpui::px(400.0)),
+                    position: gpui::point(gpui::px(900.0), gpui::px(900.0)),
                     delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-400.0))),
                     modifiers: gpui::Modifiers::default(),
                     touch_phase: gpui::TouchPhase::Moved,
@@ -1744,10 +1749,20 @@ fn discover_pages_results_and_reveals_more() {
         "infinite scroll must reveal more than the first page, got {revealed}"
     );
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(
-        cards(&snap),
-        revealed.min(45),
-        "revealed cards are rendered"
+    let shown = cards(&snap);
+    assert!(
+        shown <= revealed.min(45) && shown < revealed,
+        "revealing more results must not build them all: {shown} of {revealed}"
+    );
+    // The window moved with the scroll: the first results are gone and later
+    // ones are built instead.
+    assert!(
+        !has_component(&snap, "search.result.0"),
+        "cards that scrolled away are dropped"
+    );
+    assert!(
+        (0..revealed.min(45)).any(|index| has_component(&snap, &format!("search.result.{index}"))),
+        "cards in view are rendered"
     );
 
     // The button keeps working for keyboard and scrollbar users.
@@ -1764,7 +1779,7 @@ fn discover_pages_results_and_reveals_more() {
             view.coordinator().state().search.results_visible
         });
         assert!(now > revealed, "show-more reveals another page");
-        assert_eq!(cards(&snap), now.min(45));
+        assert!(cards(&snap) < now.min(45) || now == 45);
     }
 
     root.update(&mut vcx, |view, _| {
@@ -1772,11 +1787,88 @@ fn discover_pages_results_and_reveals_more() {
             .execute(torrent_video_player::core::commands::Command::SearchShowMoreResults)
     });
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(cards(&snap), 45, "last page is partial and stops there");
+    assert!(
+        cards(&snap) < 45,
+        "the last page renders its visible rows, not all 45"
+    );
     assert!(
         !has_component(&snap, "search.show_more"),
         "no show-more button once every result is revealed"
     );
+}
+
+#[test]
+fn discover_renders_only_the_visible_rows_of_a_large_result_set() {
+    use torrent_video_player::core::state::ResultInspection;
+    use torrent_video_player::search::organize::result_key;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+    click(&mut vcx, "nav.search");
+
+    const TOTAL: usize = 300;
+    root.update(&mut vcx, |view, cx| {
+        let search = &mut view.coordinator_mut().state_mut().search;
+        search.running = false;
+        search.cancelled = false;
+        search.last_query = Some("large result set".to_string());
+        search.show_all = true;
+        search.results = (0..TOTAL)
+            .map(|index| torrent_video_player::search::SearchResult {
+                link: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
+                name: format!("Big Result {index}"),
+                size_bytes: 1024 * (index as i64 + 1),
+                seeds: 100,
+                leech: 1,
+                engine_url: "https://big.example/".to_string(),
+                desc_link: None,
+                pub_date: None,
+                engine: "big".to_string(),
+                engine_name: "Big Engine".to_string(),
+                extra_sources: Vec::new(),
+            })
+            .collect();
+        search.inspections = search
+            .results
+            .iter()
+            .map(|result| {
+                (
+                    result_key(result),
+                    ResultInspection::Unavailable("test fixture".to_string()),
+                )
+            })
+            .collect();
+        search.inspect_total = 0;
+        search.inspect_done = 0;
+        // Every result is revealed: windowing, not paging, bounds the work.
+        search.results_visible = TOTAL;
+        cx.notify();
+    });
+    refresh(&mut vcx);
+
+    let snap = ui_snapshot(&root, &mut vcx);
+    let rendered = snap["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|component| component["id"].as_str())
+        .filter(|id| {
+            id.strip_prefix("search.result.")
+                .is_some_and(|rest| !rest.contains('.'))
+        })
+        .count();
+    assert!(
+        rendered > 0 && rendered < 40,
+        "300 revealed results must render a screenful, got {rendered}"
+    );
+    // The first cards are on screen; cards far down the list are not built.
+    assert!(has_component(&snap, "search.result.0"));
+    for far in [TOTAL / 4, TOTAL / 2, TOTAL - 1] {
+        assert!(
+            !has_component(&snap, &format!("search.result.{far}")),
+            "result {far} is off screen and must not be built"
+        );
+    }
 }
 
 /// A failing engine is logged and named in one muted note instead of a full

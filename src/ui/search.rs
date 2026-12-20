@@ -11,9 +11,10 @@ use crate::ui::theme;
 use crate::ui::widgets::{button, icon};
 use gpui::{
     AnyElement, Context, FontWeight, Role, ScrollHandle, ScrollWheelEvent, Stateful, Window, div,
-    linear_color_stop, linear_gradient, prelude::*, px, rgb, rgba,
+    linear_color_stop, linear_gradient, prelude::*, px, rgb, rgba, uniform_list,
 };
 use gpui_icons::LucideIcon;
+use std::rc::Rc;
 
 /// Primary Discover category navigation, in display order. The ids are the
 /// upstream qBittorrent Nova category names.
@@ -206,6 +207,21 @@ fn search_scroll(
         .restrict_scroll_to_axis()
         .track_scroll(scroll)
         .on_scroll_wheel(on_wheel)
+        .child(content)
+        .into_any_element()
+}
+
+/// Page shell for the results view: the header block stays put and the row
+/// list under it owns the scroll, so no outer scroll container is needed.
+fn search_page(content: impl IntoElement) -> AnyElement {
+    div()
+        .id("search.screen")
+        .role(Role::Group)
+        .aria_label("Discover")
+        .accessibility_id("search.screen")
+        .debug_selector(|| "search.screen".to_string())
+        .size_full()
+        .overflow_hidden()
         .child(content)
         .into_any_element()
 }
@@ -929,6 +945,11 @@ impl AppView {
                 }
             }));
 
+        // Set when the results pane renders as a lazy list instead of a plain
+        // column of every card.
+        let mut results_pane: Option<AnyElement> = None;
+        let mut results_footer: Option<AnyElement> = None;
+
         let mut content = div()
             .flex()
             .flex_col()
@@ -1297,52 +1318,120 @@ impl AppView {
                     )
                 });
             content = content.child(summary_row);
-            let cards: Vec<AnyElement> = entries
-                .iter()
-                .map(|entry| {
-                    let card =
-                        self.render_discover_result_card(entry, &search, metrics.image_height, cx);
-                    div()
-                        .w(px(metrics.card_width))
-                        .flex_none()
-                        .child(card)
-                        .into_any_element()
-                })
-                .collect();
-            content = content.child(
+            // Only the card rows in view are built: a long result list keeps a
+            // screenful of cards alive instead of every revealed result.
+            let entries = Rc::new(entries);
+            let search = Rc::new(search.clone());
+            let row_count = entries.len().div_ceil(metrics.columns.max(1) as usize);
+            let columns = metrics.columns.max(1) as usize;
+            let row_entries = entries.clone();
+            let row_search = search.clone();
+            let row_metrics = metrics;
+            let rows_wanted = row_count;
+            let view_handle = cx.entity().downgrade();
+            let results_rows = uniform_list(
+                "search.results_grid",
+                row_count,
+                move |range, _window, cx| {
+                    // The revealed page grows as the end of the list scrolls
+                    // into view, replacing the old "wheel near the bottom" page.
+                    // Only when the last revealed row is actually in view.
+                    if range.end >= rows_wanted {
+                        let _ = view_handle.update(cx, |view, cx| {
+                            let search = view.coordinator.state().search.clone();
+                            let revealed = search.results_visible.max(RESULT_PAGE_SIZE);
+                            if search.results.len() > revealed {
+                                view.coordinator.execute(Command::SearchShowMoreResults);
+                                cx.notify();
+                            }
+                        });
+                    }
+                    let mut rows = Vec::with_capacity(range.len());
+                    let updated = view_handle.update(cx, |view, cx| {
+                        for row in range {
+                            let first = row * columns;
+                            let last = ((row + 1) * columns).min(row_entries.len());
+                            let mut cells = Vec::with_capacity(last.saturating_sub(first));
+                            for index in first..last {
+                                cells.push(
+                                    div()
+                                        .w(px(row_metrics.card_width))
+                                        .flex_none()
+                                        .child(view.render_discover_result_card(
+                                            &row_entries[index],
+                                            &row_search,
+                                            row_metrics.image_height,
+                                            cx,
+                                        ))
+                                        .into_any_element(),
+                                );
+                            }
+                            rows.push(
+                                div()
+                                    .id(format!("search.results.row.{row}"))
+                                    .debug_selector({
+                                        let id = format!("search.results.row.{row}");
+                                        move || id.clone()
+                                    })
+                                    .flex()
+                                    .items_start()
+                                    .gap(px(row_metrics.gap))
+                                    .w_full()
+                                    .children(cells)
+                                    .into_any_element(),
+                            );
+                        }
+                    });
+                    debug_assert!(updated.is_ok(), "the view is available while rows render");
+                    rows
+                },
+            )
+            .flex_1()
+            .min_h_0()
+            .w_full();
+            results_pane = Some(
                 div()
-                    .id("search.results_grid")
+                    .id("search.results_grid_wrap")
                     .role(Role::Group)
                     .aria_label("Search results")
                     .accessibility_id("search.results_grid")
                     .debug_selector(|| "search.results_grid".to_string())
                     .flex()
-                    .flex_wrap()
-                    .items_start()
-                    .gap(px(metrics.gap))
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
                     .w_full()
-                    .children(cards),
+                    .child(results_rows)
+                    .into_any_element(),
             );
             if remaining > 0 {
                 let noun = if remaining == 1 { "result" } else { "results" };
-                content = content.child(
-                    div().w_full().flex().justify_center().child(
-                        div()
-                            .id("search.show_more_row")
-                            .debug_selector(|| "search.show_more_row".to_string())
-                            .child(
-                                button(
-                                    "search.show_more",
-                                    format!("Show more results ({remaining} {noun} left)"),
-                                )
-                                .on_click(cx.listener(
-                                    |view, _, _, cx| {
-                                        view.coordinator.execute(Command::SearchShowMoreResults);
-                                        cx.notify();
-                                    },
-                                )),
-                            ),
-                    ),
+                results_footer = Some(
+                    div()
+                        .w_full()
+                        .py(px(8.0))
+                        .flex()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .child(
+                            div()
+                                .id("search.show_more_row")
+                                .debug_selector(|| "search.show_more_row".to_string())
+                                .child(
+                                    button(
+                                        "search.show_more",
+                                        format!("Show more results ({remaining} {noun} left)"),
+                                    )
+                                    .on_click(cx.listener(
+                                        |view, _, _, cx| {
+                                            view.coordinator
+                                                .execute(Command::SearchShowMoreResults);
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
+                        )
+                        .into_any_element(),
                 );
             }
         } else if running {
@@ -1438,6 +1527,19 @@ impl AppView {
             ));
         }
 
+        if let Some(pane) = results_pane {
+            let mut page = div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .w_full()
+                .child(content)
+                .child(pane);
+            if let Some(footer) = results_footer {
+                page = page.child(footer);
+            }
+            return search_page(page);
+        }
         search_scroll(content, &scroll_handle, on_wheel)
     }
 }
