@@ -4,11 +4,12 @@ Status: resolved
 
 ## Acceptance criteria
 
-- [ ] Each torrent library entry shows name, selected filename, progress, status,
+- [x] Each torrent library entry shows name, selected filename, progress, status,
       total size and download/upload speed.
-- [ ] Play, Pause, Resume and Remove (keep files) controls are present and
+- [x] Play, Pause, Resume and Remove (keep files) controls are present and
       wired to existing commands with correct enable conditions.
 
 ## Comments
 
-Implemented; flatten helper unit-tested, UI compile-verified. Live GUI not visually checked in this environment.
+Implemented; UI compile-verified and rendered by the `02-library` screenshot in
+`tests/ui_screenshots.rs` (torrent rows with Play / Pause / Resume / Remove).

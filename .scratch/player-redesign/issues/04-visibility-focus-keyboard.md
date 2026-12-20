@@ -1,6 +1,8 @@
 # Intelligent visibility, focus and keyboard accessibility
 
-Status: in progress (2026-12-18)
+Status: implemented and verified (2026-12-20)
+
+Verified: `src/ui/player_controls.rs` auto-hide state machine; `tests/debug_ui.rs` keystroke assertions.
 
 Extend auto-hide state with focus-within, menu-open, pointer-hover and reduced
 motion handling plus gentle fade; implement player keyboard actions (Space,

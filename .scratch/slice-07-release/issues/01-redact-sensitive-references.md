@@ -10,11 +10,11 @@ into notifications, persisted `error` fields and `tracing::error!` logs.
 
 ## Acceptance criteria
 
-- [ ] `magnet:?...` in any message becomes `magnet:<redacted>`.
-- [ ] URLs are shown without userinfo or query string.
-- [ ] Applied centrally to `AppState::error` and persisted torrent errors.
-- [ ] Unit tests cover magnet, credentialed URL and plain text untouched.
-- [ ] Existing tests still pass.
+- [x] `magnet:?...` in any message becomes `magnet:<redacted>`.
+- [x] URLs are shown without userinfo or query string.
+- [x] Applied centrally to `AppState::error` and persisted torrent errors.
+- [x] Unit tests cover magnet, credentialed URL and plain text untouched.
+- [x] Existing tests still pass.
 
 ## Comments
 

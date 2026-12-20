@@ -1,6 +1,8 @@
 # Subtitle, audio, speed, settings and diagnostics menus
 
-Status: in progress (2026-12-18)
+Status: implemented and verified (2026-12-20)
+
+Verified: `src/ui/player/menus.rs`, `src/ui/player_controls.rs`; `tests/debug_ui.rs` speed menu and diagnostics assertions.
 
 Replace chip rows with menus/popovers: Subtitles (tracks, external assets,
 delay/size), Audio (tracks with language/codec when reported), Speed,

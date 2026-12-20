@@ -4,9 +4,9 @@ Status: resolved
 
 ## Acceptance criteria
 
-- [ ] Test opens a database created with the v2 schema and existing torrent rows.
-- [ ] Opening with current code migrates to v3 and keeps rows with priority 0.
-- [ ] Adding a new column via migration works on a non-empty database.
+- [x] Test opens a database created with the v2 schema and existing torrent rows.
+- [x] Opening with current code migrates to v3 and keeps rows with priority 0.
+- [x] Adding a new column via migration works on a non-empty database.
 
 ## Comments
 

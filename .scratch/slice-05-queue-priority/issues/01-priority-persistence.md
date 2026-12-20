@@ -4,10 +4,11 @@ Status: resolved
 
 ## Acceptance criteria
 
-- [ ] Migration v3 adds `priority INTEGER NOT NULL DEFAULT 0` to `torrents`.
-- [ ] `SavedTorrent.priority` loaded and saved.
-- [ ] `Database::set_torrent_priority` updates priority + `updated_at`.
-- [ ] Migration test asserts schema version 3 and priority round-trip.
+- [x] Migration v3 adds `priority INTEGER NOT NULL DEFAULT 0` to `torrents`.
+- [x] `SavedTorrent.priority` loaded and saved.
+- [x] `Database::set_torrent_priority` updates priority + `updated_at`.
+- [x] Migration test asserts the current schema version and the priority round-trip (the
+      assertion has since moved to v8 as later migrations landed).
 
 ## Comments
 

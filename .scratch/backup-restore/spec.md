@@ -1,6 +1,8 @@
 # Library and plugin backup / restore
 
-Status: in progress (2026-12-19)
+Status: implemented and verified (2026-12-20)
+
+Verified: `src/backup.rs`, `src/persistence/`; `tests/persistence_and_coordinator.rs::library_backup_and_restore_round_trip` and `tests/debug_ui.rs::settings_data_section_offers_backup_and_restore`; `docs/PACKAGING.md`.
 
 ## Goal
 

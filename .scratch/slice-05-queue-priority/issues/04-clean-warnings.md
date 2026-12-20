@@ -4,8 +4,8 @@ Status: resolved
 
 ## Acceptance criteria
 
-- [ ] `cargo build` and `cargo test --no-run` produce no warnings.
-- [ ] Remove unused imports, unnecessary `unsafe` blocks around safe calls,
+- [x] `cargo build` and `cargo test --no-run` produce no warnings.
+- [x] Remove unused imports, unnecessary `unsafe` blocks around safe calls,
       and dead struct fields (or use them).
 
 ## Comments

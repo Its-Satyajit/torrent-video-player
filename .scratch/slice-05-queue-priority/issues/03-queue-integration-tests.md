@@ -4,10 +4,10 @@ Status: resolved
 
 ## Acceptance criteria
 
-- [ ] Test: with max_concurrent = 1, high-priority queued torrent starts before
+- [x] Test: with max_concurrent = 1, high-priority queued torrent starts before
       earlier normal-priority queued torrent when a slot opens.
-- [ ] Test: priority survives restart via SQLite.
-- [ ] Test: adding and downloading a second torrent does not stop or reset an
+- [x] Test: priority survives restart via SQLite.
+- [x] Test: adding and downloading a second torrent does not stop or reset an
       already-playing video.
 
 ## Comments

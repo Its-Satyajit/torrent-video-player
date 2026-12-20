@@ -1,6 +1,8 @@
 # Plugin reliability scoring
 
-Status: in progress (2026-12-19)
+Status: implemented and verified (2026-12-20)
+
+Verified: `src/search/`; `tests/search_plugins.rs` — `reliability_orders_the_engine_queue`, `slow_plugin_times_out_without_blocking_the_search`, `plugin_exception_is_reported_per_engine_without_hiding_other_results`.
 
 ## Goal
 

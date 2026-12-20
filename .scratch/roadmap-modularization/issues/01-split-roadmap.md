@@ -4,10 +4,10 @@ Status: resolved
 
 ## Acceptance criteria
 
-- [ ] `docs/ROADMAP.md` is a concise index.
-- [ ] Topic docs live under `docs/roadmap/`.
-- [ ] Slices live under `docs/roadmap/slices/` one file each.
-- [ ] Original detailed content preserved.
+- [x] `docs/ROADMAP.md` is a concise index.
+- [x] Topic docs live under `docs/roadmap/`.
+- [x] Slices live under `docs/roadmap/slices/` one file each.
+- [x] Original detailed content preserved.
 
 ## Comments
 

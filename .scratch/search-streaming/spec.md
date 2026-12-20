@@ -1,6 +1,8 @@
 # Streaming search: fast sources first, silent failures, paged results
 
-Status: in progress (2026-12-19)
+Status: implemented and verified (2026-12-20)
+
+Verified: `src/search/`; `tests/search_plugins.rs` — `engines_stream_results_before_the_final_event`, `engine_concurrency_is_bounded`, `running_search_can_be_cancelled`; `tests/search_handoff.rs`.
 
 ## Problem
 

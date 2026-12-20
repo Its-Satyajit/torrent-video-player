@@ -10,15 +10,15 @@ licence documentation.
 
 ## Acceptance criteria
 
-- [ ] `README.md` documents prerequisites, build, run, tests and native libmpv
+- [x] `README.md` documents prerequisites, build, run, tests and native libmpv
       dependency.
-- [ ] `scripts/package-linux.sh` builds release binary and assembles a tarball
+- [x] `scripts/package-linux.sh` builds release binary and assembles a tarball
       with binary, `.desktop` entry and `docs/` (no network access).
-- [ ] `docs/PACKAGING.md` documents runtime deps, data/config paths, upgrade
+- [x] `docs/PACKAGING.md` documents runtime deps, data/config paths, upgrade
       behaviour and platform scope.
-- [ ] `docs/LICENSE-AUDIT.md` lists direct and notable transitive Rust deps and
+- [x] `docs/LICENSE-AUDIT.md` lists direct and notable transitive Rust deps and
       native mpv licensing decision/options.
-- [ ] `docs/adr/0001..0004` record media engine, rendering, stream adapter and
+- [x] `docs/adr/0001..0004` record media engine, rendering, stream adapter and
       packaging/licensing decisions.
 
 ## Comments

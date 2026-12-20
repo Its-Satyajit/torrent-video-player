@@ -12,11 +12,11 @@ Status: resolved
 
 ## Acceptance criteria
 
-- [ ] Tokens include OS/process-random entropy (no new dependency).
-- [ ] Existing uniqueness test still passes and new token format is asserted.
-- [ ] Paths with control chars, Windows reserved names (CON, NUL, COM1, ...)
+- [x] Tokens include OS/process-random entropy (no new dependency).
+- [x] Existing uniqueness test still passes and new token format is asserted.
+- [x] Paths with control chars, Windows reserved names (CON, NUL, COM1, ...)
       and trailing dots/spaces are rejected.
-- [ ] Unit tests cover the new rejections.
+- [x] Unit tests cover the new rejections.
 
 ## Comments
 

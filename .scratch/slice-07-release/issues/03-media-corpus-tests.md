@@ -11,13 +11,13 @@ MP4/MKV H.264 and WebM VP9.
 
 ## Acceptance criteria
 
-- [ ] Fixture helper can encode HEVC (libx265) and AV1 (libsvtav1) and skips
+- [x] Fixture helper can encode HEVC (libx265) and AV1 (libsvtav1) and skips
       the test with a clear message when the encoder is missing.
-- [ ] Tests for MKV HEVC and WebM AV1 open and report duration > 0.
-- [ ] Test for high-bitrate larger fixture plays.
-- [ ] Truncated/broken container fails cleanly (`PlaybackStatus::Failed` with
+- [x] Tests for MKV HEVC and WebM AV1 open and report duration > 0.
+- [x] Test for high-bitrate larger fixture plays.
+- [x] Truncated/broken container fails cleanly (`PlaybackStatus::Failed` with
       error) instead of crashing.
-- [ ] Using the player without backend initialization returns an error, not a
+- [x] Using the player without backend initialization returns an error, not a
       panic.
 
 ## Comments

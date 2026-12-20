@@ -1,6 +1,8 @@
 # Premium cinematic video player redesign
 
-Status: in progress (2026-12-18)
+Status: implemented and verified (2026-12-20)
+
+Verified: `src/ui/player.rs`, `src/ui/player/`, `src/ui/player_controls.rs`; `tests/debug_ui.rs::debug_gpui_player_controls_shortcut_and_seek_bar`, `tests/local_playback.rs`, screenshots `06`–`08` in `tests/ui_screenshots.rs`.
 
 ## Goal
 

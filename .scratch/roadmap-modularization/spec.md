@@ -20,7 +20,7 @@ one file per vertical slice, with a slice template for future work.
 
 ## Acceptance criteria
 
-- [ ] No roadmap content is lost in the split.
-- [ ] Every slice is its own linked file with consistent metadata and nav.
-- [ ] A reusable slice template exists.
-- [ ] No broken relative links in `docs/ROADMAP.md` or `docs/roadmap/`.
+- [x] No roadmap content is lost in the split.
+- [x] Every slice is its own linked file with consistent metadata and nav.
+- [x] A reusable slice template exists.
+- [x] No broken relative links in `docs/ROADMAP.md` or `docs/roadmap/`.

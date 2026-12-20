@@ -4,9 +4,9 @@ Status: resolved
 
 ## Acceptance criteria
 
-- [ ] `docs/roadmap/slices/_template.md` exists with the standard slice shape.
-- [ ] README and `.scratch` references point at the new roadmap files.
-- [ ] Link check passes for all relative markdown links touched.
+- [x] `docs/roadmap/slices/_template.md` exists with the standard slice shape.
+- [x] README and `.scratch` references point at the new roadmap files.
+- [x] Link check passes for all relative markdown links touched.
 
 ## Comments
 

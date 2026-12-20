@@ -52,19 +52,19 @@ No new modules or external dependencies. Changes stay inside `core/errors.rs`,
 
 ## Acceptance criteria
 
-- [ ] Error messages and logs never contain full magnet query strings or URL
+- [x] Error messages and logs never contain full magnet query strings or URL
       credentials/tokens.
-- [ ] Stream tokens are not predictable from pid/time/counter alone.
-- [ ] Torrent paths reject traversal, symlinks, control characters and
+- [x] Stream tokens are not predictable from pid/time/counter alone.
+- [x] Torrent paths reject traversal, symlinks, control characters and
       platform-reserved names.
-- [ ] Fixed media corpus tests pass or skip clearly when an encoder is absent;
+- [x] Fixed media corpus tests pass or skip clearly when an encoder is absent;
       broken containers fail cleanly.
-- [ ] Streamed MP4 with metadata at the end begins playback.
-- [ ] Peer disconnect during playback does not crash; state surfaces buffering/
+- [x] Streamed MP4 with metadata at the end begins playback.
+- [x] Peer disconnect during playback does not crash; state surfaces buffering/
       failure.
-- [ ] Removing the torrent during playback stops playback cleanly and keeps
+- [x] Removing the torrent during playback stops playback cleanly and keeps
       files unless deletion was requested.
-- [ ] README documents build/run/install; packaging script produces a release
+- [x] README documents build/run/install; packaging script produces a release
       archive; licence audit and ADRs exist.
 
 ## Tests

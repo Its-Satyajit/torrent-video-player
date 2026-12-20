@@ -11,14 +11,14 @@ not these.
 
 ## Acceptance criteria
 
-- [ ] Streaming a torrent MP4 with moov atom at the end starts playback before
+- [x] Streaming a torrent MP4 with moov atom at the end starts playback before
       the download completes.
-- [ ] Stopping the seeder while playing does not crash the app; playback ends
+- [x] Stopping the seeder while playing does not crash the app; playback ends
       in buffering/failed state with an error surfaced or resumes when data
       already available.
-- [ ] Removing a torrent while its video is playing stops playback, clears the
+- [x] Removing a torrent while its video is playing stops playback, clears the
       active stream, and preserves downloaded files unless deletion requested.
-- [ ] Coordinator test helper exists to initialize the headless player for
+- [x] Coordinator test helper exists to initialize the headless player for
       these flows.
 
 ## Comments
