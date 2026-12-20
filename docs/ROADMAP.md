@@ -48,8 +48,8 @@ This file is the index. Each slice has its own file under
 | [`roadmap/milestones.md`](roadmap/milestones.md) | Release milestones, MVP definition, development order |
 
 **Open work:** every slice is implemented for Linux; the audited list of what
-is left — torrent folder rows, stale ticket statuses, Windows/macOS packaging,
-optional polish — lives in [`.scratch/next-session/plan.md`](../.scratch/next-session/plan.md).
+is left — Windows/macOS packaging, optional polish — lives in
+[`.scratch/next-session/plan.md`](../.scratch/next-session/plan.md).
 
 ---
 

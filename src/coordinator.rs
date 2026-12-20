@@ -871,6 +871,11 @@ impl AppCoordinator {
                     torrent_id,
                     file_index,
                 } => self.toggle_file_selection(&torrent_id, file_index),
+                Command::SetFileSelection {
+                    torrent_id,
+                    file_indices,
+                    selected,
+                } => self.set_file_selection(&torrent_id, &file_indices, selected),
                 Command::SelectAllVideos { torrent_id } => self.select_all_videos(&torrent_id),
                 Command::DeselectAllVideos { torrent_id } => self.deselect_all_videos(&torrent_id),
                 Command::StartDownload { torrent_id } => self.start_download(&torrent_id),
@@ -1304,6 +1309,41 @@ impl AppCoordinator {
             ),
         );
         self.apply_file_selection(torrent_id, selected, primary);
+    }
+
+    /// Select or deselect a batch of files, keeping the primary file when it
+    /// survives the change.
+    fn set_file_selection(&mut self, torrent_id: &str, file_indices: &[usize], selected: bool) {
+        let Some(view) = self.state.torrent(torrent_id).cloned() else {
+            self.state.error("Torrent not found");
+            return;
+        };
+        let known: Vec<usize> = view
+            .files
+            .iter()
+            .map(|f| f.file_index)
+            .filter(|index| file_indices.contains(index))
+            .collect();
+        if known.is_empty() {
+            self.state.error("No files selected by that action");
+            return;
+        }
+        let mut selection = view.selected_file_indices();
+        if selected {
+            selection.extend(known.iter().copied());
+        } else {
+            selection.retain(|index| !known.contains(index));
+        }
+        let primary = if selected {
+            Some(known[0])
+        } else {
+            view.selected_file
+        };
+        log(
+            "torrent",
+            format!("set_file_selection id={torrent_id} files={known:?} selected={selected}"),
+        );
+        self.apply_file_selection(torrent_id, selection, primary);
     }
 
     fn select_all_videos(&mut self, torrent_id: &str) {

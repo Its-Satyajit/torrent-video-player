@@ -19,6 +19,12 @@ pub enum Command {
         torrent_id: String,
         file_index: usize,
     },
+    /// Select or deselect an explicit set of files, used by per-folder toggles.
+    SetFileSelection {
+        torrent_id: String,
+        file_indices: Vec<usize>,
+        selected: bool,
+    },
     SelectAllVideos {
         torrent_id: String,
     },

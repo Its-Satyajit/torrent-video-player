@@ -367,6 +367,189 @@ fn debug_gpui_download_transitions_and_buttons() {
 }
 
 #[test]
+fn debug_torrent_details_group_files_into_folders() {
+    use common::create_torrent_fixture;
+    use std::time::{Duration, Instant};
+    use torrent_video_player::core::commands::Command;
+    use torrent_video_player::core::state::TorrentStatus;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    std::fs::create_dir_all(source_dir.join("Show/Season 1")).unwrap();
+    std::fs::create_dir_all(source_dir.join("Show/Season 2")).unwrap();
+    std::fs::write(
+        source_dir.join("Show/Season 1/ep1.mkv"),
+        vec![0x5Au8; 32 * 1024],
+    )
+    .unwrap();
+    std::fs::write(
+        source_dir.join("Show/Season 2/ep2.mkv"),
+        vec![0x5Au8; 48 * 1024],
+    )
+    .unwrap();
+    std::fs::write(source_dir.join("Show/info.txt"), b"notes").unwrap();
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("show.torrent"),
+        Some(16 * 1024),
+    );
+    let (root, mut vcx) = open_app(&tmp);
+    let torrent_ref = fixture.torrent_path.to_string_lossy().to_string();
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::AddTorrent {
+            reference: torrent_ref,
+            download_dir: Some(tmp.path().join("dl")),
+        });
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        root.update(&mut vcx, |view, cx| {
+            view.coordinator_mut().process_events();
+            cx.notify();
+        });
+        let ready = root.read_with(&vcx, |view, _| {
+            view.coordinator()
+                .state()
+                .torrents
+                .iter()
+                .any(|t| t.files.len() == 3 && t.status == TorrentStatus::AwaitingSelection)
+        });
+        if ready {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out resolving .torrent with folders"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+
+    // Derive the real folder paths from the resolved metadata instead of
+    // hard-coding how the fixture names its torrent root.
+    let torrent_id = root.read_with(&vcx, |view, _| {
+        view.coordinator().state().torrents[0].id.clone()
+    });
+    let season_one = root.read_with(&vcx, |view, _| {
+        let torrent = &view.coordinator().state().torrents[0];
+        let file = torrent
+            .files
+            .iter()
+            .find(|f| f.relative_path.ends_with("Season 1/ep1.mkv"))
+            .expect("season one episode");
+        (
+            file.relative_path.trim_end_matches("/ep1.mkv").to_string(),
+            file.file_index,
+        )
+    });
+    let (season_one_path, ep1_index) = season_one;
+    let root_folder = season_one_path
+        .split('/')
+        .next()
+        .expect("root folder")
+        .to_string();
+
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "torrent_details");
+    let season_row = component(
+        &snap,
+        &format!("details.folder.video.{season_one_path}.row"),
+    );
+    assert_eq!(season_row["registered"], true);
+    assert_eq!(season_row["label"], format!("Folder {season_one_path}"));
+    assert!(
+        component(&snap, &format!("details.folder.video.{root_folder}.row")).is_object(),
+        "root folder row missing"
+    );
+    // Nested rows are indented further right than their parent folder.
+    let root_x =
+        component(&snap, &format!("details.folder.video.{root_folder}.row"))["bounds"]["x"]
+            .as_f64()
+            .unwrap();
+    let season_x = season_row["bounds"]["x"].as_f64().unwrap();
+    let file_x = component(&snap, &format!("details.file.{ep1_index}.row"))["bounds"]["x"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        root_x < season_x && season_x < file_x,
+        "expected indented tree, got root={root_x} season={season_x} file={file_x}"
+    );
+    // The accessible label keeps the full path even though the row shows the
+    // bare file name under its folder.
+    assert_eq!(
+        component(&snap, &format!("details.file.{ep1_index}.row"))["label"],
+        format!("{season_one_path}/ep1.mkv")
+    );
+
+    // Collapsing a season hides exactly its files.
+    click(
+        &mut vcx,
+        &format!("details.folder.video.{season_one_path}.toggle"),
+    );
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(
+        &snap,
+        &format!("details.file.{ep1_index}.row")
+    ));
+    assert!(has_component(
+        &snap,
+        &format!("details.folder.video.{season_one_path}.row")
+    ));
+    click(
+        &mut vcx,
+        &format!("details.folder.video.{season_one_path}.toggle"),
+    );
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(has_component(
+        &snap,
+        &format!("details.file.{ep1_index}.row")
+    ));
+
+    // Per-folder select all selects exactly that folder's files.
+    click(
+        &mut vcx,
+        &format!("details.folder.video.{season_one_path}.select"),
+    );
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(
+            &snap,
+            &format!("details.folder.video.{season_one_path}.select")
+        )["label"],
+        "Deselect"
+    );
+    root.read_with(&vcx, |view, _| {
+        let torrent = view.coordinator().state().torrent(&torrent_id).unwrap();
+        assert_eq!(torrent.selected_file_indices(), vec![ep1_index]);
+        // The sibling season stays unselected.
+        let other = torrent
+            .files
+            .iter()
+            .find(|f| f.relative_path.ends_with("Season 2/ep2.mkv"))
+            .unwrap();
+        assert!(!other.selected);
+    });
+    click(
+        &mut vcx,
+        &format!("details.folder.video.{season_one_path}.select"),
+    );
+    root.read_with(&vcx, |view, _| {
+        let torrent = view.coordinator().state().torrent(&torrent_id).unwrap();
+        assert!(torrent.selected_file_indices().is_empty());
+    });
+
+    // The Other section groups non-video files the same way.
+    click(&mut vcx, "details.toggle_other_files");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        component(&snap, &format!("details.folder.other.{root_folder}.row")).is_object(),
+        "other-files root folder row missing"
+    );
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::Shutdown);
+    });
+}
+
+#[test]
 fn debug_gpui_player_controls_shortcut_and_seek_bar() {
     use common::generate_video;
     use std::time::{Duration, Instant};

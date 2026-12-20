@@ -183,14 +183,18 @@ pub fn build_file_entries(files: &[(PathBuf, u64)]) -> Result<Vec<TorrentFileEnt
 pub struct FileTreeRow {
     pub depth: usize,
     pub label: String,
+    /// Full relative path: the directory path for folders, the file path for
+    /// files. Used as the stable id suffix and folder prefix.
+    pub path: String,
     pub is_folder: bool,
     pub file_index: Option<usize>,
+    /// File size, or the summed size of every file under a folder.
     pub size: u64,
     pub is_video: bool,
 }
 
 /// Flatten torrent entries into folder + file rows preserving input order and
-/// emitting each directory once.
+/// emitting each directory once. Folder rows carry the summed descendant size.
 pub fn flatten_file_tree(files: &[TorrentFileEntry]) -> Vec<FileTreeRow> {
     let mut rows = Vec::new();
     let mut seen_folders: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -206,10 +210,11 @@ pub fn flatten_file_tree(files: &[TorrentFileEntry]) -> Vec<FileTreeRow> {
         let dirs = &parts[..parts.len().saturating_sub(1)];
         for (depth, part) in dirs.iter().enumerate() {
             let prefix = dirs[..=depth].join("/");
-            if seen_folders.insert(prefix) {
+            if seen_folders.insert(prefix.clone()) {
                 rows.push(FileTreeRow {
                     depth,
                     label: (*part).to_string(),
+                    path: prefix,
                     is_folder: true,
                     file_index: None,
                     size: 0,
@@ -220,13 +225,38 @@ pub fn flatten_file_tree(files: &[TorrentFileEntry]) -> Vec<FileTreeRow> {
         rows.push(FileTreeRow {
             depth: dirs.len(),
             label: parts[parts.len() - 1].to_string(),
+            path: file.relative_path.clone(),
             is_folder: false,
             file_index: Some(file.file_index),
             size: file.size,
             is_video: file.is_video,
         });
     }
+    // Roll each file's size up into every ancestor folder row.
+    let mut open_folders: Vec<usize> = Vec::new();
+    for index in 0..rows.len() {
+        while open_folders
+            .last()
+            .is_some_and(|folder| rows[*folder].depth >= rows[index].depth)
+        {
+            open_folders.pop();
+        }
+        if rows[index].is_folder {
+            open_folders.push(index);
+        } else {
+            let size = rows[index].size;
+            for folder in &open_folders {
+                rows[*folder].size += size;
+            }
+        }
+    }
     rows
+}
+
+/// True when `path` sits inside the folder `folder` (a full relative path).
+pub fn folder_contains(folder: &str, path: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 #[cfg(test)]
@@ -333,6 +363,14 @@ mod tests {
         );
         assert_eq!(rows[2].size, 100);
         assert!(rows[2].is_video);
+        // Folder rows carry their full path and summed descendant size.
+        assert_eq!(rows[0].path, "Show");
+        assert_eq!(rows[1].path, "Show/Season1");
+        assert_eq!(rows[0].size, 110);
+        assert_eq!(rows[1].size, 100);
+        assert!(folder_contains("Show", "Show/Season1/ep1.mkv"));
+        assert!(!folder_contains("Show", "Shown/ep1.mkv"));
+        assert!(!folder_contains("Show/Season1", "Show/info.txt"));
     }
 
     #[test]

@@ -290,24 +290,55 @@ fn pixel_diff_detects_changes_and_ignores_noise() {
 
 fn seeded_library(data_dir: &Path, download_dir: &Path) {
     let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
-    let shows = [
-        (SHOW_HASH, "My.Show.S01E01.1080p.mkv", Some("Demo Engine")),
+    // The first torrent is laid out in folders so the details screen has a real
+    // tree to render in `04-torrent-details`.
+    let show_files: Vec<(usize, String, u64, bool, bool)> = [
+        (0, "My.Show.S01/Season 1/My.Show.S01E01.1080p.mkv"),
+        (1, "My.Show.S01/Season 1/My.Show.S01E02.1080p.mkv"),
+        (2, "My.Show.S01/Season 2/My.Show.S01E03.1080p.mkv"),
+        (3, "My.Show.S01/Notes.txt"),
+    ]
+    .into_iter()
+    .map(|(index, path)| (index, path.to_string(), 1_048_576, index < 3, index < 3))
+    .collect();
+    db.save_torrent(
+        SHOW_HASH,
+        &format!("magnet:?xt=urn:btih:{SHOW_HASH}"),
+        Some("Demo Engine"),
+        "My.Show.S01E01.1080p.mkv",
+        download_dir.to_str().unwrap(),
+        "completed",
+        Some(0),
+        0,
+        &show_files,
+        1_700_000_000,
+        1_700_000_000,
+    )
+    .unwrap();
+    db.record_playback(
+        Some(SHOW_HASH),
+        Some(0),
+        "My.Show.S01E01.1080p.mkv",
+        None,
+        30.0,
+        1400.0,
+    )
+    .unwrap();
+    let others = [
         (
             "2222222222222222222222222222222222222222",
             "My.Show.S01E02.1080p.mkv",
-            None,
         ),
         (
             "3333333333333333333333333333333333333333",
             "Another.Movie.2021.1080p.mkv",
-            None,
         ),
     ];
-    for (hash, file, engine) in shows {
+    for (hash, file) in others {
         db.save_torrent(
             hash,
             &format!("magnet:?xt=urn:btih:{hash}"),
-            engine,
+            None,
             file,
             download_dir.to_str().unwrap(),
             "completed",
@@ -338,6 +369,18 @@ fn render_library_downloads_details_and_discover() {
     harness.update(|view, _| view.coordinator_mut().navigate(Screen::Downloads));
     harness.shot("03-downloads");
     harness.update(|view, _| view.coordinator_mut().select_torrent(SHOW_HASH.to_string()));
+    // The details fixture must really carry the folder tree, otherwise the shot
+    // would silently go back to a flat list.
+    assert_eq!(
+        harness.read(|view| view
+            .coordinator()
+            .state()
+            .torrent(SHOW_HASH)
+            .unwrap()
+            .files
+            .len()),
+        4
+    );
     harness.shot("04-torrent-details");
 
     // The Discover screen only renders results once a source exists.

@@ -158,6 +158,8 @@ pub struct AppView {
     pub(crate) details_torrent_id: Option<String>,
     pub(crate) details_show_technical: bool,
     pub(crate) details_show_other_files: bool,
+    /// Folder paths (“section:path”) collapsed in the torrent file tree.
+    pub(crate) details_collapsed_folders: std::collections::HashSet<String>,
     pub(crate) drag_overlay: bool,
     #[cfg(debug_assertions)]
     pub(crate) debug_overlay: bool,
@@ -435,6 +437,7 @@ impl AppView {
             details_torrent_id: None,
             details_show_technical: false,
             details_show_other_files: false,
+            details_collapsed_folders: std::collections::HashSet::new(),
             drag_overlay: false,
             #[cfg(debug_assertions)]
             debug_overlay: false,

@@ -1,11 +1,16 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
-use crate::core::state::{TorrentFileEntry, TorrentStatus, format_bytes};
+use crate::core::state::{TorrentFileEntry, TorrentStatus, TorrentView, format_bytes};
+use crate::torrent::files::{FileTreeRow, flatten_file_tree, folder_contains};
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button, card, danger_button, ghost_button, primary_button, progress_bar, section_header,
+    button, card, danger_button, ghost_button, icon, primary_button, progress_bar, section_header,
 };
 use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
+use gpui_icons::LucideIcon;
+
+/// Indentation step for each file-tree depth level.
+const TREE_INDENT: f32 = 16.0;
 
 impl AppView {
     pub(crate) fn render_torrent_details(
@@ -46,14 +51,15 @@ impl AppView {
             self.details_torrent_id = Some(view.id.clone());
             self.details_show_technical = false;
             self.details_show_other_files = false;
+            self.details_collapsed_folders.clear();
         }
 
         let id = view.id.clone();
         let selected_indices = view.selected_file_indices();
-        let video_files: Vec<&TorrentFileEntry> =
-            view.files.iter().filter(|f| f.is_video).collect();
-        let other_files: Vec<&TorrentFileEntry> =
-            view.files.iter().filter(|f| !f.is_video).collect();
+        let video_files: Vec<TorrentFileEntry> =
+            view.files.iter().filter(|f| f.is_video).cloned().collect();
+        let other_files: Vec<TorrentFileEntry> =
+            view.files.iter().filter(|f| !f.is_video).cloned().collect();
         let has_videos = !video_files.is_empty();
         let total_size = if view.stats.total_bytes > 0 {
             view.stats.total_bytes
@@ -340,13 +346,8 @@ impl AppView {
                         .into_any_element(),
                 ),
             ));
-            for file in &video_files {
-                videos_card = videos_card.child(self.render_file_row(
-                    (*file).clone(),
-                    &view,
-                    &selected_indices,
-                    cx,
-                ));
+            for row in self.render_file_tree("video", &video_files, &view, &selected_indices, cx) {
+                videos_card = videos_card.child(row);
             }
             content = content.child(videos_card);
         } else if view.status != TorrentStatus::ResolvingMetadata {
@@ -373,13 +374,10 @@ impl AppView {
                     }),
                 ));
             if self.details_show_other_files {
-                for file in &other_files {
-                    other_card = other_card.child(self.render_file_row(
-                        (*file).clone(),
-                        &view,
-                        &selected_indices,
-                        cx,
-                    ));
+                for row in
+                    self.render_file_tree("other", &other_files, &view, &selected_indices, cx)
+                {
+                    other_card = other_card.child(row);
                 }
             }
             content = content.child(other_card);
@@ -487,10 +485,187 @@ impl AppView {
         )
     }
 
+    /// Rows for one section (Video / Other), grouped by folder, honouring the
+    /// per-folder collapse state.
+    fn render_file_tree(
+        &self,
+        section: &'static str,
+        entries: &[TorrentFileEntry],
+        view: &TorrentView,
+        selected_indices: &[usize],
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut elements = Vec::new();
+        // Depth of the collapsed folder whose children are being skipped.
+        let mut collapsed_depth: Option<usize> = None;
+        for row in flatten_file_tree(entries) {
+            if let Some(depth) = collapsed_depth {
+                if row.depth > depth {
+                    continue;
+                }
+                collapsed_depth = None;
+            }
+            if row.is_folder {
+                if self
+                    .details_collapsed_folders
+                    .contains(&folder_key(section, &row.path))
+                {
+                    collapsed_depth = Some(row.depth);
+                }
+                elements.push(self.render_folder_row(section, &row, entries, view, cx));
+            } else if let Some(file) = row
+                .file_index
+                .and_then(|index| entries.iter().find(|f| f.file_index == index))
+            {
+                elements.push(self.render_file_row(
+                    file.clone(),
+                    row.label,
+                    row.depth,
+                    view,
+                    selected_indices,
+                    cx,
+                ));
+            }
+        }
+        elements
+    }
+
+    /// Folder row: collapse toggle, name, file count and size, and a
+    /// select-all / deselect action for the files beneath it.
+    fn render_folder_row(
+        &self,
+        section: &'static str,
+        row: &FileTreeRow,
+        entries: &[TorrentFileEntry],
+        view: &TorrentView,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let folder_indices: Vec<usize> = entries
+            .iter()
+            .filter(|f| folder_contains(&row.path, &f.relative_path))
+            .map(|f| f.file_index)
+            .collect();
+        let selected = view.selected_file_indices();
+        let all_selected = !folder_indices.is_empty()
+            && folder_indices.iter().all(|index| selected.contains(index));
+        let key = folder_key(section, &row.path);
+        let collapsed = self.details_collapsed_folders.contains(&key);
+        let row_id = format!("details.folder.{section}.{}.row", row.path);
+        let toggle_id = format!("details.folder.{section}.{}.toggle", row.path);
+        let toggle_debug_id = toggle_id.clone();
+        let select_id = format!("details.folder.{section}.{}.select", row.path);
+        let key_toggle = key.clone();
+        let torrent_id = view.id.clone();
+        let select_indices = folder_indices.clone();
+        let toggle_label = if collapsed {
+            format!("Expand folder {}", row.path)
+        } else {
+            format!("Collapse folder {}", row.path)
+        };
+        let count = folder_indices.len();
+        div()
+            .id(row_id.clone())
+            .role(gpui::Role::ListItem)
+            .aria_label(format!("Folder {}", row.path))
+            .aria_expanded(!collapsed)
+            .accessibility_id(row_id.clone())
+            .debug_selector(move || row_id.clone())
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .py_1()
+            .px_3()
+            .ml(px(row.depth as f32 * TREE_INDENT))
+            .rounded(px(theme::RADIUS_MD))
+            .bg(rgb(theme::ELEVATED))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .id(toggle_id)
+                            .role(gpui::Role::Button)
+                            .aria_label(toggle_label)
+                            .accessibility_id(format!(
+                                "details.folder.{section}.{}.toggle",
+                                row.path
+                            ))
+                            .debug_selector(move || toggle_debug_id.clone())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(22.0))
+                            .rounded(px(theme::RADIUS_SM))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(rgb(theme::SURFACE_HOVER)))
+                            .child(
+                                icon(if collapsed {
+                                    LucideIcon::ChevronRight
+                                } else {
+                                    LucideIcon::ChevronDown
+                                })
+                                .size(px(15.0))
+                                .text_color(rgb(theme::TEXT_MUTED)),
+                            )
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                if !view.details_collapsed_folders.remove(&key_toggle) {
+                                    view.details_collapsed_folders.insert(key_toggle.clone());
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(rgb(theme::TEXT))
+                            .child(row.label.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_family(theme::FONT_MONO)
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(format!(
+                                "{count} {} · {}",
+                                if count == 1 { "file" } else { "files" },
+                                format_bytes(row.size)
+                            )),
+                    ),
+            )
+            .child(
+                button(
+                    select_id,
+                    if all_selected {
+                        "Deselect"
+                    } else {
+                        "Select all"
+                    },
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.handle_command(
+                        Command::SetFileSelection {
+                            torrent_id: torrent_id.clone(),
+                            file_indices: select_indices.clone(),
+                            selected: !all_selected,
+                        },
+                        cx,
+                    );
+                })),
+            )
+            .into_any_element()
+    }
+
     fn render_file_row(
         &self,
         file: TorrentFileEntry,
-        view: &crate::core::state::TorrentView,
+        label: String,
+        depth: usize,
+        view: &TorrentView,
         selected_indices: &[usize],
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -516,7 +691,9 @@ impl AppView {
             .items_center()
             .justify_between()
             .gap_3()
-            .p_3()
+            .py_2()
+            .px_3()
+            .ml(px(depth as f32 * TREE_INDENT))
             .rounded(px(theme::RADIUS_MD))
             .bg(if selected {
                 rgb(theme::SELECTED_BG)
@@ -534,12 +711,7 @@ impl AppView {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                div()
-                                    .text_color(rgb(theme::TEXT))
-                                    .truncate()
-                                    .child(file.relative_path.clone()),
-                            )
+                            .child(div().text_color(rgb(theme::TEXT)).truncate().child(label))
                             .when(file.is_video, |el| {
                                 el.child(
                                     div()
@@ -611,6 +783,12 @@ impl AppView {
         }
         item.into_any_element()
     }
+}
+
+/// Collapse-state key, scoped per section so the same folder path in the Video
+/// and Other sections expands independently.
+fn folder_key(section: &str, path: &str) -> String {
+    format!("{section}:{path}")
 }
 
 fn dialogs_scroll_root(

@@ -1774,6 +1774,22 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if let Some(rest) = suffix_after(&id, "details.file.", ".row") {
         rest.parse::<usize>().ok()?;
         dynamic(&id, "list_item", "torrent_details", "Torrent file row")
+    } else if suffix_after(&id, "details.folder.", ".toggle").is_some() {
+        dynamic(
+            &id,
+            "button",
+            "torrent_details",
+            "Collapse or expand torrent folder",
+        )
+    } else if suffix_after(&id, "details.folder.", ".select").is_some() {
+        dynamic(
+            &id,
+            "button",
+            "torrent_details",
+            "Select or deselect the files in a torrent folder",
+        )
+    } else if suffix_after(&id, "details.folder.", ".row").is_some() {
+        dynamic(&id, "list_item", "torrent_details", "Torrent folder row")
     } else if suffix_after(&id, "downloads.torrent.", ".details").is_some() {
         dynamic(&id, "button", "downloads", "Open torrent details")
     } else if suffix_after(&id, "downloads.torrent.", ".play").is_some() {
@@ -2054,6 +2070,18 @@ mod tests {
             "button"
         );
         assert!(lookup("details.file.notanumber.select").is_none());
+        assert_eq!(
+            lookup("details.folder.video.Show/Season 1.select")
+                .expect("folder select")
+                .component_type,
+            "button"
+        );
+        assert_eq!(
+            lookup("details.folder.other.Show/Season 1.row")
+                .expect("folder row")
+                .component_type,
+            "list_item"
+        );
         assert!(lookup("unknown.component").is_none());
         for id in [
             "nav.home",

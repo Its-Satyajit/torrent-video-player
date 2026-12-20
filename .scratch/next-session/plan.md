@@ -1,9 +1,9 @@
 # Next session — 2026-12-20
 
-Status: open
+Status: open (items 1 and 2 done 2026-12-20; 3 and 4 remain)
 
 Remaining work as of `d263847` (master, in sync with `origin`). Written from a
-repo audit, not from ticket statuses: several `.scratch` status lines are stale,
+repo audit, not from ticket statuses: several `.scratch` status lines were stale,
 so each item below was checked against the code.
 
 Current health: `cargo fmt --check` clean, `cargo clippy --tests` 0 warnings,
@@ -14,7 +14,7 @@ No `TODO`, `FIXME` or `todo!()` anywhere in `src/`.
 
 ## 1. Torrent details: folder hierarchy (only real code gap)
 
-Status: open — this is the item to start with
+Status: done (2026-12-20) — rendered, tested and screenshotted
 
 `src/torrent/files.rs` already has `build_file_entries`, `flatten_file_tree`
 and `FileTreeRow`, covered by `builds_hierarchy_entries`. Nothing outside that
@@ -28,22 +28,25 @@ Ticket: `.scratch/slice-ui-completeness/issues/01-folder-hierarchy.md`
 
 Work:
 
-- [ ] Render `flatten_file_tree` rows in `TorrentDetails`: folder row with a
+- [x] Render `flatten_file_tree` rows in `TorrentDetails`: folder row with a
       collapse toggle and a per-folder select all/none, files indented under
       their folder.
-- [ ] Keep the current Video / Other split; group within each section.
-- [ ] Keep `accessibility_id` / `debug_selector` on every row
-      (`torrent.file.<index>`, `torrent.folder.<path>`) so snapshots see them.
-- [ ] `debug_ui` test: a torrent with two season folders renders folder rows,
-      indented files, and toggling a folder selects exactly its files.
-- [ ] Screenshot: add a multi-folder fixture to
+- [x] Keep the current Video / Other split; group within each section.
+- [x] Keep `accessibility_id` / `debug_selector` on every row
+      (`details.file.<index>.*`, `details.folder.<section>.<path>.*`) so
+      snapshots see them. The codebase convention is `details.*`, not the
+      `torrent.*` prefix this plan guessed.
+- [x] `debug_ui` test: a torrent with two season folders renders folder rows,
+      indented files, and toggling a folder selects exactly its files
+      (`debug_torrent_details_group_files_into_folders`).
+- [x] Screenshot: add a multi-folder fixture to
       `tests/ui_screenshots.rs` (shot `04-torrent-details`) and re-seed the
       baseline with `TVP_UPDATE_SCREENSHOTS=1`.
-- [ ] Delete the roadmap claim corrected below once it is true.
+- [x] Delete the roadmap claim corrected below once it is true.
 
 ## 2. Bookkeeping: stale ticket statuses
 
-Status: open — mechanical, do after item 1
+Status: done (2026-12-20)
 
 15 files still say `Status: in progress (2026-12-18)` / `(2026-12-19)` although
 the work shipped:
@@ -59,10 +62,11 @@ all present), `slice-05-queue-priority`, `slice-05-thumbnails`,
 
 Work:
 
-- [ ] Set each stale status to `implemented and verified`, citing the test file
+- [x] Set each stale status to `implemented and verified`, citing the test file
       that proves it.
-- [ ] Tick boxes that are true; leave item 1's UI boxes unticked until done.
-- [ ] Leave `slice-ui-completeness/issues/01-folder-hierarchy.md` open.
+- [x] Tick boxes that are true; leave item 1's UI boxes unticked until done.
+- [x] Leave `slice-ui-completeness/issues/01-folder-hierarchy.md` open until
+      item 1 landed (now closed with evidence).
 
 ## 3. Windows and macOS packaging
 
