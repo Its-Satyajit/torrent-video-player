@@ -82,9 +82,42 @@ termination mid-download is recovered from SQLite + librqbit resume state on
 restart; partial files are re-verified by the torrent engine, not trusted by
 size alone.
 
+## Portability status (Windows / macOS)
+
+Linux is the supported platform. This audit (2026-12-20) records which parts are
+already portable and what is left, so a session with the hardware knows where to
+start. Nothing below is verified on Windows or macOS.
+
+Already portable, no code change needed:
+
+- Data and config paths come from the `dirs` crate (`AppPaths::app_default`), so
+  they become `%APPDATA%\torrent-video-player` and
+  `~/Library/Application Support/torrent-video-player`; downloads default to
+  `dirs::download_dir()`.
+- The debug bridge falls back to `<data dir>/debug/` when `dirs::runtime_dir()`
+  is unavailable, as it is off Linux.
+- Opening a description page picks `xdg-open` / `open` / `explorer` per target.
+- Windowing backend selection is `#[cfg(target_os = "linux")]`; every other
+  target takes `gpui_ce_platform::application()`.
+- Debug screenshots and the search-plugin sandbox already branch on
+  `target_os`.
+
+Remaining per-OS work:
+
+- **libmpv**: `libmpv-sys` links through pkg-config. macOS needs an `mpv`
+  formula plus `@loader_path` rpath fixups; Windows needs a prebuilt libmpv
+  import library and `mpv-2.dll` next to the binary.
+- **Video surface**: X11 embeds through mpv `wid` and native Wayland uses the
+  libmpv software renderer. Neither is verified on Windows or macOS; GPUI-CE's
+  child-window embedding has to be checked there first.
+- **Packaging**: `scripts/package-linux.sh` is Linux-only. Add a macOS bundle or
+  tarball script and a Windows zip script, plus per-OS install steps and licence
+  notices in this document.
+- **Validation**: re-run the full suite and the screenshot gate on each OS.
+
 ## Version scope
 
-- Linux only for this release; single binary per architecture.
+- Linux-only for this release; single binary per architecture.
 - Native dependency packaging is documented and checked by the script (it
   warns if `libmpv` is not resolvable).
 - Licence decision for mpv distribution is tracked in

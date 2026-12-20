@@ -73,7 +73,10 @@ Work:
 Status: open — explicitly future work in
 `docs/roadmap/slices/slice-07-release.md`; Linux is complete.
 
-- [ ] Portable data/config paths (`directories` crate or platform equivalents).
+- [x] Portable data/config paths — already true via the `dirs` crate
+      (`AppPaths::app_default`), the debug-bridge runtime-dir fallback and the
+      per-target `xdg-open`/`open`/`explorer` opener; audited 2026-12-20 and
+      recorded under "Portability status" in `docs/PACKAGING.md`.
 - [ ] Bundle libmpv and the GPUI/wgpu backend; document per-OS install steps.
 - [ ] Generalise `scripts/package-linux.sh` (or add siblings) and extend
       `docs/PACKAGING.md`.
