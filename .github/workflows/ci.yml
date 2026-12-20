@@ -1,3 +1,18 @@
+# Status: DISABLED (2026-12-20, `gh workflow disable CI`).
+#
+# The repository has no public consumers and no releases yet, so a red or green
+# run on every push only costs time and credits. The workflow is kept for the
+# day the project ships: re-enable with `gh workflow enable CI`, or delete the
+# `gh workflow disable` state by re-enabling it in the Actions tab.
+#
+# Re-activation criteria (any one is enough):
+#   * a release is tagged or a package is published from this repository;
+#   * the repository becomes public, so contributors rely on the checks;
+#   * a second person starts committing and wants the gate before merging.
+#
+# When re-enabling: bump the baseline cache key if the UI changed while CI was
+# off (Actions -> Caches, or the `-vN` suffix below), then push once by hand and
+# confirm both jobs. docs/CI.md records the details and the local equivalents.
 name: CI
 
 on:

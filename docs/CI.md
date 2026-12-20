@@ -1,7 +1,27 @@
 # Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to `master`, on pull requests, and
-on demand (`workflow_dispatch`). It has two jobs.
+> **Status: disabled** (2026-12-20).
+>
+> `gh workflow disable CI` parked the workflow. Nothing in this repository is
+> released or public yet, so a full run on every push — roughly nine minutes of
+> runner time, twice when the screenshot gate is on — buys nothing: the checks
+> are the same ones the author runs locally before committing, and nobody else
+> is merging.
+>
+> Re-enable it when one of these becomes true:
+>
+> - a release is tagged, or a package/artifact is published from this repo;
+> - the repository becomes public and contributors rely on the checks;
+> - a second person starts committing and the gate is wanted before merging.
+>
+> To bring it back: `gh workflow enable CI` (or Actions → CI → Enable workflow),
+> bump the baseline cache key if the UI changed while it was off, then push or
+> dispatch a run and confirm both jobs. Until then, run the same commands
+> locally (`cargo fmt --check`, `cargo clippy --tests`, `cargo test`, and the
+> screenshot gate below).
+
+`.github/workflows/ci.yml` — when enabled — runs on every push to `master`, on
+pull requests, and on demand (`workflow_dispatch`). It has two jobs.
 
 ## `checks` — always on
 

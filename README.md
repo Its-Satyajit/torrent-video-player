@@ -111,9 +111,10 @@ that survives `cargo clean` (or in version control). Up to 0.2% of pixels may
 differ, ignoring per-channel steps of 8/255, because anti-aliasing is not stable
 across machines. A pure accent-colour change trips it at ~0.7%.
 
-GitHub Actions runs `cargo fmt --check`, `cargo clippy --tests` and the full
-suite on every push and pull request; the screenshot gate is an opt-in job
-there. See [`docs/CI.md`](docs/CI.md).
+A GitHub Actions workflow exists with the same checks plus the screenshot gate,
+but it is **disabled** until there is a release or the repository goes public
+(`docs/CI.md` says why and when to re-enable it). Run the commands above locally
+in the meantime.
 
 ## Using the app
 

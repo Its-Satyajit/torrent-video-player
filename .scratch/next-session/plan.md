@@ -89,10 +89,11 @@ Status: open — explicitly future work in
 
 ## 4. Optional polish
 
-- [x] CI exists (`.github/workflows/ci.yml`, documented in `docs/CI.md`): fmt,
-      clippy and the full suite run on every push and PR; the visual gate runs
-      with the repository variable `TVP_VISUAL_GATE=1` (now set), caching the
-      driver-specific baseline, seeding on a miss and comparing on a hit.
+- [x] CI exists (`.github/workflows/ci.yml`, documented in `docs/CI.md`) but is
+      **disabled** until a release or the repo going public (`gh workflow
+      disable CI`, 2026-12-20): fmt, clippy and the full suite plus the visual
+      gate for the opt-in `TVP_VISUAL_GATE=1`. The checks run locally until it
+      comes back.
       Verified on the runner 2026-12-20 — all eight shots render, a seeded
       baseline matches, and a deliberately widened torrent-tree indent failed
       the gate at 1.52% changed pixels in `04-torrent-details`. Getting CI green
