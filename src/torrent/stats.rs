@@ -3,7 +3,7 @@ use librqbit::{TorrentStats, TorrentStatsState};
 
 /// Convert librqbit's engine stats into the UI-facing snapshot.
 pub fn stats_to_view(stats: &TorrentStats) -> DownloadStats {
-    let (engine_state, download_bps, upload_bps, peers) = match &stats.state {
+    let (engine_state, download_bps, upload_bps, peers, peers_known) = match &stats.state {
         TorrentStatsState::Initializing { paused } => (
             if *paused {
                 "initializing (paused)"
@@ -14,21 +14,24 @@ pub fn stats_to_view(stats: &TorrentStats) -> DownloadStats {
             0,
             0,
             0,
+            0,
         ),
-        TorrentStatsState::Paused => ("paused".to_string(), 0, 0, 0),
+        TorrentStatsState::Paused => ("paused".to_string(), 0, 0, 0, 0),
         TorrentStatsState::Live => {
             if let Some(live) = &stats.live {
+                let peers = &live.snapshot.peer_stats;
                 (
                     "live".to_string(),
                     live.download_speed.as_bytes(),
                     live.upload_speed.as_bytes(),
-                    live.snapshot.peer_stats.live,
+                    peers.live,
+                    peers.live + peers.queued + peers.connecting,
                 )
             } else {
-                ("live".to_string(), 0, 0, 0)
+                ("live".to_string(), 0, 0, 0, 0)
             }
         }
-        TorrentStatsState::Error => ("error".to_string(), 0, 0, 0),
+        TorrentStatsState::Error => ("error".to_string(), 0, 0, 0, 0),
     };
 
     DownloadStats {
@@ -37,6 +40,7 @@ pub fn stats_to_view(stats: &TorrentStats) -> DownloadStats {
         download_bps,
         upload_bps,
         peers,
+        peers_known,
         finished: stats.finished,
         engine_state,
         error: stats.error.clone(),

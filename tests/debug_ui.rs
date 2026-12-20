@@ -2238,6 +2238,20 @@ fn debug_gpui_player_up_next_counts_down_dismisses_and_advances() {
 
     // 1. Finishing the first episode offers the second one.
     play(&root, &mut vcx, first);
+    // The top overlay shows live network state for the streamed torrent:
+    // connections as "live/known" plus download and upload rates.
+    let snap = ui_snapshot(&root, &mut vcx);
+    let network = component(&snap, "player.torrent_network");
+    assert_eq!(network["registered"], true);
+    let label = network["label"].as_str().unwrap_or_default().to_string();
+    assert!(
+        label.contains(" of ") && label.contains("connections"),
+        "unexpected network label {label:?}"
+    );
+    assert!(
+        label.contains("download") && label.contains("upload"),
+        "network label must include both rates: {label:?}"
+    );
     seek_near_end(&root, &mut vcx);
     let snap = wait_for_end_card(&root, &mut vcx, true, "end card");
     assert_eq!(

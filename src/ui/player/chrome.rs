@@ -253,7 +253,7 @@ impl AppView {
         title: &str,
         subtitle: &str,
         accessible_title: &str,
-        torrent_progress: Option<u32>,
+        torrent_badge: Option<super::PlayerTorrentBadge>,
         opacity: f32,
         _is_fullscreen: bool,
         cx: &mut Context<Self>,
@@ -289,7 +289,7 @@ impl AppView {
                     .child(subtitle.to_string()),
             );
         }
-        if let Some(percent) = torrent_progress {
+        if let Some(percent) = torrent_badge.and_then(|badge| badge.progress) {
             meta = meta.child(
                 div()
                     .id("player.torrent_progress")
@@ -314,6 +314,45 @@ impl AppView {
                     .child(format!("Streaming {percent}%")),
             );
         }
+        if let Some(badge) = torrent_badge {
+            // Connections plus live transfer rates, in the same pill style as
+            // the streaming badge above.
+            meta = meta.child(
+                div()
+                    .id("player.torrent_network")
+                    .role(gpui::Role::Status)
+                    .aria_label(badge.aria_label())
+                    .accessibility_id("player.torrent_network")
+                    .debug_selector(|| "player.torrent_network".to_string())
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .px(px(8.0))
+                    .py(px(2.0))
+                    .rounded_full()
+                    .bg(rgba(0xFFFFFF14))
+                    .text_size(px(11.0))
+                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .child(
+                        icon(LucideIcon::Users)
+                            .size(px(11.0))
+                            .text_color(rgb(theme::PLAYER_TEXT_MUTED)),
+                    )
+                    .child(format!("{}/{}", badge.peers_live, badge.peers_known))
+                    .child(
+                        icon(LucideIcon::ArrowDown)
+                            .size(px(11.0))
+                            .text_color(rgb(theme::SUCCESS)),
+                    )
+                    .child(crate::torrent::stats::format_rate(badge.download_bps))
+                    .child(
+                        icon(LucideIcon::ArrowUp)
+                            .size(px(11.0))
+                            .text_color(rgb(theme::PLAYER_PROGRESS_FILL)),
+                    )
+                    .child(crate::torrent::stats::format_rate(badge.upload_bps)),
+            );
+        }
         let title_block = div()
             .id("player.title")
             .role(gpui::Role::Group)
@@ -333,7 +372,7 @@ impl AppView {
                     .truncate()
                     .child(title.to_string()),
             )
-            .when(!subtitle.is_empty() || torrent_progress.is_some(), |el| {
+            .when(!subtitle.is_empty() || torrent_badge.is_some(), |el| {
                 el.child(meta)
             });
 

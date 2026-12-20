@@ -151,6 +151,35 @@ pub(crate) fn media_item_for_player(
         })
 }
 
+/// Live torrent numbers shown as badges in the player's top overlay.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PlayerTorrentBadge {
+    /// Download progress percent, when the torrent is still downloading.
+    pub progress: Option<u32>,
+    /// Connected peers.
+    pub peers_live: u32,
+    /// Peers the engine is tracking (connected + queued + connecting).
+    pub peers_known: u32,
+    pub download_bps: u64,
+    pub upload_bps: u64,
+}
+
+impl PlayerTorrentBadge {
+    /// Accessible one-line description of the torrent's network state.
+    pub(crate) fn aria_label(&self) -> String {
+        let mut label = format!("{} of {} connections", self.peers_live, self.peers_known);
+        label.push_str(&format!(
+            ", download {}, upload {}",
+            crate::torrent::stats::format_rate(self.download_bps),
+            crate::torrent::stats::format_rate(self.upload_bps)
+        ));
+        if let Some(percent) = self.progress {
+            label.push_str(&format!(", streaming {percent} percent"));
+        }
+        label
+    }
+}
+
 /// Episode playlist context for the item the player is showing.
 pub(crate) struct EpisodeContext {
     /// Every episode of the series, in playback order.
@@ -694,16 +723,27 @@ impl AppView {
             .as_ref()
             .and_then(|id| self.coordinator.state().torrent(id))
             .cloned();
-        let torrent_progress = streaming_torrent.as_ref().and_then(|torrent| {
-            if torrent.status == TorrentStatus::Completed || torrent.stats.total_bytes == 0 {
-                return None;
-            }
-            Some(
-                (torrent.stats.progress_fraction() * 100.0)
-                    .round()
-                    .clamp(0.0, 100.0) as u32,
-            )
-        });
+        // Peer counts and transfer speeds come from the same snapshot the
+        // Downloads screen uses, so the player can show live network state.
+        let torrent_badge = streaming_torrent
+            .as_ref()
+            .map(|torrent| PlayerTorrentBadge {
+                progress: if torrent.status == TorrentStatus::Completed
+                    || torrent.stats.total_bytes == 0
+                {
+                    None
+                } else {
+                    Some(
+                        (torrent.stats.progress_fraction() * 100.0)
+                            .round()
+                            .clamp(0.0, 100.0) as u32,
+                    )
+                },
+                peers_live: torrent.stats.peers,
+                peers_known: torrent.stats.peers_known.max(torrent.stats.peers),
+                download_bps: torrent.stats.download_bps,
+                upload_bps: torrent.stats.upload_bps,
+            });
         let now = Instant::now();
         if self.update_player_focus_within(window, now) {
             cx.notify();
@@ -742,7 +782,7 @@ impl AppView {
                 &title,
                 &subtitle,
                 &accessible_title,
-                torrent_progress,
+                torrent_badge,
                 opacity,
                 is_fullscreen,
                 cx,

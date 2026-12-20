@@ -633,6 +633,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "player.torrent_network",
+        component_type: "status",
+        screen: "player",
+        description: "Peer connections and transfer speeds while streaming",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "player.back_10",
         component_type: "button",
         screen: "player",
@@ -2093,6 +2100,7 @@ mod tests {
             "topnav.menu_panel",
             "player.seek_bar",
             "player.torrent_progress",
+            "player.torrent_network",
             "settings.resume_toggle",
             "add_video.paste",
             "history.clear",

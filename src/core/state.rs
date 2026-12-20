@@ -100,7 +100,10 @@ pub struct DownloadStats {
     pub total_bytes: u64,
     pub download_bps: u64,
     pub upload_bps: u64,
+    /// Peers currently connected.
     pub peers: u32,
+    /// Peers the engine is tracking (connected + queued + connecting).
+    pub peers_known: u32,
     pub finished: bool,
     pub engine_state: String,
     pub error: Option<String>,
