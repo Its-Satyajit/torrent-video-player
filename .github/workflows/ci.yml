@@ -42,7 +42,14 @@ jobs:
 
       - run: cargo clippy --locked --tests -- -D warnings
 
-      - run: cargo test --locked
+      # The GPUI test windows and the libmpv instances both go through the
+      # runner's software graphics stack; running 23 of them in parallel on a
+      # 2-core runner once produced a SIGSEGV in the debug_ui binary (same
+      # commit passed on a re-run). Serialise the suites there.
+      - name: Test
+        env:
+          RUST_TEST_THREADS: 1
+        run: cargo test --locked
 
   # Opt-in: enable with the repository variable TVP_VISUAL_GATE=1 once somebody
   # has confirmed the headless wgpu renderer works on this runner (the baseline
