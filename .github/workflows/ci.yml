@@ -63,6 +63,12 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev \
             libvulkan1 mesa-vulkan-drivers libegl1 libgl1
 
+      # The Discover shot installs a qBittorrent plugin, which needs the 3.13+
+      # runtime, exactly like the checks job.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
