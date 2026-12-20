@@ -323,6 +323,38 @@ impl AppCoordinator {
     /// Cheap digest of the media library. Caches that derive from
     /// `media_items` (the Discover view, the player's episode context) compare
     /// this instead of rebuilding their value every frame.
+    /// Cheap hash of everything the library page's rows are built from:
+    /// torrents, their progress and status, the play history that becomes local
+    /// entries, and the derived media items.
+    pub fn library_view_fingerprint(&self) -> u64 {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+
+        let mut hasher = DefaultHasher::new();
+        hasher.write_usize(self.state.torrents.len());
+        for torrent in &self.state.torrents {
+            torrent.id.hash(&mut hasher);
+            torrent.name.hash(&mut hasher);
+            torrent.stats.progress_bytes.hash(&mut hasher);
+            torrent.stats.total_bytes.hash(&mut hasher);
+            (torrent.status as u8).hash(&mut hasher);
+            torrent.files.len().hash(&mut hasher);
+            torrent.error.is_some().hash(&mut hasher);
+            torrent.selected_file.hash(&mut hasher);
+        }
+        hasher.write_usize(self.state.history.len());
+        for entry in &self.state.history {
+            entry.id.hash(&mut hasher);
+            entry.torrent_id.hash(&mut hasher);
+            entry.file_index.hash(&mut hasher);
+            entry.title.hash(&mut hasher);
+            entry.source_path.hash(&mut hasher);
+            entry.last_played_at.hash(&mut hasher);
+        }
+        hasher.write_u64(self.media_items_fingerprint());
+        hasher.finish()
+    }
+
     pub fn media_items_fingerprint(&self) -> u64 {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
@@ -2029,6 +2061,75 @@ mod tests {
     use super::*;
     use crate::torrent::session::{SessionConfig, TorrentSession};
     use std::time::Duration;
+
+    /// The library page caches its filtered rows by this fingerprint, so a
+    /// missed input would leave a torrent, a local file or a media poster out of
+    /// the list until something else changed.
+    #[test]
+    fn library_fingerprint_tracks_every_input() {
+        use crate::core::state::{DownloadStats, HistoryEntry, TorrentStatus, TorrentView};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let mut coord =
+            AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("dl")).unwrap();
+        let base = coord.library_view_fingerprint();
+
+        let torrent = |name: &str, progress: u64| TorrentView {
+            id: "t1".to_string(),
+            info_hash: "a".repeat(40),
+            name: name.to_string(),
+            source_reference: format!("magnet:?xt=urn:btih:{}", "a".repeat(40)),
+            source_engine: None,
+            download_dir: tmp.path().to_path_buf(),
+            status: TorrentStatus::Downloading,
+            priority: 0,
+            files: Vec::new(),
+            selected_file: None,
+            stats: DownloadStats {
+                progress_bytes: progress,
+                total_bytes: 100,
+                ..Default::default()
+            },
+            error: None,
+            added_at: 0,
+            updated_at: 0,
+        };
+
+        coord.state_mut().torrents.push(torrent("Show", 10));
+        let with_torrent = coord.library_view_fingerprint();
+        assert_ne!(base, with_torrent, "a new torrent must invalidate the rows");
+
+        coord.state_mut().torrents[0].stats.progress_bytes = 55;
+        let with_progress = coord.library_view_fingerprint();
+        assert_ne!(
+            with_torrent, with_progress,
+            "download progress is shown on the card"
+        );
+
+        coord.state_mut().torrents[0].name = "Show renamed".to_string();
+        assert_ne!(
+            with_progress,
+            coord.library_view_fingerprint(),
+            "the name is shown on the card"
+        );
+
+        coord.state_mut().history.push(HistoryEntry {
+            id: 7,
+            torrent_id: None,
+            file_index: None,
+            title: "Local clip".to_string(),
+            source_path: Some("/tmp/local clip.mkv".to_string()),
+            fallback_path: None,
+            position: 30.0,
+            duration: 60.0,
+            last_played_at: 1,
+        });
+        assert_ne!(
+            with_progress,
+            coord.library_view_fingerprint(),
+            "a local file becomes a library row"
+        );
+    }
 
     /// The Discover screen caches its organised view by this fingerprint, so a
     /// missed input would show stale results (or a poster that never appears).

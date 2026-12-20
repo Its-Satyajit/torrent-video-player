@@ -245,14 +245,7 @@ impl AppView {
             .trim()
             .to_lowercase();
 
-        let mut entries = filter_and_sort(self.coordinator.library_entries(), filter, sort);
-        entries.retain(|entry| entry_matches(entry, &query));
-        let mut local_entries = filter_and_sort(self.coordinator.local_entries(), filter, sort);
-        local_entries.retain(|entry| entry_matches(entry, &query));
-        let media_view = {
-            let grouped = self.media_library_cached();
-            filtered_media_view(&grouped, filter, &query)
-        };
+        let data = self.library_data_cached(filter, sort, &query);
 
         let content_width = viewport_width.min(layout::MAX_CONTENT_WIDTH);
         let horizontal_padding = if compact { 32.0 } else { 72.0 };
@@ -408,12 +401,15 @@ impl AppView {
                 ),
         );
 
+        let counts = (
+            data.media.movies.len(),
+            data.media.series.len(),
+            data.media.other.len(),
+            data.torrents.len(),
+            data.local.len(),
+        );
         let data = LibraryRowData {
-            movies: Rc::new(media_view.movies),
-            series: Rc::new(media_view.series),
-            other: Rc::new(media_view.other),
-            torrents: Rc::new(entries),
-            local: Rc::new(local_entries),
+            data: data.clone(),
             view_mode,
             card_width,
             poster_height,
@@ -425,11 +421,11 @@ impl AppView {
             },
         };
         let rows = Rc::new(library_rows(
-            data.movies.len(),
-            data.series.len(),
-            data.other.len(),
-            &data.torrents,
-            &data.local,
+            counts.0,
+            counts.1,
+            counts.2,
+            &data.data.torrents,
+            &data.data.local,
             filter,
             view_mode,
             data.columns,
@@ -444,9 +440,8 @@ impl AppView {
             view_mode,
             query.clone(),
             rows.len(),
-            data.movies.len(),
-            data.torrents.len(),
-            data.local.len(),
+            counts.3,
+            counts.4,
         );
         if shape != self.library_rows_shape {
             if self.library_list_state.item_count() != rows.len() {
@@ -969,6 +964,45 @@ impl AppView {
 
 /// Library page shell: the header block stays put and the row list under it
 /// owns the scroll, so only the rows in view are built.
+impl AppView {
+    /// Filter, sort and search the library once per change instead of once per
+    /// frame: the rows hold this `Rc` and only rebuild when the data, the filter
+    /// or the search text changes.
+    pub(crate) fn library_data_cached(
+        &mut self,
+        filter: LibraryFilter,
+        sort: LibrarySort,
+        query: &str,
+    ) -> Rc<LibraryData> {
+        let fingerprint = self.coordinator.library_view_fingerprint();
+        if let Some((cached_fingerprint, cached_filter, cached_sort, cached_query, data)) =
+            &self.library_view_cache
+            && *cached_fingerprint == fingerprint
+            && *cached_filter == filter
+            && *cached_sort == sort
+            && cached_query == query
+        {
+            return data.clone();
+        }
+        let mut torrents = filter_and_sort(self.coordinator.library_entries(), filter, sort);
+        torrents.retain(|entry| entry_matches(entry, query));
+        let mut local = filter_and_sort(self.coordinator.local_entries(), filter, sort);
+        local.retain(|entry| entry_matches(entry, query));
+        let media = {
+            let grouped = self.media_library_cached();
+            filtered_media_view(&grouped, filter, query)
+        };
+        let data = Rc::new(LibraryData {
+            media,
+            torrents,
+            local,
+        });
+        self.library_view_cache =
+            Some((fingerprint, filter, sort, query.to_string(), data.clone()));
+        data
+    }
+}
+
 fn library_page(content: impl IntoElement) -> AnyElement {
     div()
         .id("library.screen")
@@ -1271,14 +1305,19 @@ pub(crate) enum LibraryCardKind {
     Local,
 }
 
+/// Everything the library page shows, filtered and sorted once per change of
+/// the underlying data, the filter or the search text. Kept in an `Rc` so the
+/// lazy rows share it instead of rebuilding it each frame.
+pub(crate) struct LibraryData {
+    pub media: MediaLibraryView,
+    pub torrents: Vec<LibraryEntry>,
+    pub local: Vec<LibraryEntry>,
+}
+
 /// The data every row renderer reads, held in shared handles so the lazy list
 /// closure can build a row without borrowing the view.
 pub(crate) struct LibraryRowData {
-    movies: Rc<Vec<MediaItem>>,
-    series: Rc<Vec<SeriesGroup>>,
-    other: Rc<Vec<MediaItem>>,
-    torrents: Rc<Vec<LibraryEntry>>,
-    local: Rc<Vec<LibraryEntry>>,
+    data: Rc<LibraryData>,
     view_mode: LibraryView,
     card_width: f32,
     poster_height: f32,
@@ -1289,11 +1328,11 @@ pub(crate) struct LibraryRowData {
 impl LibraryRowData {
     fn len_of(&self, kind: LibraryCardKind) -> usize {
         match kind {
-            LibraryCardKind::Movies => self.movies.len(),
-            LibraryCardKind::Series => self.series.len(),
-            LibraryCardKind::Other => self.other.len(),
-            LibraryCardKind::Torrents => self.torrents.len(),
-            LibraryCardKind::Local => self.local.len(),
+            LibraryCardKind::Movies => self.data.media.movies.len(),
+            LibraryCardKind::Series => self.data.media.series.len(),
+            LibraryCardKind::Other => self.data.media.other.len(),
+            LibraryCardKind::Torrents => self.data.torrents.len(),
+            LibraryCardKind::Local => self.data.local.len(),
         }
     }
 
@@ -1435,7 +1474,7 @@ impl LibraryRowData {
         for index in start..end {
             let card = match kind {
                 LibraryCardKind::Movies => view.render_media_card(
-                    &self.movies[index],
+                    &self.data.media.movies[index],
                     self.view_mode,
                     self.card_width,
                     self.poster_height,
@@ -1444,7 +1483,7 @@ impl LibraryRowData {
                 ),
                 LibraryCardKind::Series => view.render_series_card(
                     index,
-                    &self.series[index],
+                    &self.data.media.series[index],
                     self.view_mode,
                     self.card_width,
                     self.poster_height,
@@ -1452,7 +1491,7 @@ impl LibraryRowData {
                     cx,
                 ),
                 LibraryCardKind::Other => view.render_media_card(
-                    &self.other[index],
+                    &self.data.media.other[index],
                     self.view_mode,
                     self.card_width,
                     self.poster_height,
@@ -1460,14 +1499,14 @@ impl LibraryRowData {
                     cx,
                 ),
                 LibraryCardKind::Torrents => view.render_torrent_card(
-                    &self.torrents[index],
+                    &self.data.torrents[index],
                     self.view_mode,
                     self.card_width,
                     self.poster_height,
                     cx,
                 ),
                 LibraryCardKind::Local => view.render_local_card(
-                    &self.local[index],
+                    &self.data.local[index],
                     self.view_mode,
                     self.card_width,
                     self.poster_height,

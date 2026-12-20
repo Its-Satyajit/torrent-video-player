@@ -163,6 +163,14 @@ pub struct AppView {
     pub(crate) discover_scroll: gpui::ScrollHandle,
     /// Rows of the library page, rendered lazily as they scroll into view.
     pub(crate) library_list_state: gpui::ListState,
+    /// Filtered, sorted library data, rebuilt only when its inputs change.
+    pub(crate) library_view_cache: Option<(
+        u64,
+        crate::ui::library::LibraryFilter,
+        crate::ui::library::LibrarySort,
+        String,
+        std::rc::Rc<crate::ui::library::LibraryData>,
+    )>,
     /// What the current library rows were built from, so the list is only reset
     /// or remeasured when they actually change.
     pub(crate) library_rows_shape: (
@@ -170,7 +178,6 @@ pub struct AppView {
         crate::ui::library::LibrarySort,
         crate::ui::library::LibraryView,
         String,
-        usize,
         usize,
         usize,
         usize,
@@ -467,12 +474,12 @@ impl AppView {
             discover_filters_open: false,
             discover_scroll: gpui::ScrollHandle::new(),
             library_list_state: gpui::ListState::new(0, gpui::ListAlignment::Top, px(600.0)),
+            library_view_cache: None,
             library_rows_shape: (
                 crate::ui::library::LibraryFilter::All,
                 crate::ui::library::LibrarySort::Recent,
                 crate::ui::library::LibraryView::Grid,
                 String::new(),
-                0,
                 0,
                 0,
                 0,

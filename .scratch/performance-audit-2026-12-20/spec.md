@@ -69,3 +69,18 @@ running `cargo run` feels.
   frame.
 - No allocation-free formatting anywhere in the UI, but formatting happens per
   row, not per frame per row, so it does not show up in the profile.
+
+## Follow-up (same day): library rows and page rendering
+
+- `render_search`: results are a `uniform_list` of card rows; the page renders
+  the visible rows only (300 revealed results build under 40 cards).
+- `render_library`: sections became a `list` over a flattened row model with the
+  same bound (240 entries build under 40 cards); the list keeps its scroll
+  position because it is only reset when the rows change.
+- `AppView::library_data_cached` keeps the filtered, sorted and searched
+  `LibraryData` in an `Rc` keyed by `AppCoordinator::library_view_fingerprint`
+  (torrents, progress, status, history, media items) plus filter, sort and
+  query, so `filter_and_sort`, `retain` and `filtered_media_view` no longer run
+  every frame and the rows share one allocation.
+- Discover chrome was compacted: results now start about a third of the way down
+  the window instead of halfway.
