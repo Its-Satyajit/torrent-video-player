@@ -50,13 +50,17 @@ running `cargo run` feels.
   each at 600 episodes, so up to ~1.3 ms per frame, now ~0.1 ms of hashing.
 - `persist_torrent` asks the database `EXISTS(SELECT 1 …)` instead of loading
   and cloning the whole `torrents` table on every status save.
+- `AppView::media_library_cached` keeps the grouped media library behind an
+  `Rc` keyed by the media-library fingerprint. Home used to group the whole
+  library twice per redraw (~0.5 ms each with 600 items); `filtered_media_view`
+  now borrows the cached view and clones only the rows a filter keeps.
 
 ## Known remaining costs (not worth it yet)
 
-- `group_media_items` still clones every media item per redraw (~0.4 ms for 600
-  items) because the view owns its entries. Fixing it means either caching the
-  grouped view behind an `Rc` and cloning only the visible rows, or rendering
-  from indices.
+- The Library screen still clones every row it keeps (the filtered view owns its
+  entries, ~0.4 ms for 600 items). Rendering from references — `filtered_media_view`
+  returning `Vec<&MediaItem>`/`&SeriesGroup`, with per-episode query filtering
+  expressed as index lists — would remove it.
 - `render_search` still clones `SearchState` (0.24 ms for 600 results) because
   the card/filter helpers take `&SearchState`. Passing scalars or the borrow
   would remove it.

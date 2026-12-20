@@ -19,6 +19,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let compact = window.viewport_size().width.as_f32() < 720.0;
+        let media_view = self.media_library_cached();
         let state = self.coordinator.state();
         let history = state.history.clone();
         let active: Vec<TorrentView> = state
@@ -34,7 +35,6 @@ impl AppView {
             .cloned()
             .collect();
         let local_entries = self.coordinator.local_entries();
-        let media_view = self.coordinator.media_library_view();
         let has_content = !history.is_empty()
             || !state.torrents.is_empty()
             || !local_entries.is_empty()
@@ -460,10 +460,10 @@ impl AppView {
     }
 
     fn featured_library_hero(
-        &self,
+        &mut self,
         cx: &mut Context<Self>,
     ) -> Option<(String, String, Option<std::path::PathBuf>, AnyElement)> {
-        let view = self.coordinator.media_library_view();
+        let view = self.media_library_cached();
         if let Some(item) = view.movies.first().or_else(|| view.other.first()) {
             let item = item.clone();
             let torrent_id = item.torrent_id.clone();

@@ -174,7 +174,7 @@ fn series_matches(series: &SeriesGroup, query: &str) -> bool {
 }
 
 fn filtered_media_view(
-    view: MediaLibraryView,
+    view: &MediaLibraryView,
     filter: LibraryFilter,
     query: &str,
 ) -> MediaLibraryView {
@@ -183,11 +183,21 @@ fn filtered_media_view(
     }
     let keep =
         |item: &MediaItem| filter.matches_category(item.category) && item_matches(item, query);
-    let movies = view.movies.into_iter().filter(|item| keep(item)).collect();
-    let other = view.other.into_iter().filter(|item| keep(item)).collect();
+    let movies = view
+        .movies
+        .iter()
+        .filter(|item| keep(item))
+        .cloned()
+        .collect();
+    let other = view
+        .other
+        .iter()
+        .filter(|item| keep(item))
+        .cloned()
+        .collect();
     let series = view
         .series
-        .into_iter()
+        .iter()
         .filter(|group| {
             filter.matches_category(group.category)
                 && if query.is_empty() {
@@ -196,6 +206,7 @@ fn filtered_media_view(
                     series_matches(group, query)
                 }
         })
+        .cloned()
         .map(|mut group| {
             if !query.is_empty() && !query_matches(query, &[group.title.as_str()]) {
                 // Keep matching episodes only when the series title itself
@@ -237,7 +248,10 @@ impl AppView {
         entries.retain(|entry| entry_matches(entry, &query));
         let mut local_entries = filter_and_sort(self.coordinator.local_entries(), filter, sort);
         local_entries.retain(|entry| entry_matches(entry, &query));
-        let media_view = filtered_media_view(self.coordinator.media_library_view(), filter, &query);
+        let media_view = {
+            let grouped = self.media_library_cached();
+            filtered_media_view(&grouped, filter, &query)
+        };
 
         let content_width = viewport_width.min(layout::MAX_CONTENT_WIDTH);
         let horizontal_padding = if compact { 32.0 } else { 72.0 };

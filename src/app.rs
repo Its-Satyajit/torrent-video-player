@@ -166,6 +166,9 @@ pub struct AppView {
     /// redrawn ~10-30 times a second and organising every result is far too
     /// expensive to do per frame.
     pub(crate) discover_cache: Option<(u64, std::rc::Rc<crate::search::organize::DiscoverSummary>)>,
+    /// Grouped media library cache, keyed by the media-library fingerprint.
+    pub(crate) media_library_cache:
+        Option<(u64, std::rc::Rc<crate::media::model::MediaLibraryView>)>,
     /// Episode context for the playing item, keyed by the media-library
     /// fingerprint plus the torrent/file being played. The player redraws ~30
     /// times a second and building the playlist is a full scan plus clones.
@@ -451,6 +454,7 @@ impl AppView {
             discover_scroll: gpui::ScrollHandle::new(),
             discover_cache: None,
             episode_cache: None,
+            media_library_cache: None,
             topnav_menu_open: false,
             profile_menu_open: false,
             details_torrent_id: None,
@@ -475,6 +479,23 @@ impl AppView {
     /// Read-only coordinator access for tests and development tooling.
     pub fn coordinator(&self) -> &AppCoordinator {
         &self.coordinator
+    }
+
+    /// Grouped media library (movies, series with seasons, other videos),
+    /// rebuilt only when the media items change. Grouping walks every item and
+    /// clones it, and Home asks for this twice per redraw.
+    pub(crate) fn media_library_cached(
+        &mut self,
+    ) -> std::rc::Rc<crate::media::model::MediaLibraryView> {
+        let fingerprint = self.coordinator.media_items_fingerprint();
+        if let Some((cached, view)) = &self.media_library_cache
+            && *cached == fingerprint
+        {
+            return view.clone();
+        }
+        let view = std::rc::Rc::new(self.coordinator.media_library_view());
+        self.media_library_cache = Some((fingerprint, view.clone()));
+        view
     }
 
     /// Episode context (playlist, previous, next) for what the player is

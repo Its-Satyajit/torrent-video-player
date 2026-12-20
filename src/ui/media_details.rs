@@ -562,7 +562,7 @@ impl AppView {
     }
 
     fn render_series_dialog(&mut self, key: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let view = self.coordinator.media_library_view();
+        let view = self.media_library_cached();
         let series: SeriesGroup = view.series.iter().find(|s| s.key == key)?.clone();
         let mut body = div().flex().flex_col().gap_4();
         body = body.child(
