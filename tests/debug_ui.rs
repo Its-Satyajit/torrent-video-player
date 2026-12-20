@@ -809,6 +809,38 @@ fn library_renders_only_the_visible_rows_of_a_large_collection() {
         !has_component(&snap, "library.torrent.big-200.card"),
         "a card far down the collection is never built"
     );
+
+    // The rows scroll: a wheel over the list brings different cards into view.
+    let visible = |snap: &Value| -> Vec<String> {
+        snap["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|component| component["id"].as_str())
+            .filter(|id| id.starts_with("library.torrent.") && id.ends_with(".card"))
+            .map(str::to_string)
+            .collect()
+    };
+    let before = visible(&snap);
+    for _ in 0..4 {
+        vcx.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+                    position: gpui::point(gpui::px(700.0), gpui::px(700.0)),
+                    delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-300.0))),
+                    modifiers: gpui::Modifiers::default(),
+                    touch_phase: gpui::TouchPhase::Moved,
+                }),
+                cx,
+            );
+        });
+        refresh(&mut vcx);
+    }
+    let after = visible(&ui_snapshot(&root, &mut vcx));
+    assert!(
+        !after.is_empty() && after != before,
+        "the library list must scroll: {before:?} then {after:?}"
+    );
 }
 
 #[test]

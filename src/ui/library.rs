@@ -435,7 +435,27 @@ impl AppView {
             data.columns,
             query.is_empty(),
         ));
-        self.library_list_state.reset(rows.len());
+        // Resetting the list every frame throws away its scroll position, so
+        // only reset when the rows themselves change and remeasure in place
+        // when the same rows are laid out differently (view mode, filter).
+        let shape = (
+            filter,
+            sort,
+            view_mode,
+            query.clone(),
+            rows.len(),
+            data.movies.len(),
+            data.torrents.len(),
+            data.local.len(),
+        );
+        if shape != self.library_rows_shape {
+            if self.library_list_state.item_count() != rows.len() {
+                self.library_list_state.reset(rows.len());
+            } else if !rows.is_empty() {
+                self.library_list_state.remeasure_items(0..rows.len());
+            }
+            self.library_rows_shape = shape;
+        }
         let data = Rc::new(data);
         let row_data = data.clone();
         let row_rows = rows.clone();
