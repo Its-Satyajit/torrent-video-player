@@ -89,12 +89,16 @@ Status: open — explicitly future work in
 
 ## 4. Optional polish
 
-- [x] CI exists now (`.github/workflows/ci.yml`, documented in `docs/CI.md`):
-      fmt, clippy and the full suite run on every push and PR, and the visual
-      gate runs as an opt-in job that caches the driver-specific baseline,
-      seeding on a miss and comparing on a hit. Enable with the repository
-      variable `TVP_VISUAL_GATE=1` once the headless renderer is confirmed
-      stable on the runner. The workflow itself has never executed.
+- [x] CI exists (`.github/workflows/ci.yml`, documented in `docs/CI.md`): fmt,
+      clippy and the full suite run on every push and PR; the visual gate runs
+      with the repository variable `TVP_VISUAL_GATE=1` (now set), caching the
+      driver-specific baseline, seeding on a miss and comparing on a hit.
+      Verified on the runner 2026-12-20 — all eight shots render, a seeded
+      baseline matches, and a deliberately widened torrent-tree indent failed
+      the gate at 1.52% changed pixels in `04-torrent-details`. Getting CI green
+      also fixed four environment-dependent test assertions (magnet resolver
+      timing, piece-straddling bytes for unselected files, preallocated file
+      length) and serialised the suites after one SIGSEGV in a parallel run.
 - [x] Provider label truncated to `Source · Demo En…` once the `×2` duplicate
       badge was present. Fixed by dropping the redundant `Source · ` prefix (the
       globe icon carries it) and keeping the full sentence as the accessible

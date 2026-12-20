@@ -1,48 +1,60 @@
 # Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to `master` and on pull requests.
-
-> Status: written 2026-12-20 and never executed — this repository had no CI
-> before. The first push that triggers it is the first test of the workflow
-> itself; expect to adjust the package list or the Python setup then.
+`.github/workflows/ci.yml` runs on every push to `master`, on pull requests, and
+on demand (`workflow_dispatch`). It has two jobs.
 
 ## `checks` — always on
 
 1. Install system packages: `libmpv-dev` (the binary links `-lmpv`), `mpv`,
-   `sqlite3`/OpenSSL development headers (pkg-config), and `ffmpeg` for test
+   SQLite and OpenSSL development headers (pkg-config), `libxkbcommon-dev` and
+   `libxkbcommon-x11-dev` for GPUI's X11 backend, and `ffmpeg` for test
    fixtures.
 2. CPython 3.13 for the qBittorrent search-plugin runtime (Nova 3 pins it).
 3. `cargo fmt --check`.
 4. `cargo clippy --locked --tests -- -D warnings`.
-5. `cargo test --locked` — the whole suite except the `#[ignore]`d screenshot
-   tests. They render headless through `TestAppContext`, so no display server is
-   needed.
+5. `cargo test --locked` with `RUST_TEST_THREADS=1`. The suite renders through
+   `TestAppContext`, so no display server is needed, but the GPUI test windows
+   and the libmpv instances share the runner's software graphics stack and one
+   parallel run crashed with SIGSEGV (see below).
 
 `Swatinem/rust-cache` caches `target/`, so only changed crates rebuild.
 
-## `visual` — opt-in screenshot gate
+## `visual` — the screenshot gate
 
-The pixel gate in `tests/ui_screenshots.rs` compares rendered PNGs against a
-baseline. Baselines are **not** committed (`target/ui-screens/baseline/`) because
+Runs when the repository variable `TVP_VISUAL_GATE` is `1` (it is enabled). It
+compares the rendered PNGs from `tests/ui_screenshots.rs` against a baseline.
+
+Baselines are **not** committed (`target/ui-screens/baseline/`) because
 anti-aliasing differs between GPU drivers, so the job keeps them in the Actions
-cache instead:
+cache:
 
 - cache key `tvp-ui-baseline-<os>-v1`;
 - cache miss → seed with `TVP_UPDATE_SCREENSHOTS=1` and let the cache save them;
-- cache hit → run the tests normally, so any visual change fails the job.
+- cache hit → run the tests normally, so a visual change fails the job with the
+  changed share of pixels and the box that moved.
 
-Enable it by adding the repository variable `TVP_VISUAL_GATE=1`
-(Settings → Secrets and variables → Actions → Variables). It starts disabled
-because nobody has verified that the headless wgpu renderer produces stable
-pixels on the runner.
+Verified 2026-12-20: all eight shots render on the runner, a run with the cache
+seeded matched the baseline, and a deliberately widened indent in the torrent
+tree failed the gate with `04-torrent-details: 1.52% of pixels changed (limit
+0.20%)` while every other shot still matched.
 
-To re-seed after an intentional UI change: delete the cache entry
-(Actions → Caches) or bump the `-v1` suffix in the workflow, then re-run. The
-same numbers are printed for local runs:
+To re-seed after an intentional UI change, delete the cache entry
+(Actions → Caches) or bump the `-v1` suffix, then re-run. The same numbers are
+printed for local runs:
 
 ```sh
 TVP_UPDATE_SCREENSHOTS=1 cargo test --test ui_screenshots -- --ignored --nocapture
 ```
+
+## Known issues
+
+- One `debug_ui` run on a 2-core runner crashed with `SIGSEGV` after five tests
+  while twenty-odd GPUI windows and libmpv instances were starting in parallel;
+  the same commit passed on a re-run. The suites now run one test at a time
+  there, which has not been seen to crash since — the underlying crash is not
+  understood, so treat a repeat as a bug to investigate, not as noise.
+- The Discover shot needs the plugin runtime; the job installs CPython 3.13 for
+  it. Without it, the shot times out waiting for the test plugin.
 
 ## What CI does not cover
 
