@@ -111,6 +111,10 @@ that survives `cargo clean` (or in version control). Up to 0.2% of pixels may
 differ, ignoring per-channel steps of 8/255, because anti-aliasing is not stable
 across machines. A pure accent-colour change trips it at ~0.7%.
 
+GitHub Actions runs `cargo fmt --check`, `cargo clippy --tests` and the full
+suite on every push and pull request; the screenshot gate is an opt-in job
+there. See [`docs/CI.md`](docs/CI.md).
+
 ## Using the app
 
 - **Add Video** (always in the top navigation bar and on Home): paste clipboard text with

@@ -1,6 +1,7 @@
 # Next session — 2026-12-20
 
-Status: open (items 1 and 2 done 2026-12-20; 3 and 4 remain)
+Status: open (items 1, 2 done 2026-12-20; item 3 drafted, needs hardware; item 4
+only leaves the human art pass)
 
 Remaining work as of `d263847` (master, in sync with `origin`). Written from a
 repo audit, not from ticket statuses: several `.scratch` status lines were stale,
@@ -88,9 +89,12 @@ Status: open — explicitly future work in
 
 ## 4. Optional polish
 
-- [ ] Commit pixel baselines or cache them on a CI runner so the visual gate
-      runs in CI. Baselines default to `target/` because rasterisation differs
-      between drivers, so they must be seeded where the job runs.
+- [x] CI exists now (`.github/workflows/ci.yml`, documented in `docs/CI.md`):
+      fmt, clippy and the full suite run on every push and PR, and the visual
+      gate runs as an opt-in job that caches the driver-specific baseline,
+      seeding on a miss and comparing on a hit. Enable with the repository
+      variable `TVP_VISUAL_GATE=1` once the headless renderer is confirmed
+      stable on the runner. The workflow itself has never executed.
 - [x] Provider label truncated to `Source · Demo En…` once the `×2` duplicate
       badge was present. Fixed by dropping the redundant `Source · ` prefix (the
       globe icon carries it) and keeping the full sentence as the accessible

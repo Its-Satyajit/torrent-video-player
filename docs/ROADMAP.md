@@ -37,6 +37,7 @@ This file is the index. Each slice has its own file under
 | [`SEARCH_PLUGINS.md`](SEARCH_PLUGINS.md) | qBittorrent Nova 3 search plugin compatibility: pinned upstream, runtime, trust model, tested plugins |
 | [`UX_REDESIGN.md`](UX_REDESIGN.md) | Premium streaming UX redesign brief, UX audit, design system, slice plan (`.scratch/ux-redesign/`) |
 | [`DEBUG_BRIDGE.md`](DEBUG_BRIDGE.md) | Development-only debug bridge, UI/state snapshots, stable IDs, screenshots, overlay, GPUI interaction tests |
+| [`CI.md`](CI.md) | GitHub Actions workflow, what it checks, the opt-in screenshot gate and how to re-seed its baseline |
 | [`roadmap/architecture.md`](roadmap/architecture.md) | Modular monolith, module boundaries, architectural rules |
 | [`roadmap/slices/`](roadmap/slices/) | One file per vertical slice, plus [`_template.md`](roadmap/slices/_template.md) |
 | [`roadmap/risks.md`](roadmap/risks.md) | Risk register and the three critical engineering rules |
@@ -48,7 +49,8 @@ This file is the index. Each slice has its own file under
 | [`roadmap/milestones.md`](roadmap/milestones.md) | Release milestones, MVP definition, development order |
 
 **Open work:** every slice is implemented for Linux; the audited list of what
-is left — Windows/macOS packaging, optional polish — lives in
+is left — running the drafted Windows/macOS packages on real hardware, the
+opt-in CI screenshot gate, optional polish — lives in
 [`.scratch/next-session/plan.md`](../.scratch/next-session/plan.md).
 
 ---

@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  checks:
+    name: fmt, clippy and tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # libmpv is linked with -lmpv, SQLite and OpenSSL through pkg-config;
+      # ffmpeg only generates test fixtures. See docs/PACKAGING.md.
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libmpv-dev mpv ffmpeg pkg-config libssl-dev libsqlite3-dev
+
+      # The search-plugin runtime needs CPython 3.13+ (Nova 3 pins it).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo fmt --check
+
+      - run: cargo clippy --locked --tests -- -D warnings
+
+      - run: cargo test --locked
+
+  # Opt-in: enable with the repository variable TVP_VISUAL_GATE=1 once somebody
+  # has confirmed the headless wgpu renderer works on this runner (the baseline
+  # pixels are driver-specific). See docs/CI.md.
+  visual:
+    name: screenshot gate (opt-in)
+    if: vars.TVP_VISUAL_GATE == '1'
+    needs: checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libmpv-dev mpv ffmpeg pkg-config libssl-dev libsqlite3-dev \
+            libvulkan1 mesa-vulkan-drivers libegl1 libgl1
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Baselines are never committed: rasterisation differs between drivers.
+      # The cache carries them between runs; bump the -v1 suffix to re-seed.
+      - uses: actions/cache@v4
+        id: baseline
+        with:
+          path: target/ui-screens/baseline
+          key: tvp-ui-baseline-${{ runner.os }}-v1
+
+      - name: Seed the pixel baseline (cache miss)
+        if: steps.baseline.outputs.cache-hit != 'true'
+        run: TVP_UPDATE_SCREENSHOTS=1 cargo test --locked --test ui_screenshots -- --ignored --nocapture
+
+      - name: Compare against the baseline
+        if: steps.baseline.outputs.cache-hit == 'true'
+        run: cargo test --locked --test ui_screenshots -- --ignored --nocapture
