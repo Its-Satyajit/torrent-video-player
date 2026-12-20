@@ -14,18 +14,20 @@ jobs:
     name: fmt, clippy and tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      # libmpv is linked with -lmpv, SQLite and OpenSSL through pkg-config;
-      # ffmpeg only generates test fixtures. See docs/PACKAGING.md.
+      # libmpv is linked with -lmpv, SQLite and OpenSSL through pkg-config,
+      # and GPUI's X11 backend links libxkbcommon-x11; ffmpeg only generates
+      # test fixtures. See docs/PACKAGING.md.
       - name: System packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libmpv-dev mpv ffmpeg pkg-config libssl-dev libsqlite3-dev
+            libmpv-dev mpv ffmpeg pkg-config libssl-dev libsqlite3-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev
 
       # The search-plugin runtime needs CPython 3.13+ (Nova 3 pins it).
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -50,13 +52,14 @@ jobs:
     needs: checks
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: System packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libmpv-dev mpv ffmpeg pkg-config libssl-dev libsqlite3-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
             libvulkan1 mesa-vulkan-drivers libegl1 libgl1
 
       - uses: dtolnay/rust-toolchain@stable
@@ -65,7 +68,7 @@ jobs:
 
       # Baselines are never committed: rasterisation differs between drivers.
       # The cache carries them between runs; bump the -v1 suffix to re-seed.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: baseline
         with:
           path: target/ui-screens/baseline
