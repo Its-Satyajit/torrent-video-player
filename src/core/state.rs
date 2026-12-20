@@ -578,6 +578,88 @@ pub struct SearchState {
     pub details_series_key: Option<String>,
 }
 
+/// The cheap part of [`SearchState`] that the Discover chrome renders from:
+/// counters, the chosen filters and the small report summaries, without the
+/// results or the inspection map. Screen code takes this instead of cloning the
+/// whole state every frame.
+#[derive(Clone, Debug)]
+pub struct SearchChrome {
+    pub category: String,
+    pub engine: Option<String>,
+    pub content_category: String,
+    pub sort: SearchSort,
+    pub min_seeders: i64,
+    pub size_filter: DiscoverSizeFilter,
+    pub show_all: bool,
+    pub running: bool,
+    pub cancelled: bool,
+    pub last_query: Option<String>,
+    pub engines_total: usize,
+    pub engines_done: usize,
+    pub results_len: usize,
+    pub results_visible: usize,
+    pub elapsed_ms: u64,
+    pub inspect_total: usize,
+    pub inspect_done: usize,
+    pub handoff_pending: Option<String>,
+    /// Engines that failed, by display name, in report order.
+    pub failed_engines: Vec<String>,
+    /// Error of a failure that belongs to the search as a whole rather than to
+    /// one engine (a report with no engine name).
+    pub whole_search_error: Option<String>,
+    /// True when no report carries an engine error, which lets the screen show
+    /// its empty states instead of a failure banner.
+    pub reports_ok: bool,
+    /// Engines that answered without an error.
+    pub ok_engines: usize,
+}
+
+impl SearchState {
+    /// Copy the chrome-sized fields, leaving `results` and `inspections` behind.
+    pub fn chrome(&self) -> SearchChrome {
+        SearchChrome {
+            category: self.category.clone(),
+            engine: self.engine.clone(),
+            content_category: self.content_category.clone(),
+            sort: self.sort,
+            min_seeders: self.min_seeders,
+            size_filter: self.size_filter,
+            show_all: self.show_all,
+            running: self.running,
+            cancelled: self.cancelled,
+            last_query: self.last_query.clone(),
+            engines_total: self.engines_total,
+            engines_done: self.engines_done,
+            results_len: self.results.len(),
+            results_visible: self.results_visible,
+            elapsed_ms: self.elapsed_ms,
+            inspect_total: self.inspect_total,
+            inspect_done: self.inspect_done,
+            handoff_pending: self.handoff_pending.clone(),
+            failed_engines: self
+                .reports
+                .iter()
+                .filter(|report| !report.engine.is_empty() && report.error.is_some())
+                .map(|report| report.engine_name.clone())
+                .collect(),
+            whole_search_error: self
+                .reports
+                .iter()
+                .find(|report| report.engine.is_empty() && report.error.is_some())
+                .and_then(|report| report.error.clone()),
+            reports_ok: self
+                .reports
+                .iter()
+                .all(|report| report.error.is_none() || report.engine.is_empty()),
+            ok_engines: self
+                .reports
+                .iter()
+                .filter(|report| report.error.is_none() && !report.engine.is_empty())
+                .count(),
+        }
+    }
+}
+
 impl Default for SearchState {
     fn default() -> Self {
         Self {
@@ -755,6 +837,46 @@ pub fn format_date(unix_secs: i64) -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = y + if m <= 2 { 1 } else { 0 };
     format!("{year:04}-{m:02}-{d:02}")
+}
+
+#[cfg(test)]
+mod chrome_tests {
+    use super::*;
+
+    /// The Discover screen renders from `chrome()`, so the counters and report
+    /// summaries it relies on must be copied out of the state.
+    #[test]
+    fn search_chrome_carries_the_counters_the_screen_reads() {
+        let mut state = SearchState {
+            running: true,
+            results_visible: 40,
+            ..SearchState::default()
+        };
+        state.inspect_total = 3;
+        state.inspect_done = 1;
+        state.results = vec![crate::search::SearchResult {
+            link: "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+            name: "Chrome".to_string(),
+            size_bytes: 1,
+            seeds: 1,
+            leech: 1,
+            engine_url: String::new(),
+            desc_link: None,
+            pub_date: None,
+            engine: "e".to_string(),
+            engine_name: "Engine".to_string(),
+            extra_sources: Vec::new(),
+        }];
+        let chrome = state.chrome();
+        assert!(chrome.running);
+        assert_eq!(chrome.results_len, 1);
+        assert_eq!(chrome.results_visible, 40);
+        assert_eq!(chrome.inspect_total, 3);
+        assert_eq!(chrome.inspect_done, 1);
+        assert!(chrome.reports_ok);
+        assert!(chrome.failed_engines.is_empty());
+        assert!(chrome.whole_search_error.is_none());
+    }
 }
 
 #[cfg(test)]

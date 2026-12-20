@@ -1,7 +1,7 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::RESULT_PAGE_SIZE;
-use crate::core::state::{DiscoverSizeFilter, Screen, SearchSort, SearchState};
+use crate::core::state::{DiscoverSizeFilter, Screen, SearchChrome, SearchSort};
 use crate::search::organize::content_categories;
 use crate::search::{DiscoverEntry, DiscoverSummary, InstalledPlugin};
 use crate::ui::components;
@@ -71,7 +71,7 @@ fn source_count_label(enabled: usize, total: usize) -> String {
 
 /// Number of advanced filters differing from their defaults, used for the
 /// Filters button badge and active state.
-fn active_filter_count(search: &SearchState) -> usize {
+fn active_filter_count(search: &SearchChrome) -> usize {
     let mut count = 0;
     if search.engine.is_some() {
         count += 1;
@@ -435,7 +435,7 @@ impl AppView {
 
     fn render_discover_category_nav(
         &self,
-        search: &SearchState,
+        category: &str,
         compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -453,9 +453,9 @@ impl AppView {
             .restrict_scroll_to_axis()
             .border_b_1()
             .border_color(rgba(theme::SUBTLE_BORDER));
-        for (category, label) in DISCOVER_CATEGORIES {
-            let active = search.category == category;
-            let id = format!("search.category.{category}");
+        for (name, label) in DISCOVER_CATEGORIES {
+            let active = category == name;
+            let id = format!("search.category.{name}");
             let debug_id = id.clone();
             let tab = div()
                 .id(id.clone())
@@ -489,7 +489,7 @@ impl AppView {
                 .hover(|style| style.text_color(rgb(theme::TEXT)))
                 .child(label)
                 .on_click(cx.listener(move |view, _, _, cx| {
-                    view.select_discover_category(category, cx);
+                    view.select_discover_category(name, cx);
                 }));
             row = row.child(components::focusable(tab));
         }
@@ -498,7 +498,7 @@ impl AppView {
 
     fn render_discover_toolbar(
         &self,
-        search: &SearchState,
+        search: &SearchChrome,
         summary: &DiscoverSummary,
         categories: AnyElement,
         sources: AnyElement,
@@ -631,7 +631,7 @@ impl AppView {
 
     fn render_discover_filters(
         &self,
-        search: &SearchState,
+        search: &SearchChrome,
         plugins: &[InstalledPlugin],
         show_adult: bool,
         compact: bool,
@@ -945,7 +945,7 @@ impl AppView {
         // screen could do per frame, so use the cached view. The small clone
         // below keeps the render helpers' `&SearchState` signatures intact.
         let summary = self.discover_summary_cached();
-        let search = self.coordinator.state().search.clone();
+        let search = self.coordinator.state().search.chrome();
         let show_adult = self.coordinator.state().settings.show_adult_content;
         let plugins: Vec<InstalledPlugin> = self
             .coordinator
@@ -960,7 +960,7 @@ impl AppView {
         // cards on screen until the user scrolls or asks for more.
         let visible = search.results_visible.max(RESULT_PAGE_SIZE);
         let entries: Vec<DiscoverEntry> = summary.entries.iter().take(visible).cloned().collect();
-        let remaining = search.results.len().saturating_sub(visible);
+        let remaining = search.results_len.saturating_sub(visible);
         let scroll_handle = self.discover_scroll.clone();
         let on_wheel: WheelListener =
             Box::new(cx.listener(|view, _: &ScrollWheelEvent, _window, cx| {
@@ -1217,7 +1217,7 @@ impl AppView {
             return search_scroll(content, &scroll_handle, Box::new(|_, _, _| {}));
         }
 
-        let categories = self.render_discover_category_nav(&search, compact, cx);
+        let categories = self.render_discover_category_nav(&search.category, compact, cx);
         content = content.child(self.render_discover_toolbar(
             &search,
             &summary,
@@ -1234,17 +1234,10 @@ impl AppView {
         // A whole-search failure (no runtime, no matching plugin) deserves a
         // banner; one engine failing does not. Engine errors are logged and
         // named in a single muted note instead of a card per engine.
-        for report in search.reports.iter().filter(|r| r.engine.is_empty()) {
-            if let Some(error) = &report.error {
-                content = content.child(discover_alert(None, "Search".to_string(), error.clone()));
-            }
+        if let Some(error) = &search.whole_search_error {
+            content = content.child(discover_alert(None, "Search".to_string(), error.clone()));
         }
-        let failed_engines: Vec<&str> = search
-            .reports
-            .iter()
-            .filter(|report| !report.engine.is_empty() && report.error.is_some())
-            .map(|report| report.engine_name.as_str())
-            .collect();
+        let failed_engines: Vec<&str> = search.failed_engines.iter().map(String::as_str).collect();
         if !failed_engines.is_empty() {
             let noun = if failed_engines.len() == 1 {
                 "source"
@@ -1282,11 +1275,7 @@ impl AppView {
         }
 
         if !entries.is_empty() {
-            let ok_reports = search
-                .reports
-                .iter()
-                .filter(|r| r.error.is_none() && !r.engine.is_empty())
-                .count();
+            let ok_reports = search.ok_engines;
             let torrent_word = if summary.confirmed == 1 {
                 "torrent"
             } else {
@@ -1359,11 +1348,10 @@ impl AppView {
             // Only the card rows in view are built: a long result list keeps a
             // screenful of cards alive instead of every revealed result.
             let entries = Rc::new(entries);
-            let search = Rc::new(search.clone());
+            let busy = search.handoff_pending.is_some();
             let row_count = entries.len().div_ceil(metrics.columns.max(1) as usize);
             let columns = metrics.columns.max(1) as usize;
             let row_entries = entries.clone();
-            let row_search = search.clone();
             let row_metrics = metrics;
             let rows_wanted = row_count;
             let view_handle = cx.entity().downgrade();
@@ -1397,7 +1385,7 @@ impl AppView {
                                         .flex_none()
                                         .child(view.render_discover_result_card(
                                             &row_entries[index],
-                                            &row_search,
+                                            busy,
                                             row_metrics.image_height,
                                             cx,
                                         ))
@@ -1506,10 +1494,7 @@ impl AppView {
                     .child(render_discover_skeleton_grid(metrics)),
             );
         } else if let Some(query) = &search.last_query
-            && search
-                .reports
-                .iter()
-                .all(|r| r.error.is_none() || r.engine.is_empty())
+            && search.reports_ok
         {
             if summary.checking > 0 {
                 content = content.child(discover_empty_state(
@@ -1532,17 +1517,17 @@ impl AppView {
                     LucideIcon::Search,
                 ));
             } else {
-                let body = if !search.results.is_empty() {
+                let body = if search.results_len > 0 {
                     format!(
                         "Checked {} result(s) for “{query}”: no torrent with a supported video file was found. Widen the search, another category, or another source.",
-                        search.results.len()
+                        search.results_len
                     )
                 } else {
                     format!(
                         "Nothing matched “{query}” in this category. Try a different spelling, a broader category, or another source."
                     )
                 };
-                let title = if !search.results.is_empty() {
+                let title = if search.results_len > 0 {
                     "No supported video found"
                 } else {
                     "No results"
@@ -1668,15 +1653,15 @@ mod tests {
 
     #[test]
     fn active_filter_count_tracks_advanced_filters() {
-        let mut search = SearchState::default();
-        assert_eq!(active_filter_count(&search), 0);
-        search.engine = Some("minimal".to_string());
-        search.content_category = "movie".to_string();
-        search.min_seeders = 10;
-        search.size_filter = DiscoverSizeFilter::From500MbTo2Gb;
-        search.sort = SearchSort::Size;
-        search.show_all = true;
-        assert_eq!(active_filter_count(&search), 6);
+        let mut state = crate::core::state::SearchState::default();
+        assert_eq!(active_filter_count(&state.chrome()), 0);
+        state.engine = Some("minimal".to_string());
+        state.content_category = "movie".to_string();
+        state.min_seeders = 10;
+        state.size_filter = DiscoverSizeFilter::From500MbTo2Gb;
+        state.sort = SearchSort::Size;
+        state.show_all = true;
+        assert_eq!(active_filter_count(&state.chrome()), 6);
     }
 
     #[test]

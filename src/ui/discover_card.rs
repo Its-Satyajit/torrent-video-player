@@ -2,7 +2,7 @@
 
 use crate::app::AppView;
 use crate::core::commands::Command;
-use crate::core::state::{ResultInspection, SearchState, format_bytes};
+use crate::core::state::{ResultInspection, format_bytes};
 use crate::media::classify::{ConfidenceBand, confidence_band};
 use crate::search::DiscoverEntry;
 use crate::ui::components;
@@ -159,7 +159,7 @@ impl AppView {
     pub(crate) fn render_discover_result_card(
         &mut self,
         entry: &DiscoverEntry,
-        search: &SearchState,
+        busy: bool,
         image_height: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -174,7 +174,6 @@ impl AppView {
         let key_details = key.clone();
         let link_check = result.link.clone();
         let engine_check = result.engine.clone();
-        let busy = search.handoff_pending.is_some();
 
         let inspection = entry.inspection.inspection();
         let title = inspection
