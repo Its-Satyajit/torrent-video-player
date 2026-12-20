@@ -1,6 +1,6 @@
 # Virtual scrolling for Discover and Library
 
-Status: in progress (Discover done, Library open)
+Status: done (Discover, Library, Discover chrome)
 
 ## Symptom
 
@@ -41,3 +41,23 @@ scrolling rows, and both build rows on demand from data held on the view.
 - Library: same shape over a large seeded library.
 - Existing screenshots must keep matching (first rows visible at the same
   positions), so no baseline re-seed unless the layout legitimately moves.
+
+## Result
+
+- Discover: `uniform_list` of card rows, paging driven by the rendered range,
+  Show more in a fixed footer.
+- Library: `list` over a flattened row model (`LibraryRow`), grid and list modes
+  both preserved, header block fixed above the rows.
+- Discover chrome compacted: title and subtitle share a row with the search
+  field, categories/status/sources/Filters share the next one. Chrome went from
+  about half the window to under a third; the results pane is asserted to keep
+  at least 55% of the height on desktop and 40% on a narrow window, where the
+  toolbar stacks instead of clipping.
+
+Tests: `discover_renders_only_the_visible_rows_of_a_large_result_set` (300
+results, under 40 cards built), `discover_pages_results_and_reveals_more`,
+`discover_stacks_its_chrome_on_a_narrow_window`,
+`library_renders_only_the_visible_rows_of_a_large_collection` (240 entries).
+
+Not addressed: the notification toast floats over the top-right for four
+seconds and can cover the Discover search field while it is up.

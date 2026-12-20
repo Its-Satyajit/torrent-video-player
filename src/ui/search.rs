@@ -587,23 +587,45 @@ impl AppView {
             }));
         let filters_button = components::focusable(filters_button);
 
+        let status = div()
+            .flex_none()
+            .text_xs()
+            .text_color(rgb(theme::TEXT_MUTED))
+            .truncate()
+            .child(status_text);
+        let controls = div()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(status)
+            .child(div().flex_none().child(sources))
+            .child(div().flex_none().child(filters_button));
+        if compact {
+            // Narrow windows cannot hold the categories and the controls side
+            // by side without clipping the buttons, so they stack.
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .w_full()
+                .child(div().w_full().child(categories))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .w_full()
+                        .child(controls),
+                )
+                .into_any_element();
+        }
         div()
             .flex()
             .items_center()
             .gap(px(16.0))
             .w_full()
             .child(categories)
-            .child(
-                div()
-                    .flex_none()
-                    .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
-                    .truncate()
-                    .child(status_text),
-            )
-            .child(div().flex_none().child(sources))
-            .when(compact, |el| el.gap(px(10.0)))
-            .child(filters_button)
+            .child(controls)
             .into_any_element()
     }
 

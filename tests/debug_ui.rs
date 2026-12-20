@@ -1869,6 +1869,89 @@ fn discover_pages_results_and_reveals_more() {
 }
 
 #[test]
+fn discover_stacks_its_chrome_on_a_narrow_window() {
+    use gpui::{px, size};
+    use torrent_video_player::core::state::ResultInspection;
+    use torrent_video_player::search::organize::result_key;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+    click(&mut vcx, "nav.search");
+    root.update(&mut vcx, |view, cx| {
+        let search = &mut view.coordinator_mut().state_mut().search;
+        search.running = false;
+        search.cancelled = false;
+        search.last_query = Some("narrow".to_string());
+        search.show_all = true;
+        search.results = (0..12)
+            .map(|index| torrent_video_player::search::SearchResult {
+                link: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
+                name: format!("Narrow Result {index}"),
+                size_bytes: 1024 * 1024,
+                seeds: 10,
+                leech: 1,
+                engine_url: "https://narrow.example/".to_string(),
+                desc_link: None,
+                pub_date: None,
+                engine: "narrow".to_string(),
+                engine_name: "Narrow Engine".to_string(),
+                extra_sources: Vec::new(),
+            })
+            .collect();
+        search.inspections = search
+            .results
+            .iter()
+            .map(|result| {
+                (
+                    result_key(result),
+                    ResultInspection::Unavailable("test fixture".to_string()),
+                )
+            })
+            .collect();
+        search.inspect_total = 0;
+        search.inspect_done = 0;
+        cx.notify();
+    });
+    vcx.update(|window, cx| {
+        window.resize(size(px(600.0), px(900.0)));
+        window.bounds_changed(cx);
+    });
+    refresh(&mut vcx);
+
+    let snap = ui_snapshot(&root, &mut vcx);
+    let window = &snap["window"];
+    let width = window["width"].as_f64().unwrap();
+    let height = window["height"].as_f64().unwrap();
+    for id in [
+        "search.heading",
+        "search.query_input",
+        "search.submit",
+        "search.category.all",
+        "search.filters_toggle",
+        "search.results_grid",
+    ] {
+        let bounds = &component(&snap, id)["bounds"];
+        let (x, y, w, h) = (
+            bounds["x"].as_f64().unwrap(),
+            bounds["y"].as_f64().unwrap(),
+            bounds["width"].as_f64().unwrap(),
+            bounds["height"].as_f64().unwrap(),
+        );
+        assert!(
+            w > 0.0 && h > 0.0 && x >= 0.0 && x + w <= width + 1.0 && y + h <= height + 1.0,
+            "{id} is clipped on a narrow window: {bounds:?}"
+        );
+    }
+    let results = component(&snap, "search.results_grid")["bounds"]["height"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        results >= height * 0.4,
+        "narrow window still gives the results most of the page: {results} of {height}"
+    );
+}
+
+#[test]
 fn discover_renders_only_the_visible_rows_of_a_large_result_set() {
     use torrent_video_player::core::state::ResultInspection;
     use torrent_video_player::search::organize::result_key;
