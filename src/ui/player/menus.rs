@@ -4,10 +4,7 @@ use super::controls::{
     menu_section_label, menu_separator, player_menu_icon_button, player_menu_item,
     player_menu_option_button,
 };
-use super::{
-    PlayerAction, PlayerMenu, SPEED_STEPS, episode_context, format_delay, format_speed,
-    title_for_player,
-};
+use super::{PlayerAction, PlayerMenu, SPEED_STEPS, format_delay, format_speed, title_for_player};
 use crate::app::AppView;
 use crate::core::state::{MediaTrack, PlayerState, SubtitleFetchStatus, format_time};
 use crate::media::model::MediaItem;
@@ -328,11 +325,7 @@ impl AppView {
         match menu {
             PlayerMenu::Episodes => {
                 title = "Episodes";
-                match episode_context(
-                    self.coordinator.media_items(),
-                    player.torrent_id.as_deref(),
-                    player.file_index,
-                ) {
+                match self.episode_context_cached() {
                     Some(context) => {
                         let mut last_season: Option<Option<u32>> = None;
                         for (index, episode) in context.playlist.iter().enumerate() {

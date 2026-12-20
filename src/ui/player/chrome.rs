@@ -1,7 +1,7 @@
 //! Video canvas, top overlay, loading/error states and optional diagnostics.
 
 use super::controls::{PlayerButtonSize, player_icon_button, player_text_button};
-use super::{PlayerAction, episode_context, format_speed};
+use super::{PlayerAction, format_speed};
 use crate::app::AppView;
 use crate::core::state::{PlaybackStatus, PlayerState, TorrentView, format_bytes, format_time};
 use crate::media::model::MediaItem;
@@ -71,12 +71,9 @@ impl AppView {
             return None;
         }
         let compact = viewport_width < 720.0;
-        let next = episode_context(
-            self.coordinator.media_items(),
-            player.torrent_id.as_deref(),
-            player.file_index,
-        )
-        .and_then(|context| context.next);
+        let next = self
+            .episode_context_cached()
+            .and_then(|context| context.next.clone());
         let seconds = self
             .up_next
             .as_ref()

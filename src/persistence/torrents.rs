@@ -180,6 +180,18 @@ impl Database {
         Ok(())
     }
 
+    /// Whether a torrent row exists, without loading the whole table. Used on
+    /// every status save to choose between insert and update.
+    pub fn has_torrent(&self, info_hash: &str) -> Result<bool> {
+        let conn = self.lock()?;
+        let exists: i64 = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM torrents WHERE info_hash = ?1)",
+            params![info_hash],
+            |row| row.get(0),
+        )?;
+        Ok(exists != 0)
+    }
+
     pub fn list_torrents(&self) -> Result<Vec<SavedTorrent>> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(

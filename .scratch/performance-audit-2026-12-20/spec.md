@@ -43,6 +43,13 @@ running `cargo run` feels.
   scanning, keeping first-seen order. **0.55 → 0.49 ms** — the remainder is the
   unavoidable `MediaItem` clones.
 - `series_playlist` compares series keys without allocating. **0.37 → 0.32 ms.**
+- The player's episode context is cached in `AppView::episode_context_cached`,
+  keyed by `AppCoordinator::media_items_fingerprint` plus the playing
+  torrent/file. It used to be rebuilt from a full library scan at four call
+  sites per frame (overlays, transport, episodes menu, up-next arming): ~0.32 ms
+  each at 600 episodes, so up to ~1.3 ms per frame, now ~0.1 ms of hashing.
+- `persist_torrent` asks the database `EXISTS(SELECT 1 …)` instead of loading
+  and cloning the whole `torrents` table on every status save.
 
 ## Known remaining costs (not worth it yet)
 
@@ -53,13 +60,8 @@ running `cargo run` feels.
 - `render_search` still clones `SearchState` (0.24 ms for 600 results) because
   the card/filter helpers take `&SearchState`. Passing scalars or the borrow
   would remove it.
-- `series_playlist` clones the whole playlist per call; only the Episodes menu
-  needs it, the overlays need the neighbours. A cached `EpisodeContext` in
-  `AppView` keyed by the media-library fingerprint is the obvious next step if
-  someone reports playback jank with very long series (600 episodes: ~1.3 ms per
-  frame across four call sites; a normal 12–24 episode series is ~0.05 ms).
-- `persist_torrent` calls `library.saved_torrents()` (a full `list_torrents`
-  query) to decide update versus insert. It only runs on status changes, not per
+- `series_playlist` still clones the whole playlist whenever the cache misses
+  (media library changed or the episode changed). Fine: it is no longer per
   frame.
 - No allocation-free formatting anywhere in the UI, but formatting happens per
   row, not per frame per row, so it does not show up in the profile.

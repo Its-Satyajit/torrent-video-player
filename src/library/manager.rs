@@ -215,6 +215,14 @@ impl LibraryManager {
             .unwrap_or_default()
     }
 
+    /// Whether this torrent is already stored (cheaper than `saved_torrents`).
+    pub fn has_torrent(&self, info_hash: &str) -> bool {
+        self.db
+            .as_ref()
+            .and_then(|db| db.has_torrent(info_hash).ok())
+            .unwrap_or(false)
+    }
+
     pub fn saved_torrent_files(
         &self,
         info_hash: &str,

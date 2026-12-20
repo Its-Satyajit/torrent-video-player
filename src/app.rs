@@ -110,6 +110,14 @@ pub enum PluginInstallTarget {
     File(PathBuf),
 }
 
+/// Cached player episode context and the key it was built for.
+pub(crate) struct CachedEpisodeContext {
+    pub(crate) fingerprint: u64,
+    pub(crate) torrent_id: Option<String>,
+    pub(crate) file_index: Option<usize>,
+    pub(crate) context: Option<std::rc::Rc<crate::ui::player::EpisodeContext>>,
+}
+
 pub struct AppView {
     pub(crate) coordinator: AppCoordinator,
     pub(crate) torrent_input: Entity<TextInput>,
@@ -158,6 +166,10 @@ pub struct AppView {
     /// redrawn ~10-30 times a second and organising every result is far too
     /// expensive to do per frame.
     pub(crate) discover_cache: Option<(u64, std::rc::Rc<crate::search::organize::DiscoverSummary>)>,
+    /// Episode context for the playing item, keyed by the media-library
+    /// fingerprint plus the torrent/file being played. The player redraws ~30
+    /// times a second and building the playlist is a full scan plus clones.
+    pub(crate) episode_cache: Option<CachedEpisodeContext>,
     pub(crate) topnav_menu_open: bool,
     pub(crate) profile_menu_open: bool,
     pub(crate) details_torrent_id: Option<String>,
@@ -438,6 +450,7 @@ impl AppView {
             discover_filters_open: false,
             discover_scroll: gpui::ScrollHandle::new(),
             discover_cache: None,
+            episode_cache: None,
             topnav_menu_open: false,
             profile_menu_open: false,
             details_torrent_id: None,
@@ -462,6 +475,39 @@ impl AppView {
     /// Read-only coordinator access for tests and development tooling.
     pub fn coordinator(&self) -> &AppCoordinator {
         &self.coordinator
+    }
+
+    /// Episode context (playlist, previous, next) for what the player is
+    /// showing, rebuilt only when the media library or the playing item
+    /// changes.
+    pub(crate) fn episode_context_cached(
+        &mut self,
+    ) -> Option<std::rc::Rc<crate::ui::player::EpisodeContext>> {
+        let fingerprint = self.coordinator.media_items_fingerprint();
+        let (torrent_id, file_index) = {
+            let player = &self.coordinator.state().player;
+            (player.torrent_id.clone(), player.file_index)
+        };
+        if let Some(cached) = &self.episode_cache
+            && cached.fingerprint == fingerprint
+            && cached.torrent_id == torrent_id
+            && cached.file_index == file_index
+        {
+            return cached.context.clone();
+        }
+        let context = crate::ui::player::episode_context(
+            self.coordinator.media_items(),
+            torrent_id.as_deref(),
+            file_index,
+        )
+        .map(std::rc::Rc::new);
+        self.episode_cache = Some(CachedEpisodeContext {
+            fingerprint,
+            torrent_id,
+            file_index,
+            context: context.clone(),
+        });
+        context
     }
 
     /// The organised Discover view, recomputed only when its inputs change.

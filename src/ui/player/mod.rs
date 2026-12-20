@@ -293,7 +293,7 @@ impl AppView {
         cx.notify();
     }
 
-    fn first_menu_focus_key(&self, menu: PlayerMenu) -> Option<String> {
+    fn first_menu_focus_key(&mut self, menu: PlayerMenu) -> Option<String> {
         let player = &self.coordinator.state().player;
         match menu {
             PlayerMenu::Subtitles => Some("player.menu.000.player.subtitle.off".to_string()),
@@ -320,12 +320,7 @@ impl AppView {
                 ))
             }
             PlayerMenu::More => Some("player.menu.000.player.more.settings".to_string()),
-            PlayerMenu::Episodes => episode_context(
-                self.coordinator.media_items(),
-                player.torrent_id.as_deref(),
-                player.file_index,
-            )
-            .map(|context| {
+            PlayerMenu::Episodes => self.episode_context_cached().map(|context| {
                 format!(
                     "player.menu.{:03}.player.episode.{}",
                     context.position, context.position
@@ -450,13 +445,9 @@ impl AppView {
             return self.up_next.take().is_some();
         }
         if self.up_next.is_none() {
-            let player = self.coordinator.state().player.clone();
-            let next = episode_context(
-                self.coordinator.media_items(),
-                player.torrent_id.as_deref(),
-                player.file_index,
-            )
-            .and_then(|context| context.next);
+            let next = self
+                .episode_context_cached()
+                .and_then(|context| context.next.clone());
             let Some(next) = next else {
                 return false;
             };

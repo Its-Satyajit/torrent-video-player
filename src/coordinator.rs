@@ -2166,12 +2166,7 @@ impl AppCoordinator {
         let Some(view) = self.state.torrent(torrent_id).cloned() else {
             return;
         };
-        let result = if self
-            .library
-            .saved_torrents()
-            .iter()
-            .any(|s| s.info_hash == view.info_hash)
-        {
+        let result = if self.library.has_torrent(&view.info_hash) {
             self.library.update_torrent_status(&view)
         } else {
             self.library.save_torrent(&view)

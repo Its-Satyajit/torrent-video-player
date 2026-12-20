@@ -1,6 +1,6 @@
 //! Player bottom overlay and reusable GPUI-CE controls (gpuicn/Nova styling).
 
-use super::{PlayerAction, PlayerMenu, episode_context, format_speed};
+use super::{PlayerAction, PlayerMenu, format_speed};
 use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{PlaybackStatus, PlayerState, format_time};
@@ -678,11 +678,7 @@ impl AppView {
             false,
             PlayerAction::SeekBy(10.0),
         );
-        let episode_context = episode_context(
-            self.coordinator.media_items(),
-            player.torrent_id.as_deref(),
-            player.file_index,
-        );
+        let episode_context = self.episode_context_cached();
         let episode_action = |item: Option<crate::media::model::MediaItem>| {
             item.map(|item| PlayerAction::PlayEpisode {
                 torrent_id: item.info_hash.clone(),

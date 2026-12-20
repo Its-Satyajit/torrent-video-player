@@ -316,10 +316,30 @@ impl AppCoordinator {
         search.engine.hash(&mut hasher);
         self.state.settings.show_adult_content.hash(&mut hasher);
         // Poster availability changes the entries without touching the rest.
+        self.media_items_fingerprint().hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// Cheap digest of the media library. Caches that derive from
+    /// `media_items` (the Discover view, the player's episode context) compare
+    /// this instead of rebuilding their value every frame.
+    pub fn media_items_fingerprint(&self) -> u64 {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+
+        let mut hasher = DefaultHasher::new();
         hasher.write_usize(self.state.media_items.len());
         for item in &self.state.media_items {
+            item.id.hash(&mut hasher);
             item.info_hash.hash(&mut hasher);
+            item.title.hash(&mut hasher);
+            item.series_title.hash(&mut hasher);
+            item.season.hash(&mut hasher);
+            item.episode.hash(&mut hasher);
             item.poster_path.hash(&mut hasher);
+            item.video.torrent_file_index.hash(&mut hasher);
+            item.artwork.len().hash(&mut hasher);
+            item.subtitles.len().hash(&mut hasher);
         }
         hasher.finish()
     }
