@@ -447,7 +447,8 @@ impl AppView {
             .flex_nowrap()
             .items_center()
             .gap(px(gap))
-            .w_full()
+            .flex_1()
+            .min_w_0()
             .overflow_x_scroll()
             .restrict_scroll_to_axis()
             .border_b_1()
@@ -499,6 +500,9 @@ impl AppView {
         &self,
         search: &SearchState,
         summary: &DiscoverSummary,
+        categories: AnyElement,
+        sources: AnyElement,
+        compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let status_text = if search.running {
@@ -586,18 +590,19 @@ impl AppView {
         div()
             .flex()
             .items_center()
-            .justify_between()
-            .gap(px(12.0))
+            .gap(px(16.0))
             .w_full()
+            .child(categories)
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
+                    .flex_none()
+                    .text_xs()
                     .text_color(rgb(theme::TEXT_MUTED))
                     .truncate()
                     .child(status_text),
             )
+            .child(div().flex_none().child(sources))
+            .when(compact, |el| el.gap(px(10.0)))
             .child(filters_button)
             .into_any_element()
     }
@@ -955,8 +960,8 @@ impl AppView {
             .flex_col()
             .w_full()
             .flex_shrink_0()
-            .when(compact, |el| el.p(px(16.0)).gap(px(20.0)))
-            .when(!compact, |el| el.px(px(32.0)).py(px(32.0)).gap(px(24.0)));
+            .when(compact, |el| el.p(px(12.0)).gap(px(12.0)))
+            .when(!compact, |el| el.px(px(32.0)).py(px(18.0)).gap(px(14.0)));
 
         // --- Header ---------------------------------------------------------
         let header_left = div()
@@ -970,7 +975,7 @@ impl AppView {
                     .aria_label("Discover")
                     .accessibility_id("search.heading")
                     .debug_selector(|| "search.heading".to_string())
-                    .text_3xl()
+                    .text_2xl()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(theme::TEXT))
                     .child("Discover"),
@@ -1023,18 +1028,8 @@ impl AppView {
                         view.coordinator.navigate(Screen::SearchPlugins);
                         cx.notify();
                     })),
-            ));
-        content = content.child(
-            div()
-                .flex()
-                .w_full()
-                .when(compact, |el| el.flex_col().items_start().gap(px(8.0)))
-                .when(!compact, |el| {
-                    el.items_end().justify_between().gap(px(16.0))
-                })
-                .child(header_left)
-                .child(manage_plugins),
-        );
+            ))
+            .into_any_element();
 
         // --- Search section -------------------------------------------------
         let running = search.running;
@@ -1042,7 +1037,8 @@ impl AppView {
             .flex()
             .items_center()
             .gap(px(12.0))
-            .w_full()
+            .flex_1()
+            .min_w_0()
             .child(div().flex_1().min_w_0().child(self.search_input.clone()));
         if running {
             let cancel_button = div()
@@ -1101,7 +1097,21 @@ impl AppView {
                 .on_click(cx.listener(|view, _, _, cx| view.run_discover_search(cx)));
             query_row = query_row.child(components::focusable(submit_button));
         }
-        content = content.child(query_row);
+        if compact {
+            content = content.child(header_left);
+            content = content.child(div().w_full().child(query_row));
+        } else {
+            content = content.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(24.0))
+                    .w_full()
+                    .child(header_left)
+                    .child(div().flex_1().min_w_0().max_w(px(560.0)).child(query_row)),
+            );
+        }
 
         if let Some(error) = runtime_error.clone() {
             content = content.child(discover_alert(
@@ -1110,8 +1120,6 @@ impl AppView {
                 error,
             ));
         }
-
-        content = content.child(self.render_discover_category_nav(&search, compact, cx));
 
         if plugins.is_empty() {
             let install = components::focusable(
@@ -1187,7 +1195,15 @@ impl AppView {
             return search_scroll(content, &scroll_handle, Box::new(|_, _, _| {}));
         }
 
-        content = content.child(self.render_discover_toolbar(&search, &summary, cx));
+        let categories = self.render_discover_category_nav(&search, compact, cx);
+        content = content.child(self.render_discover_toolbar(
+            &search,
+            &summary,
+            categories,
+            manage_plugins,
+            compact,
+            cx,
+        ));
         if self.discover_filters_open {
             content = content
                 .child(self.render_discover_filters(&search, &plugins, show_adult, compact, cx));

@@ -1932,6 +1932,16 @@ fn discover_renders_only_the_visible_rows_of_a_large_result_set() {
         rendered > 0 && rendered < 40,
         "300 revealed results must render a screenful, got {rendered}"
     );
+    // The search chrome stays compact: the results pane owns the page below it.
+    let window_height = snap["window"]["height"].as_f64().unwrap();
+    let results_height = component(&snap, "search.results_grid")["bounds"]["height"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        results_height >= window_height * 0.55,
+        "results must get most of the page: {results_height} of {window_height}"
+    );
+
     // The first cards are on screen; cards far down the list are not built.
     assert!(has_component(&snap, "search.result.0"));
     for far in [TOTAL / 4, TOTAL / 2, TOTAL - 1] {
