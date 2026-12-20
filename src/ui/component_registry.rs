@@ -1891,6 +1891,9 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if let Some(rest) = suffix_after(&id, "search.result.", ".desc") {
         rest.parse::<usize>().ok()?;
         dynamic(&id, "button", "search", "Open the result description page")
+    } else if let Some(rest) = suffix_after(&id, "search.result.", ".source") {
+        rest.parse::<usize>().ok()?;
+        dynamic(&id, "group", "search", "Result source provider and badges")
     } else if let Some(rest) = suffix_after(&id, "search.result.", "")
         && !rest.contains('.')
         && rest.parse::<usize>().is_ok()

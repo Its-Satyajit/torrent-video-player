@@ -85,8 +85,10 @@ Status: open — explicitly future work in
 - [ ] Commit pixel baselines or cache them on a CI runner so the visual gate
       runs in CI. Baselines default to `target/` because rasterisation differs
       between drivers, so they must be seeded where the job runs.
-- [ ] Provider label truncates to `Source · Demo En…` once the `×2` duplicate
-      badge is present. Cosmetic; only revisit if it hides real information.
+- [x] Provider label truncated to `Source · Demo En…` once the `×2` duplicate
+      badge was present. Fixed by dropping the redundant `Source · ` prefix (the
+      globe icon carries it) and keeping the full sentence as the accessible
+      label (`search.result.<i>.source`); `05-discover-duplicates` re-seeded.
 - [ ] Human pass over real art: posters and episode stills are placeholder
       letters in every fixture, so poster layout has never been seen with real
       images.

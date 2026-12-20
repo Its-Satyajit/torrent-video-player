@@ -725,8 +725,20 @@ impl AppView {
                                     ),
                             ),
                     )
-                    .child(
+                    .child({
+                        // The globe and the provider name are the only content on
+                        // this row; the `Source · ` prefix was eating the width
+                        // the name needs next to the confirmed / duplicate
+                        // badges, truncating it to "Demo En…". The full sentence
+                        // stays in the accessible label.
+                        let source_id = format!("search.result.{index}.source");
+                        let source_debug_id = source_id.clone();
                         div()
+                            .id(source_id.clone())
+                            .role(Role::Group)
+                            .aria_label(format!("Source: {provider_text}"))
+                            .accessibility_id(source_id)
+                            .debug_selector(move || source_debug_id.clone())
                             .flex()
                             .items_center()
                             .gap_2()
@@ -744,11 +756,11 @@ impl AppView {
                                     .text_xs()
                                     .text_color(rgb(theme::TEXT_MUTED))
                                     .truncate()
-                                    .child(format!("Source · {provider_text}")),
+                                    .child(provider_text),
                             )
                             .when_some(confirmed_badge, |el, tick| el.child(tick))
-                            .when_some(duplicate_badge, |el, badge| el.child(badge)),
-                    )
+                            .when_some(duplicate_badge, |el, badge| el.child(badge))
+                    })
                     .when_some(check_action, |el, action| el.child(action))
                     .child(
                         div()

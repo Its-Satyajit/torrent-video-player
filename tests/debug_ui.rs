@@ -1180,6 +1180,13 @@ fn discover_categories_results_grid_skeletons_and_empty_states() {
     assert!(component(&snap, "search.result.0.details").is_object());
     assert!(component(&snap, "search.result.0.desc").is_object());
     assert!(component(&snap, "search.result.0.state").is_object());
+    // The provider line carries the whole engine name, not a truncated label.
+    let source = component(&snap, "search.result.0.source");
+    assert_eq!(source["registered"], true);
+    assert!(
+        source["label"].as_str().unwrap().starts_with("Source: "),
+        "unexpected source label: {source}"
+    );
     assert!(!has_component(&snap, "search.skeleton_grid"));
     assert_eq!(component(&snap, "search.category.tv")["toggled"], "True");
 
