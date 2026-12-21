@@ -785,6 +785,22 @@ pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value
         },
         "search": search_snapshot,
         "media": media_snapshot,
+        "providers": {
+            "enabled": state.settings.external_metadata_enabled,
+            "testing": state.provider_testing.map(|provider| provider.as_str()),
+            "cache_entries": view.coordinator.provider_statuses().iter().map(|status| status.cached_responses).sum::<usize>(),
+            "services": state.providers.iter().map(|status| json!({
+                "provider": status.provider.as_str(),
+                "key_state": status.key_state.as_str(),
+                "usage_today": status.usage_today,
+                "daily_limit": status.daily_limit,
+                "cached_responses": status.cached_responses,
+                "last_test": status.last_test.as_ref().map(|result| json!({
+                    "ok": result.ok,
+                    "message": redact(&result.message),
+                })),
+            })).collect::<Vec<_>>(),
+        },
         "settings": settings_snapshot(&state.settings),
         "settings_draft": settings_snapshot(&view.settings_draft),
         "debug_overlay_visible": view.debug_overlay,

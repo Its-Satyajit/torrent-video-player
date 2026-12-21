@@ -1,8 +1,9 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
+use crate::media::providers::{KeyState, ProviderId, ProviderStatus};
 use crate::ui::components;
 use crate::ui::theme;
-use crate::ui::widgets::{button, chip, primary_button};
+use crate::ui::widgets::{TextInput, button, chip, primary_button};
 use gpui::{
     AnyElement, Context, FontWeight, PathPromptOptions, Window, div, prelude::*, px, rgb, rgba,
 };
@@ -17,6 +18,7 @@ pub enum SettingsCategory {
     Network,
     Search,
     Content,
+    Services,
     Data,
     About,
 }
@@ -34,6 +36,7 @@ impl SettingsCategory {
                 "settings.category.content",
                 "Content & Subtitles",
             ),
+            (Self::Services, "settings.category.services", "Services"),
             (Self::Data, "settings.category.data", "Data"),
             (Self::About, "settings.category.about", "About"),
         ]
@@ -151,6 +154,183 @@ fn settings_scroll(content: impl IntoElement) -> AnyElement {
         .overflow_y_scroll()
         .restrict_scroll_to_axis()
         .child(content)
+        .into_any_element()
+}
+
+fn format_thousands(count: u32) -> String {
+    let digits = count.to_string();
+    let mut out = String::new();
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn provider_status_text(provider: ProviderId, status: &ProviderStatus) -> String {
+    match status.key_state {
+        KeyState::NotConfigured => "Not configured".to_string(),
+        KeyState::Configured => "Configured".to_string(),
+        KeyState::ConfiguredFromEnvironment => {
+            format!("Configured from environment ({})", provider.env_key_name())
+        }
+        KeyState::KeyRejected => "Key rejected — enter a new key".to_string(),
+        KeyState::CoolingDown => "Cooling down after a provider error or rate limit".to_string(),
+        KeyState::DailyLimitReached => "Daily limit reached — resets tomorrow (UTC)".to_string(),
+    }
+}
+
+fn provider_status_color(state: KeyState) -> u32 {
+    match state {
+        KeyState::NotConfigured => theme::TEXT_MUTED,
+        KeyState::Configured | KeyState::ConfiguredFromEnvironment => theme::SUCCESS,
+        KeyState::KeyRejected | KeyState::CoolingDown | KeyState::DailyLimitReached => {
+            theme::WARNING
+        }
+    }
+}
+
+fn provider_usage_text(status: &ProviderStatus) -> String {
+    match status.daily_limit {
+        Some(limit) => format!(
+            "{} / {} requests today",
+            format_thousands(status.usage_today),
+            format_thousands(limit)
+        ),
+        None => format!("{} requests today", format_thousands(status.usage_today)),
+    }
+}
+
+/// Stable, queryable status text (value exposed through accessibility label).
+fn status_text(id: &'static str, text: String, color: u32) -> AnyElement {
+    div()
+        .id(id)
+        .role(gpui::Role::Status)
+        .aria_label(text.clone())
+        .accessibility_id(id)
+        .debug_selector(move || id.to_string())
+        .text_xs()
+        .text_color(rgb(color))
+        .child(text)
+        .into_any_element()
+}
+
+fn provider_row(
+    provider: ProviderId,
+    status: &ProviderStatus,
+    input: gpui::Entity<TextInput>,
+    testing: bool,
+    cx: &mut Context<AppView>,
+) -> AnyElement {
+    let prefix = provider.as_str();
+    let status_id: &'static str = match provider {
+        ProviderId::Tmdb => "settings.provider.tmdb.status",
+        ProviderId::Omdb => "settings.provider.omdb.status",
+    };
+    let usage_id: &'static str = match provider {
+        ProviderId::Tmdb => "settings.provider.tmdb.usage",
+        ProviderId::Omdb => "settings.provider.omdb.usage",
+    };
+    let last_test_id: &'static str = match provider {
+        ProviderId::Tmdb => "settings.provider.tmdb.last_test",
+        ProviderId::Omdb => "settings.provider.omdb.last_test",
+    };
+    let save_id: &'static str = match provider {
+        ProviderId::Tmdb => "settings.provider.tmdb.save",
+        ProviderId::Omdb => "settings.provider.omdb.save",
+    };
+    let test_id: &'static str = match provider {
+        ProviderId::Tmdb => "settings.provider.tmdb.test",
+        ProviderId::Omdb => "settings.provider.omdb.test",
+    };
+    let remove_id: &'static str = match provider {
+        ProviderId::Tmdb => "settings.provider.tmdb.remove",
+        ProviderId::Omdb => "settings.provider.omdb.remove",
+    };
+    let test_label = if testing { "Testing…" } else { "Test" };
+    let mut controls = div()
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap_2()
+        .child(div().w(px(180.0)).child(input))
+        .child(
+            button(save_id, "Save")
+                .on_click(cx.listener(move |view, _, _, cx| view.save_provider_key(provider, cx))),
+        )
+        .child(
+            button(test_id, test_label)
+                .on_click(cx.listener(move |view, _, _, cx| view.test_provider_key(provider, cx))),
+        );
+    if status.key_state.is_configured() {
+        controls =
+            controls.child(button(remove_id, "Remove").on_click(
+                cx.listener(move |view, _, _, cx| view.remove_provider_key(provider, cx)),
+            ));
+    }
+    let _ = prefix;
+    let mut details = div()
+        .flex()
+        .flex_col()
+        .gap(px(1.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::TEXT))
+                        .child(provider.display_name()),
+                )
+                .child(status_text(
+                    status_id,
+                    provider_status_text(provider, status),
+                    provider_status_color(status.key_state),
+                )),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(theme::TEXT_MUTED))
+                .child(provider.description()),
+        )
+        .child(status_text(
+            usage_id,
+            provider_usage_text(status),
+            theme::TEXT_MUTED,
+        ));
+    if let Some(result) = &status.last_test {
+        details = details.child(status_text(
+            last_test_id,
+            format!("Last test: {}", result.message),
+            if result.ok {
+                theme::SUCCESS
+            } else {
+                theme::WARNING
+            },
+        ));
+    }
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_4()
+        .py(px(4.0))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .flex_1()
+                .min_w_0()
+                .child(details),
+        )
+        .child(div().flex_shrink_0().child(controls))
         .into_any_element()
 }
 
@@ -500,27 +680,25 @@ impl AppView {
                         .into_any_element(),
                 ));
             }
+        }
+
+        // --- Third-Party Services --------------------------------------------------
+        let services_desc = "Optional metadata providers. Keys are stored locally and never logged or backed up; quotas are treated as scarce.";
+        let services_section_match = include_section_all("Third-Party Services", services_desc);
+        let mut services_rows: Vec<AnyElement> = Vec::new();
+        {
             let label = "External metadata";
-            let desc = "Optional TMDB-compatible lookup for titles, descriptions and posters. Requires TVP_TMDB_API_KEY; disabled by default and never blocks searching.";
-            if content_section_match || matches_query(&query, &[label, desc]) {
-                let external_status = crate::media::external::ExternalConfig::from_env(
-                    draft.external_metadata_enabled,
+            let desc = "Look up titles, descriptions, genres and posters with your own provider keys. Disabled by default and never blocks searching; the app works normally without any provider.";
+            if services_section_match
+                || matches_query(
+                    &query,
+                    &[label, desc, "tmdb", "omdb", "metadata", "api key"],
                 )
-                .status_line();
-                content_rows.push(setting_row(
+            {
+                services_rows.push(setting_row(
                     label,
                     desc,
                     div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            div()
-                                .max_w(px(220.0))
-                                .text_xs()
-                                .text_color(rgb(theme::TEXT_MUTED))
-                                .child(external_status),
-                        )
                         .child(toggle(
                             "settings.external_metadata_toggle",
                             "External metadata",
@@ -531,8 +709,75 @@ impl AppView {
                         .into_any_element(),
                 ));
             }
+            let statuses = self.coordinator.provider_statuses();
+            let testing = self.coordinator.state().provider_testing;
+            for provider in ProviderId::ALL {
+                let Some(status) = statuses.iter().find(|s| s.provider == provider) else {
+                    continue;
+                };
+                if services_section_match
+                    || matches_query(
+                        &query,
+                        &[
+                            provider.display_name(),
+                            provider.description(),
+                            "api key",
+                            "provider",
+                        ],
+                    )
+                {
+                    let input = self
+                        .provider_key_inputs
+                        .get(&provider)
+                        .cloned()
+                        .expect("provider key input exists");
+                    services_rows.push(provider_row(
+                        provider,
+                        status,
+                        input,
+                        testing == Some(provider),
+                        cx,
+                    ));
+                }
+            }
+            let label = "Cached provider responses";
+            let desc = "Lookup results are reused until they expire (7 days for searches, 30 days for season details) so repeated titles do not spend provider quota. Removing a key clears that provider's cache.";
+            if services_section_match || matches_query(&query, &[label, desc, "cache"]) {
+                let cached: usize = statuses.iter().map(|s| s.cached_responses).sum();
+                services_rows.push(
+                    div()
+                        .id("settings.provider_cache")
+                        .role(gpui::Role::Group)
+                        .aria_label("Cached provider responses")
+                        .accessibility_id("settings.provider_cache")
+                        .debug_selector(|| "settings.provider_cache".to_string())
+                        .child(setting_row(
+                            label,
+                            desc,
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(status_text(
+                                    "settings.provider_cache.count",
+                                    format!("{cached} cached"),
+                                    theme::TEXT_MUTED,
+                                ))
+                                .child(
+                                    button("settings.provider_cache.clear", "Clear cache")
+                                        .on_click(cx.listener(|view, _, _, cx| {
+                                            view.coordinator.clear_provider_cache();
+                                            cx.notify();
+                                        })),
+                                )
+                                .into_any_element(),
+                        ))
+                        .into_any_element(),
+                );
+            }
         }
 
+        // --- Data (backup & restore) ------------------------------------------------
         // --- Data (backup & restore) ------------------------------------------------
         let data_desc = "Back up or restore your library, plugins and torrent state.";
         let data_section_match = include_section_all("Data", data_desc);
@@ -761,6 +1006,14 @@ impl AppView {
                 "Content & Subtitles",
                 content_desc,
                 content_rows,
+            ));
+        }
+        if show_category(SettingsCategory::Services) && !services_rows.is_empty() {
+            sections.push(section_panel(
+                "settings.section.services",
+                "Third-Party Services",
+                services_desc,
+                services_rows,
             ));
         }
         if show_category(SettingsCategory::Data) && !data_rows.is_empty() {

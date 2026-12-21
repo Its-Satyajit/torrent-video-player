@@ -18,7 +18,8 @@ are unit-tested directly, and is wired into `src/coordinator/discover.rs`
 | Artwork | `media/artwork.rs` | Candidate detection by name/folder, safe image validation, poster rendering, cache paths |
 | Inspection model | `media/inspect.rs` | `Inspection` (videos, subtitles, artwork, classification) derived from the real file list |
 | Media library model | `media/model.rs` | `MediaItem` per video file, merge preserving user choices, grouping into movies / series / seasons / episodes |
-| External metadata | `media/external.rs` | Optional TMDB-compatible lookup with title/year/kind confidence check |
+| External metadata | `media/external.rs` | Pure parsing/matching for TMDB and OMDb responses, title/year/kind confidence check |
+| Provider service | `media/providers.rs` | Encrypted-at-rest-ish key file (0600), daily quota ledger, SQLite response cache, fallback order, rate-limit cooldowns |
 | Result organization | `search/organize.rs` | Dedupe by infohash, video-only filter, content categories, adult visibility, sorting |
 | Coordinator integration | `coordinator/discover.rs` | Inspection queue, handoff gate, media registration, artwork fetch, subtitle fetch, corrections |
 | Metadata-only inspection | `torrent/inspect.rs` | librqbit `list_only` metadata resolution (no torrent registered, nothing downloaded) |
@@ -235,20 +236,56 @@ URL), and optional external metadata. Media items are grouped at display time
 into movies, TV/anime series → seasons → episodes, and other videos. Raw
 torrent and local-file cards remain available below the media sections.
 
-## Optional external metadata
+## Third-party services (external metadata)
 
-Disabled by default. Enabling *External metadata* in Settings is not enough on
-its own: `TVP_TMDB_API_KEY` must also be present. It uses TMDB-compatible
-`/search/movie` and `/search/tv` (plus `/tv/{id}/season/{n}` for episode
-details/stills); `TVP_TMDB_BASE_URL` and `TVP_TMDB_IMAGE_BASE` override the
-endpoints. A candidate is accepted only when kind matches and the confidence
-(title similarity + year agreement, mismatched year penalised) is ≥ 0.6;
-rejected candidates are ignored. Accepted matches add title/series title (when
-not user corrected), year, genres, overview, external ids and an optional
-poster (validated and cached like torrent artwork). Lookups run off the UI
-thread and failures never block search or playback. The code is tested against
-a local mock HTTP server; it has **not** been exercised against the live TMDB
-service in this environment (no API key), so live availability is unverified.
+Optional and disabled by default. The app works normally with no provider, no
+key or an unreachable provider. Settings → **Services** (Third-Party Services)
+holds the master *External metadata* toggle and one row per provider:
+
+- **TMDB** (`ProviderId::Tmdb`, preferred): `/search/movie`, `/search/tv` and
+  `/tv/{id}/season/{n}` for episode details/stills.
+- **OMDb** (`ProviderId::Omdb`, fallback): `s=` search plus one `i=` detail
+  call for plot/genres/poster. Free plan quota: 1,000 requests/day.
+
+### Keys
+
+- Stored in `<data_dir>/providers.json` (mode `0600` on Unix, atomic
+  temp-file + rename), **not** in `AppSettings`, the `settings` table, debug
+  snapshots, logs or `.tvpbackup` archives.
+- The Settings field is a masked input; the stored key is never read back into
+  the UI (status shows only *Configured* / *Configured from environment*).
+- `TVP_TMDB_API_KEY` and `TVP_OMDB_API_KEY` remain as environment fallbacks;
+  `TVP_TMDB_BASE_URL`, `TVP_TMDB_IMAGE_BASE` and `TVP_OMDB_BASE_URL` override
+  endpoints.
+- Removing a key clears that provider's cached responses and resets its
+  failure state.
+- Error messages, statuses and logs never contain a key or a request URL.
+
+### Quota, caching and fallback
+
+- Lookups try TMDB then OMDb. A provider is skipped when it has no key, its
+  key was rejected (401/403), it is cooling down (60 s after a network/5xx
+  error, 15 min or `Retry-After` after a 429), or its daily budget is spent
+  (OMDb 1,000/day, counted before the request is sent and persisted so a
+  restart cannot forget usage). Cache hits never spend quota.
+- One lookup runs at a time (queued in the coordinator); items that already
+  have an `external_id` or a user correction are not looked up again.
+- Responses are cached in the `provider_cache` table (migration v9): 7 days
+  for searches (including "no confident match"), 30 days for season/episode
+  and OMDb detail calls. Provider error bodies (including OMDb's HTTP-200
+  `Response: "False"` key/quota errors) are never cached. Expired rows are
+  purged at startup; Settings shows the cached count and has **Clear cache**.
+- A candidate is accepted only when the kind matches and confidence (title
+  similarity + year agreement, mismatched year penalised) is ≥ 0.6. Accepted
+  matches add title/series title (when not user corrected), year, genres,
+  overview, external ids and an optional poster (validated and cached like
+  torrent artwork).
+- All network work runs off the UI thread; failures fall through to the next
+  provider and end as "no match" without surfacing an app error.
+- Tested against local mock HTTP servers only (`tests/external_metadata.rs`,
+  `tests/providers.rs`); the live TMDB/OMDb services have **not** been
+  exercised in this environment (no API keys), so live availability is
+  unverified.
 
 ## Performance and resource considerations
 

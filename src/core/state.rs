@@ -2,6 +2,7 @@ use crate::media::VideoCategory;
 use crate::media::inspect::Inspection;
 use crate::media::kinds::MediaRules;
 use crate::media::model::MediaItem;
+use crate::media::providers::{ProviderId, ProviderStatus};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -716,6 +717,10 @@ pub struct AppState {
     pub media_items: Vec<MediaItem>,
     /// Active asset rules (extension lists).
     pub media_rules: MediaRules,
+    /// Third-party metadata provider status (never carries API keys).
+    pub providers: Vec<ProviderStatus>,
+    /// Provider whose key test is currently running, if any.
+    pub provider_testing: Option<ProviderId>,
 }
 
 impl AppState {
@@ -747,6 +752,8 @@ impl AppState {
             search,
             media_items: Vec::new(),
             media_rules,
+            providers: Vec::new(),
+            provider_testing: None,
         }
     }
 

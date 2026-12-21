@@ -14,10 +14,11 @@ use crate::media::artwork::{
     ArtworkType, ImageLimits, aspect_adjusted_role, store_artwork, validate_and_process,
 };
 use crate::media::classify::VideoCategory;
-use crate::media::external::{ExternalConfig, ExternalMatch, ExternalQuery};
+use crate::media::external::{ExternalMatch, ExternalQuery};
 use crate::media::inspect::Inspection;
 use crate::media::kinds::extension_of;
 use crate::media::model::{MediaItem, MediaLibraryView, group_media_items};
+use crate::media::providers::{Endpoints, ProviderId, ProviderService, ProviderStatus};
 use crate::media::{MediaFile, infohash_from_magnet};
 use crate::search::organize::{self, DiscoverFilters, DiscoverSummary};
 use crate::search::{SearchPluginManager, SearchResult, is_magnet};
@@ -150,8 +151,101 @@ impl AppCoordinator {
         );
         self.state.media_rules = rules.clone();
         self.media_rules = rules;
-        self.external_config =
-            ExternalConfig::from_env(self.state.settings.external_metadata_enabled);
+        let enabled = self.state.settings.external_metadata_enabled;
+        self.provider_service.set_enabled(enabled);
+        if !enabled {
+            // Drop queued lookups; an in-flight result is ignored on arrival.
+            self.external_queue.clear();
+            self.external_inflight.clear();
+        } else {
+            self.pump_external_lookup();
+        }
+        self.refresh_provider_statuses();
+    }
+
+    /// Mirror provider status into app state (never includes API keys).
+    pub(crate) fn refresh_provider_statuses(&mut self) {
+        self.state.providers = self.provider_service.statuses();
+    }
+
+    /// Provider status snapshot for the Settings screen.
+    pub fn provider_statuses(&self) -> Vec<ProviderStatus> {
+        self.state.providers.clone()
+    }
+
+    /// Save or replace a provider API key and refresh the status snapshot.
+    /// Returns `true` when the key was stored.
+    pub fn set_provider_key(&mut self, provider: ProviderId, key: &str) -> bool {
+        let saved = match self.provider_service.set_key(provider, key) {
+            Ok(_) => {
+                crate::logging::log(
+                    "providers",
+                    format!("key saved provider={}", provider.as_str()),
+                );
+                self.state
+                    .notify(format!("{} API key saved", provider.display_name()));
+                true
+            }
+            Err(message) => {
+                self.state.error(message);
+                false
+            }
+        };
+        self.refresh_provider_statuses();
+        saved
+    }
+
+    /// Remove a provider API key and clear its cached responses.
+    pub fn remove_provider_key(&mut self, provider: ProviderId) {
+        self.provider_service.remove_key(provider);
+        self.state
+            .notify(format!("{} API key removed", provider.display_name()));
+        self.refresh_provider_statuses();
+    }
+
+    /// Test a provider key (typed key when given, else the configured key)
+    /// without blocking the UI.
+    pub fn test_provider_key(&mut self, provider: ProviderId, key: Option<String>) {
+        crate::logging::log(
+            "providers",
+            format!("testing provider={}", provider.as_str()),
+        );
+        self.state.provider_testing = Some(provider);
+        let service = self.provider_service.clone();
+        let event_tx = self.event_tx.clone();
+        self.manager.session().runtime_handle().spawn(async move {
+            let result = service.test_key(provider, key.as_deref()).await;
+            let _ = event_tx.send(AppEvent::ProviderTestFinished { provider, result });
+        });
+    }
+
+    /// Clear every cached provider response (Settings button).
+    pub fn clear_provider_cache(&mut self) {
+        let removed = self.provider_service.clear_cache();
+        self.state
+            .notify(format!("Cleared {removed} cached provider responses"));
+        self.refresh_provider_statuses();
+    }
+
+    pub fn handle_provider_test_finished(
+        &mut self,
+        provider: ProviderId,
+        result: crate::media::providers::ProviderTestResult,
+    ) {
+        self.state.provider_testing = None;
+        self.refresh_provider_statuses();
+        let notice = ProviderService::test_notice(provider, &result);
+        if result.ok {
+            self.state.notify(notice);
+        } else {
+            self.state.error(notice);
+        }
+    }
+
+    /// Test-only endpoint override for providers (mock servers).
+    pub fn set_provider_endpoints(&mut self, endpoints: Endpoints) {
+        self.provider_service.set_endpoints(endpoints);
+        self.refresh_provider_statuses();
     }
 
     pub fn media_items(&self) -> &[MediaItem] {
@@ -1041,7 +1135,7 @@ impl AppCoordinator {
             ),
         );
         self.spawn_artwork_for_inspection(torrent_id, &inspection);
-        if self.external_config.active() && !self.external_inflight.contains(&hash) {
+        if self.provider_service.enabled() && !self.external_inflight.contains(&hash) {
             self.spawn_external_lookup(&inspection);
         }
     }
@@ -1267,11 +1361,24 @@ impl AppCoordinator {
         let Some(title) = inspection.classification.title.clone() else {
             return;
         };
-        let config = self.external_config.clone();
-        if !config.active() {
+        if !self.provider_service.enabled() {
             return;
         }
         let info_hash = inspection.info_hash.clone();
+        // Items already matched (or corrected by the user) never spend quota.
+        let items: Vec<&MediaItem> = self
+            .state
+            .media_items
+            .iter()
+            .filter(|item| item.info_hash == info_hash)
+            .collect();
+        if !items.is_empty()
+            && items
+                .iter()
+                .all(|item| item.external_id.is_some() || item.user_corrected)
+        {
+            return;
+        }
         if !self.external_inflight.insert(info_hash.clone()) {
             return;
         }
@@ -1290,10 +1397,27 @@ impl AppCoordinator {
                 query.title
             ),
         );
+        self.external_queue.push_back((info_hash, query));
+        self.pump_external_lookup();
+    }
+
+    /// Start the next queued lookup when no lookup is running.
+    pub(crate) fn pump_external_lookup(&mut self) {
+        if self.external_active {
+            return;
+        }
+        let Some((info_hash, query)) = self.external_queue.pop_front() else {
+            return;
+        };
+        if !self.provider_service.enabled() {
+            self.external_inflight.remove(&info_hash);
+            return;
+        }
+        self.external_active = true;
+        let service = self.provider_service.clone();
         let tx = self.event_tx.clone();
-        let client = reqwest::Client::new();
         self.manager.session().runtime_handle().spawn(async move {
-            let outcome = crate::media::external::lookup(&client, &config, &query).await;
+            let outcome = service.lookup(&query).await;
             let _ = tx.send(AppEvent::ExternalMetadataFinished { info_hash, outcome });
         });
     }
@@ -1304,6 +1428,13 @@ impl AppCoordinator {
         outcome: std::result::Result<Option<ExternalMatch>, String>,
     ) {
         self.external_inflight.remove(info_hash);
+        self.external_active = false;
+        if !self.provider_service.enabled() {
+            // The user turned external metadata off while this lookup ran.
+            self.refresh_provider_statuses();
+            self.pump_external_lookup();
+            return;
+        }
         match outcome {
             Ok(Some(matched)) => {
                 log(
@@ -1393,6 +1524,8 @@ impl AppCoordinator {
                 );
             }
         }
+        self.refresh_provider_statuses();
+        self.pump_external_lookup();
     }
 
     fn spawn_external_poster_fetch(&mut self, info_hash: &str, url: &str, role: ArtworkType) {

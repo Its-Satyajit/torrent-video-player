@@ -135,6 +135,9 @@ pub struct AppView {
     pub(crate) settings_low_limit: Entity<TextInput>,
     pub(crate) settings_ul_limit: Entity<TextInput>,
     pub(crate) settings_video_extensions: Entity<TextInput>,
+    /// Masked API key inputs for third-party providers (never pre-filled).
+    pub(crate) provider_key_inputs:
+        std::collections::HashMap<crate::media::providers::ProviderId, Entity<TextInput>>,
     pub(crate) settings_draft: AppSettings,
     pub(crate) is_fullscreen: bool,
     pub(crate) pending_auto_open: Option<PathBuf>,
@@ -329,6 +332,16 @@ impl AppView {
         settings_video_extensions.update(cx, |i, cx| {
             i.set_text(settings.video_extensions.clone().unwrap_or_default(), cx)
         });
+        let mut provider_key_inputs = std::collections::HashMap::new();
+        for provider in crate::media::providers::ProviderId::ALL {
+            let id = match provider {
+                crate::media::providers::ProviderId::Tmdb => "settings.provider.tmdb.key_input",
+                crate::media::providers::ProviderId::Omdb => "settings.provider.omdb.key_input",
+            };
+            let input =
+                cx.new(|cx| TextInput::new(cx, id, provider.key_placeholder()).with_masked());
+            provider_key_inputs.insert(provider, input);
+        }
 
         // mpv wakes one foreground task when it has player events or a new
         // video frame, so playback is not driven by the polling tick.
@@ -503,6 +516,7 @@ impl AppView {
             settings_low_limit,
             settings_ul_limit,
             settings_video_extensions,
+            provider_key_inputs,
             settings_draft: settings,
             is_fullscreen: false,
             up_next: None,
@@ -1249,6 +1263,50 @@ impl AppView {
             }
         })
         .detach();
+    }
+
+    /// Store the key typed into a provider field, then clear the field so the
+    /// secret does not linger in UI state.
+    pub(crate) fn save_provider_key(
+        &mut self,
+        provider: crate::media::providers::ProviderId,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(input) = self.provider_key_inputs.get(&provider).cloned() else {
+            return;
+        };
+        let key = input.read(cx).text().to_string();
+        if self.coordinator.set_provider_key(provider, &key) {
+            input.update(cx, |input, cx| input.set_text("", cx));
+        }
+        cx.notify();
+    }
+
+    /// Test the typed key when present, else the configured key.
+    pub(crate) fn test_provider_key(
+        &mut self,
+        provider: crate::media::providers::ProviderId,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(input) = self.provider_key_inputs.get(&provider).cloned() else {
+            return;
+        };
+        let typed = input.read(cx).text().trim().to_string();
+        let key = if typed.is_empty() { None } else { Some(typed) };
+        self.coordinator.test_provider_key(provider, key);
+        cx.notify();
+    }
+
+    pub(crate) fn remove_provider_key(
+        &mut self,
+        provider: crate::media::providers::ProviderId,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(input) = self.provider_key_inputs.get(&provider).cloned() {
+            input.update(cx, |input, cx| input.set_text("", cx));
+        }
+        self.coordinator.remove_provider_key(provider);
+        cx.notify();
     }
 
     pub(crate) fn apply_settings_from_inputs(&mut self, cx: &mut Context<Self>) {

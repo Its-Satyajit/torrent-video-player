@@ -10,9 +10,10 @@ use crate::core::state::{
 };
 use crate::library::{LibraryManager, models::LibraryEntry, thumbnails};
 use crate::logging::log;
-use crate::media::external::ExternalConfig;
+use crate::media::external::ExternalQuery;
 use crate::media::inspect::Inspection;
 use crate::media::kinds::MediaRules;
+use crate::media::providers::ProviderService;
 use crate::persistence::Database;
 use crate::playback::PlayerController;
 use crate::search::{SearchPluginManager, SearchRequest};
@@ -20,7 +21,7 @@ use crate::torrent::manager::TorrentManager;
 use crate::torrent::metadata::{TorrentInput, parse_torrent_input, torrent_file_infohash};
 use crate::torrent::session::{AddTorrentParams, SessionConfig};
 use librqbit::limits::LimitsConfig;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -127,8 +128,13 @@ pub struct AppCoordinator {
     search_next_id: u64,
     /// Active asset rules (configurable extension lists).
     media_rules: MediaRules,
-    /// External metadata configuration (disabled unless enabled + key set).
-    external_config: ExternalConfig,
+    /// Third-party metadata providers (keys, quota ledger, cache).
+    provider_service: Arc<ProviderService>,
+    /// Serial queue of external metadata lookups (one request batch at a time
+    /// so free-tier quotas and rate limits are respected).
+    external_queue: VecDeque<(String, ExternalQuery)>,
+    /// Whether a lookup task is currently running.
+    external_active: bool,
     /// Cache directory for validated poster/artwork renderings.
     artwork_dir: PathBuf,
     /// Directory for retrieved external subtitle files.
@@ -229,7 +235,12 @@ impl AppCoordinator {
         }
 
         let rules = MediaRules::from_settings(state.settings.video_extensions.as_deref());
-        let external = ExternalConfig::from_env(state.settings.external_metadata_enabled);
+        let provider_service = Arc::new(ProviderService::new(
+            &paths.data_dir,
+            db.clone(),
+            state.settings.external_metadata_enabled,
+        ));
+        state.providers = provider_service.statuses();
         let mut coordinator = Self {
             state,
             manager,
@@ -257,7 +268,9 @@ impl AppCoordinator {
             search_cancel: None,
             search_next_id: 1,
             media_rules: rules,
-            external_config: external,
+            provider_service,
+            external_queue: VecDeque::new(),
+            external_active: false,
             artwork_dir: paths.data_dir.join("artwork"),
             subtitle_dir: paths.data_dir.join("subtitles"),
             inspections: HashMap::new(),
@@ -282,6 +295,7 @@ impl AppCoordinator {
         let thumbnail_dir = paths.data_dir.join("thumbnails");
         let db = Database::open(&paths.database_path).ok().map(Arc::new);
         let search_db = db.clone();
+        let provider_db = db.clone();
         let library = LibraryManager::new(db);
         let settings = library.load_settings();
         let session_config =
@@ -292,7 +306,12 @@ impl AppCoordinator {
         let mut state = AppState::new(settings);
         state.history = library.history(100);
         let rules = MediaRules::from_settings(state.settings.video_extensions.as_deref());
-        let external = ExternalConfig::from_env(state.settings.external_metadata_enabled);
+        let provider_service = Arc::new(ProviderService::new(
+            &paths.data_dir,
+            provider_db,
+            state.settings.external_metadata_enabled,
+        ));
+        state.providers = provider_service.statuses();
         let mut coordinator = Self {
             state,
             manager,
@@ -320,7 +339,9 @@ impl AppCoordinator {
             search_cancel: None,
             search_next_id: 1,
             media_rules: rules,
-            external_config: external,
+            provider_service,
+            external_queue: VecDeque::new(),
+            external_active: false,
             artwork_dir: paths.data_dir.join("artwork"),
             subtitle_dir: paths.data_dir.join("subtitles"),
             inspections: HashMap::new(),
@@ -2739,6 +2760,9 @@ impl AppCoordinator {
             }
             AppEvent::ExternalMetadataFinished { info_hash, outcome } => {
                 self.handle_external_metadata_finished(&info_hash, outcome);
+            }
+            AppEvent::ProviderTestFinished { provider, result } => {
+                self.handle_provider_test_finished(provider, result);
             }
             AppEvent::MediaLibraryChanged => {
                 self.load_media_library();

@@ -16,7 +16,8 @@ large and can be fetched again.
 | `artwork/<file>` | Downloaded posters and artwork |
 | `torrent-state/<file>` | Torrent session file, tracker cache, `.torrent` files and `.bitv` resume data |
 
-Never included: `thumbnails/` (regenerated on demand), `search/work/`,
+Never included: `providers.json` (third-party API keys stay on this device),
+`thumbnails/` (regenerated on demand), `search/work/`,
 `search/torrents/` (the hand-off fetch cache), `search/plugin-home/` (plugin
 caches), `debug/`, `app.log`,
 `library.sqlite3-wal` / `-shm` (folded into the snapshot) and the download

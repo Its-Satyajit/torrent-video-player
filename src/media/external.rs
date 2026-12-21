@@ -1,75 +1,15 @@
-//! Optional external metadata enrichment (TMDB-compatible API).
+//! External metadata parsing and matching (TMDB-compatible and OMDb).
 //!
-//! Disabled by default. It only runs when the user turns on external metadata
-//! in Settings *and* provides `TVP_TMDB_API_KEY`; without either, discovery,
-//! classification and playback work unchanged. Every match carries a
-//! confidence score derived from title and year agreement and mismatched
-//! titles/kinds are rejected instead of being forced.
+//! Pure response parsing and confidence scoring; the HTTP, caching and quota
+//! handling lives in [`crate::media::providers`]. Disabled by default: it only
+//! runs when the user turns on external metadata in Settings and configures a
+//! provider API key; without either, discovery, classification and playback
+//! work unchanged. Every match carries a confidence score derived from title
+//! and year agreement and mismatched titles/kinds are rejected instead of
+//! being forced.
 
 use crate::media::classify::{VideoCategory, VideoFormat};
 use serde_json::Value;
-use std::time::Duration;
-
-#[derive(Clone, Debug)]
-pub struct ExternalConfig {
-    pub enabled: bool,
-    pub api_key: Option<String>,
-    pub base_url: String,
-    pub image_base: String,
-    pub timeout: Duration,
-}
-
-impl Default for ExternalConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            api_key: None,
-            base_url: "https://api.themoviedb.org/3".to_string(),
-            image_base: "https://image.tmdb.org/t/p/w342".to_string(),
-            timeout: Duration::from_secs(8),
-        }
-    }
-}
-
-impl ExternalConfig {
-    /// Build from the environment. `enabled` comes from the user's setting.
-    pub fn from_env(enabled: bool) -> Self {
-        let api_key = std::env::var("TVP_TMDB_API_KEY")
-            .ok()
-            .map(|k| k.trim().to_string())
-            .filter(|k| !k.is_empty());
-        let base_url = std::env::var("TVP_TMDB_BASE_URL")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| "https://api.themoviedb.org/3".to_string());
-        let image_base = std::env::var("TVP_TMDB_IMAGE_BASE")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| "https://image.tmdb.org/t/p/w342".to_string());
-        Self {
-            enabled,
-            api_key,
-            base_url,
-            image_base,
-            timeout: Duration::from_secs(8),
-        }
-    }
-
-    pub fn active(&self) -> bool {
-        self.enabled && self.api_key.is_some()
-    }
-
-    /// Human status for the Settings screen (never includes the key).
-    pub fn status_line(&self) -> String {
-        if !self.enabled {
-            "Off".to_string()
-        } else if self.api_key.is_some() {
-            "On — TVP_TMDB_API_KEY found".to_string()
-        } else {
-            "On, but TVP_TMDB_API_KEY is not set".to_string()
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExternalKind {
@@ -115,7 +55,8 @@ pub struct ExternalMatch {
     pub confidence: f32,
 }
 
-fn normalized_title(text: &str) -> String {
+/// Lowercase alphanumeric words joined by single spaces (cache keys, scoring).
+pub fn normalized_title(text: &str) -> String {
     text.to_ascii_lowercase()
         .split(|c: char| !c.is_alphanumeric())
         .filter(|t| !t.is_empty())
@@ -328,135 +269,187 @@ pub fn parse_episode_response(body: &str, episode: u32, image_base: &str) -> Opt
     })
 }
 
-async fn get_json(
-    client: &reqwest::Client,
-    config: &ExternalConfig,
-    url: &str,
-) -> Result<String, String> {
-    let response = client
-        .get(url)
-        .timeout(config.timeout)
-        .send()
-        .await
-        .map_err(|e| format!("metadata request failed: {e}"))?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "metadata provider returned HTTP {}",
-            response.status()
-        ));
-    }
-    response
-        .text()
-        .await
-        .map_err(|e| format!("metadata response unreadable: {e}"))
+/// Why a provider request did not yield data, classified so the caller can
+/// back off, mark a key rejected or skip the provider.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderFailureKind {
+    /// The key was rejected by the provider (HTTP 401/403 or error body).
+    InvalidKey,
+    /// The provider rate-limited us or the plan quota is exhausted.
+    RateLimited,
+    /// Network error, HTTP 5xx or an unreadable response.
+    Unavailable,
 }
 
-fn build_url(base: &str, path: &str, params: &[(&str, &str)]) -> String {
-    let mut serializer = url::form_urlencoded::Serializer::new(String::new());
-    for (key, value) in params {
-        serializer.append_pair(key, value);
-    }
-    format!(
-        "{}/{}?{}",
-        base.trim_end_matches('/'),
-        path,
-        serializer.finish()
-    )
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderFailure {
+    pub kind: ProviderFailureKind,
+    /// Short message safe to show or log: never contains a key or URL.
+    pub message: String,
+    /// Seconds the provider asked us to wait (HTTP `Retry-After`), if any.
+    pub retry_after_secs: Option<u64>,
 }
 
-/// Look up a title through the configured provider. Returns `Ok(None)` when
-/// disabled or no confident match exists; failures are reported as `Err` and
-/// never block the rest of the app.
-pub async fn lookup(
-    client: &reqwest::Client,
-    config: &ExternalConfig,
-    query: &ExternalQuery,
-) -> Result<Option<ExternalMatch>, String> {
-    if !config.active() {
-        return Ok(None);
+impl ProviderFailure {
+    pub fn invalid_key() -> Self {
+        Self {
+            kind: ProviderFailureKind::InvalidKey,
+            message: "the provider rejected the API key".to_string(),
+            retry_after_secs: None,
+        }
     }
-    let api_key = config.api_key.as_deref().unwrap_or_default();
-    let prefer_tv = query.prefers_tv();
-    let year_string = query.year.map(|year| year.to_string());
-    let mut params: Vec<(&str, &str)> = vec![("api_key", api_key), ("query", &query.title)];
-    let (kind, search_path) = if prefer_tv {
-        if let Some(year) = &year_string {
-            params.push(("first_air_date_year", year.as_str()));
+
+    pub fn rate_limited() -> Self {
+        Self {
+            kind: ProviderFailureKind::RateLimited,
+            message: "the provider rate limit or quota was reached".to_string(),
+            retry_after_secs: None,
         }
-        (ExternalKind::Tv, "search/tv")
-    } else {
-        if let Some(year) = &year_string {
-            params.push(("year", year.as_str()));
+    }
+
+    pub fn unavailable(message: impl Into<String>) -> Self {
+        Self {
+            kind: ProviderFailureKind::Unavailable,
+            message: message.into(),
+            retry_after_secs: None,
         }
-        (ExternalKind::Movie, "search/movie")
+    }
+}
+
+/// OMDb detail fields used to enrich a matched title.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct OmdbDetails {
+    pub overview: Option<String>,
+    pub genres: Vec<String>,
+    pub poster_url: Option<String>,
+}
+
+fn omdb_value(item: &Value, key: &str) -> Option<String> {
+    item.get(key)
+        .and_then(|v| v.as_str())
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("N/A"))
+}
+
+fn parse_year_loose(value: &str) -> Option<u16> {
+    let digits: String = value.chars().take_while(|c| c.is_ascii_digit()).collect();
+    (digits.len() == 4).then(|| digits.parse().ok()).flatten()
+}
+
+/// Classify an OMDb error body (`{"Response":"False","Error":"..."}`).
+/// Returns `None` when the body is a success response.
+fn classify_omdb_error(value: &Value) -> Option<Result<(), ProviderFailure>> {
+    let ok = value
+        .get("Response")
+        .and_then(|v| v.as_str())
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    if ok {
+        return None;
+    }
+    let error = value
+        .get("Error")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if error.contains("invalid api key") || error.contains("no api key") {
+        return Some(Err(ProviderFailure::invalid_key()));
+    }
+    if error.contains("limit reached") || error.contains("too many requests") {
+        return Some(Err(ProviderFailure::rate_limited()));
+    }
+    if error.contains("not found") || error.contains("too many results") || error.is_empty() {
+        // No usable result; not a provider failure.
+        return Some(Ok(()));
+    }
+    Some(Err(ProviderFailure::unavailable(format!(
+        "the provider reported an error: {error}"
+    ))))
+}
+
+/// Classify an OMDb response body that reports an error (invalid key, quota,
+/// provider failure). `None` for successful or "not found" responses.
+pub fn omdb_error_classify(body: &str) -> Option<ProviderFailure> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    classify_omdb_error(&value)?.err()
+}
+
+/// Parse an OMDb search response (`s=` query) into candidates.
+pub fn parse_omdb_search(
+    body: &str,
+    category: VideoCategory,
+) -> Result<Vec<ExternalMatch>, ProviderFailure> {
+    let value: Value = serde_json::from_str(body)
+        .map_err(|_| ProviderFailure::unavailable("the provider response was unreadable"))?;
+    if let Some(Err(failure)) = classify_omdb_error(&value) {
+        return Err(failure);
+    }
+    if classify_omdb_error(&value).is_some() {
+        return Ok(Vec::new());
+    }
+    let Some(results) = value.get("Search").and_then(|r| r.as_array()) else {
+        return Ok(Vec::new());
     };
-    let url = build_url(&config.base_url, search_path, &params);
-    let body = get_json(client, config, &url).await?;
-    let mut candidates = parse_search_response(&body, kind, query.category, &config.image_base);
-    if candidates.is_empty() && query.year.is_some() {
-        // A year mismatch in the provider's filter can hide a valid result;
-        // retry once without the year filter.
-        let retry = build_url(
-            &config.base_url,
-            search_path,
-            &[("api_key", api_key), ("query", &query.title)],
-        );
-        if let Ok(body) = get_json(client, config, &retry).await {
-            candidates = parse_search_response(&body, kind, query.category, &config.image_base);
-        }
+    let mut out = Vec::new();
+    for item in results {
+        let Some(id) = omdb_value(item, "imdbID") else {
+            continue;
+        };
+        let Some(title) = omdb_value(item, "Title") else {
+            continue;
+        };
+        let kind = match omdb_value(item, "Type").as_deref() {
+            Some(kind) if kind.eq_ignore_ascii_case("series") => ExternalKind::Tv,
+            _ => ExternalKind::Movie,
+        };
+        let year = omdb_value(item, "Year").and_then(|v| parse_year_loose(&v));
+        let poster_url = omdb_value(item, "Poster");
+        out.push(ExternalMatch {
+            provider: "omdb".to_string(),
+            external_id: id,
+            title,
+            year,
+            kind,
+            category,
+            genres: Vec::new(),
+            overview: None,
+            poster_url,
+            season_poster_url: None,
+            episode_title: None,
+            episode_thumbnail_url: None,
+            confidence: 0.0,
+        });
     }
-    let mut best: Option<ExternalMatch> = None;
-    for mut candidate in candidates {
-        candidate.confidence = score_match(
-            &query.title,
-            query.year,
-            prefer_tv,
-            &candidate.title,
-            candidate.year,
-            candidate.kind,
-        );
-        if candidate.confidence >= EXTERNAL_ACCEPT_CONFIDENCE
-            && best
-                .as_ref()
-                .is_none_or(|current| candidate.confidence > current.confidence)
-        {
-            best = Some(candidate);
-        }
+    Ok(out)
+}
+
+/// Parse an OMDb detail response (`i=` or `t=` query).
+pub fn parse_omdb_details(body: &str) -> Result<OmdbDetails, ProviderFailure> {
+    let value: Value = serde_json::from_str(body)
+        .map_err(|_| ProviderFailure::unavailable("the provider response was unreadable"))?;
+    if let Some(Err(failure)) = classify_omdb_error(&value) {
+        return Err(failure);
     }
-    let Some(mut matched) = best else {
-        return Ok(None);
-    };
-    if matched.kind == ExternalKind::Tv
-        && let (Some(season), Some(episode)) = (query.season, query.episode)
-    {
-        let path = format!("tv/{}/season/{season}", matched.external_id);
-        let url = build_url(&config.base_url, &path, &[("api_key", api_key)]);
-        if let Ok(body) = get_json(client, config, &url).await
-            && let Some(info) = parse_episode_response(&body, episode, &config.image_base)
-        {
-            matched.episode_title = info.title;
-            matched.episode_thumbnail_url = info.thumbnail_url;
-        }
-        matched.season_poster_url = matched.poster_url.clone();
+    if classify_omdb_error(&value).is_some() {
+        return Ok(OmdbDetails::default());
     }
-    Ok(Some(matched))
+    let genres = omdb_value(&value, "Genre")
+        .map(|g| {
+            g.split(',')
+                .map(|part| part.trim().to_string())
+                .filter(|part| !part.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(OmdbDetails {
+        overview: omdb_value(&value, "Plot"),
+        genres,
+        poster_url: omdb_value(&value, "Poster"),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn config_is_inactive_until_enabled_and_keyed() {
-        let mut config = ExternalConfig::default();
-        assert!(!config.active());
-        assert_eq!(config.status_line(), "Off");
-        config.enabled = true;
-        assert!(!config.active());
-        assert!(config.status_line().contains("TVP_TMDB_API_KEY"));
-        config.api_key = Some("key".into());
-        assert!(config.active());
-    }
 
     #[test]
     fn scores_matches_and_rejects_kind_mismatch() {
@@ -500,114 +493,63 @@ mod tests {
         assert_eq!(title_similarity("The Matrix", "Completely Different"), 0.0);
     }
 
-    fn spawn_mock_server(body: &'static str, connections: usize) -> String {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        std::thread::spawn(move || {
-            for _ in 0..connections {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    break;
-                };
-                let mut buffer = [0u8; 4096];
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                let mut request = Vec::new();
-                loop {
-                    match stream.read(&mut buffer) {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            request.extend_from_slice(&buffer[..n]);
-                            if request.windows(4).any(|w| w == b"\r\n\r\n") {
-                                break;
-                            }
-                        }
-                        Err(_) => break,
-                    }
-                }
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = stream.write_all(response.as_bytes());
-            }
-        });
-        format!("http://{addr}")
-    }
-
-    #[tokio::test]
-    async fn lookup_accepts_a_confident_match_and_rejects_an_unrelated_title() {
-        let body = r#"{"results":[{"id": 603, "title": "The Matrix", "release_date": "1999-03-31", "genre_ids": [28, 878], "overview": "Neo.", "poster_path": "/m.jpg"}]}"#;
-        let base = spawn_mock_server(body, 4);
-        let config = ExternalConfig {
-            enabled: true,
-            api_key: Some("test-key".into()),
-            base_url: format!("{base}/3"),
-            image_base: "https://img.example/w342".into(),
-            timeout: Duration::from_secs(5),
-        };
-        let client = reqwest::Client::new();
-        let matched = lookup(
-            &client,
-            &config,
-            &ExternalQuery {
-                title: "The Matrix".into(),
-                year: Some(1999),
-                category: VideoCategory::Movie,
-                format: VideoFormat::FeatureFilm,
-                season: None,
-                episode: None,
-            },
-        )
-        .await
-        .unwrap()
-        .expect("confident match accepted");
-        assert_eq!(matched.external_id, "603");
-        assert!(matched.confidence >= EXTERNAL_ACCEPT_CONFIDENCE);
-        assert_eq!(matched.genres, vec!["Action", "Sci-Fi"]);
+    #[test]
+    fn omdb_search_and_details_parse_and_classify_errors() {
+        let search = r#"{"Search":[
+            {"Title":"The Matrix","Year":"1999","imdbID":"tt0133093","Type":"movie","Poster":"https://img.example/m.jpg"},
+            {"Title":"The Matrix Reloaded","Year":"2003","imdbID":"tt0234215","Type":"movie","Poster":"N/A"}
+        ],"totalResults":"2","Response":"True"}"#;
+        let candidates = parse_omdb_search(search, VideoCategory::Movie).unwrap();
+        assert_eq!(candidates.len(), 2);
+        assert_eq!(candidates[0].provider, "omdb");
+        assert_eq!(candidates[0].external_id, "tt0133093");
+        assert_eq!(candidates[0].year, Some(1999));
+        assert_eq!(candidates[0].kind, ExternalKind::Movie);
         assert_eq!(
-            matched.poster_url.as_deref(),
-            Some("https://img.example/w342/m.jpg")
+            candidates[0].poster_url.as_deref(),
+            Some("https://img.example/m.jpg")
+        );
+        assert_eq!(candidates[1].poster_url, None);
+
+        let series = r#"{"Search":[
+            {"Title":"Breaking Bad","Year":"2008–2013","imdbID":"tt0903747","Type":"series","Poster":"N/A"}
+        ],"Response":"True"}"#;
+        let candidates = parse_omdb_search(series, VideoCategory::TvShow).unwrap();
+        assert_eq!(candidates[0].kind, ExternalKind::Tv);
+        assert_eq!(candidates[0].year, Some(2008));
+
+        // "Movie not found!" is a normal no-match, not a failure.
+        let not_found = r#"{"Response":"False","Error":"Movie not found!"}"#;
+        assert!(
+            parse_omdb_search(not_found, VideoCategory::Movie)
+                .unwrap()
+                .is_empty()
         );
 
-        // The provider returns "The Matrix" for a completely different local
-        // title: it must be rejected, not forced.
-        let rejected = lookup(
-            &client,
-            &config,
-            &ExternalQuery {
-                title: "Completely Different Film".into(),
-                year: Some(2020),
-                category: VideoCategory::Movie,
-                format: VideoFormat::FeatureFilm,
-                season: None,
-                episode: None,
-            },
-        )
-        .await
-        .unwrap();
-        assert!(rejected.is_none());
+        let bad_key = r#"{"Response":"False","Error":"Invalid API key!"}"#;
+        let failure = parse_omdb_search(bad_key, VideoCategory::Movie).unwrap_err();
+        assert_eq!(failure.kind, ProviderFailureKind::InvalidKey);
+        assert!(!failure.message.contains("API key!"));
 
-        // Disabled configuration never performs a request.
-        let disabled = ExternalConfig {
-            enabled: false,
-            ..config.clone()
-        };
-        let unavailable = lookup(
-            &client,
-            &disabled,
-            &ExternalQuery {
-                title: "The Matrix".into(),
-                year: None,
-                category: VideoCategory::Movie,
-                format: VideoFormat::FeatureFilm,
-                season: None,
-                episode: None,
-            },
-        )
-        .await
-        .unwrap();
-        assert!(unavailable.is_none());
+        let limited = r#"{"Response":"False","Error":"Request limit reached!"}"#;
+        let failure = parse_omdb_search(limited, VideoCategory::Movie).unwrap_err();
+        assert_eq!(failure.kind, ProviderFailureKind::RateLimited);
+
+        let details = r#"{"Title":"The Matrix","Plot":"A hacker learns the truth.","Genre":"Action, Sci-Fi","Poster":"https://img.example/m.jpg","Response":"True"}"#;
+        let parsed = parse_omdb_details(details).unwrap();
+        assert_eq!(
+            parsed.overview.as_deref(),
+            Some("A hacker learns the truth.")
+        );
+        assert_eq!(parsed.genres, vec!["Action", "Sci-Fi"]);
+        assert_eq!(
+            parsed.poster_url.as_deref(),
+            Some("https://img.example/m.jpg")
+        );
+
+        assert!(omdb_error_classify(bad_key).is_some());
+        assert!(omdb_error_classify(not_found).is_none());
+        assert!(omdb_error_classify(details).is_none());
     }
 
     #[test]

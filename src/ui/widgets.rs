@@ -38,6 +38,9 @@ pub struct TextInput {
     leading_icon: Option<LucideIcon>,
     large: bool,
     trailing_hint: Option<&'static str>,
+    /// Masked inputs show bullets and never expose their value to
+    /// accessibility or IME; used for API keys.
+    masked: bool,
 }
 
 /// Render one Lucide icon through the embedded gpui-icons asset source.
@@ -61,6 +64,23 @@ impl TextInput {
             leading_icon: None,
             large: false,
             trailing_hint: None,
+            masked: false,
+        }
+    }
+
+    /// Mask the value: render bullets instead of the typed text and never
+    /// expose the value through accessibility or IME APIs.
+    pub fn with_masked(mut self) -> Self {
+        self.masked = true;
+        self
+    }
+
+    /// Value displayed on screen (bullets when masked).
+    fn displayed_text(&self) -> String {
+        if self.masked {
+            "\u{2022}".repeat(self.text.chars().count())
+        } else {
+            self.text.clone()
         }
     }
 
@@ -307,6 +327,11 @@ impl EntityInputHandler for TextInput {
             .min(self.text.len())
             .max(start);
         *adjusted_range = Some(range);
+        if self.masked {
+            // IME and coarse accessibility must not read the secret.
+            let count = self.text[start..end].chars().count();
+            return Some("\u{2022}".repeat(count));
+        }
         Some(self.text[start..end].to_string())
     }
 
@@ -394,6 +419,15 @@ impl Render for TextInput {
         let display_text = if is_empty {
             self.placeholder.to_string()
         } else {
+            self.displayed_text()
+        };
+        let aria_value = if self.masked {
+            if is_empty {
+                String::new()
+            } else {
+                display_text.clone()
+            }
+        } else {
             self.text.clone()
         };
         let text_color = if is_empty {
@@ -411,7 +445,7 @@ impl Render for TextInput {
             .role(Role::TextInput)
             .aria_label(self.placeholder)
             .aria_placeholder(self.placeholder)
-            .aria_value(self.text.clone())
+            .aria_value(aria_value)
             .accessibility_id(id)
             .debug_selector(|| id.to_string())
             .key_context("TextInput")

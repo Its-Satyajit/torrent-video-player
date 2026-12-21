@@ -16,6 +16,7 @@ pub mod external;
 pub mod inspect;
 pub mod kinds;
 pub mod model;
+pub mod providers;
 pub mod subtitles;
 
 pub use artwork::{

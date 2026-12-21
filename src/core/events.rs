@@ -119,6 +119,11 @@ pub enum AppEvent {
         info_hash: String,
         outcome: std::result::Result<Option<crate::media::external::ExternalMatch>, String>,
     },
+    /// A provider key test requested from Settings finished.
+    ProviderTestFinished {
+        provider: crate::media::providers::ProviderId,
+        result: crate::media::providers::ProviderTestResult,
+    },
     /// A media-item category correction / artwork selection was applied in a
     /// background step (kept for symmetry; currently handled synchronously).
     MediaLibraryChanged,

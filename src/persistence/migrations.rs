@@ -123,6 +123,21 @@ CREATE TABLE IF NOT EXISTS engine_reliability (
     r#"
 ALTER TABLE torrents ADD COLUMN source_engine TEXT;
 "#,
+    // v9: cached third-party API responses (metadata providers)
+    r#"
+CREATE TABLE IF NOT EXISTS provider_cache (
+    key TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    fetched_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_provider_cache_provider
+    ON provider_cache(provider);
+CREATE INDEX IF NOT EXISTS idx_provider_cache_expires
+    ON provider_cache(expires_at);
+"#,
 ];
 
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;

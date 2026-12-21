@@ -2925,3 +2925,110 @@ fn debug_gpui_discover_warns_about_likely_duplicate_releases() {
             .execute(torrent_video_player::core::commands::Command::Shutdown);
     });
 }
+
+#[test]
+fn settings_services_manages_provider_keys_without_exposing_them() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.settings");
+    click(&mut vcx, "settings.category.services");
+
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.section.services").is_object());
+    assert_eq!(
+        component(&snap, "settings.provider.tmdb.status")["label"],
+        "Not configured"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.status")["label"],
+        "Not configured"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.usage")["label"],
+        "0 / 1,000 requests today"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider_cache.count")["label"],
+        "0 cached"
+    );
+    assert!(component(&snap, "settings.provider.omdb.key_input").is_object());
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.key_input")["role"],
+        "TextInput"
+    );
+    // No key is configured yet, so no Remove button is shown.
+    assert!(
+        snap["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["id"].as_str() != Some("settings.provider.omdb.remove"))
+    );
+
+    // Typing into the masked field never exposes the key in the accessibility
+    // tree or snapshot.
+    let secret = "omdb-top-secret-123";
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("settings.provider.omdb.key_input"), secret).unwrap()
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    let serialized = serde_json::to_string(&snap).unwrap();
+    assert!(!serialized.contains(secret), "{serialized}");
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.key_input")["value"],
+        "\u{2022}".repeat(secret.len())
+    );
+
+    // Save: status flips to Configured, the field empties, Remove appears.
+    click(&mut vcx, "settings.provider.omdb.save");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.status")["label"],
+        "Configured"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.key_input")
+            .get("value")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+        ""
+    );
+    assert!(component(&snap, "settings.provider.omdb.remove").is_object());
+    let state_snap = vcx.update(|window, cx| snapshot::state_snapshot(root.read(cx), window, cx));
+    assert_eq!(state_snap["providers"]["services"][1]["provider"], "omdb");
+    assert_eq!(
+        state_snap["providers"]["services"][1]["key_state"],
+        "configured"
+    );
+    assert!(
+        !serde_json::to_string(&state_snap).unwrap().contains(secret),
+        "provider state snapshot must not contain the key"
+    );
+    assert!(
+        !serde_json::to_string(&snap).unwrap().contains(secret),
+        "UI snapshot must not contain the key"
+    );
+
+    // The master toggle lives in the Services section and stays off until saved.
+    assert_eq!(
+        component(&snap, "settings.external_metadata_toggle")["toggled"],
+        "False"
+    );
+    click(&mut vcx, "settings.external_metadata_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.external_metadata_toggle")["toggled"],
+        "True"
+    );
+
+    // Removing the key resets the row and clears the stored secret.
+    click(&mut vcx, "settings.provider.omdb.remove");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.status")["label"],
+        "Not configured"
+    );
+    let stored =
+        std::fs::read_to_string(tmp.path().join("data").join("providers.json")).unwrap_or_default();
+    assert!(!stored.contains(secret), "{stored}");
+}
