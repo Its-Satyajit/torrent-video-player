@@ -842,9 +842,13 @@ impl AppView {
         let file_index = t.selected_file;
         let id_details = t.id.clone();
         let id_play = t.id.clone();
-        let thumbnail = t
-            .selected_file
-            .and_then(|fi| self.coordinator.thumbnail_for_torrent(&t.info_hash, fi));
+        let thumbnail = self
+            .coordinator
+            .poster_for_torrent(&t.info_hash)
+            .or_else(|| {
+                t.selected_file
+                    .and_then(|fi| self.coordinator.thumbnail_for_torrent(&t.info_hash, fi))
+            });
         let selected_name = t
             .selected_file_entry()
             .map(|f| f.relative_path.clone())

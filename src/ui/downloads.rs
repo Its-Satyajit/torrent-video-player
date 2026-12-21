@@ -727,9 +727,13 @@ impl AppView {
                 .map(|f| f.relative_path.clone())
                 .unwrap_or_else(|| "No file selected".to_string())
         };
-        let thumbnail = t
-            .selected_file
-            .and_then(|fi| self.coordinator.thumbnail_for_torrent(&t.info_hash, fi));
+        let thumbnail = self
+            .coordinator
+            .poster_for_torrent(&t.info_hash)
+            .or_else(|| {
+                t.selected_file
+                    .and_then(|fi| self.coordinator.thumbnail_for_torrent(&t.info_hash, fi))
+            });
         let advanced = self.downloads_advanced.contains(&t.id);
         let compact_mode = self.downloads_compact;
         let total = t.stats.total_bytes.max(t.stats.progress_bytes);

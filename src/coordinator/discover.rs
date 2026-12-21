@@ -481,6 +481,19 @@ impl AppCoordinator {
             .find(|path| path.is_file())
     }
 
+    /// Cached poster for a torrent view, accepting either its id or info hash.
+    pub fn poster_for_torrent(&self, torrent_id_or_hash: &str) -> Option<PathBuf> {
+        self.state
+            .media_items
+            .iter()
+            .filter(|item| {
+                item.torrent_id == torrent_id_or_hash || item.info_hash == torrent_id_or_hash
+            })
+            .filter_map(|item| item.poster_path.as_deref())
+            .map(PathBuf::from)
+            .find(|path| path.is_file())
+    }
+
     /// Validated artwork display path for one artwork file of a torrent.
     pub fn artwork_display_path(&self, info_hash: &str, file_index: usize) -> Option<PathBuf> {
         self.state
@@ -1373,19 +1386,47 @@ impl AppCoordinator {
             return;
         }
         let hash = inspection.info_hash.clone();
+        fn push_unique(
+            wanted: &mut Vec<(usize, ArtworkType)>,
+            file_index: usize,
+            role: ArtworkType,
+        ) {
+            if !wanted.iter().any(|(idx, _)| *idx == file_index) {
+                wanted.push((file_index, role));
+            }
+        }
         let mut wanted: Vec<(usize, ArtworkType)> = Vec::new();
-        if let Some(poster) = inspection.poster_candidate() {
-            wanted.push((poster.torrent_file_index, poster.role));
+        // Torrents can contain several images; validate the strongest poster
+        // candidates so an invalid or landscape image falls through to the next
+        // one instead of leaving the card without a poster.
+        let mut poster_candidates: Vec<_> = inspection
+            .artwork
+            .iter()
+            .filter(|c| c.role.is_poster())
+            .collect();
+        poster_candidates.sort_by(|a, b| {
+            b.confidence
+                .partial_cmp(&a.confidence)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.torrent_file_index.cmp(&b.torrent_file_index))
+        });
+        for poster in poster_candidates.into_iter().take(4) {
+            push_unique(&mut wanted, poster.torrent_file_index, poster.role);
         }
         if let Some(backdrop) = inspection.artwork_for_role(ArtworkType::Backdrop) {
-            wanted.push((backdrop.torrent_file_index, backdrop.role));
+            push_unique(&mut wanted, backdrop.torrent_file_index, backdrop.role);
         }
         if let Some(thumbnail) = inspection
             .artwork
             .iter()
             .find(|c| c.role == ArtworkType::EpisodeThumbnail)
         {
-            wanted.push((thumbnail.torrent_file_index, thumbnail.role));
+            push_unique(&mut wanted, thumbnail.torrent_file_index, thumbnail.role);
+        }
+        if wanted.is_empty()
+            && let Some(any_image) = inspection.artwork.first()
+        {
+            push_unique(&mut wanted, any_image.torrent_file_index, any_image.role);
         }
         for (file_index, role) in wanted {
             let artwork_id = format!("{hash}:art:{file_index}");
@@ -1740,6 +1781,7 @@ impl AppCoordinator {
                                 height: None,
                                 validated: false,
                                 user_selected: false,
+                                confidence: 1.0,
                                 external_url: Some(url.clone()),
                             });
                         }

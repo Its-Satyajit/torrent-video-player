@@ -285,8 +285,8 @@ pub fn hero_backdrop(title: &str, icon_kind: LucideIcon) -> AnyElement {
         .overflow_hidden()
         .bg(linear_gradient(
             90.0,
-            linear_color_stop(rgba(base), 0.0),
-            linear_color_stop(rgba(tint), 1.0),
+            linear_color_stop(rgb(base), 0.0),
+            linear_color_stop(rgb(tint), 1.0),
         ))
         .child(
             div()
@@ -330,11 +330,11 @@ pub fn poster_placeholder(title: &str, icon_kind: LucideIcon, large: bool) -> An
         .justify_center()
         .bg(linear_gradient(
             135.0,
-            linear_color_stop(rgba(top), 0.0),
-            linear_color_stop(rgba(bottom), 1.0),
+            linear_color_stop(rgb(top), 0.0),
+            linear_color_stop(rgb(bottom), 1.0),
         ))
         .child(
-            div().absolute().top(px(12.0)).left(px(12.0)).child(
+            div().absolute().bottom(px(14.0)).left(px(12.0)).child(
                 icon(icon_kind)
                     .size(px(if large { 18.0 } else { 14.0 }))
                     .text_color(rgb(theme::accent_soft())),
@@ -342,7 +342,7 @@ pub fn poster_placeholder(title: &str, icon_kind: LucideIcon, large: bool) -> An
         )
         .child(
             div()
-                .text_color(rgb(theme::text()))
+                .text_color(rgb(theme::text_muted()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .when(large, |el| el.text_3xl())
                 .when(!large, |el| el.text_2xl())
@@ -370,6 +370,7 @@ pub fn media_poster_card(
     let debug_id = id_string.clone();
     let title = title.into();
     let card_label = title.to_string();
+    let has_artwork = poster.is_some();
     let preview: AnyElement = match poster {
         Some(path) => div()
             .size_full()
@@ -385,6 +386,31 @@ pub fn media_poster_card(
     };
     let badge = badge.into();
     let meta = meta.into();
+    let badge_bg = if has_artwork {
+        rgba(theme::media_scrim(0xD9))
+    } else {
+        rgba(theme::with_alpha(theme::bg(), 0xF2))
+    };
+    let badge_border = if has_artwork {
+        rgba(theme::media_alpha(0x33))
+    } else {
+        rgba(theme::subtle_border())
+    };
+    let badge_fg = if has_artwork {
+        rgb(theme::MEDIA_TEXT)
+    } else {
+        rgb(theme::text())
+    };
+    let progress_track = if has_artwork {
+        rgba(theme::media_scrim(0xA6))
+    } else {
+        rgb(theme::surface_elevated())
+    };
+    let progress_fill = if has_artwork {
+        rgb(theme::MEDIA_ACCENT)
+    } else {
+        rgb(theme::accent())
+    };
     div()
         .id(id)
         .role(Role::Group)
@@ -410,6 +436,8 @@ pub fn media_poster_card(
                 .relative()
                 .w_full()
                 .h(px(poster_height))
+                .rounded_t(px(theme::RADIUS_LG))
+                .overflow_hidden()
                 .bg(rgb(theme::elevated()))
                 .child(preview)
                 .child(
@@ -420,12 +448,12 @@ pub fn media_poster_card(
                         .px(px(7.0))
                         .py(px(3.0))
                         .rounded(px(theme::RADIUS_SM))
-                        .bg(rgba(theme::media_scrim(0xD9)))
+                        .bg(badge_bg)
                         .border_1()
-                        .border_color(rgba(theme::media_alpha(0x33)))
+                        .border_color(badge_border)
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::MEDIA_TEXT))
+                        .text_color(badge_fg)
                         .child(badge.clone()),
                 )
                 .when_some(progress, |el, fraction| {
@@ -436,12 +464,12 @@ pub fn media_poster_card(
                             .right_0()
                             .bottom_0()
                             .h(px(4.0))
-                            .bg(rgba(theme::media_scrim(0xA6)))
+                            .bg(progress_track)
                             .child(
                                 div()
                                     .h_full()
                                     .w(relative(fraction.clamp(0.0, 1.0)))
-                                    .bg(rgb(theme::MEDIA_ACCENT)),
+                                    .bg(progress_fill),
                             ),
                     )
                 }),

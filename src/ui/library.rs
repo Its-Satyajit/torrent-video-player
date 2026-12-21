@@ -794,9 +794,11 @@ impl AppView {
             entry.status,
             TorrentStatus::Paused | TorrentStatus::Failed | TorrentStatus::AwaitingSelection
         ) && file_index.is_some();
-        let thumbnail = entry
-            .file_index
-            .and_then(|fi| self.coordinator.thumbnail_for_torrent(&entry.id, fi));
+        let thumbnail = self.coordinator.poster_for_torrent(&entry.id).or_else(|| {
+            entry
+                .file_index
+                .and_then(|fi| self.coordinator.thumbnail_for_torrent(&entry.id, fi))
+        });
         let subtitle = if entry.selected_count > 1 {
             format!(
                 "{} files selected · {}",

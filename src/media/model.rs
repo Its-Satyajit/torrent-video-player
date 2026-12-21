@@ -92,6 +92,9 @@ pub struct ArtworkAssetRecord {
     pub height: Option<u32>,
     pub validated: bool,
     pub user_selected: bool,
+    /// Detection confidence (higher wins when picking the automatic poster).
+    #[serde(default)]
+    pub confidence: f32,
     /// Set when the artwork came from an external metadata provider rather
     /// than the torrent.
     #[serde(default)]
@@ -343,29 +346,52 @@ impl MediaItem {
         if self.user_poster_path.is_some() {
             return;
         }
-        let best = self
-            .artwork
+        let mut available: Vec<&ArtworkAssetRecord> =
+            self.artwork.iter().filter(|a| a.available()).collect();
+        available.sort_by(|a, b| {
+            let external_rank = |art: &ArtworkAssetRecord| {
+                if art.external_url.is_some() { 0 } else { 1 }
+            };
+            let role_rank = |role: ArtworkType| match role {
+                ArtworkType::SeriesPoster | ArtworkType::MoviePoster => 0,
+                ArtworkType::SeasonPoster => 1,
+                ArtworkType::Backdrop => 2,
+                ArtworkType::Banner => 3,
+                ArtworkType::EpisodeThumbnail => 4,
+                ArtworkType::Thumbnail => 5,
+                ArtworkType::Unknown => 6,
+            };
+            external_rank(a)
+                .cmp(&external_rank(b))
+                .then_with(|| {
+                    b.confidence
+                        .partial_cmp(&a.confidence)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .then_with(|| role_rank(a.role).cmp(&role_rank(b.role)))
+                .then_with(|| {
+                    a.season
+                        .unwrap_or(u32::MAX)
+                        .cmp(&b.season.unwrap_or(u32::MAX))
+                })
+                .then_with(|| a.torrent_file_index.cmp(&b.torrent_file_index))
+        });
+        // Prefer a validated poster; if the torrent contains only other image
+        // roles (backdrop, banner, thumbnail), still use the best image as the
+        // poster rather than falling back to a monogram.
+        let best = available
             .iter()
-            .filter(|a| a.available() && a.role.is_poster())
-            .min_by_key(|a| {
-                (
-                    // Verified external artwork outranks torrent artwork.
-                    if a.external_url.is_some() { 0 } else { 1 },
-                    match a.role {
-                        ArtworkType::SeriesPoster | ArtworkType::MoviePoster => 0,
-                        ArtworkType::SeasonPoster => 1,
-                        _ => 2,
-                    },
-                    a.torrent_file_index,
-                )
-            });
+            .copied()
+            .find(|a| a.role.is_poster())
+            .or_else(|| available.first().copied());
         if let Some(asset) = best {
             self.poster_path = asset.display_path.clone();
             self.poster_torrent_file_index = Some(asset.torrent_file_index);
         }
-        let backdrop = self.artwork.iter().find(|a| {
-            a.available() && matches!(a.role, ArtworkType::Backdrop | ArtworkType::Banner)
-        });
+        let backdrop = available
+            .iter()
+            .copied()
+            .find(|a| matches!(a.role, ArtworkType::Backdrop | ArtworkType::Banner));
         if let Some(asset) = backdrop {
             self.backdrop_path = asset.display_path.clone();
         }
@@ -450,6 +476,7 @@ impl MediaItem {
                     height: None,
                     validated: false,
                     user_selected: false,
+                    confidence: candidate.confidence,
                     external_url: None,
                 })
                 .collect();
@@ -888,6 +915,49 @@ mod tests {
         assert!(item.user_poster_path.is_none());
         item.apply_automatic_poster();
         assert_eq!(item.poster_path.as_deref(), Some("/cache/poster.jpg"));
+    }
+
+    #[test]
+    fn automatic_poster_handles_multiple_images_and_falls_back_across_roles() {
+        let tmp = tempfile::tempdir().unwrap();
+        let movie_inspection = inspection(
+            &["Movie.2020.mkv", "stills/one.jpg", "two.png"],
+            "Movie.2020.1080p",
+        );
+        let mut items = MediaItem::from_inspection(&movie_inspection, "t");
+        let item = &mut items[0];
+        for art in &mut item.artwork {
+            let path = tmp.path().join(format!("{}.jpg", art.torrent_file_index));
+            std::fs::write(&path, b"jpeg").unwrap();
+            art.display_path = Some(path.to_string_lossy().to_string());
+            art.validated = true;
+        }
+        item.apply_automatic_poster();
+        let first_poster = item.poster_path.clone().expect("poster chosen");
+        assert!(
+            first_poster.ends_with("2.jpg"),
+            "root image wins: {first_poster}"
+        );
+
+        // If the best image cannot be read, the next validated image is used.
+        let _ = std::fs::remove_file(&first_poster);
+        item.apply_automatic_poster();
+        let second_poster = item.poster_path.clone().expect("fallback poster");
+        assert!(
+            second_poster.ends_with("1.jpg"),
+            "next image wins: {second_poster}"
+        );
+
+        // A torrent whose only image is a backdrop still gets it as poster.
+        let only_backdrop = inspection(&["Movie.mkv", "backdrop.jpg"], "Movie.2020.1080p");
+        let mut items = MediaItem::from_inspection(&only_backdrop, "t2");
+        let item = &mut items[0];
+        let path = tmp.path().join("backdrop.jpg");
+        std::fs::write(&path, b"jpeg").unwrap();
+        item.artwork[0].display_path = Some(path.to_string_lossy().to_string());
+        item.artwork[0].validated = true;
+        item.apply_automatic_poster();
+        assert_eq!(item.poster_path.as_deref(), Some(path.to_str().unwrap()));
     }
 
     #[test]

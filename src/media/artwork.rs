@@ -196,8 +196,31 @@ fn classify_image_name(
     (ArtworkType::Unknown, None, None, 0.0)
 }
 
+/// Any image in a torrent can be used as a poster, but obvious screenshots,
+/// previews and contact sheets are ranked below real cover images.
+fn fallback_poster_confidence(path: &str, size: u64) -> f32 {
+    let stem = file_stem_of(path).to_ascii_lowercase();
+    let tokens: Vec<&str> = stem
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let has = |needle: &str| tokens.contains(&needle);
+    if stem.contains("screenshot")
+        || stem.contains("screen")
+        || has("preview")
+        || has("sample")
+        || has("contact")
+    {
+        return 0.05;
+    }
+    let depth = path.matches(['/', '\\']).count() as f32;
+    let size_bonus = (size as f32 / (8.0 * 1024.0 * 1024.0)).min(0.07);
+    (0.35 - depth * 0.04 + size_bonus).clamp(0.10, 0.42)
+}
+
 /// Detect artwork candidates in the actual torrent file list. Does not
-/// download anything: the result is a plan.
+/// download anything: the result is a plan. Every image is at least a
+/// low-confidence poster fallback; named poster/cover files still win.
 pub fn detect_artwork(
     files: &[MediaFile],
     rules: &MediaRules,
@@ -211,11 +234,24 @@ pub fn detect_artwork(
         crate::media::classify::VideoCategory::TvShow
     );
     let mut out: Vec<ArtworkCandidate> = Vec::new();
+    let preferred_poster = if is_series {
+        ArtworkType::SeriesPoster
+    } else {
+        ArtworkType::MoviePoster
+    };
     for file in files {
         if rules.classify_path(&file.path) != crate::media::kinds::AssetKind::Artwork {
             continue;
         }
         let (role, season, episode, confidence) = classify_image_name(&file.path, is_series);
+        let (role, confidence) = if role == ArtworkType::Unknown {
+            (
+                preferred_poster,
+                fallback_poster_confidence(&file.path, file.size),
+            )
+        } else {
+            (role, confidence)
+        };
         out.push(ArtworkCandidate {
             torrent_file_index: file.index,
             relative_path: file.path.clone(),
@@ -251,8 +287,9 @@ pub fn best_for_role(
         })
 }
 
-/// Best poster candidate for a classified item, preferring the role that
-/// matches its format.
+/// Best poster candidate for a classified item. Named poster/cover images
+/// rank by confidence; generic images are valid low-confidence fallbacks, with
+/// the preferred role breaking ties and the first file index as final tie-break.
 pub fn best_poster<'a>(
     candidates: &'a [ArtworkCandidate],
     classification: &VideoClassification,
@@ -269,29 +306,47 @@ pub fn best_poster<'a>(
     } else {
         ArtworkType::MoviePoster
     };
-    if let Some(found) = best_for_role(candidates, preferred) {
-        return Some(found);
-    }
-    if let Some(found) = best_for_role(candidates, ArtworkType::MoviePoster)
-        .or_else(|| best_for_role(candidates, ArtworkType::SeriesPoster))
-    {
-        return Some(found);
-    }
-    // Fall back to a season poster, preferring season 1 then the lowest season.
-    candidates
+    let mut posters: Vec<&ArtworkCandidate> = candidates
         .iter()
-        .filter(|c| c.role == ArtworkType::SeasonPoster)
-        .min_by(|a, b| {
-            a.season
-                .unwrap_or(u32::MAX)
-                .cmp(&b.season.unwrap_or(u32::MAX))
-                .then_with(|| {
-                    b.confidence
-                        .partial_cmp(&a.confidence)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
-                .then_with(|| a.torrent_file_index.cmp(&b.torrent_file_index))
-        })
+        .filter(|c| c.role.is_poster() || c.role == ArtworkType::Unknown)
+        .collect();
+    let tier = |candidate: &ArtworkCandidate| {
+        if candidate.confidence < 0.5 {
+            3
+        } else if candidate.role == preferred {
+            0
+        } else if candidate.role.is_poster() && candidate.role != ArtworkType::SeasonPoster {
+            1
+        } else {
+            2
+        }
+    };
+    posters.sort_by(|a, b| {
+        let (tier_a, tier_b) = (tier(a), tier(b));
+        tier_a
+            .cmp(&tier_b)
+            .then_with(|| {
+                if tier_a == 2 {
+                    a.season
+                        .unwrap_or(u32::MAX)
+                        .cmp(&b.season.unwrap_or(u32::MAX))
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .then_with(|| {
+                b.confidence
+                    .partial_cmp(&a.confidence)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .then_with(|| {
+                a.season
+                    .unwrap_or(u32::MAX)
+                    .cmp(&b.season.unwrap_or(u32::MAX))
+            })
+            .then_with(|| a.torrent_file_index.cmp(&b.torrent_file_index))
+    });
+    posters.into_iter().next()
 }
 
 /// Demote a landscape image that was guessed to be a poster into a backdrop.
@@ -668,14 +723,62 @@ mod tests {
         assert_eq!(find("Season 01/Show.S01E01-thumb.jpg").episode, Some(1));
         assert_eq!(find("fanart.jpg").role, ArtworkType::Backdrop);
         assert_eq!(find("banner.jpg").role, ArtworkType::Banner);
-        // Random images must not be treated as posters.
-        assert_eq!(find("random_picture.jpg").role, ArtworkType::Unknown);
+        // Random images become low-confidence poster fallbacks, but a named
+        // poster still wins when several images are present.
+        assert_eq!(find("random_picture.jpg").role, ArtworkType::SeriesPoster);
+        assert!(find("random_picture.jpg").confidence < 0.5);
         assert_eq!(
             best_poster(&candidates, &classification)
                 .unwrap()
                 .relative_path,
             "Season 01/poster.jpg"
         );
+    }
+
+    #[test]
+    fn treats_any_torrent_image_as_poster_and_handles_multiple_images() {
+        let rules = MediaRules::default();
+        let (classification, _) = classify_torrent(
+            "Movie.2020.1080p.mkv",
+            &files(&["Movie.2020.1080p.mkv"]),
+            &rules,
+        );
+
+        // A torrent with only generic images still gets a poster candidate.
+        let generic = detect_artwork(
+            &files(&["Movie.2020.1080p.mkv", "stills/one.jpg", "two.png"]),
+            &rules,
+            &classification,
+        );
+        let best = best_poster(&generic, &classification).expect("generic image is a poster");
+        assert_eq!(best.role, ArtworkType::MoviePoster);
+        // Root-level image ranks above a nested one at the same size.
+        assert_eq!(best.relative_path, "two.png");
+
+        // A named poster beats any number of generic images.
+        let mixed = detect_artwork(
+            &files(&[
+                "Movie.2020.1080p.mkv",
+                "one.jpg",
+                "two.jpg",
+                "art/folder.jpg",
+            ]),
+            &rules,
+            &classification,
+        );
+        assert_eq!(
+            best_poster(&mixed, &classification).unwrap().relative_path,
+            "art/folder.jpg"
+        );
+
+        // Screenshot-only torrents still fall back to the image as a poster.
+        let screenshots = detect_artwork(
+            &files(&["Movie.mkv", "screenshot_01.jpg", "screenshot_02.jpg"]),
+            &rules,
+            &classification,
+        );
+        let best = best_poster(&screenshots, &classification).expect("fallback image");
+        assert!(best.confidence < 0.2);
     }
 
     #[test]
