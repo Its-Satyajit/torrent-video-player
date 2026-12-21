@@ -667,18 +667,25 @@ pub fn accessible_progress_bar(
 }
 
 pub fn progress_bar(fraction: f32) -> impl IntoElement {
+    let fraction = fraction.clamp(0.0, 1.0);
+    let fill = div()
+        .h_full()
+        .rounded_full()
+        .bg(rgb(theme::ACCENT_SOFT))
+        .w(relative(fraction));
+    // A video that has only just started would otherwise render a sub-pixel
+    // sliver that looks identical to no progress at all.
+    let fill = if fraction > 0.0 {
+        fill.min_w(px(4.0))
+    } else {
+        fill
+    };
     div()
         .w_full()
         .h(px(6.0))
         .rounded_full()
         .bg(rgb(theme::BORDER))
-        .child(
-            div()
-                .h_full()
-                .rounded_full()
-                .bg(rgb(theme::ACCENT_SOFT))
-                .w(relative(fraction.clamp(0.0, 1.0))),
-        )
+        .child(fill)
 }
 
 pub fn card() -> Div {

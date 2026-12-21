@@ -135,18 +135,13 @@ impl AppView {
             }));
         let add_video = components::focusable(add_video);
 
+        // The search action is a shortcut, not a location: it opens Discover
+        // with the query field focused (the same thing `Ctrl K` does), so it
+        // never shows a selected state next to the Discover nav link.
         let search_action = self
-            .top_nav_icon_button(
-                "topnav.search",
-                "Search",
-                LucideIcon::Search,
-                current == Screen::Search || current == Screen::SearchPlugins,
-            )
-            .on_click(cx.listener(|view, _, _, cx| {
-                view.profile_menu_open = false;
-                view.topnav_menu_open = false;
-                view.coordinator.navigate(Screen::Search);
-                cx.notify();
+            .top_nav_icon_button("topnav.search", "Search", LucideIcon::Search, false)
+            .on_click(cx.listener(|view, _, window, cx| {
+                view.focus_discover_search(window, cx);
             }));
         let profile_action = self
             .top_nav_icon_button(
@@ -218,9 +213,7 @@ impl AppView {
         current: Screen,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let selected = current == screen
-            || (screen == Screen::Home && current == Screen::History)
-            || (screen == Screen::Search && current == Screen::SearchPlugins);
+        let selected = current == screen || (screen == Screen::Home && current == Screen::History);
         let fg = if selected {
             theme::TEXT
         } else {

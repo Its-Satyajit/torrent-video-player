@@ -1,6 +1,6 @@
 # Frame drops — investigation (2026-12-21)
 
-Status: tickets 01 and 02 implemented (2026-12-21); 03–05 open.
+Status: tickets 01, 02, 03 and 05 implemented (2026-12-21); 04 open.
 
 The reported symptom ("frame drops everywhere: navigation, scrolling, hovering;
 noticeably worse while a video plays") has **two separate causes**:
@@ -115,7 +115,7 @@ sections) — no virtualization — at ~0.2 ms per row. 30 rows ≈ 6 ms; 500 ro
   pass and row copy in the software frame path; 2–6 ms release, 12–30 ms debug.
 - [x] `issues/03-virtualize-downloads.md` — Downloads renders every torrent;
   104 ms/frame at 500 rows.
-- [x] `issues/04-interactive-draw-tail.md` — Settings p95 6.6 ms draw / 23 ms
+- [ ] `issues/04-interactive-draw-tail.md` — Settings p95 6.6 ms draw / 23 ms
   dirty→present and 9.5 ms interactive draws; profile GPUI draw phases and cut
   the layout/paint tail.
 - [x] `issues/05-dev-profile-speed.md` — `cargo run` is ~5x slower on every

@@ -248,7 +248,11 @@ impl AppView {
         let data = self.library_data_cached(filter, sort, &query);
 
         let content_width = viewport_width.min(layout::MAX_CONTENT_WIDTH);
-        let horizontal_padding = if compact { 32.0 } else { 72.0 };
+        let horizontal_padding = if compact {
+            layout::CONTENT_PADDING_COMPACT * 2.0
+        } else {
+            layout::CONTENT_PADDING_X * 2.0
+        };
         let available = (content_width - horizontal_padding).max(180.0);
         let grid_gap = 16.0;
         let grid_cols = layout::responsive_columns(viewport_width, 180.0, grid_gap, 8);
@@ -302,8 +306,14 @@ impl AppView {
             .into_any_element();
 
         let mut content = div()
-            .when(compact, |el| el.p_4().gap_5())
-            .when(!compact, |el| el.px(px(36.0)).py(px(30.0)).gap(px(24.0)))
+            .when(compact, |el| {
+                el.p(px(layout::CONTENT_PADDING_COMPACT)).gap_5()
+            })
+            .when(!compact, |el| {
+                el.px(px(layout::CONTENT_PADDING_X))
+                    .py(px(layout::CONTENT_PADDING_Y))
+                    .gap(px(layout::SECTION_GAP))
+            })
             .flex()
             .flex_col()
             .w_full()
@@ -493,7 +503,7 @@ impl AppView {
                     .min_h_0()
                     .w_full()
                     .when(compact, |el| el.px(px(16.0)))
-                    .when(!compact, |el| el.px(px(36.0)))
+                    .when(!compact, |el| el.px(px(layout::CONTENT_PADDING_X)))
                     .child(list),
             );
         library_page(page)

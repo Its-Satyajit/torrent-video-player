@@ -44,6 +44,13 @@ cargo build --release --locked
 ./target/release/torrent-video-player
 ```
 
+For UI work, the dev profile is also usable for frame-time checks (app code
+`opt-level = 1`, dependencies `opt-level = 2`):
+
+```sh
+TVP_DEBUG_BRIDGE=0 cargo run
+```
+
 Open a local file directly:
 
 ```sh
@@ -62,7 +69,11 @@ output to stderr.
 ### Debug bridge and UI inspection (development builds only)
 
 Debug builds (`cargo build` / `cargo run`, where `debug_assertions` is on)
-expose a local JSON Lines debug bridge over a user-only Unix socket
+use optimized dependencies and lightly optimized app code (`Cargo.toml` dev
+profile) so `cargo run` is fast enough to judge the UI. For an honest
+interactive performance profile without the forced accessibility tree, run
+`TVP_DEBUG_BRIDGE=0 cargo run`. Debug builds also expose a local JSON Lines
+debug bridge over a user-only Unix socket
 (`$XDG_RUNTIME_DIR/torrent-video-player/debug.sock`, or
 `<data dir>/debug/debug.sock`), force GPUI's accessibility tree, and add a
 `Ctrl+Shift+D` component-bounds overlay. An AI agent or developer can query

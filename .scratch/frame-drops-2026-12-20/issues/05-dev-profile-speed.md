@@ -1,6 +1,6 @@
 # 05 — Make `cargo run` fast enough to judge the UI
 
-Status: open
+Status: done
 
 ## Problem
 
@@ -35,3 +35,7 @@ See `../spec.md`.
   display rate after 01/02).
 - Dev `Window::draw` on Home/Library within 2x of release.
 - `cargo build` cold compile time increase acceptable (note it in the ticket).
+
+## Comments
+
+Added `[profile.dev] opt-level = 1` for app code and `[profile.dev.package."*"] opt-level = 2` for dependencies (debug = 0 kept; test inherits optimized profile). Documented the optimized dev build and the honest interactive profile (`TVP_DEBUG_BRIDGE=0 cargo run`) in README, `docs/DEBUG_BRIDGE.md` and `docs/PERFORMANCE.md`. Deterministic dev probe after the change: static home p50/p95 2.75/3.82 ms vs release 2.36/3.10; static library 2.41/2.84 vs 2.44/3.79; a11y-forced home 2.69/4.52 vs 2.51/3.68 (within 2x of release; previously dev a11y-forced home was 16.59 ms p50). Initial dependency opt-level rebuild took ~9 minutes on this machine (checked with `cargo check --locked --tests`); incremental rebuilds stay fast (~7 s for the debug_ui test binary, ~95 s for a release app rebuild). Live `cargo run` playback FPS was not re-captured in this headless session; run `TVP_FRAME_LOG=1 TVP_DEBUG_BRIDGE=0 cargo run` for the live check.

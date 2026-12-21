@@ -163,6 +163,20 @@ pub struct AppView {
     pub(crate) notification_seen: Option<(String, Instant)>,
     pub(crate) downloads_advanced: std::collections::HashSet<String>,
     pub(crate) downloads_compact: bool,
+    /// Filtered, sorted Downloads data and its row list state.
+    pub(crate) downloads_view_cache: Option<(
+        u64,
+        crate::ui::downloads::DownloadsFilter,
+        std::rc::Rc<crate::ui::downloads::DownloadsData>,
+    )>,
+    pub(crate) downloads_list_state: gpui::ListState,
+    pub(crate) downloads_rows_shape: (
+        crate::ui::downloads::DownloadsFilter,
+        bool,
+        bool,
+        usize,
+        u64,
+    ),
     pub(crate) discover_filters_open: bool,
     /// Scroll position of the Discover list, used to reveal the next page of
     /// results when the user reaches the bottom.
@@ -553,6 +567,15 @@ impl AppView {
             notification_seen: None,
             downloads_advanced: std::collections::HashSet::new(),
             downloads_compact: false,
+            downloads_view_cache: None,
+            downloads_list_state: gpui::ListState::new(0, gpui::ListAlignment::Top, px(120.0)),
+            downloads_rows_shape: (
+                crate::ui::downloads::DownloadsFilter::default(),
+                false,
+                false,
+                0,
+                0,
+            ),
             discover_filters_open: false,
             discover_scroll: gpui::ScrollHandle::new(),
             discover_list_scroll: gpui::UniformListScrollHandle::new(),
@@ -1222,6 +1245,20 @@ impl AppView {
         self.add_video_open
     }
 
+    /// Open Discover with the query field focused. Shared by the `Ctrl K`
+    /// shortcut and the top-bar search action.
+    pub(crate) fn focus_discover_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.coordinator.state().screen != Screen::Search {
+            self.coordinator.navigate(Screen::Search);
+        }
+        self.profile_menu_open = false;
+        self.topnav_menu_open = false;
+        self.discover_filters_open = false;
+        self.search_input
+            .update(cx, |input, cx| input.focus(window, cx));
+        cx.notify();
+    }
+
     pub(crate) fn prompt_open_file(&mut self, cx: &mut Context<Self>) {
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -1718,15 +1755,7 @@ impl Render for AppView {
                 view.toggle_debug_overlay(cx);
             }))
             .on_action(cx.listener(|view, _: &FocusDiscoverSearch, window, cx| {
-                if view.coordinator.state().screen != Screen::Search {
-                    view.coordinator.navigate(Screen::Search);
-                }
-                view.profile_menu_open = false;
-                view.topnav_menu_open = false;
-                view.discover_filters_open = false;
-                view.search_input
-                    .update(cx, |input, cx| input.focus(window, cx));
-                cx.notify();
+                view.focus_discover_search(window, cx);
             }))
             .on_drag_move::<ExternalPaths>(cx.listener(
                 |view, _: &DragMoveEvent<ExternalPaths>, _window, cx| {

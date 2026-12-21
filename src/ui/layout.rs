@@ -7,6 +7,20 @@ pub const TOP_NAV_HEIGHT: f32 = 56.0;
 /// Maximum width of centered content screens below the top navigation bar.
 pub const MAX_CONTENT_WIDTH: f32 = 1400.0;
 
+/// Horizontal padding on either side of full-width page content. Every page
+/// shares it so the left edge of the content column does not shift when the
+/// user switches screens.
+pub const CONTENT_PADDING_X: f32 = 36.0;
+
+/// Vertical padding above and below full-width page content.
+pub const CONTENT_PADDING_Y: f32 = 30.0;
+
+/// Page padding in the compact (narrow window) layout, applied on both axes.
+pub const CONTENT_PADDING_COMPACT: f32 = 16.0;
+
+/// Gap between the sections of a page.
+pub const SECTION_GAP: f32 = 24.0;
+
 /// Base height of the player controls panel below the video surface (status
 /// row, seek bar and transport row, including padding and gaps).
 pub const PLAYER_CONTROLS_HEIGHT: f32 = 116.0;
@@ -57,7 +71,7 @@ pub fn player_panel_height(rows: PlayerPanelRows) -> f32 {
 }
 
 /// Number of grid columns that fit `viewport_width` (capped at
-/// `MAX_CONTENT_WIDTH` minus 64 px content padding) for items at least
+/// `MAX_CONTENT_WIDTH` minus the `CONTENT_PADDING_X` gutters) for items at least
 /// `min_item_width` wide with `gap` spacing.
 pub fn responsive_columns(
     viewport_width: f32,
@@ -65,7 +79,8 @@ pub fn responsive_columns(
     gap: f32,
     max_columns: u16,
 ) -> u16 {
-    let available = (viewport_width.min(MAX_CONTENT_WIDTH) - 64.0).max(min_item_width);
+    let available =
+        (viewport_width.min(MAX_CONTENT_WIDTH) - CONTENT_PADDING_X * 2.0).max(min_item_width);
     let columns = ((available + gap) / (min_item_width + gap)).floor() as u16;
     columns.clamp(1, max_columns.max(1))
 }
@@ -81,6 +96,15 @@ mod tests {
         assert_eq!(responsive_columns(800.0, 236.0, 16.0, 6), 2);
         assert_eq!(responsive_columns(2400.0, 176.0, 16.0, 8), 7);
         assert_eq!(responsive_columns(320.0, 236.0, 16.0, 6), 1);
+    }
+
+    #[test]
+    fn responsive_columns_uses_the_shared_content_gutter() {
+        // 236 px items with 16 px gaps fit five to a row across the content
+        // width once the shared gutters are removed.
+        let available = MAX_CONTENT_WIDTH - CONTENT_PADDING_X * 2.0;
+        assert_eq!(available, 1328.0);
+        assert_eq!(responsive_columns(MAX_CONTENT_WIDTH, 236.0, 16.0, 8), 5);
     }
 
     #[test]

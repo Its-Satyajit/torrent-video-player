@@ -623,6 +623,40 @@ impl AppCoordinator {
         hasher.finish()
     }
 
+    /// Cheap digest of every torrent field the Downloads rows read. Caches
+    /// that filter/sort the Downloads list compare this instead of cloning and
+    /// sorting every torrent on each frame.
+    pub fn downloads_fingerprint(&self) -> u64 {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+
+        let mut hasher = DefaultHasher::new();
+        hasher.write_usize(self.state.torrents.len());
+        for torrent in &self.state.torrents {
+            torrent.id.hash(&mut hasher);
+            torrent.info_hash.hash(&mut hasher);
+            torrent.name.hash(&mut hasher);
+            torrent.source_engine.hash(&mut hasher);
+            (torrent.status as u8).hash(&mut hasher);
+            torrent.priority.hash(&mut hasher);
+            torrent.selected_file.hash(&mut hasher);
+            torrent.stats.progress_bytes.hash(&mut hasher);
+            torrent.stats.total_bytes.hash(&mut hasher);
+            torrent.stats.download_bps.hash(&mut hasher);
+            torrent.stats.upload_bps.hash(&mut hasher);
+            torrent.stats.peers.hash(&mut hasher);
+            torrent.stats.engine_state.hash(&mut hasher);
+            torrent.error.hash(&mut hasher);
+            hasher.write_usize(torrent.files.len());
+            for file in &torrent.files {
+                file.file_index.hash(&mut hasher);
+                file.selected.hash(&mut hasher);
+            }
+        }
+        hasher.write_u64(self.media_items_fingerprint());
+        hasher.finish()
+    }
+
     pub fn media_items_fingerprint(&self) -> u64 {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};

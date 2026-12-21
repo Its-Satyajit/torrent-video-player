@@ -4,6 +4,7 @@ use crate::core::state::{
     HistoryEntry, Screen, TorrentStatus, TorrentView, format_bytes, format_date, format_time,
 };
 use crate::ui::components;
+use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{button, empty_state, ghost_button, primary_button, progress_bar};
 use gpui::{
@@ -85,8 +86,14 @@ impl AppView {
             );
 
         let mut content = div()
-            .when(compact, |el| el.p_4().gap_5())
-            .when(!compact, |el| el.px(px(36.0)).py(px(30.0)).gap(px(30.0)))
+            .when(compact, |el| {
+                el.p(px(layout::CONTENT_PADDING_COMPACT)).gap_5()
+            })
+            .when(!compact, |el| {
+                el.px(px(layout::CONTENT_PADDING_X))
+                    .py(px(layout::CONTENT_PADDING_Y))
+                    .gap(px(layout::SECTION_GAP))
+            })
             .flex()
             .flex_col()
             .w_full()
@@ -343,19 +350,7 @@ impl AppView {
                         .into_any_element(),
                 )
                 .into_any_element(),
-            None => div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .overflow_hidden()
-                .child(components::poster_placeholder(
-                    &hero_title,
-                    LucideIcon::Film,
-                    true,
-                ))
-                .into_any_element(),
+            None => components::hero_backdrop(&hero_title, LucideIcon::Film),
         };
         div()
             .id("home.continue_hero")
@@ -551,7 +546,7 @@ impl AppView {
                 .size_full()
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
-            None => components::poster_placeholder(&title, LucideIcon::Clapperboard, true),
+            None => components::hero_backdrop(&title, LucideIcon::Clapperboard),
         };
         div()
             .id("home.featured_hero")

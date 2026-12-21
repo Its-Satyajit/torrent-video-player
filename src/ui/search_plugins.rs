@@ -252,8 +252,14 @@ impl AppView {
             .into_any_element();
 
         let mut content = div()
-            .when(compact, |el| el.p_4().gap_5())
-            .when(!compact, |el| el.px(px(36.0)).py(px(30.0)).gap(px(24.0)))
+            .when(compact, |el| {
+                el.p(px(layout::CONTENT_PADDING_COMPACT)).gap_5()
+            })
+            .when(!compact, |el| {
+                el.px(px(layout::CONTENT_PADDING_X))
+                    .py(px(layout::CONTENT_PADDING_Y))
+                    .gap(px(layout::SECTION_GAP))
+            })
             .flex()
             .flex_col()
             .w_full()
@@ -585,7 +591,11 @@ impl AppView {
         }
 
         let content_width = viewport_width.min(layout::MAX_CONTENT_WIDTH);
-        let horizontal_padding = if compact { 32.0 } else { 72.0 };
+        let horizontal_padding = if compact {
+            layout::CONTENT_PADDING_COMPACT * 2.0
+        } else {
+            layout::CONTENT_PADDING_X * 2.0
+        };
         let available = (content_width - horizontal_padding).max(320.0);
         let columns = layout::responsive_columns(content_width, 360.0, 16.0, 2);
         let gap = 16.0;

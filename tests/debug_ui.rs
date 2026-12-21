@@ -939,6 +939,96 @@ fn library_renders_only_the_visible_rows_of_a_large_collection() {
 }
 
 #[test]
+fn downloads_list_renders_only_visible_rows_of_a_large_collection() {
+    use torrent_video_player::core::state::{
+        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+
+    const TOTAL: usize = 240;
+    root.update(&mut vcx, |view, cx| {
+        let torrents = &mut view.coordinator_mut().state_mut().torrents;
+        for index in 0..TOTAL {
+            torrents.push(TorrentView {
+                id: format!("big-dl-{index}"),
+                info_hash: format!("{:040x}", index + 1),
+                name: format!("Big Download Entry {index}"),
+                source_reference: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
+                source_engine: None,
+                download_dir: tmp.path().to_path_buf(),
+                status: TorrentStatus::Completed,
+                priority: 0,
+                files: vec![TorrentFileEntry {
+                    file_index: 0,
+                    relative_path: format!("Big Download Entry {index}.mkv"),
+                    size: 1024 * 1024,
+                    selected: true,
+                    is_video: true,
+                }],
+                selected_file: Some(0),
+                stats: DownloadStats {
+                    progress_bytes: 1024 * 1024,
+                    total_bytes: 1024 * 1024,
+                    ..Default::default()
+                },
+                error: None,
+                added_at: 0,
+                updated_at: 0,
+            });
+        }
+        cx.notify();
+    });
+
+    click(&mut vcx, "nav.downloads");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let visible = |snap: &Value| -> Vec<String> {
+        snap["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|component| component["id"].as_str())
+            .filter(|id| id.starts_with("downloads.torrent.") && id.ends_with(".details"))
+            .map(str::to_string)
+            .collect()
+    };
+    let before = visible(&snap);
+    assert!(
+        !before.is_empty() && before.len() < 40,
+        "240 downloads must render only a screenful of rows, got {}",
+        before.len()
+    );
+    assert!(
+        !has_component(&snap, "downloads.torrent.big-dl-239.details"),
+        "a row far down the list is never built"
+    );
+    assert!(component(&snap, "downloads.heading").is_object());
+    assert!(component(&snap, "downloads.filter.all").is_object());
+
+    // Scrolling the list brings different rows into view.
+    for _ in 0..4 {
+        vcx.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+                    position: gpui::point(gpui::px(700.0), gpui::px(700.0)),
+                    delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-300.0))),
+                    modifiers: gpui::Modifiers::default(),
+                    touch_phase: gpui::TouchPhase::Moved,
+                }),
+                cx,
+            );
+        });
+        refresh(&mut vcx);
+    }
+    let after = visible(&ui_snapshot(&root, &mut vcx));
+    assert!(
+        !after.is_empty() && after != before,
+        "the downloads list must scroll: {before:?} then {after:?}"
+    );
+}
+
+#[test]
 fn library_filter_chips_and_grouped_settings_sections() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);

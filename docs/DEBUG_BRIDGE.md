@@ -67,7 +67,12 @@ source rather than inventing a parallel inspection model:
 
 ```sh
 cargo run
+TVP_DEBUG_BRIDGE=0 cargo run   # normal interactive profile, no forced a11y tree
 ```
+
+The dev profile optimizes dependencies at `opt-level = 2` and app code at
+`opt-level = 1`, so `cargo run` is usable for UI/playback checks; disabling the
+bridge removes the forced accessibility tree for honest frame timings.
 
 In debug builds (`debug_assertions`, default dev/test profiles) the app:
 

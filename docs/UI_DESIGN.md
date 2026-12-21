@@ -84,8 +84,12 @@ on `BG`/`SURFACE` >= 4.5 (AA); `INK` on `ACCENT` >= 4.5 (AA).
   `assets/fonts/` (SIL OFL, `assets/fonts/OFL.txt`) and registered at startup.
 - Hierarchy: page titles 28-34 px semibold; section headings 18-22 px; card
   titles 14-16 px medium/semibold; body/supporting 13-14 px; metadata 11-12 px.
-- Spacing: content padding 32 px desktop / 16 px compact, section gaps 24-32
-  px, row gaps 8-16 px, control heights 34-40 px; radii 6/10/14/18 px.
+- Spacing: page content uses the shared `layout` tokens
+  (`CONTENT_PADDING_X` 36 px, `CONTENT_PADDING_Y` 30 px,
+  `CONTENT_PADDING_COMPACT` 16 px, `SECTION_GAP` 24 px) so every screen starts
+  its content on the same grid and the left edge does not shift between pages;
+  `layout::responsive_columns` derives grid fits from the same gutter. Row gaps
+  8-16 px, control heights 34-40 px; radii 6/10/14/18 px.
 - Use grouping, whitespace, typography and subtle separators — not a card
   around every item.
 
@@ -105,9 +109,13 @@ is the source of truth for stable debug/accessibility IDs.
   Settings with Lucide icons. Right: primary **Add Video**, Search and profile
   actions. Profile menu exposes History, Search plugins and Settings plus the
   app version.
+- The Search action is a shortcut, not a destination: it opens Discover with
+  the query field focused (the same behaviour as `Ctrl K`), so it never
+  competes with the Discover nav link for a selected state.
 - Active route: accent text/icon plus restrained selected pill and
-  `aria_toggled`. Hover uses `SURFACE`; keyboard focus uses a visible focus
-  ring.
+  `aria_toggled`. Exactly one destination is selected at a time (History is the
+  only page that lights up Home, because it is reached from Home). Hover uses
+  `SURFACE`; keyboard focus uses a visible focus ring.
 - Responsive: below 720 px the center links move into a compact menu
   (`topnav.menu` / `topnav.menu_panel`) with all destinations; brand shortens
   to `TVP`.
@@ -139,7 +147,7 @@ Keyboard accessibility uses actual GPUI-CE focus APIs:
 
 | Screen | Composition |
 |---|---|
-| Home | Welcome header; cinematic Continue Watching hero (or guided empty state); Recently Added shelf with posters/placeholders; Recurrent watched shelf/activity; compact Active Downloads summary with Open Downloads; all actions keyboard accessible. |
+| Home | Welcome header; cinematic Continue Watching hero (or guided empty state; without artwork the hero uses a wide banner backdrop with a quiet watermark, never a centred poster monogram); Recently Added shelf with posters/placeholders; Recurrent watched shelf/activity; compact Active Downloads summary with Open Downloads; all actions keyboard accessible. |
 | Discover | Header + subtitle, large search with `Ctrl K`, underline category tabs, collapsed advanced filter drawer, cinematic 16:9 result cards (poster or monogram placeholder, title/year/quality/size/seeds/source), skeleton/empty/error states. |
 | Library | "Your Library" header/subtitle, search field, category tabs (All + supported types + Torrents/Local), sort control and grid/list toggle; poster cards or rows with year/quality/type/status, visible Play/Details actions; preserved media, torrent and local sections. |
 | Downloads | Header + Add Video; status tabs All/Downloading/Queued/Completed/Paused/Failed; active transfers prioritized with title, progress, speeds, size, seeds/peers, ETA/state and primary pause/resume/play; cleaner completed rows; advanced actions in a disclosure (priority, remove, remove + delete); density toggle; per-filter empty states. |

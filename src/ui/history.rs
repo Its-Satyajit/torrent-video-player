@@ -1,9 +1,10 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{Screen, format_date, format_time};
+use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{button, card, danger_button, primary_button, progress_bar};
-use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, rgb};
+use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
 
 impl AppView {
     pub(crate) fn render_history(
@@ -15,10 +16,11 @@ impl AppView {
 
         let has_history = !history.is_empty();
         let content = div()
-            .p_6()
+            .px(px(layout::CONTENT_PADDING_X))
+            .py(px(layout::CONTENT_PADDING_Y))
             .flex()
             .flex_col()
-            .gap_4()
+            .gap(px(layout::SECTION_GAP))
             .w_full()
             .flex_shrink_0()
             .child(

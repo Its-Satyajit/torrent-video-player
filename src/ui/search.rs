@@ -104,7 +104,11 @@ struct DiscoverGridMetrics {
 /// Responsive Discover grid sizing: 16:9 cards whose image height follows the
 /// computed card width so every card has the same dimensions and ratio.
 fn discover_grid_metrics(viewport_width: f32, compact: bool) -> DiscoverGridMetrics {
-    let horizontal_padding = if compact { 16.0 } else { 32.0 };
+    let horizontal_padding = if compact {
+        layout::CONTENT_PADDING_COMPACT
+    } else {
+        layout::CONTENT_PADDING_X
+    };
     let available =
         (viewport_width.min(layout::MAX_CONTENT_WIDTH) - horizontal_padding * 2.0).max(180.0);
     let gap = 16.0;
@@ -993,8 +997,14 @@ impl AppView {
             .flex_col()
             .w_full()
             .flex_shrink_0()
-            .when(compact, |el| el.p(px(12.0)).gap(px(12.0)))
-            .when(!compact, |el| el.px(px(32.0)).py(px(18.0)).gap(px(14.0)));
+            .when(compact, |el| {
+                el.p(px(layout::CONTENT_PADDING_COMPACT)).gap(px(12.0))
+            })
+            .when(!compact, |el| {
+                el.px(px(layout::CONTENT_PADDING_X))
+                    .py(px(layout::CONTENT_PADDING_Y))
+                    .gap(px(14.0))
+            });
 
         // --- Header ---------------------------------------------------------
         let header_left = div()
@@ -1639,7 +1649,11 @@ mod tests {
             (2400.0, false),
         ] {
             let metrics = discover_grid_metrics(width, compact);
-            let padding = if compact { 16.0 } else { 32.0 };
+            let padding = if compact {
+                layout::CONTENT_PADDING_COMPACT
+            } else {
+                layout::CONTENT_PADDING_X
+            };
             let available = width.min(layout::MAX_CONTENT_WIDTH) - padding * 2.0;
             assert!(metrics.columns >= 1 && metrics.columns <= 5);
             assert!(metrics.card_width <= available);

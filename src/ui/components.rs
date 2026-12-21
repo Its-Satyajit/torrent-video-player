@@ -260,6 +260,50 @@ pub fn section_heading(
         .into_any_element()
 }
 
+/// Tint pair derived from a title so a placeholder is stable for the same
+/// content. The lighter tone is the gradient highlight, `0x121218` the base.
+fn placeholder_tints(title: &str) -> (u32, u32) {
+    let hash = title.bytes().fold(11_u32, |acc, byte| {
+        acc.wrapping_mul(33).wrapping_add(byte as u32)
+    });
+    (0x1E1B2E_u32.wrapping_add((hash & 0x0F) << 12), 0x121218)
+}
+
+/// Wide banner backdrop shown when a hero has no artwork.
+///
+/// Poster placeholders centre a monogram, which reads as a stranded letter when
+/// blown up to a full-width banner. The hero instead keeps the left third dark
+/// for the title block and puts a large, quiet watermark on the right so the
+/// empty space looks composed rather than unfinished.
+pub fn hero_backdrop(title: &str, icon_kind: LucideIcon) -> AnyElement {
+    let (tint, base) = placeholder_tints(title);
+    div()
+        .size_full()
+        .relative()
+        .overflow_hidden()
+        .bg(linear_gradient(
+            90.0,
+            linear_color_stop(rgba(base), 0.0),
+            linear_color_stop(rgba(tint), 1.0),
+        ))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .right(px(36.0))
+                .bottom_0()
+                .flex()
+                .items_center()
+                .opacity(0.18)
+                .child(
+                    icon(icon_kind)
+                        .size(px(200.0))
+                        .text_color(rgb(theme::ACCENT_SOFT)),
+                ),
+        )
+        .into_any_element()
+}
+
 /// Designed monogram gradient shown when real artwork is unavailable.
 pub fn poster_placeholder(title: &str, icon_kind: LucideIcon, large: bool) -> AnyElement {
     let mut initials = String::new();
@@ -275,11 +319,7 @@ pub fn poster_placeholder(title: &str, icon_kind: LucideIcon, large: bool) -> An
     if initials.is_empty() {
         initials.push('?');
     }
-    let hash = title.bytes().fold(11_u32, |acc, byte| {
-        acc.wrapping_mul(33).wrapping_add(byte as u32)
-    });
-    let top = 0x1E1B2E_u32.wrapping_add((hash & 0x0F) << 12);
-    let bottom = 0x121218_u32;
+    let (top, bottom) = placeholder_tints(title);
     div()
         .size_full()
         .relative()

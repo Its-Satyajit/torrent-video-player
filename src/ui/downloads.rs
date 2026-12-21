@@ -2,14 +2,18 @@ use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{TorrentStatus, TorrentView, format_bytes};
 use crate::ui::components;
+use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
     button, chip, danger_button, empty_state, ghost_button, icon, primary_button, progress_bar,
 };
 use gpui::{
-    AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb, rgba,
+    AnyElement, Context, FontWeight, ObjectFit, Window, div, img, list, prelude::*, px, rgb, rgba,
 };
 use gpui_icons::LucideIcon;
+use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
 /// Status filter for the Downloads page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -110,7 +114,201 @@ fn downloads_scroll(content: impl IntoElement) -> AnyElement {
         .into_any_element()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DownloadsSection {
+    Active,
+    Completed,
+}
+
+/// One row of the virtualized Downloads list: a section heading or a torrent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum DownloadsRow {
+    Heading {
+        section: DownloadsSection,
+        count: usize,
+    },
+    Torrent {
+        section: DownloadsSection,
+        index: usize,
+        first: bool,
+        last: bool,
+    },
+}
+
+/// Filtered and sorted Downloads data, rebuilt only when the torrent state or
+/// the status filter changes instead of cloning every torrent each frame.
+pub(crate) struct DownloadsData {
+    active: Vec<TorrentView>,
+    completed: Vec<TorrentView>,
+}
+
+fn downloads_rows(active_count: usize, completed_count: usize) -> Vec<DownloadsRow> {
+    let mut rows = Vec::with_capacity(
+        active_count
+            + completed_count
+            + usize::from(active_count > 0)
+            + usize::from(completed_count > 0),
+    );
+    let mut push_section = |section: DownloadsSection, count: usize| {
+        if count == 0 {
+            return;
+        }
+        rows.push(DownloadsRow::Heading { section, count });
+        for index in 0..count {
+            rows.push(DownloadsRow::Torrent {
+                section,
+                index,
+                first: index == 0,
+                last: index + 1 == count,
+            });
+        }
+    };
+    push_section(DownloadsSection::Active, active_count);
+    push_section(DownloadsSection::Completed, completed_count);
+    rows
+}
+
+/// Hash of what can change a download row's height (expanded options and error
+/// lines) so the virtualized list is remeasured only then, not on every stats
+/// tick.
+fn downloads_rows_height_hash(
+    active: &[TorrentView],
+    completed: &[TorrentView],
+    expanded: &HashSet<String>,
+) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut expanded_ids: Vec<&String> = expanded.iter().collect();
+    expanded_ids.sort_unstable();
+    expanded_ids.hash(&mut hasher);
+    for torrent in active.iter().chain(completed.iter()) {
+        torrent.id.hash(&mut hasher);
+        torrent.error.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+struct DownloadsRowData {
+    data: Rc<DownloadsData>,
+    compact: bool,
+}
+
+impl DownloadsRowData {
+    fn render_row(
+        &self,
+        view: &mut AppView,
+        row: &DownloadsRow,
+        cx: &mut Context<AppView>,
+    ) -> AnyElement {
+        match row {
+            DownloadsRow::Heading { section, count } => {
+                let (title, subtitle) = match section {
+                    DownloadsSection::Active => (
+                        "Active",
+                        format!("{} transfer{}", count, if *count == 1 { "" } else { "s" }),
+                    ),
+                    DownloadsSection::Completed => (
+                        "Completed",
+                        format!(
+                            "{} finished transfer{}",
+                            count,
+                            if *count == 1 { "" } else { "s" }
+                        ),
+                    ),
+                };
+                div()
+                    .w_full()
+                    .flex_shrink_0()
+                    .pt(px(24.0))
+                    .pb(px(12.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::TEXT))
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .child(subtitle),
+                            ),
+                    )
+                    .into_any_element()
+            }
+            DownloadsRow::Torrent {
+                section,
+                index,
+                first,
+                last,
+            } => {
+                let torrent = match section {
+                    DownloadsSection::Active => self.data.active.get(*index),
+                    DownloadsSection::Completed => self.data.completed.get(*index),
+                };
+                let Some(torrent) = torrent else {
+                    return div().into_any_element();
+                };
+                let content = view.render_download_row(
+                    torrent,
+                    *section == DownloadsSection::Completed,
+                    self.compact,
+                    cx,
+                );
+                let radius = px(theme::RADIUS_LG);
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .bg(rgb(theme::SURFACE))
+                    .border_t_1()
+                    .border_l_1()
+                    .border_r_1()
+                    .when(*last, |el| el.border_b_1())
+                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .when(*first, |el| el.rounded_tl(radius).rounded_tr(radius))
+                    .when(*last, |el| el.rounded_bl(radius).rounded_br(radius))
+                    .child(content)
+                    .into_any_element()
+            }
+        }
+    }
+}
+
 impl AppView {
+    /// Filter, sort and partition Downloads once per change of the torrent
+    /// state or the status tab. The lazy row list shares this `Rc` instead of
+    /// cloning every torrent on each frame.
+    pub(crate) fn downloads_data_cached(&mut self, filter: DownloadsFilter) -> Rc<DownloadsData> {
+        let fingerprint = self.coordinator.downloads_fingerprint();
+        if let Some((cached_fingerprint, cached_filter, data)) = &self.downloads_view_cache
+            && *cached_fingerprint == fingerprint
+            && *cached_filter == filter
+        {
+            return data.clone();
+        }
+        let mut visible: Vec<TorrentView> = self
+            .coordinator
+            .state()
+            .torrents
+            .iter()
+            .filter(|t| filter.matches(t.status))
+            .cloned()
+            .collect();
+        visible.sort_by_cached_key(|t| (status_priority(t.status), t.name.to_lowercase()));
+        let (completed, active): (Vec<TorrentView>, Vec<TorrentView>) = visible
+            .into_iter()
+            .partition(|t| t.status == TorrentStatus::Completed);
+        let data = Rc::new(DownloadsData { active, completed });
+        self.downloads_view_cache = Some((fingerprint, filter, data.clone()));
+        data
+    }
+
     pub(crate) fn render_downloads(
         &mut self,
         window: &mut Window,
@@ -131,20 +329,7 @@ impl AppView {
         let status_count = |predicate: &dyn Fn(TorrentStatus) -> bool| {
             statuses.iter().filter(|s| predicate(**s)).count()
         };
-        // One clone per torrent instead of three, and a sort key built once per
-        // row rather than lowercasing both names on every comparison.
-        let mut visible: Vec<TorrentView> = self
-            .coordinator
-            .state()
-            .torrents
-            .iter()
-            .filter(|t| filter.matches(t.status))
-            .cloned()
-            .collect();
-        visible.sort_by_cached_key(|t| (status_priority(t.status), t.name.to_lowercase()));
-        let (completed, active): (Vec<TorrentView>, Vec<TorrentView>) = visible
-            .into_iter()
-            .partition(|t| t.status == TorrentStatus::Completed);
+        let data = self.downloads_data_cached(filter);
 
         let header_action = div()
             .flex()
@@ -157,8 +342,16 @@ impl AppView {
             .into_any_element();
 
         let mut content = div()
-            .when(compact, |el| el.p_4().gap_5())
-            .when(!compact, |el| el.px(px(36.0)).py(px(30.0)).gap(px(24.0)))
+            .when(compact, |el| {
+                el.px(px(layout::CONTENT_PADDING_COMPACT))
+                    .pt(px(layout::CONTENT_PADDING_COMPACT))
+                    .gap(px(20.0))
+            })
+            .when(!compact, |el| {
+                el.px(px(layout::CONTENT_PADDING_X))
+                    .pt(px(layout::CONTENT_PADDING_Y))
+                    .gap(px(layout::SECTION_GAP))
+            })
             .flex()
             .flex_col()
             .w_full()
@@ -282,7 +475,7 @@ impl AppView {
                 .child(toolbar_right),
         );
 
-        let visible_total = active.len() + completed.len();
+        let visible_total = data.active.len() + data.completed.len();
         if visible_total == 0 {
             content = content.child(
                 div()
@@ -341,107 +534,77 @@ impl AppView {
             return downloads_scroll(content);
         }
 
-        if !active.is_empty() {
-            let rows: Vec<AnyElement> = active
-                .iter()
-                .map(|t| self.render_download_row(t, false, compact, cx))
-                .collect();
-            content = content.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT))
-                                    .child("Active"),
-                            )
-                            .child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
-                                format!(
-                                    "{} transfer{}",
-                                    active.len(),
-                                    if active.len() == 1 { "" } else { "s" }
-                                ),
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .rounded(px(theme::RADIUS_LG))
-                            .bg(rgb(theme::SURFACE))
-                            .border_1()
-                            .border_color(rgba(theme::SUBTLE_BORDER))
-                            .overflow_hidden()
-                            .children(rows.into_iter().enumerate().map(|(index, row)| {
-                                div()
-                                    .when(index > 0, |el| {
-                                        el.border_t_1().border_color(rgba(theme::SUBTLE_BORDER))
-                                    })
-                                    .child(row)
-                            })),
-                    ),
-            );
+        let compact_mode = self.downloads_compact;
+        let rows = Rc::new(downloads_rows(data.active.len(), data.completed.len()));
+        let shape = (
+            filter,
+            compact,
+            compact_mode,
+            rows.len(),
+            downloads_rows_height_hash(&data.active, &data.completed, &self.downloads_advanced),
+        );
+        if shape != self.downloads_rows_shape {
+            if self.downloads_list_state.item_count() != rows.len() {
+                self.downloads_list_state.reset(rows.len());
+            } else if !rows.is_empty() {
+                self.downloads_list_state.remeasure_items(0..rows.len());
+            }
+            self.downloads_rows_shape = shape;
         }
-
-        if !completed.is_empty() {
-            let rows: Vec<AnyElement> = completed
-                .iter()
-                .map(|t| self.render_download_row(t, true, compact, cx))
-                .collect();
-            content = content.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT))
-                                    .child("Completed"),
-                            )
-                            .child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
-                                format!(
-                                    "{} finished transfer{}",
-                                    completed.len(),
-                                    if completed.len() == 1 { "" } else { "s" }
-                                ),
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .rounded(px(theme::RADIUS_LG))
-                            .bg(rgb(theme::SURFACE))
-                            .border_1()
-                            .border_color(rgba(theme::SUBTLE_BORDER))
-                            .overflow_hidden()
-                            .children(rows.into_iter().enumerate().map(|(index, row)| {
-                                div()
-                                    .when(index > 0, |el| {
-                                        el.border_t_1().border_color(rgba(theme::SUBTLE_BORDER))
-                                    })
-                                    .child(row)
-                            })),
-                    ),
-            );
-        }
-
-        downloads_scroll(content)
+        let row_data = Rc::new(DownloadsRowData {
+            data: data.clone(),
+            compact,
+        });
+        let row_rows = rows.clone();
+        let view_handle = cx.entity().downgrade();
+        let list = list(
+            self.downloads_list_state.clone(),
+            move |index, _window, cx| {
+                row_rows
+                    .get(index)
+                    .map(|row| {
+                        view_handle
+                            .update(cx, |view, cx| row_data.render_row(view, row, cx))
+                            .unwrap_or_else(|_| div().into_any_element())
+                    })
+                    .unwrap_or_else(|| div().into_any_element())
+            },
+        )
+        .flex_1()
+        .min_h_0()
+        .w_full();
+        let list_wrap = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .when(compact, |el| {
+                el.px(px(layout::CONTENT_PADDING_COMPACT))
+                    .pb(px(layout::CONTENT_PADDING_COMPACT))
+            })
+            .when(!compact, |el| {
+                el.px(px(layout::CONTENT_PADDING_X))
+                    .pb(px(layout::CONTENT_PADDING_Y))
+            })
+            .child(list);
+        let page = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .w_full()
+            .child(content)
+            .child(list_wrap);
+        div()
+            .id("downloads.screen")
+            .role(gpui::Role::Group)
+            .aria_label("Downloads")
+            .accessibility_id("downloads.screen")
+            .debug_selector(|| "downloads.screen".to_string())
+            .size_full()
+            .overflow_hidden()
+            .child(page)
+            .into_any_element()
     }
 
     /// Queue priority 0-9: the order queued downloads start in, never a
@@ -571,8 +734,34 @@ impl AppView {
         let compact_mode = self.downloads_compact;
         let total = t.stats.total_bytes.max(t.stats.progress_bytes);
         let remaining = total.saturating_sub(t.stats.progress_bytes);
-        let fraction = t.stats.progress_fraction();
+        // A finished transfer is 100% by definition. The engine reports its
+        // byte counters late, and a "Completed" row with an empty bar reads as
+        // broken, so do not depend on the counters for the finished state.
+        let fraction = if completed {
+            1.0
+        } else {
+            t.stats.progress_fraction()
+        };
         let percent = format!("{:.0}%", fraction * 100.0);
+        // A single selected file usually repeats the torrent name, so showing
+        // both reads as duplicated text. The byte pair only appears once the
+        // engine reports a total, which also keeps a finished row from reading
+        // "0 B / 0 B".
+        let show_file_name = selected_count > 1
+            || t.selected_file_entry()
+                .map(|file| !file.relative_path.eq_ignore_ascii_case(&t.name))
+                .unwrap_or(true);
+        let size_label = if total == 0 {
+            None
+        } else if completed {
+            Some(format_bytes(total))
+        } else {
+            Some(format!(
+                "{} / {}",
+                format_bytes(t.stats.progress_bytes),
+                format_bytes(total)
+            ))
+        };
         let eta = if completed {
             None
         } else {
@@ -690,19 +879,13 @@ impl AppView {
                                     .gap_2()
                                     .text_xs()
                                     .text_color(rgb(theme::TEXT_MUTED))
-                                    .child(div().truncate().child(if selected_count > 1 {
-                                        selected_name.clone()
-                                    } else {
-                                        t.selected_file_entry()
-                                            .map(|f| f.relative_path.clone())
-                                            .unwrap_or_else(|| "No file selected".to_string())
-                                    }))
-                                    .child("·")
-                                    .child(format!(
-                                        "{} / {}",
-                                        format_bytes(t.stats.progress_bytes),
-                                        format_bytes(total)
-                                    )),
+                                    .when(show_file_name, |el| {
+                                        el.child(div().truncate().child(selected_name.clone()))
+                                    })
+                                    .when(show_file_name && size_label.is_some(), |el| {
+                                        el.child("·")
+                                    })
+                                    .when_some(size_label, |el, label| el.child(label)),
                             ),
                     ),
             )
@@ -939,5 +1122,59 @@ impl AppView {
             );
         }
         row.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_model_puts_section_headings_around_torrent_rows() {
+        let rows = downloads_rows(2, 1);
+        assert_eq!(rows.len(), 5);
+        assert_eq!(
+            rows[0],
+            DownloadsRow::Heading {
+                section: DownloadsSection::Active,
+                count: 2
+            }
+        );
+        assert_eq!(
+            rows[1],
+            DownloadsRow::Torrent {
+                section: DownloadsSection::Active,
+                index: 0,
+                first: true,
+                last: false
+            }
+        );
+        assert_eq!(
+            rows[2],
+            DownloadsRow::Torrent {
+                section: DownloadsSection::Active,
+                index: 1,
+                first: false,
+                last: true
+            }
+        );
+        assert_eq!(
+            rows[3],
+            DownloadsRow::Heading {
+                section: DownloadsSection::Completed,
+                count: 1
+            }
+        );
+        assert_eq!(
+            rows[4],
+            DownloadsRow::Torrent {
+                section: DownloadsSection::Completed,
+                index: 0,
+                first: true,
+                last: true
+            }
+        );
+        assert!(downloads_rows(0, 0).is_empty());
+        assert_eq!(downloads_rows(0, 1).len(), 2);
     }
 }

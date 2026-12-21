@@ -46,6 +46,12 @@ gpui_ce_platform = { version = "0.3.0", features = ["test-support"] }
 
 [profile.dev]
 debug = 0
+# Dev builds need to be fast enough to judge UI work; app code stays lightly
+# optimized for quick rebuilds while dependencies get full speed.
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
 
 [profile.test]
 debug = 0
