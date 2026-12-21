@@ -36,3 +36,13 @@ pub enum PropertyValue {
     String(String),
     None,
 }
+
+/// Summary of one drain of the player backend's events.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayerEvents {
+    /// Player state may have changed in a way the UI redraws for.
+    pub changed: bool,
+    /// The only visible change was the playback position; chrome and metadata
+    /// are unchanged.
+    pub position_only: bool,
+}

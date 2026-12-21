@@ -1,6 +1,6 @@
 # Frame drops — investigation (2026-12-21)
 
-Status: investigated; fixes split into tickets `issues/01`–`05`.
+Status: tickets 01 and 02 implemented (2026-12-21); 03–05 open.
 
 The reported symptom ("frame drops everywhere: navigation, scrolling, hovering;
 noticeably worse while a video plays") has **two separate causes**:
@@ -108,10 +108,10 @@ sections) — no virtualization — at ~0.2 ms per row. 30 rows ≈ 6 ms; 500 ro
 
 ## Root causes and tickets
 
-- [x] `issues/01-playback-frame-pacing.md` — 33 ms polling tick + work-in-loop
+- [x] `issues/01-playback-frame-pacing.md` (resolved) — 33 ms polling tick + work-in-loop
   caps playback at ~27/21 fps; render video frames event-driven (mpv update
   callback wakes the UI) and paced to vsync.
-- [x] `issues/02-cheaper-software-frames.md` — per-frame 2 MB allocation, alpha
+- [x] `issues/02-cheaper-software-frames.md` (resolved) — per-frame 2 MB allocation, alpha
   pass and row copy in the software frame path; 2–6 ms release, 12–30 ms debug.
 - [x] `issues/03-virtualize-downloads.md` — Downloads renders every torrent;
   104 ms/frame at 500 rows.
@@ -133,3 +133,44 @@ sections) — no virtualization — at ~0.2 ms per row. 30 rows ≈ 6 ms; 500 ro
 - Interactive passes (nav, scroll, hover) at 60 Hz show `late` ≈ 0 on Home,
   Library, Downloads, Settings, Discover; input latency p50 ≤ 16.7 ms.
 - Numbers re-recorded in this spec with the same instrumentation.
+
+## Results after tickets 01 + 02 (2026-12-21)
+
+Playback frames are now driven by mpv's update callback and event thread
+through a coalescing `WakeSignal` (`src/playback/wake.rs`) woken on the
+foreground task in `AppView::new`, instead of the 33 ms polling tick. The tick
+is a plain 10 Hz task again (16 ms only while the controls fade). The software
+frame path uses a 64-byte aligned mpv output, the common 960-wide target writes
+`bgr0` straight into the `RenderImage` buffer and sets alpha with one 64-bit OR
+pass, and only non-64-aligned widths use the padded scratch buffer + row pack.
+
+| Clip (release) | frames/s | interval p50 / p95 | sw frame p50 / p95 | draw p50 | late frames |
+|---|---|---|---|---|---|
+| 1080p60 | 59.8–60.0 | 16.7 / 17.2 ms | 2.0–2.1 / 3.1–4.2 ms | 0.6 ms | 0–1 / 300 |
+| 1080p30 | 30.0 | 33.3–33.4 / 34.9–35.4 ms | 2.0–2.1 / 3.9–4.3 ms | 0.6 ms | 0 / 150 |
+| 720p30 | 30.0 | 33.3 / 35.9–36.1 ms | 1.9–2.0 / 3.9 ms | 1.2–1.4 ms | 0 / 150 |
+
+Before: 26–27 fps for every clip (1080p60 lost ~44 % of frames), sw frame p50
+2.1–4.7 / p95 5.7–6.5 ms, tick forced a redraw 27×/s.
+
+| Clip (debug, `TVP_DEBUG_BRIDGE=0`) | frames/s | interval p50 / p95 | sw frame p50 / p95 | draw p50 | late |
+|---|---|---|---|---|---|
+| 1080p30 | 30.0 | 33.4 / 35.1 ms | 4.5 / 5.7–6.6 ms | 5.8 ms | 0 / 150 |
+| 1080p60 | 55.2–55.4 | 16.8 / 28.9 ms | 3.8–3.9 / 5.1–5.3 ms | 4.6 ms | 1–7 / 300 |
+
+Before (debug): 20–22 fps, sw frame p50 11.6–14.3 / p95 27–33 ms. Remaining
+debug 60 fps gap is the unoptimized GPUI draw (4.6 ms) — ticket 05.
+
+Also verified live: idle tick 10/s with `tick_notifies` 0, paused playback
+produces no further redraws, stopping playback returns to an idle Home with no
+periodic frames, and no software-renderer warnings appear in `app.log`.
+Release sw p95 is 3–4 ms on a machine with load average 3–5 (isolated bench:
+2.2–2.4 ms p95, 1.6 ms p50), slightly above the 2.5 ms target guessed in the
+ticket.
+
+Tests added: `playback::wake` unit tests (coalescing, cross-thread wake, no
+lost wake), `software_surface` unit tests (packing, opaque alpha),
+`tests/software_render.rs` (signal wake on new frame and on `request_redraw`;
+opaque BGRA for aligned and odd widths — this also caught that mpv leaves
+letterbox bars' alpha untouched/zero and that the direct path must set alpha
+after rendering).

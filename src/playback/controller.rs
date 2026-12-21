@@ -1,9 +1,10 @@
 use crate::core::errors::{AppError, Result};
 use crate::core::state::{MediaTrack, PlaybackStatus, PlayerState};
 use crate::playback::backend::Mpv;
-use crate::playback::events::{EndFileReason, PlayerEvent, PropertyValue};
+use crate::playback::events::{EndFileReason, PlayerEvent, PlayerEvents, PropertyValue};
 use crate::playback::render_surface::EmbeddedSurface;
 use crate::playback::software_surface::{SoftwareRenderSurface, software_render_size};
+use crate::playback::wake::Waker;
 use crate::streaming::buffering::derive_playback_status;
 use crate::streaming::mpv_protocol::{PROTOCOL_NAME, StreamRegistry};
 use gpui::RenderImage;
@@ -102,6 +103,8 @@ pub struct PlayerController {
     pending_seek: Option<f64>,
     seek_requested: bool,
     tvs_token: Option<String>,
+    /// Foreground wakeup installed by the UI for mpv events and video frames.
+    waker: Option<Waker>,
 }
 
 impl Default for PlayerController {
@@ -135,6 +138,7 @@ impl PlayerController {
             pending_seek: None,
             seek_requested: false,
             tvs_token: None,
+            waker: None,
         }
     }
 
@@ -174,12 +178,35 @@ impl PlayerController {
         let mpv = Mpv::new_with_wid(None, Some(self.stream_registry.clone()), &options)?;
         mpv.set_volume(volume)?;
         let software = SoftwareRenderSurface::new(&mpv)?;
+        if let Some(waker) = &self.waker {
+            mpv.set_event_waker(waker.clone());
+            software.set_waker(waker.clone());
+        }
         self.mpv = Some(mpv);
         self.software = Some(software);
         self.surface = None;
         self.attached_window = false;
         self.state.volume = volume;
         Ok(())
+    }
+
+    /// Install the wakeup used to notify the UI that mpv has events or a new
+    /// frame, instead of polling.
+    pub fn set_waker(&mut self, waker: Waker) {
+        if let Some(mpv) = &self.mpv {
+            mpv.set_event_waker(waker.clone());
+        }
+        if let Some(software) = &self.software {
+            software.set_waker(waker.clone());
+        }
+        self.waker = Some(waker);
+    }
+
+    /// Ask for the current software frame to be re-rendered and wake the UI.
+    pub fn request_software_redraw(&mut self) {
+        if let Some(software) = &self.software {
+            software.request_redraw();
+        }
     }
 
     pub fn has_software_renderer(&self) -> bool {
@@ -578,19 +605,28 @@ impl PlayerController {
         Ok(())
     }
 
-    /// Drain backend events and update explicit playback state. Returns true if
-    /// state changed in a way the UI should redraw.
-    pub fn process_events(&mut self) -> bool {
+    /// Drain backend events and update explicit playback state. Reports
+    /// whether anything changed and whether only the position did, so the
+    /// caller can skip a redraw when the next video frame will paint it anyway.
+    pub fn process_events(&mut self) -> PlayerEvents {
         let events = match &self.mpv {
             Some(mpv) => mpv.poll_events(),
-            None => return false,
+            None => return PlayerEvents::default(),
         };
         if events.is_empty() {
-            return false;
+            return PlayerEvents::default();
         }
+        let mut position_only = true;
         for event in events {
+            match &event {
+                PlayerEvent::PropertyChanged { name, .. } if name == "time-pos" => {}
+                PlayerEvent::Log { .. } => {}
+                _ => position_only = false,
+            }
             self.apply_event(event);
         }
+        let status_before = self.state.status;
+        let duration_before = self.state.duration;
         if self.file_loaded
             && !self.failed
             && !self.ended
@@ -606,7 +642,13 @@ impl PlayerController {
             }
         }
         self.refresh_status();
-        true
+        if self.state.status != status_before || self.state.duration != duration_before {
+            position_only = false;
+        }
+        PlayerEvents {
+            changed: true,
+            position_only,
+        }
     }
 
     fn apply_event(&mut self, event: PlayerEvent) {

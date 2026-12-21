@@ -108,6 +108,12 @@ impl PlayerControlsState {
 
     /// Reconcile visibility with playback state and input flags. `changed`
     /// indicates the caller should repaint.
+    /// Whether the controls are still fading towards their target opacity.
+    pub fn is_animating(&self) -> bool {
+        let target = if self.visible { 1.0 } else { 0.0 };
+        (self.opacity - target).abs() > 0.0001
+    }
+
     pub fn sync(&mut self, status: PlaybackStatus, now: Instant, reduce_motion: bool) -> bool {
         let previous_visible = self.visible;
         let previous_opacity = self.opacity;

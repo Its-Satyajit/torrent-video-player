@@ -1,6 +1,6 @@
 # 01 — Event-driven, vsync-paced video frame presentation
 
-Status: open
+Status: resolved (2026-12-21)
 
 ## Problem
 
@@ -37,3 +37,23 @@ Measured: 1080p60 plays at 26–27 frames/s (~44 % of frames shown); 1080p30 at
   (`tick_notifies` ≈ 0, `frames/s` ≈ 0).
 - Release and debug playback both hold display rate (debug after 02/05).
 - Numbers recorded in `../spec.md`.
+
+## Comments
+
+Implemented with ticket 02. `src/playback/wake.rs` adds a coalescing
+`Waker`/`WakeSignal`. `Mpv` wakes it from the event thread after queueing a
+player event; `SoftwareRenderSurface` wakes it from mpv's render update
+callback and from `request_redraw`. `AppView::new` installs the waker on the
+player and spawns one foreground task that waits on the signal, drains player
+events (`AppCoordinator::process_player_events`, which reports whether only the
+position changed), renders a pending software frame when the Player screen is
+up, drops stale frames, syncs the controls and calls `cx.notify()` only when
+something visible changed (position-only updates still redraw at most every
+100 ms for audio-only playback; other screens redraw only on status changes).
+The tick lost its 33 ms branch and its frame rendering; it is 100 ms again,
+shortening to 16 ms only while the controls fade. Entering the player screen
+requests a software redraw.
+
+Results: release 1080p60 59.8–60.0 fps (interval p50 16.7 / p95 17.2 ms, 0–1
+late frames per 5 s), 1080p30 30.0 fps, 720p30 30.0 fps; idle/paused produce no
+periodic redraws (`tick_notifies` 0). See `../spec.md`.

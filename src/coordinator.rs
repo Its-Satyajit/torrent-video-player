@@ -2203,6 +2203,25 @@ impl AppCoordinator {
         self.open_local(path, 0.0);
     }
 
+    /// Drain mpv player events and sync the player part of the app state.
+    /// Returns true when UI-visible player state may have changed. Called by
+    /// the foreground event task as soon as mpv signals something, and by the
+    /// polling tick as a fallback.
+    pub fn process_player_events(&mut self) -> crate::playback::events::PlayerEvents {
+        crate::logging::with_scope("evt", || {
+            let mut outcome = self.player.process_events();
+            if outcome.changed {
+                self.sync_player_state();
+            }
+            if self.maybe_auto_select_embedded_subtitle() {
+                outcome.changed = true;
+                outcome.position_only = false;
+            }
+            self.save_playback_position(false);
+            outcome
+        })
+    }
+
     /// Drain backend events, poll engine stats, and manage the download queue.
     /// Returns true when UI-visible state may have changed.
     pub fn process_events(&mut self) -> bool {
@@ -2212,11 +2231,7 @@ impl AppCoordinator {
                 changed = true;
                 self.apply_event(event);
             }
-            if self.player.process_events() {
-                self.sync_player_state();
-                changed = true;
-            }
-            if self.maybe_auto_select_embedded_subtitle() {
+            if self.process_player_events().changed {
                 changed = true;
             }
             if self.last_stats_poll.elapsed() >= Duration::from_millis(400) {
@@ -2226,7 +2241,6 @@ impl AppCoordinator {
                 }
                 self.playback_downloads_tick();
             }
-            self.save_playback_position(false);
             changed
         })
     }

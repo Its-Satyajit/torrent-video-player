@@ -206,6 +206,7 @@ pub struct AppView {
     #[cfg(debug_assertions)]
     pub(crate) debug_overlay: bool,
     pub(crate) _tick_task: Task<()>,
+    pub(crate) _event_task: Task<()>,
     #[cfg(debug_assertions)]
     pub(crate) _debug_bridge_task: Option<Task<()>>,
     pub(crate) _subscriptions: Vec<Subscription>,
@@ -215,7 +216,7 @@ impl AppView {
     pub fn new(
         window: &mut Window,
         cx: &mut Context<Self>,
-        coordinator: AppCoordinator,
+        mut coordinator: AppCoordinator,
         auto_open: Option<PathBuf>,
         start_debug_bridge: bool,
     ) -> Self {
@@ -329,6 +330,54 @@ impl AppView {
             i.set_text(settings.video_extensions.clone().unwrap_or_default(), cx)
         });
 
+        // mpv wakes one foreground task when it has player events or a new
+        // video frame, so playback is not driven by the polling tick.
+        let (waker, mut wake_signal) = crate::playback::wake::WakeSignal::new();
+        coordinator.player_mut().set_waker(waker);
+
+        let event_task = cx.spawn(async move |view, cx| {
+            let mut last_draw = Instant::now();
+            while wake_signal.wait().await {
+                let updated = view.update(cx, |view, cx| {
+                    let before_status = view.coordinator.state().player.status;
+                    let outcome = view.coordinator.process_player_events();
+                    let on_player = view.coordinator.state().screen == Screen::Player;
+                    let mut produced = false;
+                    if on_player {
+                        let sw_started = Instant::now();
+                        produced = view.coordinator.player_mut().update_software_frame();
+                        crate::perf::software_frame(sw_started.elapsed(), produced);
+                    }
+                    while let Some(frame) = view.coordinator.player_mut().take_stale_frame() {
+                        cx.drop_image(frame, None);
+                    }
+                    let status = view.coordinator.state().player.status;
+                    let controls_changed =
+                        view.player_controls
+                            .sync(status, Instant::now(), cx.reduce_motion());
+                    let redraw = if on_player {
+                        produced
+                            || controls_changed
+                            || (outcome.changed && !outcome.position_only)
+                            // Position-only updates still need a frame when
+                            // nothing else is drawing one (audio-only playback).
+                            || (outcome.changed
+                                && last_draw.elapsed() >= Duration::from_millis(100))
+                    } else {
+                        status != before_status
+                    };
+                    if redraw {
+                        last_draw = Instant::now();
+                        cx.notify();
+                    }
+                });
+                if updated.is_err() {
+                    log("ui", "playback event task stopped");
+                    break;
+                }
+            }
+        });
+
         let tick_task = cx.spawn(async move |view, cx| {
             let mut interval = Duration::from_millis(100);
             loop {
@@ -375,12 +424,6 @@ impl AppView {
                         {
                             changed = true;
                         }
-                        let sw_started = Instant::now();
-                        let produced = view.coordinator.player_mut().update_software_frame();
-                        crate::perf::software_frame(sw_started.elapsed(), produced);
-                        if produced {
-                            changed = true;
-                        }
                     }
                     while let Some(frame) = view.coordinator.player_mut().take_stale_frame() {
                         cx.drop_image(frame, None);
@@ -399,17 +442,10 @@ impl AppView {
                         cx.notify();
                     }
                     crate::perf::tick(changed, tick_started.elapsed());
-                    let fast_frames = is_player
-                        && view.coordinator.player().has_software_renderer()
-                        && matches!(
-                            status,
-                            crate::core::state::PlaybackStatus::Opening
-                                | crate::core::state::PlaybackStatus::Buffering
-                                | crate::core::state::PlaybackStatus::Playing
-                                | crate::core::state::PlaybackStatus::Seeking
-                        );
-                    if fast_frames {
-                        Duration::from_millis(33)
+                    // Keep the controls fade smooth when no video frames drive
+                    // the redraws; otherwise the tick stays at 10 Hz.
+                    if is_player && view.player_controls.is_animating() {
+                        Duration::from_millis(16)
                     } else {
                         Duration::from_millis(100)
                     }
@@ -514,6 +550,7 @@ impl AppView {
             #[cfg(debug_assertions)]
             debug_overlay: false,
             _tick_task: tick_task,
+            _event_task: event_task,
             #[cfg(debug_assertions)]
             _debug_bridge_task: debug_bridge_task,
             _subscriptions: vec![
@@ -1391,6 +1428,7 @@ impl Render for AppView {
                 self.player_controls.set_focus_within(false, now);
                 self.player_controls.record_activity(now);
                 window.focus(&self.focus_handle, cx);
+                self.coordinator.player_mut().request_software_redraw();
             } else if previous == Some(Screen::Player) {
                 self.player_menu = None;
                 self.player_diagnostics_open = false;

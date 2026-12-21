@@ -1,6 +1,6 @@
 # 02 — Cheaper software video frames
 
-Status: open
+Status: resolved (2026-12-21)
 
 ## Problem
 
@@ -32,3 +32,20 @@ the 16.7 ms budget. See `../spec.md`.
 - Debug (`cargo run`): p95 ≤ 6 ms (combined with 05 if needed).
 - `tests/software_render.rs` green; no per-frame `Vec` reallocation in a
   steady-state resize (buffer reused across frames).
+
+## Comments
+
+`SoftwareRenderSurface` now renders into a 64-byte aligned buffer with a
+64-byte aligned stride (`render.h` asks for that for mpv's SIMD path; the old
+`Vec<u64>` was only 8-byte aligned). When the row bytes are 64-byte aligned
+(width % 16 == 0, the normal 960x540 target) and the destination allocation is
+64-byte aligned, mpv writes `bgr0` straight into the `RenderImage` buffer and a
+single 64-bit OR pass sets every alpha byte. Other widths use the reusable
+aligned scratch buffer and a copy + OR pack (word-sized when rows allow).
+The undocumented `bgra` format was tried and dropped: mpv leaves letterbox
+bars' alpha untouched/zero, and relying on it is not worth the risk.
+
+Measured: release sw frame p50 ~2.0 ms, p95 3.1–4.3 ms under load (isolated
+bench 1.6 / 2.2–2.4 ms); debug p50 3.8–4.5 ms, p95 5.1–6.6 ms (was 11.6–14.3 /
+27–33 ms). Unit tests cover packing and opaque alpha; `tests/software_render.rs`
+covers aligned and odd widths plus waker delivery.

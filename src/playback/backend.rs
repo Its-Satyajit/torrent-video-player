@@ -1,5 +1,6 @@
 use crate::core::errors::{AppError, Result};
 use crate::playback::events::{EndFileReason, PlayerEvent, PropertyValue};
+use crate::playback::wake::Waker;
 use crate::streaming::mpv_protocol::{
     StreamProtocolGuard, StreamRegistry, register_stream_protocol,
 };
@@ -7,9 +8,9 @@ use libmpv_sys as sys;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -23,6 +24,8 @@ pub struct Mpv {
     event_thread: Option<JoinHandle<()>>,
     stop: Arc<AtomicBool>,
     protocol_guard: Option<StreamProtocolGuard>,
+    /// Optional foreground wakeup called after each event is queued.
+    event_waker: Arc<Mutex<Option<Waker>>>,
 }
 
 impl Mpv {
@@ -113,11 +116,20 @@ impl Mpv {
             let (tx, event_rx) = mpsc::channel();
             let stop = Arc::new(AtomicBool::new(false));
             let stop_thread = stop.clone();
+            let event_waker: Arc<Mutex<Option<Waker>>> = Arc::new(Mutex::new(None));
+            let thread_waker = event_waker.clone();
             let ctx_addr = ctx as usize;
             let event_thread = std::thread::Builder::new()
                 .name("tvp-mpv-events".into())
                 .spawn(move || {
                     let ctx = ctx_addr as *mut sys::mpv_handle;
+                    // Queue one player event and wake the foreground task.
+                    let send = |event: PlayerEvent| {
+                        let _ = tx.send(event);
+                        if let Some(waker) = thread_waker.lock().ok().and_then(|w| w.clone()) {
+                            waker.wake();
+                        }
+                    };
                     loop {
                         if stop_thread.load(Ordering::Relaxed) {
                             break;
@@ -131,13 +143,13 @@ impl Mpv {
                             sys::mpv_event_id_MPV_EVENT_NONE => {}
                             sys::mpv_event_id_MPV_EVENT_SHUTDOWN => break,
                             sys::mpv_event_id_MPV_EVENT_START_FILE => {
-                                let _ = tx.send(PlayerEvent::StartFile);
+                                send(PlayerEvent::StartFile);
                             }
                             sys::mpv_event_id_MPV_EVENT_FILE_LOADED => {
-                                let _ = tx.send(PlayerEvent::FileLoaded);
+                                send(PlayerEvent::FileLoaded);
                             }
                             sys::mpv_event_id_MPV_EVENT_PLAYBACK_RESTART => {
-                                let _ = tx.send(PlayerEvent::PlaybackRestart);
+                                send(PlayerEvent::PlaybackRestart);
                             }
                             sys::mpv_event_id_MPV_EVENT_END_FILE => {
                                 let end = &*(event.data as *const sys::mpv_event_end_file);
@@ -164,20 +176,20 @@ impl Mpv {
                                 } else {
                                     None
                                 };
-                                let _ = tx.send(PlayerEvent::EndFile { reason, error });
+                                send(PlayerEvent::EndFile { reason, error });
                             }
                             sys::mpv_event_id_MPV_EVENT_PROPERTY_CHANGE => {
                                 let prop = &*(event.data as *const sys::mpv_event_property);
                                 if let Some(name) = cptr_to_string(prop.name) {
                                     let value = parse_property(prop);
-                                    let _ = tx.send(PlayerEvent::PropertyChanged { name, value });
+                                    send(PlayerEvent::PropertyChanged { name, value });
                                 }
                             }
                             sys::mpv_event_id_MPV_EVENT_LOG_MESSAGE => {
                                 let log = &*(event.data as *const sys::mpv_event_log_message);
                                 let level = cptr_to_string(log.level).unwrap_or_default();
                                 let text = cptr_to_string(log.text).unwrap_or_default();
-                                let _ = tx.send(PlayerEvent::Log { level, text });
+                                send(PlayerEvent::Log { level, text });
                             }
                             _ => {}
                         }
@@ -194,6 +206,7 @@ impl Mpv {
                 event_thread: Some(event_thread),
                 stop,
                 protocol_guard,
+                event_waker,
             })
         }
     }
@@ -283,6 +296,13 @@ impl Mpv {
 
     pub fn is_seeking(&self) -> bool {
         self.get_property_flag("seeking").unwrap_or(false)
+    }
+
+    /// Install a wakeup called after the event thread queues a player event.
+    pub fn set_event_waker(&self, waker: Waker) {
+        if let Ok(mut guard) = self.event_waker.lock() {
+            *guard = Some(waker);
+        }
     }
 
     pub fn poll_events(&self) -> Vec<PlayerEvent> {
