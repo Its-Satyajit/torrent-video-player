@@ -16,7 +16,7 @@ large and can be fetched again.
 | `artwork/<file>` | Downloaded posters and artwork |
 | `torrent-state/<file>` | Torrent session file, tracker cache, `.torrent` files and `.bitv` resume data |
 
-Never included: `providers.json` (third-party API keys stay on this device),
+Never included: `providers.json` (third-party API keys and keyless provider opt-in flags stay on this device),
 `thumbnails/` (regenerated on demand), `search/work/`,
 `search/torrents/` (the hand-off fetch cache), `search/plugin-home/` (plugin
 caches), `debug/`, `app.log`,

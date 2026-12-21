@@ -117,12 +117,17 @@ pub enum AppEvent {
     /// Optional external metadata lookup finished for a torrent.
     ExternalMetadataFinished {
         info_hash: String,
-        outcome: std::result::Result<Option<crate::media::external::ExternalMatch>, String>,
+        outcome: Box<std::result::Result<Option<crate::media::external::ExternalMatch>, String>>,
     },
     /// A provider key test requested from Settings finished.
     ProviderTestFinished {
         provider: crate::media::providers::ProviderId,
         result: crate::media::providers::ProviderTestResult,
+    },
+    /// Streaming availability lookup (TMDB Watch Providers) finished.
+    AvailabilityFinished {
+        item_id: String,
+        outcome: std::result::Result<Option<crate::media::availability::AvailabilityInfo>, String>,
     },
     /// A media-item category correction / artwork selection was applied in a
     /// background step (kept for symmetry; currently handled synchronously).

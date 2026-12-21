@@ -108,6 +108,32 @@ impl ArtworkAssetRecord {
     }
 }
 
+/// Provenance for metadata supplied by an external provider. Only
+/// non-sensitive match evidence is stored here (no credentials or request
+/// URLs); user corrections always win over these values.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MetadataProvenance {
+    pub provider: String,
+    pub external_id: String,
+    /// Extra provider identifiers (for example `anilist` + `mal`).
+    #[serde(default)]
+    pub external_ids: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub matched_title: Option<String>,
+    #[serde(default)]
+    pub matched_title_field: Option<String>,
+    #[serde(default)]
+    pub confidence: f32,
+    /// Item fields that this match actually supplied (title, year, genres,
+    /// overview, poster, episode_title, ...).
+    #[serde(default)]
+    pub supplied_fields: Vec<String>,
+    #[serde(default)]
+    pub evidence: Option<crate::media::external::MatchEvidence>,
+    #[serde(default)]
+    pub matched_at: i64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct MediaItem {
     pub id: String,
@@ -125,6 +151,9 @@ pub struct MediaItem {
     pub overview: Option<String>,
     pub external_provider: Option<String>,
     pub external_id: Option<String>,
+    /// Which provider supplied the match and the evidence behind it.
+    #[serde(default)]
+    pub metadata_provenance: Option<MetadataProvenance>,
     pub year: Option<u16>,
     pub resolution: Option<String>,
     pub season: Option<u32>,
@@ -440,6 +469,7 @@ impl MediaItem {
                 overview: None,
                 external_provider: None,
                 external_id: None,
+                metadata_provenance: None,
                 year: inspection.classification.year,
                 resolution: video
                     .resolution
@@ -497,6 +527,7 @@ impl MediaItem {
         if existing.external_provider.is_some() {
             fresh.external_provider = existing.external_provider.clone();
             fresh.external_id = existing.external_id.clone();
+            fresh.metadata_provenance = existing.metadata_provenance.clone();
             fresh.title = existing.title.clone();
             fresh.series_title = existing.series_title.clone();
             fresh.year = existing.year;
@@ -1003,5 +1034,40 @@ mod tests {
         assert_eq!(hi.relative_path, "Movie.hi.srt");
         assert!(item.preferred_subtitle(Some("ja")).is_none());
         assert!(item.preferred_subtitle(None).is_none());
+    }
+
+    #[test]
+    fn legacy_media_item_json_without_provenance_still_loads() {
+        let inspection = inspection(&["Movie.2020.1080p.mkv"], "Movie.2020.1080p");
+        let item = &MediaItem::from_inspection(&inspection, "t")[0];
+        let mut value = serde_json::to_value(item).unwrap();
+        value.as_object_mut().unwrap().remove("metadata_provenance");
+        let decoded: MediaItem = serde_json::from_value(value).unwrap();
+        assert!(decoded.metadata_provenance.is_none());
+        assert_eq!(decoded.id, item.id);
+    }
+
+    #[test]
+    fn merge_keeps_existing_provenance_and_user_corrections() {
+        let inspection = inspection(&["Movie.2020.1080p.mkv"], "Movie.2020.1080p");
+        let original = MediaItem::from_inspection(&inspection, "t").remove(0);
+        let mut existing = original.clone();
+        existing.external_provider = Some("tvmaze".to_string());
+        existing.external_id = Some("77".to_string());
+        existing.metadata_provenance = Some(MetadataProvenance {
+            provider: "tvmaze".to_string(),
+            external_id: "77".to_string(),
+            matched_title: Some("Matched".to_string()),
+            confidence: 0.9,
+            supplied_fields: vec!["title".to_string()],
+            ..Default::default()
+        });
+        existing.apply_user_category(VideoCategory::Anime);
+        let fresh = MediaItem::from_inspection(&inspection, "t").remove(0);
+        let merged = MediaItem::merge_with_existing(&existing, fresh);
+        assert_eq!(merged.category, VideoCategory::Anime);
+        assert!(merged.user_corrected);
+        assert_eq!(merged.metadata_provenance, existing.metadata_provenance);
+        assert_eq!(merged.external_provider.as_deref(), Some("tvmaze"));
     }
 }

@@ -1,4 +1,5 @@
 use crate::media::VideoCategory;
+use crate::media::availability::{AvailabilityInfo, DEFAULT_REGION};
 use crate::media::inspect::Inspection;
 use crate::media::kinds::MediaRules;
 use crate::media::model::MediaItem;
@@ -329,8 +330,14 @@ pub struct AppSettings {
     pub auto_subtitles: bool,
     /// Preferred subtitle language code (ISO 639-1), when any.
     pub preferred_subtitle_language: Option<String>,
-    /// Allow optional external metadata lookups (requires TVP_TMDB_API_KEY).
+    /// Allow optional external metadata lookups (requires a provider key or
+    /// an enabled keyless provider).
     pub external_metadata_enabled: bool,
+    /// Show streaming availability offers (TMDB Watch Providers / JustWatch)
+    /// for matched titles. Separate capability, off by default.
+    pub streaming_availability_enabled: bool,
+    /// Two-letter region code for availability offers.
+    pub streaming_availability_region: String,
     /// Optional comma-separated video extension override (defaults when None).
     pub video_extensions: Option<String>,
     /// Remembered Discover content filter (`all`, `movie`, `tv_show`, ...).
@@ -357,6 +364,8 @@ impl Default for AppSettings {
             auto_subtitles: true,
             preferred_subtitle_language: None,
             external_metadata_enabled: false,
+            streaming_availability_enabled: false,
+            streaming_availability_region: DEFAULT_REGION.to_string(),
             video_extensions: None,
             search_content_category: "all".to_string(),
             search_sort: "seeds".to_string(),
@@ -535,6 +544,28 @@ impl ResultInspection {
 /// inspection, so a 1000-result search never floods the inspector.
 pub const RESULT_PAGE_SIZE: usize = 20;
 
+/// State of the streaming availability lookup for the open media details
+/// dialog (separate capability from metadata lookup).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum AvailabilityState {
+    #[default]
+    Idle,
+    Loading {
+        item_id: String,
+        region: String,
+    },
+    Loaded {
+        item_id: String,
+        region: String,
+        info: Option<AvailabilityInfo>,
+    },
+    Failed {
+        item_id: String,
+        region: String,
+        message: String,
+    },
+}
+
 /// State of the qBittorrent-compatible plugin search screen.
 #[derive(Clone, Debug)]
 pub struct SearchState {
@@ -584,6 +615,8 @@ pub struct SearchState {
     pub details_item: Option<String>,
     /// Series key whose details dialog is open.
     pub details_series_key: Option<String>,
+    /// Streaming availability lookup for the open media details dialog.
+    pub availability: AvailabilityState,
 }
 
 /// The cheap part of [`SearchState`] that the Discover chrome renders from:
@@ -697,6 +730,7 @@ impl Default for SearchState {
             details_key: None,
             details_item: None,
             details_series_key: None,
+            availability: AvailabilityState::Idle,
         }
     }
 }

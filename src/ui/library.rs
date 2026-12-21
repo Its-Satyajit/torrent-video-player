@@ -666,7 +666,7 @@ impl AppView {
             .child(
                 button(format!("library.item.{index}.details"), "Details").on_click(cx.listener(
                     move |view, _, _, cx| {
-                        view.coordinator.state_mut().search.details_item = Some(id_details.clone());
+                        view.coordinator.open_media_details(&id_details);
                         cx.notify();
                     },
                 )),

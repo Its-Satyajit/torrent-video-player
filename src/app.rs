@@ -135,6 +135,8 @@ pub struct AppView {
     pub(crate) settings_low_limit: Entity<TextInput>,
     pub(crate) settings_ul_limit: Entity<TextInput>,
     pub(crate) settings_video_extensions: Entity<TextInput>,
+    /// Two-letter region code for streaming availability offers.
+    pub(crate) settings_availability_region: Entity<TextInput>,
     /// Masked API key inputs for third-party providers (never pre-filled).
     pub(crate) provider_key_inputs:
         std::collections::HashMap<crate::media::providers::ProviderId, Entity<TextInput>>,
@@ -165,6 +167,9 @@ pub struct AppView {
     /// Scroll position of the Discover list, used to reveal the next page of
     /// results when the user reaches the bottom.
     pub(crate) discover_scroll: gpui::ScrollHandle,
+    /// Scroll state of the virtualized Discover results grid (used to detect
+    /// the bottom for infinite scroll without side effects in row rendering).
+    pub(crate) discover_list_scroll: gpui::UniformListScrollHandle,
     /// Rows of the library page, rendered lazily as they scroll into view.
     pub(crate) library_list_state: gpui::ListState,
     /// Filtered, sorted library data, rebuilt only when its inputs change.
@@ -332,11 +337,20 @@ impl AppView {
         settings_video_extensions.update(cx, |i, cx| {
             i.set_text(settings.video_extensions.clone().unwrap_or_default(), cx)
         });
+        let settings_availability_region =
+            cx.new(|cx| TextInput::new(cx, "settings.availability_region_input", "US"));
+        settings_availability_region.update(cx, |input, cx| {
+            input.set_text(settings.streaming_availability_region.clone(), cx)
+        });
         let mut provider_key_inputs = std::collections::HashMap::new();
         for provider in crate::media::providers::ProviderId::ALL {
+            if !provider.requires_key() {
+                continue;
+            }
             let id = match provider {
                 crate::media::providers::ProviderId::Tmdb => "settings.provider.tmdb.key_input",
                 crate::media::providers::ProviderId::Omdb => "settings.provider.omdb.key_input",
+                _ => continue,
             };
             let input =
                 cx.new(|cx| TextInput::new(cx, id, provider.key_placeholder()).with_masked());
@@ -516,6 +530,7 @@ impl AppView {
             settings_low_limit,
             settings_ul_limit,
             settings_video_extensions,
+            settings_availability_region,
             provider_key_inputs,
             settings_draft: settings,
             is_fullscreen: false,
@@ -540,6 +555,7 @@ impl AppView {
             downloads_compact: false,
             discover_filters_open: false,
             discover_scroll: gpui::ScrollHandle::new(),
+            discover_list_scroll: gpui::UniformListScrollHandle::new(),
             library_list_state: gpui::ListState::new(0, gpui::ListAlignment::Top, px(600.0)),
             library_view_cache: None,
             library_rows_shape: (
@@ -1272,6 +1288,9 @@ impl AppView {
         provider: crate::media::providers::ProviderId,
         cx: &mut Context<Self>,
     ) {
+        if !provider.requires_key() {
+            return;
+        }
         let Some(input) = self.provider_key_inputs.get(&provider).cloned() else {
             return;
         };
@@ -1282,18 +1301,34 @@ impl AppView {
         cx.notify();
     }
 
-    /// Test the typed key when present, else the configured key.
+    /// Test the typed key when present, else the configured key. Keyless
+    /// providers test their public endpoint.
     pub(crate) fn test_provider_key(
         &mut self,
         provider: crate::media::providers::ProviderId,
         cx: &mut Context<Self>,
     ) {
-        let Some(input) = self.provider_key_inputs.get(&provider).cloned() else {
-            return;
+        let key = if provider.requires_key() {
+            let typed = self
+                .provider_key_inputs
+                .get(&provider)
+                .map(|input| input.read(cx).text().trim().to_string())
+                .unwrap_or_default();
+            if typed.is_empty() { None } else { Some(typed) }
+        } else {
+            None
         };
-        let typed = input.read(cx).text().trim().to_string();
-        let key = if typed.is_empty() { None } else { Some(typed) };
         self.coordinator.test_provider_key(provider, key);
+        cx.notify();
+    }
+
+    /// Enable/disable a keyless provider from its Settings row.
+    pub(crate) fn toggle_provider(
+        &mut self,
+        provider: crate::media::providers::ProviderId,
+        cx: &mut Context<Self>,
+    ) {
+        self.coordinator.toggle_provider(provider);
         cx.notify();
     }
 
@@ -1302,6 +1337,9 @@ impl AppView {
         provider: crate::media::providers::ProviderId,
         cx: &mut Context<Self>,
     ) {
+        if !provider.requires_key() {
+            return;
+        }
         if let Some(input) = self.provider_key_inputs.get(&provider).cloned() {
             input.update(cx, |input, cx| input.set_text("", cx));
         }
@@ -1389,6 +1427,22 @@ impl AppView {
         } else {
             Some(extensions)
         };
+        let region = self
+            .settings_availability_region
+            .read(cx)
+            .text()
+            .trim()
+            .to_string();
+        match crate::media::availability::normalize_region(&region) {
+            Some(region) => settings.streaming_availability_region = region,
+            None => {
+                self.coordinator.report_error(
+                    "Streaming availability region must be a two-letter country code (e.g. US)",
+                );
+                cx.notify();
+                return;
+            }
+        }
         self.settings_draft = settings.clone();
         self.coordinator.execute(Command::SaveSettings { settings });
         cx.notify();
@@ -1640,10 +1694,13 @@ impl Render for AppView {
                     cx.notify();
                     return;
                 }
+                if view.coordinator.state().search.details_item.is_some() {
+                    view.coordinator.close_media_details();
+                    cx.notify();
+                    return;
+                }
                 let search = &mut view.coordinator.state_mut().search;
-                if search.details_item.take().is_some()
-                    || search.details_series_key.take().is_some()
-                    || search.details_key.take().is_some()
+                if search.details_series_key.take().is_some() || search.details_key.take().is_some()
                 {
                     cx.notify();
                     return;

@@ -448,9 +448,41 @@ fn settings_snapshot(settings: &crate::core::state::AppSettings) -> Value {
         "auto_subtitles": settings.auto_subtitles,
         "preferred_subtitle_language": settings.preferred_subtitle_language,
         "external_metadata_enabled": settings.external_metadata_enabled,
+        "streaming_availability_enabled": settings.streaming_availability_enabled,
+        "streaming_availability_region": settings.streaming_availability_region,
         "video_extensions": settings.video_extensions,
         "search_content_category": settings.search_content_category,
         "search_sort": settings.search_sort,
+    })
+}
+
+fn provenance_snapshot(provenance: &crate::media::model::MetadataProvenance) -> Value {
+    json!({
+        "provider": provenance.provider,
+        "external_id": provenance.external_id,
+        "external_ids": provenance.external_ids,
+        "matched_title": provenance.matched_title.as_deref().map(redact),
+        "matched_title_field": provenance.matched_title_field,
+        "confidence": provenance.confidence,
+        "supplied_fields": provenance.supplied_fields,
+        "evidence": provenance.evidence.as_ref().map(|evidence| json!({
+            "query_title": redact(&evidence.query_title),
+            "query_year": evidence.query_year,
+            "query_prefers_tv": evidence.query_prefers_tv,
+            "query_season": evidence.query_season,
+            "query_episode": evidence.query_episode,
+            "candidate_title": redact(&evidence.candidate_title),
+            "candidate_year": evidence.candidate_year,
+            "candidate_kind": evidence.candidate_kind,
+            "matched_title": evidence.matched_title.as_deref().map(redact),
+            "matched_title_field": evidence.matched_title_field,
+            "title_similarity": evidence.title_similarity,
+            "year_match": evidence.year_match,
+            "season_match": evidence.season_match,
+            "confidence": evidence.confidence,
+            "episode_metadata": evidence.episode_metadata,
+        })),
+        "matched_at": provenance.matched_at,
     })
 }
 
@@ -537,6 +569,7 @@ pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value
                 "preferred_subtitle": item.preferred_subtitle_id,
                 "poster": item.poster().is_some(),
                 "user_poster": item.user_poster_path.is_some(),
+                "metadata_provenance": item.metadata_provenance.as_ref().map(provenance_snapshot),
                 "artwork": item.artwork.iter().map(|art| json!({
                     "role": art.role.as_str(),
                     "path": redact(&art.relative_path),
@@ -547,6 +580,32 @@ pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value
                     "external": art.external_url.is_some(),
                 })).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
+            "details_item": state.search.details_item.as_deref().map(redact),
+            "availability": match &state.search.availability {
+                crate::core::state::AvailabilityState::Idle => json!({"state": "idle"}),
+                crate::core::state::AvailabilityState::Loading { item_id, region } => json!({
+                    "state": "loading",
+                    "item_id": redact(item_id),
+                    "region": region,
+                }),
+                crate::core::state::AvailabilityState::Loaded { item_id, region, info } => json!({
+                    "state": "loaded",
+                    "item_id": redact(item_id),
+                    "region": region,
+                    "has_data": info.is_some(),
+                    "offers": info.as_ref().map(|info| info.offers.iter().map(|offer| json!({
+                        "provider_name": redact(&offer.provider_name),
+                        "offer_type": offer.offer_type,
+                    })).collect::<Vec<_>>()).unwrap_or_default(),
+                    "has_link": info.as_ref().and_then(|info| info.link.as_ref()).is_some(),
+                }),
+                crate::core::state::AvailabilityState::Failed { item_id, region, message } => json!({
+                    "state": "failed",
+                    "item_id": redact(item_id),
+                    "region": region,
+                    "message": redact(message),
+                }),
+            },
             "library": {
                 "movies": library_view.movies.len(),
                 "series": library_view.series.iter().map(|series| json!({
@@ -792,6 +851,9 @@ pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value
             "services": state.providers.iter().map(|status| json!({
                 "provider": status.provider.as_str(),
                 "key_state": status.key_state.as_str(),
+                "requires_key": status.requires_key,
+                "enabled": status.enabled,
+                "capabilities": status.capabilities.iter().map(|capability| capability.as_str()).collect::<Vec<_>>(),
                 "usage_today": status.usage_today,
                 "daily_limit": status.daily_limit,
                 "cached_responses": status.cached_responses,

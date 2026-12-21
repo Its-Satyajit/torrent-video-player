@@ -1107,7 +1107,7 @@ impl AppCoordinator {
                 Command::SearchShowMoreResults => self.reveal_more_results(),
                 Command::SearchCloseDetails => {
                     self.state.search.details_key = None;
-                    self.state.search.details_item = None;
+                    self.close_media_details();
                 }
                 Command::BackupCreate { path } => {
                     match self.create_library_backup(Path::new(&path)) {
@@ -2090,6 +2090,9 @@ impl AppCoordinator {
         self.state.settings = settings;
         self.refresh_automatic_downloads();
         self.refresh_media_config();
+        if let Some(open_id) = self.state.search.details_item.clone() {
+            self.start_availability_lookup(&open_id);
+        }
         self.sync_player_state();
         self.state.notify("Settings saved");
         self.enforce_queue();
@@ -2759,10 +2762,13 @@ impl AppCoordinator {
                 self.handle_subtitle_ready(&torrent_id, &subtitle_id, &label, path, error);
             }
             AppEvent::ExternalMetadataFinished { info_hash, outcome } => {
-                self.handle_external_metadata_finished(&info_hash, outcome);
+                self.handle_external_metadata_finished(&info_hash, *outcome);
             }
             AppEvent::ProviderTestFinished { provider, result } => {
                 self.handle_provider_test_finished(provider, result);
+            }
+            AppEvent::AvailabilityFinished { item_id, outcome } => {
+                self.handle_availability_finished(&item_id, outcome);
             }
             AppEvent::MediaLibraryChanged => {
                 self.load_media_library();

@@ -18,8 +18,9 @@ are unit-tested directly, and is wired into `src/coordinator/discover.rs`
 | Artwork | `media/artwork.rs` | Candidate detection by name/folder, safe image validation, poster rendering, cache paths |
 | Inspection model | `media/inspect.rs` | `Inspection` (videos, subtitles, artwork, classification) derived from the real file list |
 | Media library model | `media/model.rs` | `MediaItem` per video file, merge preserving user choices, grouping into movies / series / seasons / episodes |
-| External metadata | `media/external.rs` | Pure parsing/matching for TMDB and OMDb responses, title/year/kind confidence check |
-| Provider service | `media/providers.rs` | Encrypted-at-rest-ish key file (0600), daily quota ledger, SQLite response cache, fallback order, rate-limit cooldowns |
+| External metadata | `media/external.rs` | Pure parsing/matching for TMDB and OMDb responses, shared candidate scoring, alternate titles and match evidence |
+| Provider service | `media/providers/` | Key/opt-in file (0600), capability descriptors, daily quota ledger, versioned SQLite response cache, fallback order, retries and rate-limit cooldowns; `tvmaze.rs` and `anilist.rs` adapters |
+| Availability | `media/availability.rs` | TMDB Watch Providers / JustWatch parsing, region normalization, 24 h cache policy, attribution |
 | Result organization | `search/organize.rs` | Dedupe by infohash, video-only filter, content categories, adult visibility, sorting |
 | Coordinator integration | `coordinator/discover.rs` | Inspection queue, handoff gate, media registration, artwork fetch, subtitle fetch, corrections |
 | Metadata-only inspection | `torrent/inspect.rs` | librqbit `list_only` metadata resolution (no torrent registered, nothing downloaded) |
@@ -33,14 +34,15 @@ are unit-tested directly, and is wired into `src/coordinator/discover.rs`
 - A torrent is **eligible for Discover only when its actual file list contains
   at least one supported video file**. Titles, plugin categories and
   extensions are never trusted as proof.
-- After a search, every result is queued for inspection (max 4 worker threads,
-  never the UI thread; the top 120 results by the plugin order are checked
-  automatically, the rest show "Not checked yet" with **Check contents** and
-  **Check next results**):
+- After a search, results in the revealed window are queued for inspection
+  (max 8 worker threads, never the UI thread; priority queue ordered by seeder
+  count with explicit user requests first; up to 120 results per search are
+  checked automatically, the rest show "Not checked yet" with **Check
+  contents** and **Check next results**):
   - **Magnet links** are resolved through the existing librqbit session using
     `AddTorrentOptions { list_only: true }`: peers/trackers/DHT deliver
     metadata only, the torrent is not added to the session and no content is
-    downloaded. 25 s timeout per inspection; cancelled on a new search, cancel
+    downloaded. 12 s timeout per inspection; cancelled on a new search, cancel
     button or shutdown. The public `ngosang/trackerslist` best trackers
     (mirrored, cached, see README) are appended to the inspection input so
     magnets with no embedded trackers resolve reliably.
@@ -236,18 +238,31 @@ URL), and optional external metadata. Media items are grouped at display time
 into movies, TV/anime series → seasons → episodes, and other videos. Raw
 torrent and local-file cards remain available below the media sections.
 
-## Third-party services (external metadata)
+## Third-party services (external metadata, availability)
 
-Optional and disabled by default. The app works normally with no provider, no
-key or an unreachable provider. Settings → **Services** (Third-Party Services)
-holds the master *External metadata* toggle and one row per provider:
+See [`docs/INTEGRATIONS.md`](INTEGRATIONS.md) for the full capability model,
+attribution/terms review list and deferred integrations. Optional and disabled
+by default; the app works normally with no provider, no key or an unreachable
+provider. Settings → **Services** (Third-Party Services) holds the master
+*External metadata* toggle and one row per provider (status, usage,
+capabilities, **Test**; keyed providers have a masked key field, **Save** and
+**Remove**; keyless providers have **Enable/Disable**):
 
-- **TMDB** (`ProviderId::Tmdb`, preferred): `/search/movie`, `/search/tv` and
-  `/tv/{id}/season/{n}` for episode details/stills.
-- **OMDb** (`ProviderId::Omdb`, fallback): `s=` search plus one `i=` detail
-  call for plot/genres/poster. Free plan quota: 1,000 requests/day.
+- **TMDB** (`ProviderId::Tmdb`, keyed, preferred): `/search/movie`,
+  `/search/tv`, `/tv/{id}/season/{n}` and watch-providers paths.
+- **TVmaze** (`ProviderId::Tvmaze`, keyless, opt-in): `/search/shows` and
+  `/shows/{id}/episodes`; series and episode metadata under CC BY-SA 4.0.
+- **OMDb** (`ProviderId::Omdb`, keyed, fallback): `s=` search plus one `i=`
+  detail call. Free plan quota: 1,000 requests/day.
+- **AniList** (`ProviderId::Anilist`, keyless, opt-in, anime only): GraphQL
+  media search with romaji/English/native/synonym titles, `idMal`,
+  `streamingEpisodes`, season hints and absolute-numbering tolerance.
 
-### Keys
+Metadata lookup order: TMDB → AniList → TVmaze → OMDb for Anime; TMDB → TVmaze
+→ OMDb otherwise. Keyless providers are stored as non-secret enable flags in
+`providers.json`; old files without the flags load with them disabled.
+
+### Keys and redaction
 
 - Stored in `<data_dir>/providers.json` (mode `0600` on Unix, atomic
   temp-file + rename), **not** in `AppSettings`, the `settings` table, debug
@@ -255,43 +270,67 @@ holds the master *External metadata* toggle and one row per provider:
 - The Settings field is a masked input; the stored key is never read back into
   the UI (status shows only *Configured* / *Configured from environment*).
 - `TVP_TMDB_API_KEY` and `TVP_OMDB_API_KEY` remain as environment fallbacks;
-  `TVP_TMDB_BASE_URL`, `TVP_TMDB_IMAGE_BASE` and `TVP_OMDB_BASE_URL` override
-  endpoints.
-- Removing a key clears that provider's cached responses and resets its
-  failure state.
-- Error messages, statuses and logs never contain a key or a request URL.
+  `TVP_TMDB_BASE_URL`, `TVP_TMDB_IMAGE_BASE`, `TVP_OMDB_BASE_URL`,
+  `TVP_TVMAZE_BASE_URL` and `TVP_ANILIST_BASE_URL` override endpoints.
+- Removing a key or disabling a provider clears that provider's cached
+  responses and resets its failure state.
+- Error messages, statuses, provenance and logs never contain a key or a
+  request URL.
 
-### Quota, caching and fallback
+### Quota, caching, retries and fallback
 
-- Lookups try TMDB then OMDb. A provider is skipped when it has no key, its
-  key was rejected (401/403), it is cooling down (60 s after a network/5xx
-  error, 15 min or `Retry-After` after a 429), or its daily budget is spent
-  (OMDb 1,000/day, counted before the request is sent and persisted so a
-  restart cannot forget usage). Cache hits never spend quota.
+- A provider is skipped when it lacks a key (keyless provider disabled), its
+  key was rejected (401/403 or provider invalid-key body), it is cooling down
+  (60 s after network/timeout/5xx/malformed errors, 15 min or `Retry-After`
+  after a 429), or its daily budget is spent (OMDb 1,000/day, counted before
+  every HTTP attempt including retries and persisted per UTC day). Cache hits
+  never spend quota.
+- Requests are spaced per provider (TMDB/OMDb 250 ms, TVmaze 600 ms, AniList
+  2,000 ms). Transient network/5xx failures get at most one retry for
+  TMDB/TVmaze/AniList (none for OMDb); every attempt is counted. Malformed
+  bodies and provider error bodies (including OMDb HTTP-200 `Response:
+  "False"` and GraphQL error entries) are classified distinctly and never
+  cached.
 - One lookup runs at a time (queued in the coordinator); items that already
   have an `external_id` or a user correction are not looked up again.
-- Responses are cached in the `provider_cache` table (migration v9): 7 days
-  for searches (including "no confident match"), 30 days for season/episode
-  and OMDb detail calls. Provider error bodies (including OMDb's HTTP-200
-  `Response: "False"` key/quota errors) are never cached. Expired rows are
-  purged at startup; Settings shows the cached count and has **Clear cache**.
-- A candidate is accepted only when the kind matches and confidence (title
-  similarity + year agreement, mismatched year penalised) is ≥ 0.6. Accepted
-  matches add title/series title (when not user corrected), year, genres,
-  overview, external ids and an optional poster (validated and cached like
-  torrent artwork).
+- Responses are cached in the `provider_cache` table (migration v9) with a
+  `v1:` schema prefix: 7 days for searches (including valid "no match"), 30
+  days for season/episode and OMDb details, 24 h for availability. Expired rows
+  are purged at startup; Settings shows the cached count and has **Clear
+  cache**.
+- A candidate is accepted only when the kind matches and confidence (multi-
+  variant title similarity + year agreement, season-hint checks) is ≥ 0.6.
+  Accepted matches add title/series title (when not user corrected), year,
+  genres, overview, external ids and an optional poster (validated and cached
+  like torrent artwork). Episode titles apply only to the matching episode.
+- `MediaItem.metadata_provenance` records provider, external ids, matched
+  title/field, confidence, supplied fields and non-sensitive evidence; user
+  corrections always win and keep existing provenance. The details dialog
+  shows the provenance line.
+- Streaming availability is a separate capability: Settings toggle + region
+  (default `US`), TMDB-matched items only, offers grouped by Stream/Free/Ads/
+  Rent/Buy in the details dialog, links to the TMDB watch page only (never a
+  video source), JustWatch/TMDB attribution shown.
 - All network work runs off the UI thread; failures fall through to the next
   provider and end as "no match" without surfacing an app error.
 - Tested against local mock HTTP servers only (`tests/external_metadata.rs`,
-  `tests/providers.rs`); the live TMDB/OMDb services have **not** been
-  exercised in this environment (no API keys), so live availability is
+  `tests/providers.rs`); live TMDB/OMDb/TVmaze/AniList services have **not**
+  been exercised in this environment (no API keys), so live availability is
   unverified.
 
 ## Performance and resource considerations
 
-- Inspections: 4 worker threads, 25 s timeout each, 120 results per search
-  automatic + batches of 60 on demand, cached in memory and SQLite (max 500
-  rows), list-only resolution downloads metadata pieces only.
+- Inspections: 8 worker threads, 12 s timeout each, priority queue by seeder
+  count (user-requested first), 120 results per search automatic + batches of
+  60 on demand, cached in memory and SQLite (max 500 rows), list-only
+  resolution downloads metadata pieces only.
+- Discover rendering: only the visible rows of the revealed page (20 results
+  per page) are built; the cached summary is shared by reference instead of
+  cloned per frame, and rendering never triggers reveal-more (wheel at the
+  bottom or **Show more results** does). Default `Seeds` sorting groups
+  confirmed video results first (seed-ordered), then checking results, then
+  checked non-video/unavailable/deferred rows when Show all is enabled, so new
+  unchecked results never push already-confirmed videos down.
 - Asset retrieval: one small file per request with byte cap and timeout;
   in-flight sets prevent duplicate fetches; images validated with strict
   decode limits before any resize/encode; failed fetches leave the asset
@@ -301,9 +340,11 @@ holds the master *External metadata* toggle and one row per provider:
 
 ## Testing
 
-- Unit tests: `media::*` (43), `search::organize` (5), `media::external` (4),
+- Unit tests: `media::*` (including provider adapters, availability parsing,
+  candidate scoring/evidence), `search::organize`, `media::external`,
   `search::results` (dedupe), `coordinator::discover` (subtitle validation,
-  unavailable magnet).
+  unavailable magnet, provenance/user corrections, episode-title scoping,
+  availability state).
 - Integration: `tests/media_pipeline.rs` (6 tests, real torrent engine,
   seeder, headless mpv): mixed-content torrent confirmed → played → poster
   fetched/validated → external subtitle fetched/selected → delay/font size;
@@ -324,6 +365,13 @@ holds the master *External metadata* toggle and one row per provider:
   key/title/year; weak candidate ignored and confident match accepted; title,
   genres, overview, provider/id persisted; configured external poster
   downloaded, validated (300×450) and chosen as the automatic poster.
+- Provider expansion integration (`tests/providers.rs`): mock TMDB/TVmaze/
+  AniList/OMDb server covering cache reuse, fallback order, quota/retry
+  accounting, 429 `Retry-After`, malformed/provider error classification,
+  GraphQL errors, keyless opt-in and disable-clears-cache, legacy
+  `providers.json` compatibility, redaction/0600 permissions, backup exclusion,
+  alternate-title/season/absolute-numbering matching, and streaming
+  availability (region caching, key requirement, attribution).
 - GPUI interaction test: `discover_filters_media_library_and_content_settings_ui`
   in `tests/debug_ui.rs`.
 - Live verification: local fixture torrent served over HTTP + a local seeder
@@ -345,7 +393,7 @@ holds the master *External metadata* toggle and one row per provider:
   a placeholder.
 - Not covered end to end: VobSub `.idx/.sub` retrieval against a real VobSub
   torrent (pairing/validation unit-tested only), AVIF decoding (unsupported),
-  live TMDB lookups.
+  live TMDB/OMDb/TVmaze/AniList lookups and live streaming availability.
 
 ## Known limitations
 
@@ -363,9 +411,10 @@ holds the master *External metadata* toggle and one row per provider:
   language detection uses the filename only, so an unnamed `.idx` shows
   `Unknown` language. VobSub retrieval itself is verified against a real
   sample.
-- External metadata requires an API key; the full coordinator pipeline and
-  poster fetch were verified against a local TMDB-compatible mock server, not
-  against the live TMDB service.
+- External metadata requires a TMDB/OMDb key for those providers (TVmaze and
+  AniList are keyless but opt-in); the full pipeline and poster fetch were
+  verified against local mock servers, not against live services. Streaming
+  availability requires a TMDB key and displays links only.
 - Episode thumbnails are only fetched for the first thumbnail candidate per
   torrent; series/season posters use validated torrent or external artwork when
   present, otherwise the neutral fallback.

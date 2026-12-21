@@ -1,18 +1,29 @@
-//! Third-party metadata providers: API key storage, quota ledger, response
-//! cache and provider fallback.
+//! Third-party provider platform: capabilities, API key storage, quota
+//! ledger, response cache, request engine and metadata/availability services.
 //!
-//! Providers are optional and never required by the app. Lookups try TMDB
-//! first and fall back to OMDb when the first provider has no key, is cooling
-//! down, is out of daily budget or has no confident match. Keys live in
+//! Providers are optional and never required by the app. Metadata lookups try
+//! TMDB first and fall back through opt-in keyless providers (TVmaze, AniList)
+//! and OMDb when a provider has no key / is disabled, is cooling down, is out
+//! of daily budget or has no confident match. Keys live in
 //! `<data_dir>/providers.json` (mode 0600 on Unix, written atomically), never
 //! in settings rows, logs, UI state or backups. Responses are cached in the
 //! `provider_cache` table so repeated titles do not spend quota again.
+//!
+//! Capabilities are modelled separately from metadata lookup: availability
+//! links (TMDB Watch Providers / JustWatch) are a distinct capability in
+//! [`crate::media::availability`], not a metadata fallback entry.
+
+mod anilist;
+mod tvmaze;
 
 use crate::core::errors::Result as AppResult;
 use crate::core::state::now_unix;
+use crate::media::availability::{self, AvailabilityInfo};
+use crate::media::classify::VideoCategory;
+use crate::media::external;
 use crate::media::external::{
-    self, EXTERNAL_ACCEPT_CONFIDENCE, ExternalKind, ExternalMatch, ExternalQuery, ProviderFailure,
-    ProviderFailureKind, normalized_title, score_match,
+    ExternalKind, ExternalMatch, ExternalQuery, ProviderFailure, ProviderFailureKind,
+    evaluate_candidate, normalized_title,
 };
 use crate::persistence::Database;
 use serde::{Deserialize, Serialize};
@@ -35,23 +46,93 @@ const UNAVAILABLE_COOLDOWN_SECS: i64 = 60;
 const DEFAULT_TMDB_BASE: &str = "https://api.themoviedb.org/3";
 const DEFAULT_TMDB_IMAGE_BASE: &str = "https://image.tmdb.org/t/p/w342";
 const DEFAULT_OMDB_BASE: &str = "https://www.omdbapi.com";
+const DEFAULT_TVMAZE_BASE: &str = "https://api.tvmaze.com";
+const DEFAULT_ANILIST_BASE: &str = "https://graphql.anilist.co";
 
-/// One external metadata provider the app knows how to talk to.
+/// Version prefix for all cache keys (bump when normalized request identity or
+/// cached payload shape changes).
+pub const CACHE_SCHEMA_VERSION: &str = "v1";
+
+/// Capability a provider can supply. Capabilities are distinct: a provider
+/// listed for metadata lookup is not assumed to provide subtitles, skip
+/// timestamps, availability links or account sync.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Capability {
+    Metadata,
+    Artwork,
+    Subtitles,
+    SkipTimestamps,
+    Availability,
+    AccountSync,
+}
+
+impl Capability {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Capability::Metadata => "metadata",
+            Capability::Artwork => "artwork",
+            Capability::Subtitles => "subtitles",
+            Capability::SkipTimestamps => "skip_timestamps",
+            Capability::Availability => "availability",
+            Capability::AccountSync => "account_sync",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Capability::Metadata => "Metadata",
+            Capability::Artwork => "Artwork",
+            Capability::Subtitles => "Subtitles",
+            Capability::SkipTimestamps => "Skip markers",
+            Capability::Availability => "Availability",
+            Capability::AccountSync => "Account sync",
+        }
+    }
+}
+
+/// One external provider the app knows how to talk to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProviderId {
     Tmdb,
     Omdb,
+    Tvmaze,
+    Anilist,
 }
 
 impl ProviderId {
-    /// Lookup order: richer provider first, fallback second.
-    pub const ALL: [ProviderId; 2] = [ProviderId::Tmdb, ProviderId::Omdb];
+    /// Display/settings order. Metadata lookup order is query-dependent (see
+    /// [`ProviderId::metadata_order`]).
+    pub const ALL: [ProviderId; 4] = [
+        ProviderId::Tmdb,
+        ProviderId::Omdb,
+        ProviderId::Tvmaze,
+        ProviderId::Anilist,
+    ];
+
+    /// Providers that can run a metadata lookup for `category`, in priority
+    /// order. TMDB first; anime prefers AniList before generic TV data; TVmaze
+    /// is the TV fallback; OMDb is the last generic fallback.
+    pub fn metadata_order(category: VideoCategory) -> Vec<ProviderId> {
+        if category == VideoCategory::Anime {
+            vec![
+                ProviderId::Tmdb,
+                ProviderId::Anilist,
+                ProviderId::Tvmaze,
+                ProviderId::Omdb,
+            ]
+        } else {
+            vec![ProviderId::Tmdb, ProviderId::Tvmaze, ProviderId::Omdb]
+        }
+    }
 
     pub fn as_str(self) -> &'static str {
         match self {
             ProviderId::Tmdb => "tmdb",
             ProviderId::Omdb => "omdb",
+            ProviderId::Tvmaze => "tvmaze",
+            ProviderId::Anilist => "anilist",
         }
     }
 
@@ -65,16 +146,24 @@ impl ProviderId {
         match self {
             ProviderId::Tmdb => "TMDB",
             ProviderId::Omdb => "OMDb",
+            ProviderId::Tvmaze => "TVmaze",
+            ProviderId::Anilist => "AniList",
         }
     }
 
     pub fn description(self) -> &'static str {
         match self {
             ProviderId::Tmdb => {
-                "The Movie Database: titles, overviews, genres, posters and episode details. Requires a free TMDB API key (v3)."
+                "The Movie Database: titles, overviews, genres, posters, episode details and legal streaming availability (via JustWatch). Requires a free TMDB API key (v3)."
             }
             ProviderId::Omdb => {
                 "Open Movie Database: fallback titles, plots, genres and posters. Free plan: 1,000 requests per day."
+            }
+            ProviderId::Tvmaze => {
+                "TVmaze: TV series, seasons and episode metadata with artwork. No key needed. Free API data is CC BY-SA 4.0 (attribution required)."
+            }
+            ProviderId::Anilist => {
+                "AniList: anime metadata with romaji/English/native titles, synonyms, episode stills and artwork. No key needed."
             }
         }
     }
@@ -83,18 +172,37 @@ impl ProviderId {
         match self {
             ProviderId::Tmdb => "TMDB API key",
             ProviderId::Omdb => "OMDb API key",
+            ProviderId::Tvmaze | ProviderId::Anilist => "",
         }
     }
 
-    fn env_key(self) -> &'static str {
+    pub fn requires_key(self) -> bool {
+        matches!(self, ProviderId::Tmdb | ProviderId::Omdb)
+    }
+
+    pub fn capabilities(self) -> &'static [Capability] {
         match self {
-            ProviderId::Tmdb => "TVP_TMDB_API_KEY",
-            ProviderId::Omdb => "TVP_OMDB_API_KEY",
+            ProviderId::Tmdb => &[
+                Capability::Metadata,
+                Capability::Artwork,
+                Capability::Availability,
+            ],
+            ProviderId::Omdb => &[Capability::Metadata, Capability::Artwork],
+            ProviderId::Tvmaze => &[Capability::Metadata, Capability::Artwork],
+            ProviderId::Anilist => &[Capability::Metadata, Capability::Artwork],
+        }
+    }
+
+    fn env_key(self) -> Option<&'static str> {
+        match self {
+            ProviderId::Tmdb => Some("TVP_TMDB_API_KEY"),
+            ProviderId::Omdb => Some("TVP_OMDB_API_KEY"),
+            ProviderId::Tvmaze | ProviderId::Anilist => None,
         }
     }
 
     pub fn env_key_name(self) -> &'static str {
-        self.env_key()
+        self.env_key().unwrap_or("")
     }
 
     /// Daily request budget on the provider's free plan, when it has one.
@@ -102,13 +210,30 @@ impl ProviderId {
         match self {
             ProviderId::Tmdb => None,
             ProviderId::Omdb => Some(1_000),
+            // TVmaze: 20 calls / 10 s per IP; AniList: 30–90 calls / min.
+            ProviderId::Tvmaze | ProviderId::Anilist => None,
         }
     }
 
-    /// Minimum spacing between requests. Keeps us far below provider rate
-    /// limits without needing retries.
+    /// Minimum spacing between requests. Keeps us below documented rate
+    /// limits without needing retries:
+    /// - TVmaze public API: 20 calls / 10 s per IP -> 600 ms (100/min).
+    /// - AniList: currently degraded to 30 requests / min -> 2000 ms (30/min).
     fn min_interval(self) -> Duration {
-        Duration::from_millis(250)
+        match self {
+            ProviderId::Tmdb | ProviderId::Omdb => Duration::from_millis(250),
+            ProviderId::Tvmaze => Duration::from_millis(600),
+            ProviderId::Anilist => Duration::from_millis(2_000),
+        }
+    }
+
+    /// Bounded automatic retries for transient failures (network errors,
+    /// timeouts, HTTP 5xx). Every attempt is throttled and counted in quota.
+    fn max_retries(self) -> u32 {
+        match self {
+            ProviderId::Tmdb | ProviderId::Tvmaze | ProviderId::Anilist => 1,
+            ProviderId::Omdb => 0,
+        }
     }
 }
 
@@ -118,6 +243,8 @@ pub struct Endpoints {
     pub tmdb_base: String,
     pub tmdb_image_base: String,
     pub omdb_base: String,
+    pub tvmaze_base: String,
+    pub anilist_base: String,
 }
 
 impl Endpoints {
@@ -133,6 +260,8 @@ impl Endpoints {
             tmdb_base: read("TVP_TMDB_BASE_URL", DEFAULT_TMDB_BASE),
             tmdb_image_base: read("TVP_TMDB_IMAGE_BASE", DEFAULT_TMDB_IMAGE_BASE),
             omdb_base: read("TVP_OMDB_BASE_URL", DEFAULT_OMDB_BASE),
+            tvmaze_base: read("TVP_TVMAZE_BASE_URL", DEFAULT_TVMAZE_BASE),
+            anilist_base: read("TVP_ANILIST_BASE_URL", DEFAULT_ANILIST_BASE),
         }
     }
 
@@ -140,7 +269,15 @@ impl Endpoints {
         match provider {
             ProviderId::Tmdb => &self.tmdb_base,
             ProviderId::Omdb => &self.omdb_base,
+            ProviderId::Tvmaze => &self.tvmaze_base,
+            ProviderId::Anilist => &self.anilist_base,
         }
+    }
+}
+
+impl ProviderId {
+    fn is_enabled_in(self, data: &PersistedProviders) -> bool {
+        data.enabled.get(self.as_str()).copied().unwrap_or(false)
     }
 }
 
@@ -157,6 +294,11 @@ pub enum KeySource {
 pub struct ProviderStatus {
     pub provider: ProviderId,
     pub display_name: &'static str,
+    pub requires_key: bool,
+    /// Usable right now (key present for keyed providers, opt-in toggle for
+    /// keyless providers; not rejected/cooling/out of budget).
+    pub enabled: bool,
+    pub capabilities: Vec<Capability>,
     pub key_state: KeyState,
     pub usage_today: u32,
     pub daily_limit: Option<u32>,
@@ -170,6 +312,8 @@ pub enum KeyState {
     NotConfigured,
     Configured,
     ConfiguredFromEnvironment,
+    /// Keyless provider that the user has not opted into.
+    Disabled,
     KeyRejected,
     CoolingDown,
     DailyLimitReached,
@@ -181,15 +325,19 @@ impl KeyState {
             KeyState::NotConfigured => "not_configured",
             KeyState::Configured => "configured",
             KeyState::ConfiguredFromEnvironment => "configured_from_environment",
+            KeyState::Disabled => "disabled",
             KeyState::KeyRejected => "key_rejected",
             KeyState::CoolingDown => "cooling_down",
             KeyState::DailyLimitReached => "daily_limit_reached",
         }
     }
 
-    /// Configured enough to be used for lookups.
+    /// A key is configured or a keyless provider is enabled.
     pub fn is_configured(self) -> bool {
-        !matches!(self, KeyState::NotConfigured)
+        matches!(
+            self,
+            KeyState::Configured | KeyState::ConfiguredFromEnvironment
+        )
     }
 }
 
@@ -229,6 +377,9 @@ struct PersistedProviders {
     keys: BTreeMap<String, String>,
     #[serde(default)]
     usage: BTreeMap<String, UsageEntry>,
+    /// Non-secret opt-in flags for keyless providers (absent = disabled).
+    #[serde(default)]
+    enabled: BTreeMap<String, bool>,
 }
 
 /// Days since the Unix epoch; a new UTC day resets daily counters.
@@ -252,9 +403,15 @@ impl fmt::Debug for SecretStore {
             .filter(|p| self.data.keys.contains_key(p.as_str()))
             .map(|p| p.as_str())
             .collect();
+        let enabled_keyless: Vec<&str> = ProviderId::ALL
+            .iter()
+            .filter(|p| !p.requires_key() && p.is_enabled_in(&self.data))
+            .map(|p| p.as_str())
+            .collect();
         f.debug_struct("SecretStore")
             .field("path", &self.path)
             .field("configured", &configured)
+            .field("enabled_keyless", &enabled_keyless)
             .finish_non_exhaustive()
     }
 }
@@ -305,8 +462,9 @@ impl SecretStore {
     }
 
     fn env_key(provider: ProviderId) -> Option<String> {
-        std::env::var(provider.env_key())
-            .ok()
+        provider
+            .env_key()
+            .and_then(|name| std::env::var(name).ok())
             .map(|key| key.trim().to_string())
             .filter(|key| !key.is_empty())
     }
@@ -328,6 +486,20 @@ impl SecretStore {
         } else {
             KeySource::None
         }
+    }
+
+    fn provider_enabled(&self, provider: ProviderId) -> bool {
+        if provider.requires_key() {
+            return self.key(provider).is_some();
+        }
+        provider.is_enabled_in(&self.data)
+    }
+
+    fn set_provider_enabled(&mut self, provider: ProviderId, enabled: bool) -> AppResult<()> {
+        self.data
+            .enabled
+            .insert(provider.as_str().to_string(), enabled);
+        self.save()
     }
 
     fn set_key(&mut self, provider: ProviderId, key: &str) -> AppResult<()> {
@@ -528,7 +700,18 @@ impl ProviderService {
         }
     }
 
-    fn config(&self, provider: ProviderId) -> Result<(String, String, String), ProviderFailure> {
+    fn endpoints_snapshot(&self) -> Result<Endpoints, ProviderFailure> {
+        self.endpoints
+            .lock()
+            .map(|endpoints| endpoints.clone())
+            .map_err(|_| ProviderFailure::unavailable("provider endpoints unavailable"))
+    }
+
+    /// Key, base URL and image base for a keyed provider.
+    fn keyed_config(
+        &self,
+        provider: ProviderId,
+    ) -> Result<(String, String, String), ProviderFailure> {
         let store = self
             .store
             .lock()
@@ -536,10 +719,7 @@ impl ProviderService {
         let key = store
             .key(provider)
             .ok_or_else(ProviderFailure::invalid_key)?;
-        let endpoints = self
-            .endpoints
-            .lock()
-            .map_err(|_| ProviderFailure::unavailable("provider endpoints unavailable"))?;
+        let endpoints = self.endpoints_snapshot()?;
         Ok((
             key,
             endpoints.base_for(provider).to_string(),
@@ -547,9 +727,24 @@ impl ProviderService {
         ))
     }
 
-    /// Store or replace a provider key. The key is validated, persisted and
-    /// never returned or logged.
+    /// Base URL and image base for a keyless provider.
+    fn keyless_config(&self, provider: ProviderId) -> Result<(String, String), ProviderFailure> {
+        let endpoints = self.endpoints_snapshot()?;
+        Ok((
+            endpoints.base_for(provider).to_string(),
+            endpoints.tmdb_image_base.clone(),
+        ))
+    }
+
+    /// Store or replace a keyed provider's API key. The key is validated,
+    /// persisted and never returned or logged.
     pub fn set_key(&self, provider: ProviderId, key: &str) -> Result<ProviderStatus, String> {
+        if !provider.requires_key() {
+            return Err(format!(
+                "{} does not use an API key",
+                provider.display_name()
+            ));
+        }
         let key = validate_key(key)?;
         let mut store = self
             .store
@@ -568,17 +763,55 @@ impl ProviderService {
     }
 
     pub fn remove_key(&self, provider: ProviderId) -> ProviderStatus {
-        if let Ok(mut store) = self.store.lock() {
-            let _ = store.remove_key(provider);
+        if provider.requires_key() {
+            if let Ok(mut store) = self.store.lock() {
+                let _ = store.remove_key(provider);
+            }
+            self.reset_failures(provider);
+            // Remove cached responses fetched through this provider.
+            self.cache.clear_provider(provider);
+            crate::logging::log(
+                "providers",
+                format!("key removed provider={}", provider.as_str()),
+            );
         }
+        self.status(provider)
+    }
+
+    /// Opt a keyless provider in or out. Disabling clears its cache so the
+    /// next enable starts clean (mirrors removing a key).
+    pub fn set_provider_enabled(
+        &self,
+        provider: ProviderId,
+        enabled: bool,
+    ) -> Result<ProviderStatus, String> {
+        if provider.requires_key() {
+            return Err(format!(
+                "{} uses an API key; save or remove the key instead",
+                provider.display_name()
+            ));
+        }
+        let mut store = self
+            .store
+            .lock()
+            .map_err(|_| "provider key store unavailable".to_string())?;
+        store
+            .set_provider_enabled(provider, enabled)
+            .map_err(|e| format!("could not store the provider setting: {e}"))?;
+        drop(store);
         self.reset_failures(provider);
-        // Remove cached responses fetched through this provider.
-        self.cache.clear_provider(provider);
+        if !enabled {
+            self.cache.clear_provider(provider);
+        }
         crate::logging::log(
             "providers",
-            format!("key removed provider={}", provider.as_str()),
+            format!(
+                "provider {} provider={}",
+                if enabled { "enabled" } else { "disabled" },
+                provider.as_str()
+            ),
         );
-        self.status(provider)
+        Ok(self.status(provider))
     }
 
     pub fn clear_cache(&self) -> usize {
@@ -608,7 +841,10 @@ impl ProviderService {
                 .retry_after_secs
                 .map(|secs| secs.clamp(30, 6 * 3600) as i64)
                 .unwrap_or(RATE_LIMIT_COOLDOWN_SECS),
-            ProviderFailureKind::Unavailable => UNAVAILABLE_COOLDOWN_SECS,
+            ProviderFailureKind::Unavailable
+            | ProviderFailureKind::Timeout
+            | ProviderFailureKind::ProviderError
+            | ProviderFailureKind::MalformedResponse => UNAVAILABLE_COOLDOWN_SECS,
         };
         if let Ok(mut runtime) = self.runtime.lock() {
             let entry = runtime.entry(provider).or_default();
@@ -643,6 +879,19 @@ impl ProviderService {
             .unwrap_or(false)
     }
 
+    /// Whether a provider is configured/enabled and not blocked by a failure.
+    fn provider_available(&self, provider: ProviderId, now: i64) -> bool {
+        let configured = self
+            .store
+            .lock()
+            .map(|store| store.provider_enabled(provider))
+            .unwrap_or(false);
+        configured
+            && !self.key_rejected(provider)
+            && !self.cooling_down(provider)
+            && !self.daily_limit_reached(provider, now)
+    }
+
     /// Snapshot for the Settings screen and debug state. Runs no network I/O.
     pub fn statuses(&self) -> Vec<ProviderStatus> {
         ProviderId::ALL
@@ -653,23 +902,38 @@ impl ProviderService {
 
     pub fn status(&self, provider: ProviderId) -> ProviderStatus {
         let now = now_unix();
-        let (source, usage_today) = match self.store.lock() {
-            Ok(store) => (store.key_source(provider), store.usage_today(provider, now)),
-            Err(_) => (KeySource::None, 0),
+        let (source, enabled_flag, usage_today) = match self.store.lock() {
+            Ok(store) => (
+                store.key_source(provider),
+                store.provider_enabled(provider),
+                store.usage_today(provider, now),
+            ),
+            Err(_) => (KeySource::None, false, 0),
         };
-        let key_state = if source == KeySource::None {
-            KeyState::NotConfigured
-        } else if self.key_rejected(provider) {
-            KeyState::KeyRejected
+        let key_state = if provider.requires_key() {
+            if source == KeySource::None {
+                KeyState::NotConfigured
+            } else if self.key_rejected(provider) {
+                KeyState::KeyRejected
+            } else if self.cooling_down(provider) {
+                KeyState::CoolingDown
+            } else if self.daily_limit_reached(provider, now) {
+                KeyState::DailyLimitReached
+            } else if source == KeySource::Environment {
+                KeyState::ConfiguredFromEnvironment
+            } else {
+                KeyState::Configured
+            }
+        } else if !enabled_flag {
+            KeyState::Disabled
         } else if self.cooling_down(provider) {
             KeyState::CoolingDown
         } else if self.daily_limit_reached(provider, now) {
             KeyState::DailyLimitReached
-        } else if source == KeySource::Environment {
-            KeyState::ConfiguredFromEnvironment
         } else {
             KeyState::Configured
         };
+        let enabled = key_state.is_configured();
         let last_test = self
             .runtime
             .lock()
@@ -678,6 +942,9 @@ impl ProviderService {
         ProviderStatus {
             provider,
             display_name: provider.display_name(),
+            requires_key: provider.requires_key(),
+            enabled,
+            capabilities: provider.capabilities().to_vec(),
             key_state,
             usage_today,
             daily_limit: provider.daily_limit(),
@@ -733,41 +1000,105 @@ impl ProviderService {
         }
     }
 
-    /// One HTTP GET through the cache and daily budget. The response body is
-    /// returned verbatim; provider error bodies are classified and never
-    /// cached.
-    async fn cached_get(
+    /// One HTTP request through the cache, rate limiter, quota ledger and
+    /// bounded transient retry. The response body is returned verbatim; only
+    /// callers cache it, after validating/parsing it, so malformed responses
+    /// and provider error bodies never enter the cache.
+    async fn fetched(
+        &self,
+        provider: ProviderId,
+        request: FetchRequest<'_>,
+        cache_key: &str,
+    ) -> Result<FetchedBody, ProviderFailure> {
+        let now = now_unix();
+        if let Some(body) = self.cache.get(cache_key, now) {
+            return Ok(FetchedBody {
+                body,
+                from_cache: true,
+            });
+        }
+        let max_retries = provider.max_retries();
+        let mut attempt = 0u32;
+        loop {
+            let attempt_now = now_unix();
+            if self.daily_limit_reached(provider, attempt_now) {
+                return Err(ProviderFailure::rate_limited());
+            }
+            self.throttle(provider).await;
+            // Count every attempt before it is sent so a crash cannot make us
+            // forget quota usage; retries are counted too.
+            if let Ok(mut store) = self.store.lock() {
+                let _ = store.record_request(provider, attempt_now);
+            }
+            let outcome = match &request {
+                FetchRequest::Get(url) => self.send_get(provider, url).await,
+                FetchRequest::PostJson(url, body) => self.send_post(provider, url, body).await,
+            };
+            match outcome {
+                Ok(body) => {
+                    return Ok(FetchedBody {
+                        body,
+                        from_cache: false,
+                    });
+                }
+                Err((failure, retryable)) => {
+                    if retryable && attempt < max_retries {
+                        attempt += 1;
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                        continue;
+                    }
+                    return Err(failure);
+                }
+            }
+        }
+    }
+
+    fn cache_store(&self, provider: ProviderId, cache_key: &str, body: &str, ttl_secs: i64) {
+        self.cache
+            .put(cache_key, provider, body, now_unix(), ttl_secs);
+    }
+
+    async fn send_get(
         &self,
         provider: ProviderId,
         url: &str,
-        cache_key: &str,
-        ttl_secs: i64,
-    ) -> Result<String, ProviderFailure> {
-        let now = now_unix();
-        if let Some(body) = self.cache.get(cache_key, now) {
-            return Ok(body);
-        }
-        if self.daily_limit_reached(provider, now) {
-            return Err(ProviderFailure::rate_limited());
-        }
-        self.throttle(provider).await;
-        // Count the request before sending so a crash cannot make us forget it.
-        if let Ok(mut store) = self.store.lock() {
-            let _ = store.record_request(provider, now);
-        }
+    ) -> Result<String, (ProviderFailure, bool)> {
         let response = self
             .client
             .get(url)
             .timeout(self.timeout)
             .send()
             .await
-            .map_err(|e| {
-                let reason = e.without_url();
-                ProviderFailure::unavailable(format!("network error: {reason}"))
-            })?;
+            .map_err(request_error)?;
+        self.interpret_response(provider, response).await
+    }
+
+    async fn send_post(
+        &self,
+        provider: ProviderId,
+        url: &str,
+        body: &str,
+    ) -> Result<String, (ProviderFailure, bool)> {
+        let response = self
+            .client
+            .post(url)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body.to_string())
+            .timeout(self.timeout)
+            .send()
+            .await
+            .map_err(request_error)?;
+        self.interpret_response(provider, response).await
+    }
+
+    async fn interpret_response(
+        &self,
+        provider: ProviderId,
+        response: reqwest::Response,
+    ) -> Result<String, (ProviderFailure, bool)> {
         let status = response.status();
         if status.as_u16() == 401 || status.as_u16() == 403 {
-            return Err(ProviderFailure::invalid_key());
+            return Err((ProviderFailure::invalid_key(), false));
         }
         if status.as_u16() == 429 {
             let retry_after = response
@@ -777,29 +1108,29 @@ impl ProviderService {
                 .and_then(|value| value.trim().parse::<u64>().ok());
             let mut failure = ProviderFailure::rate_limited();
             failure.retry_after_secs = retry_after;
-            return Err(failure);
+            return Err((failure, false));
+        }
+        // GraphQL validation errors come back as HTTP 400 with an errors body;
+        // surface the body to the provider parser for classification.
+        if status.as_u16() == 400 && provider == ProviderId::Anilist {
+            return response.text().await.map_err(request_body_error);
+        }
+        if status.is_server_error() {
+            return Err((
+                ProviderFailure::unavailable(format!("provider returned HTTP {}", status.as_u16())),
+                true,
+            ));
         }
         if !status.is_success() {
-            return Err(ProviderFailure::unavailable(format!(
-                "provider returned HTTP {}",
-                status.as_u16()
-            )));
+            return Err((
+                ProviderFailure::unavailable(format!("provider returned HTTP {}", status.as_u16())),
+                false,
+            ));
         }
-        let body = response.text().await.map_err(|e| {
-            let reason = e.without_url();
-            ProviderFailure::unavailable(format!("response unreadable: {reason}"))
-        })?;
-        // OMDb reports invalid keys and quota exhaustion as HTTP 200 bodies.
-        if provider == ProviderId::Omdb
-            && let Some(failure) = external::omdb_error_classify(&body)
-        {
-            return Err(failure);
-        }
-        self.cache.put(cache_key, provider, &body, now, ttl_secs);
-        Ok(body)
+        response.text().await.map_err(request_body_error)
     }
 
-    /// Look up a title through the configured providers in priority order.
+    /// Look up a title through configured providers in priority order.
     /// Returns `Ok(None)` when no confident match exists, or `Err` with a
     /// sanitized summary when every configured provider failed.
     pub async fn lookup(&self, query: &ExternalQuery) -> Result<Option<ExternalMatch>, String> {
@@ -808,27 +1139,29 @@ impl ProviderService {
         }
         let now = now_unix();
         let mut errors: Vec<String> = Vec::new();
-        for provider in ProviderId::ALL {
-            let source = self
-                .store
-                .lock()
-                .map(|store| store.key_source(provider))
-                .unwrap_or(KeySource::None);
-            if source == KeySource::None {
+        for provider in ProviderId::metadata_order(query.category) {
+            if !self.provider_available(provider, now) {
                 continue;
             }
-            if self.key_rejected(provider) || self.cooling_down(provider) {
-                continue;
-            }
-            if self.daily_limit_reached(provider, now) {
-                continue;
-            }
-            let Ok((key, base, image_base)) = self.config(provider) else {
-                continue;
-            };
             let outcome = match provider {
-                ProviderId::Tmdb => self.lookup_tmdb(&key, &base, &image_base, query).await,
-                ProviderId::Omdb => self.lookup_omdb(&key, &base, query).await,
+                ProviderId::Tmdb => match self.keyed_config(provider) {
+                    Ok((key, base, image_base)) => {
+                        self.lookup_tmdb(&key, &base, &image_base, query).await
+                    }
+                    Err(_) => continue,
+                },
+                ProviderId::Omdb => match self.keyed_config(provider) {
+                    Ok((key, base, _)) => self.lookup_omdb(&key, &base, query).await,
+                    Err(_) => continue,
+                },
+                ProviderId::Tvmaze => match self.keyless_config(provider) {
+                    Ok((base, _)) => tvmaze::lookup(self, &base, query).await,
+                    Err(_) => continue,
+                },
+                ProviderId::Anilist => match self.keyless_config(provider) {
+                    Ok((base, _)) => anilist::lookup(self, &base, query).await,
+                    Err(_) => continue,
+                },
             };
             match outcome {
                 Ok(Some(matched)) => return Ok(Some(matched)),
@@ -870,49 +1203,38 @@ impl ProviderService {
         let cache_key = match &year_string {
             Some(year) => {
                 params.push((year_param, year.as_str()));
-                format!("tmdb:{search_path}:{title_key}:y{year}")
+                format!("{CACHE_SCHEMA_VERSION}:tmdb:{search_path}:{title_key}:y{year}")
             }
-            None => format!("tmdb:{search_path}:{title_key}:y-"),
+            None => format!("{CACHE_SCHEMA_VERSION}:tmdb:{search_path}:{title_key}:y-"),
         };
         let url = build_url(base, search_path, &params);
-        let body = self
-            .cached_get(ProviderId::Tmdb, &url, &cache_key, SEARCH_TTL_SECS)
+        let fetched = self
+            .fetched(ProviderId::Tmdb, FetchRequest::Get(&url), &cache_key)
             .await?;
         let mut candidates =
-            external::parse_search_response(&body, kind, query.category, image_base);
+            external::parse_tmdb_search(&fetched.body, kind, query.category, image_base)?;
+        if !fetched.from_cache {
+            self.cache_store(ProviderId::Tmdb, &cache_key, &fetched.body, SEARCH_TTL_SECS);
+        }
         if candidates.is_empty() && query.year.is_some() {
             // A year mismatch in the provider's filter can hide a valid result;
             // retry once without the year filter (cached separately).
-            let retry_key = format!("tmdb:{search_path}:{title_key}:y-");
+            let retry_key = format!("{CACHE_SCHEMA_VERSION}:tmdb:{search_path}:{title_key}:y-");
             let retry_url = build_url(
                 base,
                 search_path,
                 &[("api_key", key), ("query", &query.title)],
             );
-            let body = self
-                .cached_get(ProviderId::Tmdb, &retry_url, &retry_key, SEARCH_TTL_SECS)
+            let fetched = self
+                .fetched(ProviderId::Tmdb, FetchRequest::Get(&retry_url), &retry_key)
                 .await?;
-            candidates = external::parse_search_response(&body, kind, query.category, image_base);
-        }
-        let mut best: Option<ExternalMatch> = None;
-        for mut candidate in candidates {
-            candidate.confidence = score_match(
-                &query.title,
-                query.year,
-                prefer_tv,
-                &candidate.title,
-                candidate.year,
-                candidate.kind,
-            );
-            if candidate.confidence >= EXTERNAL_ACCEPT_CONFIDENCE
-                && best
-                    .as_ref()
-                    .is_none_or(|current| candidate.confidence > current.confidence)
-            {
-                best = Some(candidate);
+            candidates =
+                external::parse_tmdb_search(&fetched.body, kind, query.category, image_base)?;
+            if !fetched.from_cache {
+                self.cache_store(ProviderId::Tmdb, &retry_key, &fetched.body, SEARCH_TTL_SECS);
             }
         }
-        let Some(mut matched) = best else {
+        let Some(mut matched) = select_best_candidate(query, candidates) else {
             return Ok(None);
         };
         if matched.kind == ExternalKind::Tv
@@ -920,14 +1242,36 @@ impl ProviderService {
         {
             let path = format!("tv/{}/season/{season}", matched.external_id);
             let url = build_url(base, &path, &[("api_key", key)]);
-            let cache_key = format!("tmdb:season:{}:{season}", matched.external_id);
-            if let Ok(body) = self
-                .cached_get(ProviderId::Tmdb, &url, &cache_key, DETAILS_TTL_SECS)
+            let cache_key = format!(
+                "{CACHE_SCHEMA_VERSION}:tmdb:season:{}:{season}",
+                matched.external_id
+            );
+            if let Ok(fetched) = self
+                .fetched(ProviderId::Tmdb, FetchRequest::Get(&url), &cache_key)
                 .await
-                && let Some(info) = external::parse_episode_response(&body, episode, image_base)
             {
-                matched.episode_title = info.title;
-                matched.episode_thumbnail_url = info.thumbnail_url;
+                let parsed = serde_json::from_str::<serde_json::Value>(&fetched.body)
+                    .ok()
+                    .and_then(|_| {
+                        external::parse_episode_response(&fetched.body, episode, image_base)
+                    });
+                if !fetched.from_cache
+                    && serde_json::from_str::<serde_json::Value>(&fetched.body).is_ok()
+                {
+                    self.cache_store(
+                        ProviderId::Tmdb,
+                        &cache_key,
+                        &fetched.body,
+                        DETAILS_TTL_SECS,
+                    );
+                }
+                if let Some(info) = parsed {
+                    matched.episode_title = info.title;
+                    matched.episode_thumbnail_url = info.thumbnail_url;
+                    matched.set_episode_note("applied");
+                } else if parsed.is_none() {
+                    matched.set_episode_note("skipped_unverified_order");
+                }
             }
             matched.season_poster_url = matched.poster_url.clone();
         }
@@ -949,46 +1293,35 @@ impl ProviderService {
         let cache_key = match &year_string {
             Some(year) => {
                 params.push(("y", year.as_str()));
-                format!("omdb:search:{type_param}:{title_key}:y{year}")
+                format!("{CACHE_SCHEMA_VERSION}:omdb:search:{type_param}:{title_key}:y{year}")
             }
-            None => format!("omdb:search:{type_param}:{title_key}:y-"),
+            None => format!("{CACHE_SCHEMA_VERSION}:omdb:search:{type_param}:{title_key}:y-"),
         };
         let url = build_url(base, "", &params);
-        let body = self
-            .cached_get(ProviderId::Omdb, &url, &cache_key, SEARCH_TTL_SECS)
+        let fetched = self
+            .fetched(ProviderId::Omdb, FetchRequest::Get(&url), &cache_key)
             .await?;
-        let mut candidates = external::parse_omdb_search(&body, query.category)?;
+        let mut candidates = external::parse_omdb_search(&fetched.body, query.category)?;
+        if !fetched.from_cache {
+            self.cache_store(ProviderId::Omdb, &cache_key, &fetched.body, SEARCH_TTL_SECS);
+        }
         if candidates.is_empty() && query.year.is_some() {
-            let retry_key = format!("omdb:search:{type_param}:{title_key}:y-");
+            let retry_key =
+                format!("{CACHE_SCHEMA_VERSION}:omdb:search:{type_param}:{title_key}:y-");
             let retry_url = build_url(
                 base,
                 "",
                 &[("apikey", key), ("s", &query.title), ("type", type_param)],
             );
-            let body = self
-                .cached_get(ProviderId::Omdb, &retry_url, &retry_key, SEARCH_TTL_SECS)
+            let fetched = self
+                .fetched(ProviderId::Omdb, FetchRequest::Get(&retry_url), &retry_key)
                 .await?;
-            candidates = external::parse_omdb_search(&body, query.category)?;
-        }
-        let mut best: Option<ExternalMatch> = None;
-        for mut candidate in candidates {
-            candidate.confidence = score_match(
-                &query.title,
-                query.year,
-                prefer_tv,
-                &candidate.title,
-                candidate.year,
-                candidate.kind,
-            );
-            if candidate.confidence >= EXTERNAL_ACCEPT_CONFIDENCE
-                && best
-                    .as_ref()
-                    .is_none_or(|current| candidate.confidence > current.confidence)
-            {
-                best = Some(candidate);
+            candidates = external::parse_omdb_search(&fetched.body, query.category)?;
+            if !fetched.from_cache {
+                self.cache_store(ProviderId::Omdb, &retry_key, &fetched.body, SEARCH_TTL_SECS);
             }
         }
-        let Some(mut matched) = best else {
+        let Some(mut matched) = select_best_candidate(query, candidates) else {
             return Ok(None);
         };
         // Detail request (1 extra call) for plot, genres and the full poster.
@@ -1001,18 +1334,28 @@ impl ProviderService {
                 ("plot", "short"),
             ],
         );
-        let details_key = format!("omdb:details:{}", matched.external_id);
+        let details_key = format!(
+            "{CACHE_SCHEMA_VERSION}:omdb:details:{}",
+            matched.external_id
+        );
         match self
-            .cached_get(
+            .fetched(
                 ProviderId::Omdb,
-                &details_url,
+                FetchRequest::Get(&details_url),
                 &details_key,
-                DETAILS_TTL_SECS,
             )
             .await
         {
-            Ok(body) => {
-                if let Ok(details) = external::parse_omdb_details(&body) {
+            Ok(fetched) => match external::parse_omdb_details(&fetched.body) {
+                Ok(details) => {
+                    if !fetched.from_cache {
+                        self.cache_store(
+                            ProviderId::Omdb,
+                            &details_key,
+                            &fetched.body,
+                            DETAILS_TTL_SECS,
+                        );
+                    }
                     if details.overview.is_some() {
                         matched.overview = details.overview;
                     }
@@ -1023,7 +1366,8 @@ impl ProviderService {
                         matched.poster_url = details.poster_url;
                     }
                 }
-            }
+                Err(failure) => self.note_failure(ProviderId::Omdb, &failure),
+            },
             Err(failure) => {
                 // Keep the matched title; remember the provider failure.
                 self.note_failure(ProviderId::Omdb, &failure);
@@ -1035,25 +1379,90 @@ impl ProviderService {
         Ok(Some(matched))
     }
 
-    /// Test a key without storing it. `typed_key` is used when the user pasted
-    /// a new key into the Settings field; otherwise the configured key is
-    /// tested. Costs one provider request when a request is sent.
-    pub async fn test_key(
+    /// Streaming availability capability (TMDB Watch Providers / JustWatch).
+    /// Separate from metadata lookup: never returns playable video sources,
+    /// only legal offer links. Cached per title for 24 h (region is parsed
+    /// locally, so switching region reuses the cached response).
+    pub async fn fetch_availability(
+        &self,
+        kind: ExternalKind,
+        tmdb_id: &str,
+        region: &str,
+    ) -> Result<Option<AvailabilityInfo>, String> {
+        let Some(region) = availability::normalize_region(region) else {
+            return Err("enter a two-letter region code (e.g. US)".to_string());
+        };
+        let path =
+            availability::watch_providers_path(kind, tmdb_id).map_err(|failure| failure.message)?;
+        let configured = self
+            .store
+            .lock()
+            .map(|store| store.provider_enabled(ProviderId::Tmdb))
+            .unwrap_or(false);
+        if !configured {
+            return Err("TMDB API key is not configured".to_string());
+        }
+        let now = now_unix();
+        if !self.provider_available(ProviderId::Tmdb, now) {
+            return Err("TMDB is not available right now".to_string());
+        }
+        let (key, base, image_base) = self
+            .keyed_config(ProviderId::Tmdb)
+            .map_err(|failure| format!("TMDB: {}", failure.message))?;
+        let url = build_url(&base, &path, &[("api_key", &key)]);
+        let cache_key = availability::cache_key(kind, tmdb_id);
+        let fetched = match self
+            .fetched(ProviderId::Tmdb, FetchRequest::Get(&url), &cache_key)
+            .await
+        {
+            Ok(fetched) => fetched,
+            Err(failure) => {
+                self.note_failure(ProviderId::Tmdb, &failure);
+                return Err(format!("TMDB: {}", failure.message));
+            }
+        };
+        let parsed = match availability::parse_watch_providers(&fetched.body, &region, &image_base)
+        {
+            Ok(parsed) => parsed,
+            Err(failure) => {
+                self.note_failure(ProviderId::Tmdb, &failure);
+                return Err(format!("TMDB: {}", failure.message));
+            }
+        };
+        if !fetched.from_cache {
+            self.cache_store(
+                ProviderId::Tmdb,
+                &cache_key,
+                &fetched.body,
+                availability::AVAILABILITY_TTL_SECS,
+            );
+        }
+        Ok(parsed)
+    }
+
+    /// Test a provider configuration without storing anything. A typed key is
+    /// used for keyed providers when present; keyless providers test their
+    /// public endpoint. Costs one provider request when a request is sent.
+    pub async fn test_provider(
         &self,
         provider: ProviderId,
         typed_key: Option<&str>,
     ) -> ProviderTestResult {
-        let key = match typed_key.map(str::trim).filter(|key| !key.is_empty()) {
-            Some(key) => match validate_key(key) {
-                Ok(key) => key,
-                Err(message) => return ProviderTestResult::failed(message),
-            },
-            None => match self.store.lock().ok().and_then(|store| store.key(provider)) {
-                Some(key) => key,
-                None => return ProviderTestResult::failed("No API key configured"),
-            },
+        let key = if provider.requires_key() {
+            match typed_key.map(str::trim).filter(|key| !key.is_empty()) {
+                Some(key) => match validate_key(key) {
+                    Ok(key) => Some(key),
+                    Err(message) => return ProviderTestResult::failed(message),
+                },
+                None => match self.store.lock().ok().and_then(|store| store.key(provider)) {
+                    Some(key) => Some(key),
+                    None => return ProviderTestResult::failed("No API key configured"),
+                },
+            }
+        } else {
+            None
         };
-        let Ok(endpoints) = self.endpoints.lock().map(|e| e.clone()) else {
+        let Ok(endpoints) = self.endpoints_snapshot() else {
             return ProviderTestResult::failed("Provider endpoints unavailable");
         };
         let now = now_unix();
@@ -1064,25 +1473,56 @@ impl ProviderService {
         if let Ok(mut store) = self.store.lock() {
             let _ = store.record_request(provider, now);
         }
-        let (url, base) = match provider {
-            ProviderId::Tmdb => (
-                build_url(&endpoints.tmdb_base, "configuration", &[("api_key", &key)]),
-                endpoints.tmdb_base.clone(),
+        let request = match provider {
+            ProviderId::Tmdb => {
+                let key = key.as_deref().unwrap_or_default();
+                (
+                    build_url(&endpoints.tmdb_base, "configuration", &[("api_key", key)]),
+                    None,
+                )
+            }
+            ProviderId::Omdb => {
+                let key = key.as_deref().unwrap_or_default();
+                (
+                    build_url(
+                        &endpoints.omdb_base,
+                        "",
+                        &[("apikey", key), ("s", "test"), ("type", "movie")],
+                    ),
+                    None,
+                )
+            }
+            ProviderId::Tvmaze => (
+                build_url(&endpoints.tvmaze_base, "search/shows", &[("q", "test")]),
+                None,
             ),
-            ProviderId::Omdb => (
-                build_url(
-                    &endpoints.omdb_base,
-                    "",
-                    &[("apikey", &key), ("s", "test"), ("type", "movie")],
+            ProviderId::Anilist => (
+                endpoints.anilist_base.clone(),
+                Some(
+                    r#"{"query":"{ Page(page: 1, perPage: 1) { media(search: \"test\", type: ANIME) { id } } }"}"#
+                        .to_string(),
                 ),
-                endpoints.omdb_base.clone(),
             ),
         };
-        let _ = base;
-        let result = match self.client.get(&url).timeout(self.timeout).send().await {
+        let (url, body) = request;
+        let response = {
+            let builder = if let Some(body) = body.as_deref() {
+                self.client
+                    .post(&url)
+                    .header(reqwest::header::CONTENT_TYPE, "application/json")
+                    .body(body.to_string())
+            } else {
+                self.client.get(&url)
+            };
+            builder.timeout(self.timeout).send().await
+        };
+        let result = match response {
             Err(error) => {
-                let reason = error.without_url();
-                let failure = ProviderFailure::unavailable(format!("network error: {reason}"));
+                let failure = if error.is_timeout() {
+                    ProviderFailure::timeout()
+                } else {
+                    ProviderFailure::unavailable(format!("network error: {}", error.without_url()))
+                };
                 self.note_failure(provider, &failure);
                 ProviderTestResult::failed(failure.message)
             }
@@ -1111,26 +1551,27 @@ impl ProviderService {
                 } else {
                     match response.text().await {
                         Err(error) => {
-                            let reason = error.without_url();
-                            ProviderTestResult::failed(format!("Response unreadable: {reason}"))
-                        }
-                        Ok(body) => {
-                            let failure = if provider == ProviderId::Omdb {
-                                external::omdb_error_classify(&body)
+                            let failure = if error.is_timeout() {
+                                ProviderFailure::timeout()
                             } else {
-                                None
+                                ProviderFailure::unavailable(format!(
+                                    "response unreadable: {}",
+                                    error.without_url()
+                                ))
                             };
-                            match failure {
-                                Some(failure) => {
-                                    self.note_failure(provider, &failure);
-                                    ProviderTestResult::failed(failure.message)
-                                }
-                                None => {
-                                    self.reset_failures(provider);
-                                    ProviderTestResult::ok()
-                                }
-                            }
+                            self.note_failure(provider, &failure);
+                            ProviderTestResult::failed(failure.message)
                         }
+                        Ok(body) => match self.validate_test_body(provider, &body) {
+                            Ok(()) => {
+                                self.reset_failures(provider);
+                                ProviderTestResult::ok()
+                            }
+                            Err(failure) => {
+                                self.note_failure(provider, &failure);
+                                ProviderTestResult::failed(failure.message)
+                            }
+                        },
                     }
                 }
             }
@@ -1141,13 +1582,129 @@ impl ProviderService {
         result
     }
 
+    fn validate_test_body(&self, provider: ProviderId, body: &str) -> Result<(), ProviderFailure> {
+        match provider {
+            ProviderId::Omdb => {
+                if let Some(failure) = external::omdb_error_classify(body) {
+                    return Err(failure);
+                }
+                serde_json::from_str::<serde_json::Value>(body)
+                    .map(|_| ())
+                    .map_err(|_| ProviderFailure::malformed("the provider response was unreadable"))
+            }
+            ProviderId::Tmdb => {
+                let value: serde_json::Value = serde_json::from_str(body).map_err(|_| {
+                    ProviderFailure::malformed("the provider response was unreadable")
+                })?;
+                if value.get("success").and_then(|v| v.as_bool()) == Some(false) {
+                    return Err(ProviderFailure::provider_error(
+                        "the provider reported an error",
+                    ));
+                }
+                Ok(())
+            }
+            ProviderId::Tvmaze => {
+                let value: serde_json::Value = serde_json::from_str(body).map_err(|_| {
+                    ProviderFailure::malformed("the provider response was unreadable")
+                })?;
+                if !value.is_array() && !value.is_object() {
+                    return Err(ProviderFailure::malformed(
+                        "the provider response had an unexpected shape",
+                    ));
+                }
+                Ok(())
+            }
+            ProviderId::Anilist => {
+                let value: serde_json::Value = serde_json::from_str(body).map_err(|_| {
+                    ProviderFailure::malformed("the provider response was unreadable")
+                })?;
+                if let Some(errors) = value.get("errors").and_then(|v| v.as_array()) {
+                    if !errors.is_empty() {
+                        return Err(anilist::classify_graphql_errors(errors));
+                    }
+                    return Ok(());
+                }
+                if value.get("data").is_none() {
+                    return Err(ProviderFailure::malformed(
+                        "the provider response had an unexpected shape",
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Backwards-compatible alias for [`ProviderService::test_provider`].
+    pub async fn test_key(
+        &self,
+        provider: ProviderId,
+        typed_key: Option<&str>,
+    ) -> ProviderTestResult {
+        self.test_provider(provider, typed_key).await
+    }
+
     /// Human line for the last test/status (used in logs and notices).
     pub fn test_notice(provider: ProviderId, result: &ProviderTestResult) -> String {
         if result.ok {
-            success_message(provider)
+            if provider.requires_key() {
+                success_message(provider)
+            } else {
+                format!("{}: {}", provider.display_name(), result.message)
+            }
         } else {
             format!("{}: {}", provider.display_name(), result.message)
         }
+    }
+}
+
+/// Select and score the best accepted candidate.
+fn select_best_candidate(
+    query: &ExternalQuery,
+    candidates: Vec<ExternalMatch>,
+) -> Option<ExternalMatch> {
+    let mut best: Option<ExternalMatch> = None;
+    for mut candidate in candidates {
+        let accepted = evaluate_candidate(query, &mut candidate);
+        if accepted
+            && best
+                .as_ref()
+                .is_none_or(|current| candidate.confidence > current.confidence)
+        {
+            best = Some(candidate);
+        }
+    }
+    best
+}
+
+enum FetchRequest<'a> {
+    Get(&'a str),
+    PostJson(&'a str, &'a str),
+}
+
+struct FetchedBody {
+    body: String,
+    from_cache: bool,
+}
+
+fn request_error(error: reqwest::Error) -> (ProviderFailure, bool) {
+    if error.is_timeout() {
+        (ProviderFailure::timeout(), true)
+    } else {
+        (
+            ProviderFailure::unavailable(format!("network error: {}", error.without_url())),
+            true,
+        )
+    }
+}
+
+fn request_body_error(error: reqwest::Error) -> (ProviderFailure, bool) {
+    if error.is_timeout() {
+        (ProviderFailure::timeout(), true)
+    } else {
+        (
+            ProviderFailure::unavailable(format!("response unreadable: {}", error.without_url())),
+            false,
+        )
     }
 }
 

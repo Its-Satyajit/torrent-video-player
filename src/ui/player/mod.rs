@@ -909,6 +909,7 @@ mod tests {
             overview: None,
             external_provider: None,
             external_id: None,
+            metadata_provenance: None,
             year: Some(2024),
             resolution: Some("1080p".into()),
             season: Some(1),

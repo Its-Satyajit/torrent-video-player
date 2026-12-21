@@ -266,10 +266,23 @@ pub fn organize_results(
     // 4. Sort. Relevance keeps the plugin result order.
     match filters.sort {
         SearchSort::Relevance => kept.sort_by_key(|entry| entry.index),
+        // Confirmed video results stay on top of the default view (ordered by
+        // seeds inside the group) so newly arrived unchecked results never push
+        // already checked videos down. Checking results come next; checked
+        // non-video/unavailable/deferred rows sink below when shown.
         SearchSort::Seeds => kept.sort_by(|a, b| {
-            b.result
-                .seeds
-                .cmp(&a.result.seeds)
+            fn rank(entry: &DiscoverEntry) -> u8 {
+                match entry.inspection {
+                    ResultInspection::Confirmed(_) => 0,
+                    ResultInspection::Pending | ResultInspection::Resolving => 1,
+                    ResultInspection::NoVideo(_)
+                    | ResultInspection::Unavailable(_)
+                    | ResultInspection::Deferred => 2,
+                }
+            }
+            rank(a)
+                .cmp(&rank(b))
+                .then_with(|| b.result.seeds.cmp(&a.result.seeds))
                 .then_with(|| a.index.cmp(&b.index))
         }),
         SearchSort::Size => kept.sort_by(|a, b| {
@@ -796,5 +809,104 @@ mod tests {
             |_| None,
         );
         assert!(summary.entries.is_empty());
+    }
+
+    #[test]
+    fn default_seeds_sort_keeps_confirmed_video_results_on_top() {
+        let confirmed_low = result(
+            "magnet:?xt=urn:btih:1010101010101010101010101010101010101010|Movie.Low.2020.1080p|-1|10|1|e1||-1",
+            "e1",
+        );
+        let pending_high = result(
+            "magnet:?xt=urn:btih:2020202020202020202020202020202020202020|Pending.High.2020.1080p|-1|500|1|e1||-1",
+            "e1",
+        );
+        let confirmed_mid = result(
+            "magnet:?xt=urn:btih:3030303030303030303030303030303030303030|Movie.Mid.2020.1080p|-1|40|1|e1||-1",
+            "e1",
+        );
+        let pending_mid = result(
+            "magnet:?xt=urn:btih:4040404040404040404040404040404040404040|Pending.Mid.2020.1080p|-1|200|1|e1||-1",
+            "e1",
+        );
+        let mut inspections = HashMap::new();
+        inspections.insert(
+            "btih:1010101010101010101010101010101010101010".into(),
+            ResultInspection::Confirmed(inspection(
+                "1010101010101010101010101010101010101010",
+                "Movie.Low.2020.1080p",
+                &["Movie.Low.2020.1080p.mkv"],
+            )),
+        );
+        inspections.insert(
+            "btih:3030303030303030303030303030303030303030".into(),
+            ResultInspection::Confirmed(inspection(
+                "3030303030303030303030303030303030303030",
+                "Movie.Mid.2020.1080p",
+                &["Movie.Mid.2020.1080p.mkv"],
+            )),
+        );
+        let summary = organize_results(
+            &[confirmed_low, pending_high, confirmed_mid, pending_mid],
+            &inspections,
+            &DiscoverFilters::default(),
+            |_| None,
+        );
+        let names: Vec<&str> = summary
+            .entries
+            .iter()
+            .map(|entry| entry.result.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                "Movie.Mid.2020.1080p",
+                "Movie.Low.2020.1080p",
+                "Pending.High.2020.1080p",
+                "Pending.Mid.2020.1080p"
+            ]
+        );
+
+        // A newly arrived unchecked result with even more seeds still cannot
+        // push confirmed videos down.
+        let newcomer = result(
+            "magnet:?xt=urn:btih:5050505050505050505050505050505050505050|Newcomer.2020.1080p|-1|900|1|e1||-1",
+            "e1",
+        );
+        let mut results: Vec<SearchResult> = summary
+            .entries
+            .iter()
+            .map(|entry| entry.result.clone())
+            .collect();
+        results.push(newcomer);
+        let summary = organize_results(&results, &inspections, &DiscoverFilters::default(), |_| {
+            None
+        });
+        assert_eq!(summary.entries[0].result.name, "Movie.Mid.2020.1080p");
+        assert_eq!(summary.entries[1].result.name, "Movie.Low.2020.1080p");
+        assert_eq!(summary.entries[2].result.name, "Newcomer.2020.1080p");
+
+        // With show_all, checked non-video/unavailable rows sink below
+        // checking results even when they have more seeds.
+        inspections.insert(
+            "btih:5050505050505050505050505050505050505050".into(),
+            ResultInspection::Unavailable("timeout".into()),
+        );
+        let filters = DiscoverFilters {
+            show_all: true,
+            ..Default::default()
+        };
+        let summary = organize_results(&results, &inspections, &filters, |_| None);
+        let names: Vec<&str> = summary
+            .entries
+            .iter()
+            .map(|entry| entry.result.name.as_str())
+            .collect();
+        assert_eq!(names.len(), 5);
+        assert_eq!(names[0], "Movie.Mid.2020.1080p");
+        assert_eq!(names[1], "Movie.Low.2020.1080p");
+        assert_eq!(names[2], "Pending.High.2020.1080p");
+        assert_eq!(names[3], "Pending.Mid.2020.1080p");
+        assert_eq!(names[4], "Newcomer.2020.1080p");
     }
 }

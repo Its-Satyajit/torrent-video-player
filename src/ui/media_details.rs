@@ -93,6 +93,149 @@ impl AppView {
         None
     }
 
+    /// Streaming availability offers for the open item. Distinct capability:
+    /// links out to legal services, never a playback source.
+    fn render_availability_section(
+        &self,
+        item: &MediaItem,
+        state: &crate::core::state::AvailabilityState,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use crate::core::state::AvailabilityState;
+        let matching_item = match state {
+            AvailabilityState::Loading { item_id, .. }
+            | AvailabilityState::Loaded { item_id, .. }
+            | AvailabilityState::Failed { item_id, .. } => item_id == &item.id,
+            AvailabilityState::Idle => false,
+        };
+        let mut section = div()
+            .id("media_details.availability")
+            .role(gpui::Role::Group)
+            .aria_label("Streaming availability")
+            .accessibility_id("media_details.availability")
+            .debug_selector(|| "media_details.availability".to_string())
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(theme::TEXT))
+                    .child("Where to watch"),
+            );
+        if !matching_item {
+            section = section.child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
+                "Availability is loaded when the details dialog opens for a TMDB-matched title.",
+            ));
+        } else {
+            match state {
+                AvailabilityState::Loading { region, .. } => {
+                    section = section.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(format!("Checking streaming availability ({region})…")),
+                    );
+                }
+                AvailabilityState::Failed { region, .. } => {
+                    section =
+                        section.child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
+                            format!("Streaming availability is unavailable right now ({region})."),
+                        ));
+                }
+                AvailabilityState::Loaded { region, info, .. } => match info {
+                    Some(info) if info.offers.is_empty() => {
+                        section = section.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child(format!("No streaming offers listed for {}.", info.region)),
+                        );
+                    }
+                    Some(info) => {
+                        let mut offer_lines = Vec::new();
+                        for offer_type in [
+                            crate::media::availability::OfferType::Stream,
+                            crate::media::availability::OfferType::Free,
+                            crate::media::availability::OfferType::Ads,
+                            crate::media::availability::OfferType::Rent,
+                            crate::media::availability::OfferType::Buy,
+                        ] {
+                            let names: Vec<&str> = info
+                                .offers
+                                .iter()
+                                .filter(|offer| offer.offer_type == offer_type)
+                                .map(|offer| offer.provider_name.as_str())
+                                .collect();
+                            if names.is_empty() {
+                                continue;
+                            }
+                            offer_lines.push(format!(
+                                "{}: {}",
+                                offer_type.label(),
+                                names.join(", ")
+                            ));
+                        }
+                        let summary = offer_lines.join(" · ");
+                        let mut offers = div()
+                            .id("media_details.availability.offers")
+                            .role(gpui::Role::Status)
+                            .aria_label(format!("Streaming offers in {} — {summary}", info.region))
+                            .accessibility_id("media_details.availability.offers")
+                            .debug_selector(|| "media_details.availability.offers".to_string())
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.0));
+                        for line in offer_lines {
+                            offers = offers
+                                .child(div().text_xs().text_color(rgb(theme::TEXT)).child(line));
+                        }
+                        section = section.child(offers);
+                    }
+                    None => {
+                        section = section.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child(format!("No streaming availability data for {}.", region)),
+                        );
+                    }
+                },
+                AvailabilityState::Idle => {}
+            }
+            if let AvailabilityState::Loaded {
+                info: Some(info), ..
+            } = state
+                && let Some(link) = info.link.clone()
+            {
+                section = section.child(
+                    button("media_details.availability.link", "Open watch page on TMDB").on_click(
+                        cx.listener(move |view, _, _, cx| {
+                            if let Err(error) = crate::ui::search::open_in_browser(&link) {
+                                view.coordinator.report_error(error);
+                            }
+                            cx.notify();
+                        }),
+                    ),
+                );
+            }
+        }
+        section
+            .child(
+                div()
+                    .id("media_details.availability.attribution")
+                    .role(gpui::Role::Status)
+                    .aria_label(crate::media::availability::ATTRIBUTION)
+                    .accessibility_id("media_details.availability.attribution")
+                    .debug_selector(|| "media_details.availability.attribution".to_string())
+                    .text_xs()
+                    .text_color(rgb(theme::TEXT_MUTED))
+                    .child(crate::media::availability::ATTRIBUTION),
+            )
+            .into_any_element()
+    }
+
     fn render_media_item_dialog(
         &mut self,
         item_id: &str,
@@ -165,9 +308,56 @@ impl AppView {
                 )
                 .when_some(item.overview.clone(), |el, overview| {
                     el.child(div().text_sm().text_color(rgb(theme::TEXT)).child(overview))
+                })
+                .when_some(item.metadata_provenance.clone(), |el, provenance| {
+                    let matched = provenance
+                        .matched_title
+                        .clone()
+                        .unwrap_or_else(|| item.title.clone());
+                    let field = provenance
+                        .matched_title_field
+                        .clone()
+                        .unwrap_or_else(|| "title".to_string());
+                    let supplied = if provenance.supplied_fields.is_empty() {
+                        "none (user corrected)".to_string()
+                    } else {
+                        provenance.supplied_fields.join(", ")
+                    };
+                    let provenance_text = format!(
+                        "Matched via {} · \"{matched}\" ({field}) · confidence {:.0}% · supplied: {supplied}",
+                        provenance.provider,
+                        provenance.confidence * 100.0
+                    );
+                    el.child(
+                        div()
+                            .id("media_details.provenance")
+                            .role(gpui::Role::Status)
+                            .aria_label(format!("Match provenance — {provenance_text}"))
+                            .accessibility_id("media_details.provenance")
+                            .debug_selector(|| "media_details.provenance".to_string())
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child(provenance_text),
+                    )
                 }),
         );
         let mut body = div().flex().flex_col().gap_4().child(header);
+
+        // --- Streaming availability (separate capability; links only) ---------
+        let availability_enabled = self
+            .coordinator
+            .state()
+            .settings
+            .streaming_availability_enabled;
+        let availability_state = self.coordinator.state().search.availability.clone();
+        let tmdb_matched = item.external_provider.as_deref() == Some("tmdb")
+            || item
+                .metadata_provenance
+                .as_ref()
+                .is_some_and(|provenance| provenance.provider == "tmdb");
+        if availability_enabled && tmdb_matched {
+            body = body.child(self.render_availability_section(&item, &availability_state, cx));
+        }
 
         // --- Category correction ---------------------------------------------
         let mut categories: Vec<VideoCategory> = vec![

@@ -3032,3 +3032,271 @@ fn settings_services_manages_provider_keys_without_exposing_them() {
         std::fs::read_to_string(tmp.path().join("data").join("providers.json")).unwrap_or_default();
     assert!(!stored.contains(secret), "{stored}");
 }
+
+fn replace_text(vcx: &mut VisualTestContext, id: &str, text: &str) {
+    vcx.update(|window, cx| {
+        actions::focus_element(window, cx, id).unwrap();
+    });
+    vcx.simulate_keystrokes("ctrl-a");
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, None, text).unwrap();
+    });
+}
+
+#[test]
+fn settings_services_exposes_keyless_providers_and_availability_without_stubs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.settings");
+    click(&mut vcx, "settings.category.services");
+
+    // Keyless providers are opt-in and have no key input or stub controls.
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("settings.search_input"), "tvmaze").unwrap();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.provider.tvmaze.status")["label"],
+        "Disabled — enable to use"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider.tvmaze.usage")["label"],
+        "0 requests today"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider.tvmaze.toggle")["label"],
+        "Enable"
+    );
+    assert!(component(&snap, "settings.provider.tvmaze.test").is_object());
+    assert!(!has_component(&snap, "settings.provider.anilist.status"));
+    click(&mut vcx, "settings.provider.tvmaze.toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.provider.tvmaze.status")["label"],
+        "Enabled"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider.tvmaze.toggle")["label"],
+        "Disable"
+    );
+    let state_snap = vcx.update(|window, cx| snapshot::state_snapshot(root.read(cx), window, cx));
+    let tvmaze = state_snap["providers"]["services"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|service| service["provider"] == "tvmaze")
+        .expect("tvmaze status in state snapshot");
+    assert_eq!(tvmaze["enabled"], true);
+    assert_eq!(tvmaze["requires_key"], false);
+    assert!(
+        tvmaze["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|capability| capability == "metadata")
+    );
+
+    // Availability settings live in Services and save through the normal Save.
+    replace_text(&mut vcx, "settings.search_input", "availability");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.availability_toggle")["toggled"],
+        "False"
+    );
+    assert_eq!(
+        component(&snap, "settings.availability_region_input")["value"],
+        "US"
+    );
+    replace_text(&mut vcx, "settings.availability_region_input", "gb");
+    click(&mut vcx, "settings.availability_toggle");
+    click(&mut vcx, "settings.save");
+    let state_snap = vcx.update(|window, cx| snapshot::state_snapshot(root.read(cx), window, cx));
+    assert_eq!(
+        state_snap["settings"]["streaming_availability_enabled"],
+        true
+    );
+    assert_eq!(
+        state_snap["settings"]["streaming_availability_region"],
+        "GB"
+    );
+}
+
+#[test]
+fn media_details_shows_provenance_and_tmdb_availability_links() {
+    use torrent_video_player::core::state::AvailabilityState;
+    use torrent_video_player::media::availability::{
+        AvailabilityInfo, AvailabilityOffer, OfferType,
+    };
+    use torrent_video_player::media::model::{MediaItem, MetadataProvenance};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    let files = vec![torrent_video_player::media::MediaFile::new(
+        0,
+        "Movie.2020.1080p.mkv",
+        1_000,
+    )];
+    let inspection = torrent_video_player::media::inspect::Inspection::from_files(
+        "hash-ui",
+        "Movie.2020.1080p",
+        &files,
+        &torrent_video_player::media::kinds::MediaRules::default(),
+    );
+    let mut item = MediaItem::from_inspection(&inspection, "t").remove(0);
+    item.id = "item-ui".to_string();
+    item.info_hash = "hash-ui".to_string();
+    item.external_provider = Some("tmdb".to_string());
+    item.external_id = Some("4242".to_string());
+    item.metadata_provenance = Some(MetadataProvenance {
+        provider: "tmdb".to_string(),
+        external_id: "4242".to_string(),
+        external_ids: [("imdb".to_string(), "tt424242".to_string())]
+            .into_iter()
+            .collect(),
+        matched_title: Some("Movie".to_string()),
+        matched_title_field: Some("title".to_string()),
+        confidence: 0.93,
+        supplied_fields: vec!["title".to_string(), "overview".to_string()],
+        evidence: None,
+        matched_at: 1,
+    });
+
+    root.update(&mut vcx, |view, cx| {
+        let coordinator = view.coordinator_mut();
+        coordinator.state_mut().media_items = vec![item];
+        coordinator
+            .state_mut()
+            .settings
+            .streaming_availability_enabled = true;
+        coordinator
+            .state_mut()
+            .settings
+            .streaming_availability_region = "US".to_string();
+        coordinator.state_mut().search.details_item = Some("item-ui".to_string());
+        coordinator.state_mut().search.availability = AvailabilityState::Loaded {
+            item_id: "item-ui".to_string(),
+            region: "US".to_string(),
+            info: Some(AvailabilityInfo {
+                region: "US".to_string(),
+                link: Some("https://www.themoviedb.org/movie/4242/watch?locale=US".to_string()),
+                offers: vec![AvailabilityOffer {
+                    provider_name: "Netflix".to_string(),
+                    offer_type: OfferType::Stream,
+                    logo_url: None,
+                }],
+            }),
+        };
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    let provenance = component(&snap, "media_details.provenance");
+    assert_eq!(provenance["role"], "Status");
+    let provenance_label = provenance["label"].as_str().unwrap();
+    assert!(
+        provenance_label.contains("Matched via tmdb"),
+        "{provenance_label}"
+    );
+    assert!(
+        provenance_label.contains("supplied: title, overview"),
+        "{provenance_label}"
+    );
+    assert!(component(&snap, "media_details.availability").is_object());
+    assert!(component(&snap, "media_details.availability.link").is_object());
+    let offers = component(&snap, "media_details.availability.offers")["label"]
+        .as_str()
+        .unwrap();
+    assert!(offers.contains("Stream: Netflix"), "{offers}");
+    let attribution = component(&snap, "media_details.availability.attribution")["label"]
+        .as_str()
+        .unwrap();
+    assert!(attribution.contains("JustWatch"), "{attribution}");
+    assert!(attribution.contains("TMDB"), "{attribution}");
+}
+
+#[test]
+fn discover_grid_render_never_auto_reveals_more_results() {
+    use torrent_video_player::core::state::{RESULT_PAGE_SIZE, ResultInspection};
+    use torrent_video_player::search::organize::result_key;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+    click(&mut vcx, "nav.search");
+
+    const TOTAL: usize = 300;
+    root.update(&mut vcx, |view, cx| {
+        let search = &mut view.coordinator_mut().state_mut().search;
+        search.running = false;
+        search.cancelled = false;
+        search.last_query = Some("reveal regression".to_string());
+        search.show_all = true;
+        search.results = (0..TOTAL)
+            .map(|index| torrent_video_player::search::SearchResult {
+                link: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
+                name: format!("Reveal Result {index}"),
+                size_bytes: 1024 * (index as i64 + 1),
+                seeds: (TOTAL - index) as i64,
+                leech: 1,
+                engine_url: "https://reveal.example/".to_string(),
+                desc_link: None,
+                pub_date: None,
+                engine: "reveal".to_string(),
+                engine_name: "Reveal Engine".to_string(),
+                extra_sources: Vec::new(),
+            })
+            .collect();
+        search.inspections = search
+            .results
+            .iter()
+            .map(|result| {
+                (
+                    result_key(result),
+                    ResultInspection::Unavailable("test fixture".to_string()),
+                )
+            })
+            .collect();
+        search.inspect_total = 0;
+        search.inspect_done = 0;
+        search.results_visible = RESULT_PAGE_SIZE;
+        cx.notify();
+    });
+    let _ = ui_snapshot(&root, &mut vcx);
+    let initial = vcx.read_entity(&root, |view, _| {
+        view.coordinator().state().search.results_visible
+    });
+    assert_eq!(initial, RESULT_PAGE_SIZE);
+
+    // Wheel to the bottom: the wheel listener may reveal pages, but rendering
+    // the grid itself must never queue more reveals.
+    for _ in 0..6 {
+        vcx.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+                    position: gpui::point(gpui::px(900.0), gpui::px(900.0)),
+                    delta: gpui::ScrollDelta::Pixels(gpui::point(
+                        gpui::px(0.0),
+                        gpui::px(-100_000.0),
+                    )),
+                    modifiers: gpui::Modifiers::default(),
+                    touch_phase: gpui::TouchPhase::Moved,
+                }),
+                cx,
+            );
+        });
+        refresh(&mut vcx);
+    }
+    let before = vcx.read_entity(&root, |view, _| {
+        view.coordinator().state().search.results_visible
+    });
+    assert!(before < TOTAL, "not every result should be revealed yet");
+
+    // Repeated frames at the same scroll position must not reveal anything.
+    for _ in 0..8 {
+        let _ = ui_snapshot(&root, &mut vcx);
+    }
+    let after = vcx.read_entity(&root, |view, _| {
+        view.coordinator().state().search.results_visible
+    });
+    assert_eq!(after, before, "rendering must not execute reveal-more");
+}

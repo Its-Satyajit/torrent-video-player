@@ -23,12 +23,14 @@ The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs
     inside the window, which also allows state overlays on the video. The
     software path is CPU-bound and capped at 960 px on the longest side.
   - X11/XWayland: native mpv `wid` embedding into a dedicated child window.
-  - `TVP_WINDOWING=wayland|x11` (or `TVP_FORCE_WAYLAND=1` / `TVP_FORCE_X11=1`)
+  - `TVP_WINDOWING=wayland|x11` (or `TVP_FORCE_WAYLAND=1` / `TVP_FORCE_X11=1`) forces one backend.
   - `TVP_VIDEO_EXTENSIONS=mkv,mp4,...` overrides the video extension list
     (the persisted Settings value takes precedence when set)
-  - `TVP_TMDB_API_KEY`, `TVP_TMDB_BASE_URL`, `TVP_TMDB_IMAGE_BASE` configure the
-    optional external metadata provider (off unless enabled in Settings)
-    forces one backend.
+  - `TVP_TMDB_API_KEY`, `TVP_OMDB_API_KEY`, `TVP_TMDB_BASE_URL`,
+    `TVP_TMDB_IMAGE_BASE`, `TVP_OMDB_BASE_URL`, `TVP_TVMAZE_BASE_URL` and
+    `TVP_ANILIST_BASE_URL` configure the optional external metadata providers
+    and streaming availability (off unless enabled in Settings; see
+    [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md))
 - Python **3.13+** (CPython) for qBittorrent search plugins. Upstream Nova 3
   declares `requires-python = ">=3.13"`; the app detects `TVP_PYTHON`, then
   `python3`, `python3.14`, `python3.13`. Without a suitable Python the rest of
@@ -81,6 +83,7 @@ cargo test --test search_plugins  # qBittorrent Nova plugin compatibility
 cargo test --test search_handoff  # search result -> torrent engine -> playback
 cargo test --test media_pipeline   # video-only Discover, classification, subtitles, artwork
 cargo test --test external_metadata # optional external metadata flow against a mock TMDB server
+cargo test --test providers          # TVmaze, AniList, availability, caching/quota, redaction (mock servers)
 TVP_VOBSUB_SAMPLE_IDX=/path/to/sample.idx cargo test --test media_pipeline real_vobsub -- --ignored
 cargo test --test ui_screenshots -- --ignored --nocapture  # render real UI pixels to target/ui-screens/
 ```
@@ -200,16 +203,19 @@ in the meantime.
   [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md) and
   [`docs/MEDIA.md`](docs/MEDIA.md). The shell uses the **Geist** / **Geist Mono**
   fonts and the embedded **gpui-icons** Lucide icon set (`gpuicn.toml`).
-- **Settings**: Playback, Downloads, Network, Search, Content & Subtitles, Data
-  and About groups — download directory, max concurrent downloads, rate limits,
-  resume/restore/autoplay toggles, default search category, plugin management
-  shortcut, Show adult content (off by default), Auto-select subtitles,
-  Preferred subtitle language, the video extension list, optional external
-  metadata (TMDB-compatible, needs `TVP_TMDB_API_KEY`), and **Data → Back up
-  library… / Restore from backup…** for one-file `.tvpbackup` snapshots of the
-  library, plugins, posters and torrent state (see
-  [`docs/BACKUP.md`](docs/BACKUP.md)). Unsaved edits are called out next to
-  **Save changes**.
+- **Settings**: Playback, Downloads, Network, Search, Content & Subtitles,
+  Services, Data and About groups — download directory, max concurrent
+  downloads, rate limits, resume/restore/autoplay toggles, default search
+  category, plugin management shortcut, Show adult content (off by default),
+  Auto-select subtitles, Preferred subtitle language, the video extension
+  list, optional external metadata and streaming availability in **Services**
+  (TMDB/OMDb keys stored locally in `providers.json` 0600; keyless opt-in
+  TVmaze and AniList; JustWatch-via-TMDB availability links; no keys are
+  included in backups, logs or snapshots), and **Data → Back up library… /
+  Restore from backup…** for one-file `.tvpbackup` snapshots of the library,
+  plugins, posters and torrent state (see [`docs/BACKUP.md`](docs/BACKUP.md)
+  and [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md)). Unsaved edits are called
+  out next to **Save changes**.
 
 ## Public tracker list
 

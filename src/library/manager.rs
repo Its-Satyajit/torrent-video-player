@@ -77,6 +77,15 @@ impl LibraryManager {
         if let Some(v) = get("external_metadata_enabled").and_then(|v| v.parse().ok()) {
             settings.external_metadata_enabled = v;
         }
+        if let Some(v) = get("streaming_availability_enabled").and_then(|v| v.parse().ok()) {
+            settings.streaming_availability_enabled = v;
+        }
+        if let Some(v) = get("streaming_availability_region")
+            && crate::media::availability::normalize_region(&v).is_some()
+        {
+            settings.streaming_availability_region =
+                crate::media::availability::normalize_region(&v).unwrap_or_default();
+        }
         if let Some(v) = get("video_extensions")
             && !v.trim().is_empty()
         {
@@ -152,6 +161,14 @@ impl LibraryManager {
         db.set_setting(
             "external_metadata_enabled",
             &settings.external_metadata_enabled.to_string(),
+        )?;
+        db.set_setting(
+            "streaming_availability_enabled",
+            &settings.streaming_availability_enabled.to_string(),
+        )?;
+        db.set_setting(
+            "streaming_availability_region",
+            &settings.streaming_availability_region,
         )?;
         db.set_setting(
             "video_extensions",

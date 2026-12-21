@@ -11,6 +11,7 @@
 //! unit-tested directly.
 
 pub mod artwork;
+pub mod availability;
 pub mod classify;
 pub mod external;
 pub mod inspect;

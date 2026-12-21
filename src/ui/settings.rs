@@ -172,10 +172,17 @@ fn format_thousands(count: u32) -> String {
 fn provider_status_text(provider: ProviderId, status: &ProviderStatus) -> String {
     match status.key_state {
         KeyState::NotConfigured => "Not configured".to_string(),
-        KeyState::Configured => "Configured".to_string(),
+        KeyState::Configured => {
+            if provider.requires_key() {
+                "Configured".to_string()
+            } else {
+                "Enabled".to_string()
+            }
+        }
         KeyState::ConfiguredFromEnvironment => {
             format!("Configured from environment ({})", provider.env_key_name())
         }
+        KeyState::Disabled => "Disabled — enable to use".to_string(),
         KeyState::KeyRejected => "Key rejected — enter a new key".to_string(),
         KeyState::CoolingDown => "Cooling down after a provider error or rate limit".to_string(),
         KeyState::DailyLimitReached => "Daily limit reached — resets tomorrow (UTC)".to_string(),
@@ -184,7 +191,7 @@ fn provider_status_text(provider: ProviderId, status: &ProviderStatus) -> String
 
 fn provider_status_color(state: KeyState) -> u32 {
     match state {
-        KeyState::NotConfigured => theme::TEXT_MUTED,
+        KeyState::NotConfigured | KeyState::Disabled => theme::TEXT_MUTED,
         KeyState::Configured | KeyState::ConfiguredFromEnvironment => theme::SUCCESS,
         KeyState::KeyRejected | KeyState::CoolingDown | KeyState::DailyLimitReached => {
             theme::WARNING
@@ -220,57 +227,86 @@ fn status_text(id: &'static str, text: String, color: u32) -> AnyElement {
 fn provider_row(
     provider: ProviderId,
     status: &ProviderStatus,
-    input: gpui::Entity<TextInput>,
+    input: Option<gpui::Entity<TextInput>>,
     testing: bool,
     cx: &mut Context<AppView>,
 ) -> AnyElement {
-    let prefix = provider.as_str();
-    let status_id: &'static str = match provider {
-        ProviderId::Tmdb => "settings.provider.tmdb.status",
-        ProviderId::Omdb => "settings.provider.omdb.status",
-    };
-    let usage_id: &'static str = match provider {
-        ProviderId::Tmdb => "settings.provider.tmdb.usage",
-        ProviderId::Omdb => "settings.provider.omdb.usage",
-    };
-    let last_test_id: &'static str = match provider {
-        ProviderId::Tmdb => "settings.provider.tmdb.last_test",
-        ProviderId::Omdb => "settings.provider.omdb.last_test",
-    };
-    let save_id: &'static str = match provider {
-        ProviderId::Tmdb => "settings.provider.tmdb.save",
-        ProviderId::Omdb => "settings.provider.omdb.save",
-    };
-    let test_id: &'static str = match provider {
-        ProviderId::Tmdb => "settings.provider.tmdb.test",
-        ProviderId::Omdb => "settings.provider.omdb.test",
-    };
-    let remove_id: &'static str = match provider {
-        ProviderId::Tmdb => "settings.provider.tmdb.remove",
-        ProviderId::Omdb => "settings.provider.omdb.remove",
+    let (status_id, usage_id, last_test_id, toggle_id, save_id, test_id, remove_id) = match provider
+    {
+        ProviderId::Tmdb => (
+            "settings.provider.tmdb.status",
+            "settings.provider.tmdb.usage",
+            "settings.provider.tmdb.last_test",
+            "settings.provider.tmdb.toggle",
+            "settings.provider.tmdb.save",
+            "settings.provider.tmdb.test",
+            "settings.provider.tmdb.remove",
+        ),
+        ProviderId::Omdb => (
+            "settings.provider.omdb.status",
+            "settings.provider.omdb.usage",
+            "settings.provider.omdb.last_test",
+            "settings.provider.omdb.toggle",
+            "settings.provider.omdb.save",
+            "settings.provider.omdb.test",
+            "settings.provider.omdb.remove",
+        ),
+        ProviderId::Tvmaze => (
+            "settings.provider.tvmaze.status",
+            "settings.provider.tvmaze.usage",
+            "settings.provider.tvmaze.last_test",
+            "settings.provider.tvmaze.toggle",
+            "settings.provider.tvmaze.save",
+            "settings.provider.tvmaze.test",
+            "settings.provider.tvmaze.remove",
+        ),
+        ProviderId::Anilist => (
+            "settings.provider.anilist.status",
+            "settings.provider.anilist.usage",
+            "settings.provider.anilist.last_test",
+            "settings.provider.anilist.toggle",
+            "settings.provider.anilist.save",
+            "settings.provider.anilist.test",
+            "settings.provider.anilist.remove",
+        ),
     };
     let test_label = if testing { "Testing…" } else { "Test" };
-    let mut controls = div()
-        .flex()
-        .items_center()
-        .justify_end()
-        .gap_2()
-        .child(div().w(px(180.0)).child(input))
-        .child(
-            button(save_id, "Save")
-                .on_click(cx.listener(move |view, _, _, cx| view.save_provider_key(provider, cx))),
-        )
-        .child(
-            button(test_id, test_label)
-                .on_click(cx.listener(move |view, _, _, cx| view.test_provider_key(provider, cx))),
-        );
-    if status.key_state.is_configured() {
+    let mut controls = div().flex().items_center().justify_end().gap_2();
+    if provider.requires_key() {
+        if let Some(input) = input {
+            controls = controls.child(div().w(px(180.0)).child(input));
+        }
         controls =
-            controls.child(button(remove_id, "Remove").on_click(
+            controls
+                .child(button(save_id, "Save").on_click(
+                    cx.listener(move |view, _, _, cx| view.save_provider_key(provider, cx)),
+                ))
+                .child(button(test_id, test_label).on_click(
+                    cx.listener(move |view, _, _, cx| view.test_provider_key(provider, cx)),
+                ));
+        if status.key_state.is_configured() {
+            controls = controls.child(button(remove_id, "Remove").on_click(
                 cx.listener(move |view, _, _, cx| view.remove_provider_key(provider, cx)),
             ));
+        }
+    } else {
+        controls =
+            controls
+                .child(
+                    button(toggle_id, if status.enabled { "Disable" } else { "Enable" }).on_click(
+                        cx.listener(move |view, _, _, cx| view.toggle_provider(provider, cx)),
+                    ),
+                )
+                .child(button(test_id, test_label).on_click(
+                    cx.listener(move |view, _, _, cx| view.test_provider_key(provider, cx)),
+                ));
     }
-    let _ = prefix;
+    let capabilities = status
+        .capabilities
+        .iter()
+        .map(|capability| capability.label())
+        .collect::<Vec<_>>()
+        .join(" · ");
     let mut details = div()
         .flex()
         .flex_col()
@@ -315,6 +351,12 @@ fn provider_row(
             },
         ));
     }
+    details = details.child(
+        div()
+            .text_xs()
+            .text_color(rgb(theme::TEXT_MUTED))
+            .child(format!("Capabilities: {capabilities}")),
+    );
     div()
         .flex()
         .items_center()
@@ -715,22 +757,24 @@ impl AppView {
                 let Some(status) = statuses.iter().find(|s| s.provider == provider) else {
                     continue;
                 };
-                if services_section_match
-                    || matches_query(
-                        &query,
-                        &[
-                            provider.display_name(),
-                            provider.description(),
-                            "api key",
-                            "provider",
-                        ],
-                    )
-                {
-                    let input = self
-                        .provider_key_inputs
-                        .get(&provider)
-                        .cloned()
-                        .expect("provider key input exists");
+                let capability_labels: Vec<&str> = status
+                    .capabilities
+                    .iter()
+                    .map(|capability| capability.label())
+                    .collect();
+                let mut search_values: Vec<&str> = vec![
+                    provider.display_name(),
+                    provider.description(),
+                    "api key",
+                    "provider",
+                    "availability",
+                ];
+                search_values.extend(capability_labels);
+                if services_section_match || matches_query(&query, &search_values) {
+                    let input = self.provider_key_inputs.get(&provider).cloned();
+                    if provider.requires_key() && input.is_none() {
+                        continue;
+                    }
                     services_rows.push(provider_row(
                         provider,
                         status,
@@ -740,8 +784,51 @@ impl AppView {
                     ));
                 }
             }
+            let label = "Streaming availability";
+            let desc = "Show legal streaming offers from JustWatch (via TMDB) for matched titles. Requires External metadata and a TMDB API key. Offers are links only and never a video source; availability data is attributed to JustWatch and TMDB.";
+            if services_section_match
+                || matches_query(
+                    &query,
+                    &[
+                        label,
+                        desc,
+                        "justwatch",
+                        "watch providers",
+                        "region",
+                        "where to watch",
+                    ],
+                )
+            {
+                services_rows.push(setting_row(
+                    label,
+                    desc,
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(theme::TEXT_MUTED))
+                                .child("Region"),
+                        )
+                        .child(
+                            div()
+                                .w(px(70.0))
+                                .child(self.settings_availability_region.clone()),
+                        )
+                        .child(toggle(
+                            "settings.availability_toggle",
+                            "Streaming availability",
+                            draft.streaming_availability_enabled,
+                            |s| &mut s.streaming_availability_enabled,
+                            cx,
+                        ))
+                        .into_any_element(),
+                ));
+            }
             let label = "Cached provider responses";
-            let desc = "Lookup results are reused until they expire (7 days for searches, 30 days for season details) so repeated titles do not spend provider quota. Removing a key clears that provider's cache.";
+            let desc = "Lookup results are reused until they expire (7 days for searches, 30 days for season details, 24 hours for streaming availability) so repeated titles do not spend provider quota. Removing a key or disabling a provider clears its cache.";
             if services_section_match || matches_query(&query, &[label, desc, "cache"]) {
                 let cached: usize = statuses.iter().map(|s| s.cached_responses).sum();
                 services_rows.push(
@@ -1047,6 +1134,15 @@ impl AppView {
                             .text_xs()
                             .text_color(rgb(theme::TEXT_MUTED))
                             .child("Local-first")
+                            .into_any_element(),
+                    ),
+                    setting_row(
+                        "Data attribution",
+                        "This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability data is provided by JustWatch via TMDB. TV metadata from TVmaze is used under CC BY-SA 4.0 with attribution. Anime metadata is provided by AniList. Metadata from OMDb.",
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_MUTED))
+                            .child("Third-party")
                             .into_any_element(),
                     ),
                 ],

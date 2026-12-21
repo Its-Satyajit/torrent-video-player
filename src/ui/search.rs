@@ -3,7 +3,7 @@ use crate::core::commands::Command;
 use crate::core::state::RESULT_PAGE_SIZE;
 use crate::core::state::{DiscoverSizeFilter, Screen, SearchChrome, SearchSort};
 use crate::search::organize::content_categories;
-use crate::search::{DiscoverEntry, DiscoverSummary, InstalledPlugin};
+use crate::search::{DiscoverSummary, InstalledPlugin};
 use crate::ui::components;
 use crate::ui::discover_card::render_discover_skeleton_card;
 use crate::ui::layout;
@@ -14,7 +14,6 @@ use gpui::{
     linear_color_stop, linear_gradient, prelude::*, px, rgb, rgba, uniform_list,
 };
 use gpui_icons::LucideIcon;
-use std::rc::Rc;
 
 /// Primary Discover category navigation, in display order. The ids are the
 /// upstream qBittorrent Nova category names.
@@ -959,13 +958,25 @@ impl AppView {
         // Only the revealed page is rendered: a 1000-result search keeps 20
         // cards on screen until the user scrolls or asks for more.
         let visible = search.results_visible.max(RESULT_PAGE_SIZE);
-        let entries: Vec<DiscoverEntry> = summary.entries.iter().take(visible).cloned().collect();
+        let entry_count = summary.entries.len().min(visible);
         let remaining = search.results_len.saturating_sub(visible);
         let scroll_handle = self.discover_scroll.clone();
         let on_wheel: WheelListener =
             Box::new(cx.listener(|view, _: &ScrollWheelEvent, _window, cx| {
                 let handle = &view.discover_scroll;
                 let from_bottom = handle.max_offset().y + handle.offset().y;
+                if from_bottom <= px(INFINITE_SCROLL_MARGIN) {
+                    view.coordinator.execute(Command::SearchShowMoreResults);
+                    cx.notify();
+                }
+            }));
+        let on_results_wheel: WheelListener =
+            Box::new(cx.listener(|view, _: &ScrollWheelEvent, _window, cx| {
+                let from_bottom = {
+                    let state = view.discover_list_scroll.0.borrow();
+                    let handle = &state.base_handle;
+                    handle.max_offset().y + handle.offset().y
+                };
                 if from_bottom <= px(INFINITE_SCROLL_MARGIN) {
                     view.coordinator.execute(Command::SearchShowMoreResults);
                     cx.notify();
@@ -1274,7 +1285,7 @@ impl AppView {
             );
         }
 
-        if !entries.is_empty() {
+        if entry_count > 0 {
             let ok_reports = search.ok_engines;
             let torrent_word = if summary.confirmed == 1 {
                 "torrent"
@@ -1346,45 +1357,35 @@ impl AppView {
                 });
             content = content.child(summary_row);
             // Only the card rows in view are built: a long result list keeps a
-            // screenful of cards alive instead of every revealed result.
-            let entries = Rc::new(entries);
+            // screenful of cards alive instead of every revealed result. The
+            // cached summary is shared by reference instead of cloning every
+            // revealed entry on each frame, and rendering has no side effects:
+            // more results are revealed by the wheel-at-bottom handler or the
+            // Show more button, never from inside a row render.
+            let entries = summary.clone();
             let busy = search.handoff_pending.is_some();
-            let row_count = entries.len().div_ceil(metrics.columns.max(1) as usize);
             let columns = metrics.columns.max(1) as usize;
+            let row_count = entry_count.div_ceil(columns);
             let row_entries = entries.clone();
             let row_metrics = metrics;
-            let rows_wanted = row_count;
             let view_handle = cx.entity().downgrade();
             let results_rows = uniform_list(
                 "search.results_grid",
                 row_count,
                 move |range, _window, cx| {
-                    // The revealed page grows as the end of the list scrolls
-                    // into view, replacing the old "wheel near the bottom" page.
-                    // Only when the last revealed row is actually in view.
-                    if range.end >= rows_wanted {
-                        let _ = view_handle.update(cx, |view, cx| {
-                            let search = view.coordinator.state().search.clone();
-                            let revealed = search.results_visible.max(RESULT_PAGE_SIZE);
-                            if search.results.len() > revealed {
-                                view.coordinator.execute(Command::SearchShowMoreResults);
-                                cx.notify();
-                            }
-                        });
-                    }
                     let mut rows = Vec::with_capacity(range.len());
                     let updated = view_handle.update(cx, |view, cx| {
                         for row in range {
                             let first = row * columns;
-                            let last = ((row + 1) * columns).min(row_entries.len());
+                            let last = ((row + 1) * columns).min(row_entries.entries.len());
                             let mut cells = Vec::with_capacity(last.saturating_sub(first));
-                            for index in first..last {
+                            for entry in row_entries.entries.iter().take(last).skip(first) {
                                 cells.push(
                                     div()
                                         .w(px(row_metrics.card_width))
                                         .flex_none()
                                         .child(view.render_discover_result_card(
-                                            &row_entries[index],
+                                            entry,
                                             busy,
                                             row_metrics.image_height,
                                             cx,
@@ -1412,6 +1413,8 @@ impl AppView {
                     rows
                 },
             )
+            .track_scroll(&self.discover_list_scroll)
+            .on_scroll_wheel(on_results_wheel)
             .flex_1()
             .min_h_0()
             .w_full();
