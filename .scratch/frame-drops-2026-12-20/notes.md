@@ -1,7 +1,7 @@
 # Frame drops across the app (and worse during playback)
 
-Reported: 2026-12-20, by the user. Not investigated yet — written down for the
-next session.
+Reported: 2026-12-20, by the user. Investigated 2026-12-21 — results, numbers
+and tickets in `spec.md` (`issues/01`–`05`).
 
 ## Symptom
 

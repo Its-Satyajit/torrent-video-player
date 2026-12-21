@@ -334,6 +334,7 @@ impl AppView {
             loop {
                 cx.background_executor().timer(interval).await;
                 let updated = view.update(cx, |view, cx| {
+                    let tick_started = Instant::now();
                     let mut changed = view.coordinator.process_events();
                     // Track new notices so informational toasts auto-dismiss.
                     let current = view
@@ -374,7 +375,10 @@ impl AppView {
                         {
                             changed = true;
                         }
-                        if view.coordinator.player_mut().update_software_frame() {
+                        let sw_started = Instant::now();
+                        let produced = view.coordinator.player_mut().update_software_frame();
+                        crate::perf::software_frame(sw_started.elapsed(), produced);
+                        if produced {
                             changed = true;
                         }
                     }
@@ -394,6 +398,7 @@ impl AppView {
                     if changed {
                         cx.notify();
                     }
+                    crate::perf::tick(changed, tick_started.elapsed());
                     let fast_frames = is_player
                         && view.coordinator.player().has_software_renderer()
                         && matches!(
@@ -1371,6 +1376,7 @@ impl AppView {
 
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let render_started = Instant::now();
         self.ensure_backend(window);
         let current = self.coordinator.state().screen;
         if self.last_rendered_screen != Some(current) {
@@ -1642,6 +1648,12 @@ impl Render for AppView {
                 current.as_str(),
             ));
         }
+        crate::perf::frame(
+            current.as_str(),
+            self.coordinator.state().player.status.label(),
+            render_started.elapsed(),
+        );
+        crate::perf::maybe_report(window);
         root
     }
 }

@@ -7,6 +7,7 @@ pub mod debug;
 pub mod library;
 pub mod logging;
 pub mod media;
+pub mod perf;
 pub mod persistence;
 pub mod playback;
 pub mod search;
