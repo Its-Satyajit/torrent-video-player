@@ -344,6 +344,8 @@ pub struct AppSettings {
     pub search_content_category: String,
     /// Remembered Discover sort (`seeds`, `size`, `date`, `relevance`, `title`).
     pub search_sort: String,
+    /// UI theme preference: `system`, `light` or `dark`.
+    pub theme: String,
 }
 
 impl Default for AppSettings {
@@ -369,6 +371,7 @@ impl Default for AppSettings {
             video_extensions: None,
             search_content_category: "all".to_string(),
             search_sort: "seeds".to_string(),
+            theme: "system".to_string(),
         }
     }
 }

@@ -104,6 +104,11 @@ impl LibraryManager {
         {
             settings.search_sort = v;
         }
+        if let Some(v) = get("theme")
+            && matches!(v.as_str(), "system" | "light" | "dark")
+        {
+            settings.theme = v;
+        }
         settings
     }
 
@@ -176,6 +181,7 @@ impl LibraryManager {
         )?;
         db.set_setting("search_content_category", &settings.search_content_category)?;
         db.set_setting("search_sort", &settings.search_sort)?;
+        db.set_setting("theme", &settings.theme)?;
         Ok(())
     }
 

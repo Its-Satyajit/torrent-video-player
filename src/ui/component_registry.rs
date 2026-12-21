@@ -59,6 +59,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "topnav.theme",
+        component_type: "button",
+        screen: "*",
+        description: "Toggle between the light and dark themes",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "topnav.profile",
         component_type: "button",
         screen: "*",

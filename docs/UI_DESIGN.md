@@ -132,8 +132,12 @@ is the source of truth for stable debug/accessibility IDs.
 - Responsive: below 720 px the center links move into a compact menu
   (`topnav.menu` / `topnav.menu_panel`) with all destinations; brand shortens
   to `TVP`.
-- Content is centered at `MAX_CONTENT_WIDTH` (1400 px) below the top bar; the
-  Player uses the full window and has no global top bar.
+- Content spans the full window width with the shared 36 px gutters (16 px
+  compact) below the top bar; the Player uses the full window and has no global
+  top bar.
+- A theme toggle (`topnav.theme`, Sun/Moon icon) switches between the light and
+  dark palettes from the top navigation and remembers the choice; until it is
+  used, the app follows the platform appearance.
 
 ## Shared components and accessibility
 

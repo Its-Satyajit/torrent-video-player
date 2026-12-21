@@ -134,6 +134,7 @@ fn debug_snapshot_lists_stable_ids_bounds_focus_and_navigation_works() {
     }
     for id in [
         "topnav.search",
+        "topnav.theme",
         "nav.settings",
         "topnav.profile",
         "shell.add_video",
@@ -1739,16 +1740,15 @@ fn top_navigation_profile_and_compact_menus_work() {
     assert_eq!(component(&snap, "nav.library")["label"], "Library");
     assert_eq!(component(&snap, "nav.downloads")["label"], "Downloads");
     assert_eq!(component(&snap, "nav.home")["toggled"], "True");
-    // Content is centered at the max width on a wide window, full width below.
+    // Content uses the full window width with the shared gutters.
     let window_width = snap["window"]["width"].as_f64().unwrap() as f32;
     let app_bounds = &component(&snap, "app.root")["bounds"];
     assert_eq!(app_bounds["width"].as_f64().unwrap() as f32, window_width);
     let home_bounds = &component(&snap, "home.screen")["bounds"];
     let home_width = home_bounds["width"].as_f64().unwrap() as f32;
     let home_x = home_bounds["x"].as_f64().unwrap() as f32;
-    assert!(home_width <= 1400.0);
-    assert!((home_width - window_width.min(1400.0)).abs() < 2.0);
-    assert!((home_x - (window_width - home_width) / 2.0).abs() < 2.0);
+    assert!((home_width - window_width).abs() < 2.0);
+    assert!(home_x.abs() < 2.0);
 
     // Profile menu exposes History, Search plugins and Settings.
     click(&mut vcx, "topnav.profile");
@@ -2009,10 +2009,10 @@ fn discover_pages_results_and_reveals_more() {
     };
 
     let snap = ui_snapshot(&root, &mut vcx);
-    // Only the rows in view are built, never the whole revealed page.
+    // The first page never builds more than the revealed page, and never all 45.
     let first_page_cards = cards(&snap);
     assert!(
-        first_page_cards > 0 && first_page_cards < RESULT_PAGE_SIZE,
+        first_page_cards > 0 && first_page_cards <= RESULT_PAGE_SIZE && first_page_cards < 45,
         "the grid renders the visible rows only, got {first_page_cards} cards"
     );
     assert!(has_component(&snap, "search.show_more"));

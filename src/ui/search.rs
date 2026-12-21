@@ -109,11 +109,10 @@ fn discover_grid_metrics(viewport_width: f32, compact: bool) -> DiscoverGridMetr
     } else {
         layout::CONTENT_PADDING_X
     };
-    let available =
-        (viewport_width.min(layout::MAX_CONTENT_WIDTH) - horizontal_padding * 2.0).max(180.0);
+    let available = (viewport_width - horizontal_padding * 2.0).max(180.0);
     let gap = 16.0;
     let min_card_width = 200.0;
-    let columns = (((available + gap) / (min_card_width + gap)).floor() as u16).clamp(1, 5);
+    let columns = (((available + gap) / (min_card_width + gap)).floor() as u16).clamp(1, 8);
     let card_width =
         ((available - gap * (columns.saturating_sub(1) as f32)) / columns as f32).max(120.0);
     let image_height = (card_width * 9.0 / 16.0).round();
@@ -1393,6 +1392,7 @@ impl AppView {
             let columns = metrics.columns.max(1) as usize;
             let row_count = entry_count.div_ceil(columns);
             let row_entries = entries.clone();
+            let page_entries = entry_count;
             let row_metrics = metrics;
             let view_handle = cx.entity().downgrade();
             let results_rows = uniform_list(
@@ -1403,7 +1403,7 @@ impl AppView {
                     let updated = view_handle.update(cx, |view, cx| {
                         for row in range {
                             let first = row * columns;
-                            let last = ((row + 1) * columns).min(row_entries.entries.len());
+                            let last = ((row + 1) * columns).min(page_entries);
                             let mut cells = Vec::with_capacity(last.saturating_sub(first));
                             for entry in row_entries.entries.iter().take(last).skip(first) {
                                 cells.push(
@@ -1670,8 +1670,8 @@ mod tests {
             } else {
                 layout::CONTENT_PADDING_X
             };
-            let available = width.min(layout::MAX_CONTENT_WIDTH) - padding * 2.0;
-            assert!(metrics.columns >= 1 && metrics.columns <= 5);
+            let available = width - padding * 2.0;
+            assert!(metrics.columns >= 1 && metrics.columns <= 8);
             assert!(metrics.card_width <= available);
             let expected_image = (metrics.card_width * 9.0 / 16.0).round();
             assert_eq!(metrics.image_height, expected_image);
@@ -1681,7 +1681,7 @@ mod tests {
         let desktop_metrics = discover_grid_metrics(1100.0, false);
         assert_eq!(desktop_metrics.columns, 4);
         let wide_metrics = discover_grid_metrics(1400.0, false);
-        assert_eq!(wide_metrics.columns, 5);
+        assert_eq!(wide_metrics.columns, 6);
     }
 
     #[test]

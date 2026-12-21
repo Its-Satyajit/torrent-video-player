@@ -247,7 +247,7 @@ impl AppView {
 
         let data = self.library_data_cached(filter, sort, &query);
 
-        let content_width = viewport_width.min(layout::MAX_CONTENT_WIDTH);
+        let content_width = viewport_width;
         let horizontal_padding = if compact {
             layout::CONTENT_PADDING_COMPACT * 2.0
         } else {
@@ -255,7 +255,7 @@ impl AppView {
         };
         let available = (content_width - horizontal_padding).max(180.0);
         let grid_gap = 16.0;
-        let grid_cols = layout::responsive_columns(viewport_width, 180.0, grid_gap, 8);
+        let grid_cols = layout::responsive_columns(viewport_width, 180.0, grid_gap, 24);
         let grid_cols = if filter.shows_torrents() || filter.shows_local() {
             grid_cols.max(1)
         } else {

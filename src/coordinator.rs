@@ -584,6 +584,19 @@ impl AppCoordinator {
         Ok(manifest)
     }
 
+    /// Persist the user's light/dark theme choice without going through the
+    /// settings form or showing a save toast.
+    pub fn set_theme_preference(&mut self, theme: &str) {
+        if self.state.settings.theme == theme {
+            return;
+        }
+        self.state.settings.theme = theme.to_string();
+        if let Err(e) = self.library.save_settings(&self.state.settings) {
+            self.state
+                .error(format!("Failed to save theme preference: {e}"));
+        }
+    }
+
     pub fn state_mut(&mut self) -> &mut AppState {
         &mut self.state
     }

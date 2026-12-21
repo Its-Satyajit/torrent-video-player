@@ -143,6 +143,25 @@ impl AppView {
             .on_click(cx.listener(|view, _, window, cx| {
                 view.focus_discover_search(window, cx);
             }));
+        let dark = theme::is_dark();
+        let theme_action = self
+            .top_nav_icon_button(
+                "topnav.theme",
+                if dark {
+                    "Switch to light theme"
+                } else {
+                    "Switch to dark theme"
+                },
+                if dark {
+                    LucideIcon::Sun
+                } else {
+                    LucideIcon::Moon
+                },
+                false,
+            )
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.toggle_theme(cx);
+            }));
         let profile_action = self
             .top_nav_icon_button(
                 "topnav.profile",
@@ -163,7 +182,7 @@ impl AppView {
             .flex_shrink_0()
             .child(add_video)
             .child(search_action);
-        right = right.child(profile_action);
+        right = right.child(theme_action).child(profile_action);
         if compact {
             let menu_button = self
                 .top_nav_icon_button(

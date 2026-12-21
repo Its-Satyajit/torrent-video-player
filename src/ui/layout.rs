@@ -4,9 +4,6 @@
 /// Height of the horizontal top navigation bar in logical pixels.
 pub const TOP_NAV_HEIGHT: f32 = 56.0;
 
-/// Maximum width of centered content screens below the top navigation bar.
-pub const MAX_CONTENT_WIDTH: f32 = 1400.0;
-
 /// Horizontal padding on either side of full-width page content. Every page
 /// shares it so the left edge of the content column does not shift when the
 /// user switches screens.
@@ -70,17 +67,16 @@ pub fn player_panel_height(rows: PlayerPanelRows) -> f32 {
         + if rows.info { PLAYER_INFO_HEIGHT } else { 0.0 }
 }
 
-/// Number of grid columns that fit `viewport_width` (capped at
-/// `MAX_CONTENT_WIDTH` minus the `CONTENT_PADDING_X` gutters) for items at least
-/// `min_item_width` wide with `gap` spacing.
+/// Number of grid columns that fit `viewport_width` (minus the
+/// `CONTENT_PADDING_X` gutters) for items at least `min_item_width` wide with
+/// `gap` spacing.
 pub fn responsive_columns(
     viewport_width: f32,
     min_item_width: f32,
     gap: f32,
     max_columns: u16,
 ) -> u16 {
-    let available =
-        (viewport_width.min(MAX_CONTENT_WIDTH) - CONTENT_PADDING_X * 2.0).max(min_item_width);
+    let available = (viewport_width - CONTENT_PADDING_X * 2.0).max(min_item_width);
     let columns = ((available + gap) / (min_item_width + gap)).floor() as u16;
     columns.clamp(1, max_columns.max(1))
 }
@@ -94,7 +90,7 @@ mod tests {
         assert_eq!(responsive_columns(1400.0, 236.0, 16.0, 6), 5);
         assert_eq!(responsive_columns(1100.0, 236.0, 16.0, 6), 4);
         assert_eq!(responsive_columns(800.0, 236.0, 16.0, 6), 2);
-        assert_eq!(responsive_columns(2400.0, 176.0, 16.0, 8), 7);
+        assert_eq!(responsive_columns(2400.0, 176.0, 16.0, 8), 8);
         assert_eq!(responsive_columns(320.0, 236.0, 16.0, 6), 1);
     }
 
@@ -102,9 +98,9 @@ mod tests {
     fn responsive_columns_uses_the_shared_content_gutter() {
         // 236 px items with 16 px gaps fit five to a row across the content
         // width once the shared gutters are removed.
-        let available = MAX_CONTENT_WIDTH - CONTENT_PADDING_X * 2.0;
+        let available = 1400.0 - CONTENT_PADDING_X * 2.0;
         assert_eq!(available, 1328.0);
-        assert_eq!(responsive_columns(MAX_CONTENT_WIDTH, 236.0, 16.0, 8), 5);
+        assert_eq!(responsive_columns(1400.0, 236.0, 16.0, 8), 5);
     }
 
     #[test]

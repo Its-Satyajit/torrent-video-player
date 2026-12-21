@@ -590,14 +590,14 @@ impl AppView {
             return plugins_scroll(content);
         }
 
-        let content_width = viewport_width.min(layout::MAX_CONTENT_WIDTH);
+        let content_width = viewport_width;
         let horizontal_padding = if compact {
             layout::CONTENT_PADDING_COMPACT * 2.0
         } else {
             layout::CONTENT_PADDING_X * 2.0
         };
         let available = (content_width - horizontal_padding).max(320.0);
-        let columns = layout::responsive_columns(content_width, 360.0, 16.0, 2);
+        let columns = layout::responsive_columns(content_width, 360.0, 16.0, 4);
         let gap = 16.0;
         let card_width =
             ((available - gap * (columns.saturating_sub(1) as f32)) / columns as f32).max(300.0);

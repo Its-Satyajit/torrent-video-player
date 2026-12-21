@@ -7,8 +7,8 @@ use crate::ui::player_controls::PlayerControlsState;
 use crate::ui::widgets::{self, TextInput};
 use gpui::{
     AnyElement, App, Context, DragMoveEvent, Entity, ExternalPaths, FileDropEvent, FocusHandle,
-    KeyBinding, PathPromptOptions, Render, SharedString, Subscription, Task, Window, actions, div,
-    prelude::*, px, rgb,
+    KeyBinding, PathPromptOptions, Render, SharedString, Subscription, Task, Window,
+    WindowAppearance, actions, div, prelude::*, px, rgb,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -142,6 +142,8 @@ pub struct AppView {
         std::collections::HashMap<crate::media::providers::ProviderId, Entity<TextInput>>,
     pub(crate) settings_draft: AppSettings,
     pub(crate) is_fullscreen: bool,
+    /// Explicit light/dark override; `None` follows the platform appearance.
+    pub(crate) theme_override: Option<bool>,
     pub(crate) pending_auto_open: Option<PathBuf>,
     pub(crate) focus_handle: FocusHandle,
     pub(crate) backend_error: Option<String>,
@@ -253,11 +255,27 @@ impl AppView {
                 coordinator.state().settings.autoplay_on_open
             ),
         );
-        // Follow the platform light/dark appearance and repaint on changes.
-        crate::ui::theme::follow_appearance(window.appearance());
-        let appearance_subscription = cx.observe_window_appearance(window, |_, window, cx| {
+        // Follow the platform light/dark appearance unless the user picked one.
+        let theme_override = match coordinator.state().settings.theme.as_str() {
+            "light" => Some(false),
+            "dark" => Some(true),
+            _ => None,
+        };
+        if let Some(dark) = theme_override {
+            crate::ui::theme::set_dark(dark);
+            cx.set_window_appearance(Some(if dark {
+                WindowAppearance::Dark
+            } else {
+                WindowAppearance::Light
+            }));
+        } else {
             crate::ui::theme::follow_appearance(window.appearance());
-            cx.notify();
+        }
+        let appearance_subscription = cx.observe_window_appearance(window, |view, window, cx| {
+            if view.theme_override.is_none() {
+                crate::ui::theme::follow_appearance(window.appearance());
+                cx.notify();
+            }
         });
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
@@ -554,6 +572,7 @@ impl AppView {
             provider_key_inputs,
             settings_draft: settings,
             is_fullscreen: false,
+            theme_override,
             up_next: None,
             up_next_delay: UP_NEXT_DELAY,
             pending_auto_open: auto_open,
@@ -620,6 +639,21 @@ impl AppView {
                 settings_search_sub,
             ],
         }
+    }
+
+    /// Toggle between the light and dark palettes and remember the choice.
+    pub(crate) fn toggle_theme(&mut self, cx: &mut Context<Self>) {
+        let dark = !crate::ui::theme::is_dark();
+        self.theme_override = Some(dark);
+        crate::ui::theme::set_dark(dark);
+        cx.set_window_appearance(Some(if dark {
+            WindowAppearance::Dark
+        } else {
+            WindowAppearance::Light
+        }));
+        self.coordinator
+            .set_theme_preference(if dark { "dark" } else { "light" });
+        cx.notify();
     }
 
     /// Read-only coordinator access for tests and development tooling.
@@ -1570,7 +1604,9 @@ impl AppView {
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let render_started = Instant::now();
-        crate::ui::theme::follow_appearance(window.appearance());
+        if self.theme_override.is_none() {
+            crate::ui::theme::follow_appearance(window.appearance());
+        }
         self.ensure_backend(window);
         let current = self.coordinator.state().screen;
         if self.last_rendered_screen != Some(current) {
@@ -1806,9 +1842,6 @@ impl Render for AppView {
                             .flex_1()
                             .min_h_0()
                             .w_full()
-                            .when(current != Screen::Player, |el| {
-                                el.max_w(px(crate::ui::layout::MAX_CONTENT_WIDTH))
-                            })
                             .child(div().flex_1().min_h_0().w_full().child(content)),
                     ),
             )
