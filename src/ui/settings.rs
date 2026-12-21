@@ -69,13 +69,13 @@ fn setting_row(label: &'static str, description: &'static str, control: AnyEleme
                     div()
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(label),
                 )
                 .child(
                     div()
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(description),
                 ),
         )
@@ -111,13 +111,13 @@ fn section_panel(
                         .flex_shrink_0()
                         .text_lg()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(title),
                 )
                 .child(
                     div()
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .truncate()
                         .child(description),
                 ),
@@ -129,13 +129,13 @@ fn section_panel(
                 .px(px(16.0))
                 .py(px(1.0))
                 .rounded(px(theme::RADIUS_LG))
-                .bg(rgb(theme::SURFACE))
+                .bg(rgb(theme::surface()))
                 .border_1()
-                .border_color(rgba(theme::SUBTLE_BORDER))
+                .border_color(rgba(theme::subtle_border()))
                 .children(rows.into_iter().enumerate().map(|(index, row)| {
                     div()
                         .when(index > 0, |el| {
-                            el.border_t_1().border_color(rgba(theme::SUBTLE_BORDER))
+                            el.border_t_1().border_color(rgba(theme::subtle_border()))
                         })
                         .child(row)
                 })),
@@ -191,10 +191,10 @@ fn provider_status_text(provider: ProviderId, status: &ProviderStatus) -> String
 
 fn provider_status_color(state: KeyState) -> u32 {
     match state {
-        KeyState::NotConfigured | KeyState::Disabled => theme::TEXT_MUTED,
-        KeyState::Configured | KeyState::ConfiguredFromEnvironment => theme::SUCCESS,
+        KeyState::NotConfigured | KeyState::Disabled => theme::text_muted(),
+        KeyState::Configured | KeyState::ConfiguredFromEnvironment => theme::success(),
         KeyState::KeyRejected | KeyState::CoolingDown | KeyState::DailyLimitReached => {
-            theme::WARNING
+            theme::warning()
         }
     }
 }
@@ -320,7 +320,7 @@ fn provider_row(
                     div()
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(provider.display_name()),
                 )
                 .child(status_text(
@@ -332,29 +332,29 @@ fn provider_row(
         .child(
             div()
                 .text_xs()
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child(provider.description()),
         )
         .child(status_text(
             usage_id,
             provider_usage_text(status),
-            theme::TEXT_MUTED,
+            theme::text_muted(),
         ));
     if let Some(result) = &status.last_test {
         details = details.child(status_text(
             last_test_id,
             format!("Last test: {}", result.message),
             if result.ok {
-                theme::SUCCESS
+                theme::success()
             } else {
-                theme::WARNING
+                theme::warning()
             },
         ));
     }
     details = details.child(
         div()
             .text_xs()
-            .text_color(rgb(theme::TEXT_MUTED))
+            .text_color(rgb(theme::text_muted()))
             .child(format!("Capabilities: {capabilities}")),
     );
     div()
@@ -809,7 +809,7 @@ impl AppView {
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child("Region"),
                         )
                         .child(
@@ -848,7 +848,7 @@ impl AppView {
                                 .child(status_text(
                                     "settings.provider_cache.count",
                                     format!("{cached} cached"),
-                                    theme::TEXT_MUTED,
+                                    theme::text_muted(),
                                 ))
                                 .child(
                                     button("settings.provider_cache.clear", "Clear cache")
@@ -991,7 +991,7 @@ impl AppView {
                         div()
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme::WARNING))
+                            .text_color(rgb(theme::warning()))
                             .child("Unsaved changes"),
                     )
                     .child(primary_button("settings.save", "Save changes").on_click(
@@ -1123,7 +1123,7 @@ impl AppView {
                         div()
                             .text_sm()
                             .font_family(theme::FONT_MONO)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child(format!("v{}", env!("CARGO_PKG_VERSION")))
                             .into_any_element(),
                     ),
@@ -1132,7 +1132,7 @@ impl AppView {
                         "Uses system libmpv; no separate player process. Peer connections are direct, so your IP address is visible to peers.",
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Local-first")
                             .into_any_element(),
                     ),
@@ -1141,7 +1141,7 @@ impl AppView {
                         "This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability data is provided by JustWatch via TMDB. TV metadata from TVmaze is used under CC BY-SA 4.0 with attribution. Anime metadata is provided by AniList. Metadata from OMDb.",
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Third-party")
                             .into_any_element(),
                     ),
@@ -1163,20 +1163,20 @@ impl AppView {
                     .gap_2()
                     .py(px(36.0))
                     .rounded(px(theme::RADIUS_LG))
-                    .bg(rgb(theme::SURFACE))
+                    .bg(rgb(theme::surface()))
                     .border_1()
-                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .border_color(rgba(theme::subtle_border()))
                     .child(
                         div()
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child(format!("No settings match \"{}\"", query)),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Try a different search or clear the search field."),
                     ),
             );

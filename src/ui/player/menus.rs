@@ -132,7 +132,7 @@ fn empty_note(text: &str) -> AnyElement {
         .px(px(10.0))
         .py(px(8.0))
         .text_size(px(12.0))
-        .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+        .text_color(rgb(theme::player_text_muted()))
         .child(text.to_string())
         .into_any_element()
 }
@@ -189,7 +189,7 @@ fn adjustment_row(
             div()
                 .flex_1()
                 .text_size(px(12.5))
-                .text_color(rgb(theme::PLAYER_TEXT))
+                .text_color(rgb(theme::player_text()))
                 .child(label.to_string()),
         )
         .child(minus)
@@ -204,7 +204,7 @@ fn adjustment_row(
                 .text_center()
                 .text_size(px(12.0))
                 .font_family(theme::FONT_MONO)
-                .text_color(rgb(theme::PLAYER_TEXT))
+                .text_color(rgb(theme::player_text()))
                 .child(value_text),
         )
         .child(plus)
@@ -224,11 +224,11 @@ fn media_information(player: &PlayerState, media_item: Option<&MediaItem>) -> An
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgb(theme::PLAYER_ELEVATED))
+            .bg(rgb(theme::player_elevated()))
             .child(
                 icon(LucideIcon::Film)
                     .size(px(20.0))
-                    .text_color(rgb(theme::PLAYER_TEXT_MUTED)),
+                    .text_color(rgb(theme::player_text_muted())),
             )
             .into_any_element(),
     };
@@ -245,9 +245,9 @@ fn media_information(player: &PlayerState, media_item: Option<&MediaItem>) -> An
         .my(px(4.0))
         .p(px(10.0))
         .rounded(px(12.0))
-        .bg(rgb(theme::PLAYER_ELEVATED))
+        .bg(rgb(theme::player_elevated()))
         .border_1()
-        .border_color(rgba(theme::PLAYER_BORDER))
+        .border_color(rgba(theme::player_border()))
         .child(
             div()
                 .flex_none()
@@ -267,7 +267,7 @@ fn media_information(player: &PlayerState, media_item: Option<&MediaItem>) -> An
                     div()
                         .text_size(px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::PLAYER_TEXT))
+                        .text_color(rgb(theme::player_text()))
                         .truncate()
                         .child(title),
                 )
@@ -275,7 +275,7 @@ fn media_information(player: &PlayerState, media_item: Option<&MediaItem>) -> An
                     el.child(
                         div()
                             .text_size(px(11.5))
-                            .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                            .text_color(rgb(theme::player_text_muted()))
                             .truncate()
                             .child(subtitle),
                     )
@@ -283,7 +283,7 @@ fn media_information(player: &PlayerState, media_item: Option<&MediaItem>) -> An
                 .child(
                     div()
                         .text_size(px(11.5))
-                        .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                        .text_color(rgb(theme::player_text_muted()))
                         .child(format!(
                             "{}  ·  {} / {}",
                             format_speed(player.speed),
@@ -680,9 +680,9 @@ impl AppView {
             .gap(px(2.0))
             .p(px(8.0))
             .rounded(px(16.0))
-            .bg(rgb(theme::PLAYER_SURFACE))
+            .bg(rgb(theme::player_surface()))
             .border_1()
-            .border_color(rgba(theme::PLAYER_BORDER))
+            .border_color(rgba(theme::player_border()))
             .shadow_lg()
             .when(menu == PlayerMenu::More, |el| {
                 el.top(px(66.0)).right(px(inset))
@@ -698,7 +698,7 @@ impl AppView {
                     .pb(px(4.0))
                     .text_size(px(12.5))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::PLAYER_TEXT))
+                    .text_color(rgb(theme::player_text()))
                     .child(title),
             )
             .child(

@@ -229,13 +229,13 @@ impl DownloadsRowData {
                                 div()
                                     .text_lg()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .child(title),
                             )
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child(subtitle),
                             ),
                     )
@@ -265,12 +265,12 @@ impl DownloadsRowData {
                     .w_full()
                     .flex()
                     .flex_col()
-                    .bg(rgb(theme::SURFACE))
+                    .bg(rgb(theme::surface()))
                     .border_t_1()
                     .border_l_1()
                     .border_r_1()
                     .when(*last, |el| el.border_b_1())
-                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .border_color(rgba(theme::subtle_border()))
                     .when(*first, |el| el.rounded_tl(radius).rounded_tr(radius))
                     .when(*last, |el| el.rounded_bl(radius).rounded_br(radius))
                     .child(content)
@@ -396,7 +396,7 @@ impl AppView {
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(format!(
                         "{} / {} downloading at once",
                         status_count(&|status| matches!(
@@ -413,9 +413,9 @@ impl AppView {
                     .gap_1()
                     .p(px(2.0))
                     .rounded(px(theme::RADIUS_MD))
-                    .bg(rgb(theme::SURFACE))
+                    .bg(rgb(theme::surface()))
                     .border_1()
-                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .border_color(rgba(theme::subtle_border()))
                     .child(
                         components::segmented_option(
                             "downloads.density.comfortable",
@@ -460,10 +460,10 @@ impl AppView {
                                     .px(px(5.0))
                                     .py(px(1.0))
                                     .rounded(px(theme::RADIUS_SM))
-                                    .bg(rgb(theme::ELEVATED))
+                                    .bg(rgb(theme::elevated()))
                                     .text_xs()
                                     .font_family(theme::FONT_MONO)
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child(count.to_string()),
                             )
                             .on_click(cx.listener(move |view, _, _, cx| {
@@ -491,9 +491,9 @@ impl AppView {
                     .gap_3()
                     .py(px(44.0))
                     .rounded(px(theme::RADIUS_LG))
-                    .bg(rgb(theme::SURFACE))
+                    .bg(rgb(theme::surface()))
                     .border_1()
-                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .border_color(rgba(theme::subtle_border()))
                     .child(
                         div()
                             .flex()
@@ -501,24 +501,24 @@ impl AppView {
                             .justify_center()
                             .size(px(42.0))
                             .rounded_full()
-                            .bg(rgba(0x8B5CF626))
+                            .bg(rgba(theme::accent_alpha(0x26)))
                             .child(
                                 icon(LucideIcon::Download)
                                     .size(px(19.0))
-                                    .text_color(rgb(theme::ACCENT_SOFT)),
+                                    .text_color(rgb(theme::accent_soft())),
                             ),
                     )
                     .child(
                         div()
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child(format!("No {} downloads", filter.label())),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("No transfers match this status right now."),
                     )
                     .child(
@@ -629,7 +629,7 @@ impl AppView {
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("Priority"),
             )
             .child(
@@ -661,7 +661,7 @@ impl AppView {
                     .min_w(px(22.0))
                     .text_xs()
                     .font_family(theme::FONT_MONO)
-                    .text_color(rgb(theme::TEXT))
+                    .text_color(rgb(theme::text()))
                     .child(priority.to_string()),
             )
             .child(
@@ -824,7 +824,7 @@ impl AppView {
                                         div()
                                             .text_sm()
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(theme::TEXT))
+                                            .text_color(rgb(theme::text()))
                                             .truncate()
                                             .child(t.name.clone()),
                                     )
@@ -835,18 +835,20 @@ impl AppView {
                                             .py(px(2.0))
                                             .rounded(px(theme::RADIUS_SM))
                                             .bg(match t.status {
-                                                TorrentStatus::Completed => rgb(theme::SUCCESS_BG),
-                                                TorrentStatus::Failed => rgb(theme::DANGER_BG),
-                                                TorrentStatus::Paused => rgb(theme::WARNING_BG),
-                                                _ => rgb(theme::ELEVATED),
+                                                TorrentStatus::Completed => {
+                                                    rgb(theme::success_bg())
+                                                }
+                                                TorrentStatus::Failed => rgb(theme::danger_bg()),
+                                                TorrentStatus::Paused => rgb(theme::warning_bg()),
+                                                _ => rgb(theme::elevated()),
                                             })
                                             .text_xs()
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(match t.status {
-                                                TorrentStatus::Completed => rgb(theme::SUCCESS),
-                                                TorrentStatus::Failed => rgb(theme::DANGER_TEXT),
-                                                TorrentStatus::Paused => rgb(theme::WARNING),
-                                                _ => rgb(theme::TEXT_MUTED),
+                                                TorrentStatus::Completed => rgb(theme::success()),
+                                                TorrentStatus::Failed => rgb(theme::danger_text()),
+                                                TorrentStatus::Paused => rgb(theme::warning()),
+                                                _ => rgb(theme::text_muted()),
                                             })
                                             .child(status_text),
                                     )
@@ -864,10 +866,10 @@ impl AppView {
                                                 .px(px(7.0))
                                                 .py(px(2.0))
                                                 .rounded(px(theme::RADIUS_SM))
-                                                .bg(rgb(theme::ELEVATED))
+                                                .bg(rgb(theme::elevated()))
                                                 .text_xs()
                                                 .font_weight(FontWeight::MEDIUM)
-                                                .text_color(rgb(theme::TEXT_MUTED))
+                                                .text_color(rgb(theme::text_muted()))
                                                 .child(engine),
                                         )
                                     }),
@@ -878,7 +880,7 @@ impl AppView {
                                     .items_center()
                                     .gap_2()
                                     .text_xs()
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .when(show_file_name, |el| {
                                         el.child(div().truncate().child(selected_name.clone()))
                                     })
@@ -902,7 +904,7 @@ impl AppView {
                                 .text_right()
                                 .text_xs()
                                 .font_family(theme::FONT_MONO)
-                                .text_color(rgb(theme::TEXT))
+                                .text_color(rgb(theme::text()))
                                 .child(percent),
                         )
                     }),
@@ -916,7 +918,7 @@ impl AppView {
                         .gap_4()
                         .text_xs()
                         .font_family(theme::FONT_MONO)
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(
                             div()
                                 .flex()
@@ -925,7 +927,7 @@ impl AppView {
                                 .child(
                                     icon(LucideIcon::ArrowDown)
                                         .size(px(13.0))
-                                        .text_color(rgb(theme::ACCENT_SOFT)),
+                                        .text_color(rgb(theme::accent_soft())),
                                 )
                                 .child(format!("{}/s", format_bytes(t.stats.download_bps))),
                         )
@@ -937,7 +939,7 @@ impl AppView {
                                 .child(
                                     icon(LucideIcon::ArrowUp)
                                         .size(px(13.0))
-                                        .text_color(rgb(theme::ACCENT_SOFT)),
+                                        .text_color(rgb(theme::accent_soft())),
                                 )
                                 .child(format!("{}/s", format_bytes(t.stats.upload_bps))),
                         )
@@ -1067,10 +1069,10 @@ impl AppView {
                         .gap_4()
                         .p_3()
                         .rounded(px(theme::RADIUS_MD))
-                        .bg(rgb(theme::ELEVATED))
+                        .bg(rgb(theme::elevated()))
                         .text_xs()
                         .font_family(theme::FONT_MONO)
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(format!("state {}", t.stats.engine_state))
                         .child(format!("uploaded {}", format_bytes(t.stats.progress_bytes)))
                         .child(format!("peers {}", t.stats.peers))
@@ -1117,7 +1119,7 @@ impl AppView {
             row = row.child(
                 div()
                     .text_sm()
-                    .text_color(rgb(theme::DANGER_TEXT))
+                    .text_color(rgb(theme::danger_text()))
                     .child(err.clone()),
             );
         }

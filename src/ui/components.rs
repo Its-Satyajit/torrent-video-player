@@ -19,7 +19,7 @@ use std::path::PathBuf;
 pub fn focusable(el: Stateful<gpui::Div>) -> Stateful<gpui::Div> {
     el.focusable()
         .tab_stop(true)
-        .focus_visible(|style| style.border_1().border_color(rgb(theme::FOCUS)))
+        .focus_visible(|style| style.border_1().border_color(rgb(theme::focus())))
 }
 
 /// Underline-style category / filter tab. Never a pill: used for compact
@@ -35,9 +35,9 @@ pub fn underline_tab(
     let label = label.into();
     let debug_id = id_string.clone();
     let fg = if selected {
-        theme::TEXT
+        theme::text()
     } else {
-        theme::TEXT_MUTED
+        theme::text_muted()
     };
     let mut el = div()
         .id(id)
@@ -54,7 +54,7 @@ pub fn underline_tab(
         .px(px(4.0))
         .border_b_2()
         .border_color(if selected {
-            rgba(theme::ACCENT)
+            rgb(theme::accent())
         } else {
             rgba(0x00000000)
         })
@@ -66,12 +66,12 @@ pub fn underline_tab(
         })
         .text_color(rgb(fg))
         .cursor_pointer()
-        .hover(|style| style.text_color(rgb(theme::TEXT)));
+        .hover(|style| style.text_color(rgb(theme::text())));
     if let Some(icon_kind) = icon_kind {
         el = el.child(icon(icon_kind).size(px(14.0)).text_color(rgb(if selected {
-            theme::ACCENT_SOFT
+            theme::accent_soft()
         } else {
-            theme::TEXT_MUTED
+            theme::text_muted()
         })));
     }
     focusable(el.child(label))
@@ -107,17 +107,17 @@ pub fn segmented_option(
         .child(label);
     if selected {
         el = el
-            .bg(rgb(theme::SELECTED_BG))
-            .border_color(rgb(theme::ACCENT))
-            .text_color(rgb(theme::TEXT));
+            .bg(rgb(theme::selected_bg()))
+            .border_color(rgb(theme::accent()))
+            .text_color(rgb(theme::text()));
     } else {
         el = el
             .border_color(rgba(0x00000000))
-            .text_color(rgb(theme::TEXT_MUTED))
+            .text_color(rgb(theme::text_muted()))
             .hover(|style| {
                 style
-                    .bg(rgb(theme::SURFACE_ELEVATED))
-                    .text_color(rgb(theme::TEXT))
+                    .bg(rgb(theme::surface_elevated()))
+                    .text_color(rgb(theme::text()))
             });
     }
     focusable(el)
@@ -138,18 +138,18 @@ pub fn switch(id: impl Into<gpui::ElementId>, label: &str, value: bool) -> State
         .h(px(22.0))
         .p(px(3.0))
         .rounded_full()
-        .when(value, |el| el.bg(rgb(theme::ACCENT)))
+        .when(value, |el| el.bg(rgb(theme::accent())))
         .when(!value, |el| {
-            el.bg(rgb(theme::SURFACE_ELEVATED))
+            el.bg(rgb(theme::surface_elevated()))
                 .border_1()
-                .border_color(rgb(theme::BORDER))
+                .border_color(rgb(theme::border()))
         })
         .child(
             div()
                 .size(px(if value { 16.0 } else { 14.0 }))
                 .rounded_full()
-                .when(value, |el| el.bg(rgb(theme::TEXT)))
-                .when(!value, |el| el.bg(rgb(theme::TEXT_MUTED))),
+                .when(value, |el| el.bg(rgb(theme::ink())))
+                .when(!value, |el| el.bg(rgb(theme::text_muted()))),
         );
     let el = div()
         .id(id)
@@ -166,7 +166,7 @@ pub fn switch(id: impl Into<gpui::ElementId>, label: &str, value: bool) -> State
         .border_1()
         .border_color(rgba(0x00000000))
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(theme::SURFACE_ELEVATED)))
+        .hover(|style| style.bg(rgb(theme::surface_elevated())))
         .child(track);
     focusable(el)
 }
@@ -201,13 +201,13 @@ pub fn page_header(
                         .debug_selector(move || title_id.to_string())
                         .text_3xl()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(title),
                 )
                 .child(
                     div()
                         .text_sm()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(subtitle),
                 ),
         )
@@ -244,14 +244,14 @@ pub fn section_heading(
                     div()
                         .text_lg()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(title),
                 )
                 .when_some(subtitle, |el, subtitle| {
                     el.child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(subtitle),
                     )
                 }),
@@ -261,12 +261,14 @@ pub fn section_heading(
 }
 
 /// Tint pair derived from a title so a placeholder is stable for the same
-/// content. The lighter tone is the gradient highlight, `0x121218` the base.
+/// content and follows the active theme.
 fn placeholder_tints(title: &str) -> (u32, u32) {
     let hash = title.bytes().fold(11_u32, |acc, byte| {
         acc.wrapping_mul(33).wrapping_add(byte as u32)
     });
-    (0x1E1B2E_u32.wrapping_add((hash & 0x0F) << 12), 0x121218)
+    let base = theme::placeholder_base();
+    let highlight = theme::placeholder_highlight().wrapping_add((hash & 0x07) << 8);
+    (highlight, base)
 }
 
 /// Wide banner backdrop shown when a hero has no artwork.
@@ -298,7 +300,7 @@ pub fn hero_backdrop(title: &str, icon_kind: LucideIcon) -> AnyElement {
                 .child(
                     icon(icon_kind)
                         .size(px(200.0))
-                        .text_color(rgb(theme::ACCENT_SOFT)),
+                        .text_color(rgb(theme::accent_soft())),
                 ),
         )
         .into_any_element()
@@ -335,12 +337,12 @@ pub fn poster_placeholder(title: &str, icon_kind: LucideIcon, large: bool) -> An
             div().absolute().top(px(12.0)).left(px(12.0)).child(
                 icon(icon_kind)
                     .size(px(if large { 18.0 } else { 14.0 }))
-                    .text_color(rgba(theme::ACCENT_SOFT)),
+                    .text_color(rgb(theme::accent_soft())),
             ),
         )
         .child(
             div()
-                .text_color(rgba(theme::TEXT))
+                .text_color(rgb(theme::text()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .when(large, |el| el.text_3xl())
                 .when(!large, |el| el.text_2xl())
@@ -395,20 +397,20 @@ pub fn media_poster_card(
         .w(px(width))
         .rounded(px(theme::RADIUS_LG))
         .overflow_hidden()
-        .bg(rgb(theme::SURFACE))
+        .bg(rgb(theme::surface()))
         .border_1()
-        .border_color(rgba(theme::SUBTLE_BORDER))
+        .border_color(rgba(theme::subtle_border()))
         .hover(|style| {
             style
-                .border_color(rgba(0x8B5CF666))
-                .bg(rgb(theme::SURFACE_ELEVATED))
+                .border_color(rgba(theme::accent_alpha(0x66)))
+                .bg(rgb(theme::surface_elevated()))
         })
         .child(
             div()
                 .relative()
                 .w_full()
                 .h(px(poster_height))
-                .bg(rgb(theme::ELEVATED))
+                .bg(rgb(theme::elevated()))
                 .child(preview)
                 .child(
                     div()
@@ -418,10 +420,12 @@ pub fn media_poster_card(
                         .px(px(7.0))
                         .py(px(3.0))
                         .rounded(px(theme::RADIUS_SM))
-                        .bg(rgba(0x0B0B0FD9))
+                        .bg(rgba(theme::media_scrim(0xD9)))
+                        .border_1()
+                        .border_color(rgba(theme::media_alpha(0x33)))
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::MEDIA_TEXT))
                         .child(badge.clone()),
                 )
                 .when_some(progress, |el, fraction| {
@@ -432,12 +436,12 @@ pub fn media_poster_card(
                             .right_0()
                             .bottom_0()
                             .h(px(4.0))
-                            .bg(rgba(0x0B0B0FA6))
+                            .bg(rgba(theme::media_scrim(0xA6)))
                             .child(
                                 div()
                                     .h_full()
                                     .w(relative(fraction.clamp(0.0, 1.0)))
-                                    .bg(rgb(theme::ACCENT_SOFT)),
+                                    .bg(rgb(theme::MEDIA_ACCENT)),
                             ),
                     )
                 }),
@@ -453,14 +457,14 @@ pub fn media_poster_card(
                     div()
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .truncate()
                         .child(title),
                 )
                 .child(
                     div()
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .truncate()
                         .child(meta),
                 )
@@ -479,9 +483,9 @@ pub fn icon_button(
     let id_string = id.to_string();
     let debug_id = id_string.clone();
     let fg = if selected {
-        theme::ACCENT_SOFT
+        theme::accent_soft()
     } else {
-        theme::TEXT_MUTED
+        theme::text_muted()
     };
     let mut el = div()
         .id(id)
@@ -502,14 +506,14 @@ pub fn icon_button(
         .text_color(rgb(fg))
         .hover(|style| {
             style
-                .bg(rgb(theme::SURFACE_ELEVATED))
-                .text_color(rgb(theme::TEXT))
+                .bg(rgb(theme::surface_elevated()))
+                .text_color(rgb(theme::text()))
         })
         .child(icon(icon_kind).size(px(17.0)).text_color(rgb(fg)));
     if selected {
         el = el
-            .bg(rgb(theme::SELECTED_BG))
-            .border_color(rgba(0x8B5CF666));
+            .bg(rgb(theme::selected_bg()))
+            .border_color(rgba(theme::accent_alpha(0x66)));
     }
     focusable(el)
 }
@@ -539,12 +543,12 @@ pub fn text_action(
         .border_1()
         .border_color(rgba(0x00000000))
         .text_sm()
-        .text_color(rgb(theme::TEXT_MUTED))
+        .text_color(rgb(theme::text_muted()))
         .cursor_pointer()
         .hover(|style| {
             style
-                .bg(rgb(theme::SURFACE_ELEVATED))
-                .text_color(rgb(theme::TEXT))
+                .bg(rgb(theme::surface_elevated()))
+                .text_color(rgb(theme::text()))
         });
     if let Some(icon_kind) = icon_kind {
         el = el.child(icon(icon_kind).size(px(14.0)));
@@ -554,5 +558,5 @@ pub fn text_action(
 
 /// Dividers for grouped rows/sections.
 pub fn divider() -> impl IntoElement {
-    div().w_full().h(px(1.0)).bg(rgba(theme::SUBTLE_BORDER))
+    div().w_full().h(px(1.0)).bg(rgba(theme::subtle_border()))
 }

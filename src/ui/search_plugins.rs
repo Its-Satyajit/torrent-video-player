@@ -65,18 +65,18 @@ fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElem
             ),
             score.score.clamp(0.0, 1.0),
             if score.score >= 0.6 {
-                theme::SUCCESS
+                theme::success()
             } else if score.score >= 0.35 {
-                theme::WARNING
+                theme::warning()
             } else {
-                theme::DANGER_TEXT
+                theme::danger_text()
             },
         ),
         None => (
             "not scored".to_string(),
             "fills in after your next search".to_string(),
             0.0,
-            theme::TEXT_MUTED,
+            theme::text_muted(),
         ),
     };
     div()
@@ -98,7 +98,7 @@ fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElem
                 .text_xs()
                 .child(
                     div()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child("Reliability"),
                 )
                 .child(
@@ -119,7 +119,7 @@ fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElem
                         .flex_1()
                         .h(px(4.0))
                         .rounded_full()
-                        .bg(rgb(theme::ELEVATED))
+                        .bg(rgb(theme::elevated()))
                         .child(
                             div()
                                 .h_full()
@@ -131,7 +131,7 @@ fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElem
                 .child(
                     div()
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(detail),
                 ),
         )
@@ -280,11 +280,11 @@ impl AppView {
                         .items_center()
                         .gap_2()
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(
                             icon(LucideIcon::CircleCheck)
                                 .size(px(14.0))
-                                .text_color(rgb(theme::SUCCESS)),
+                                .text_color(rgb(theme::success())),
                         )
                         .child(format!("qBittorrent Nova 3 search runtime · {version}")),
                 );
@@ -301,13 +301,13 @@ impl AppView {
                         .gap_3()
                         .p_4()
                         .rounded(px(theme::RADIUS_LG))
-                        .bg(rgb(theme::DANGER_BG))
+                        .bg(rgb(theme::danger_bg()))
                         .border_1()
-                        .border_color(rgba(0xFCA5A533))
+                        .border_color(rgba(theme::danger_alpha(0x33)))
                         .child(
                             icon(LucideIcon::CircleAlert)
                                 .size(px(18.0))
-                                .text_color(rgb(theme::DANGER_TEXT)),
+                                .text_color(rgb(theme::danger_text())),
                         )
                         .child(
                             div()
@@ -319,13 +319,13 @@ impl AppView {
                                     div()
                                         .text_sm()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(theme::DANGER_TEXT))
+                                        .text_color(rgb(theme::danger_text()))
                                         .child("Search plugins are unavailable"),
                                 )
                                 .child(
                                     div()
                                         .text_xs()
-                                        .text_color(rgb(theme::TEXT_MUTED))
+                                        .text_color(rgb(theme::text_muted()))
                                         .child(error.clone()),
                                 ),
                         ),
@@ -346,13 +346,13 @@ impl AppView {
                 .gap_3()
                 .p_4()
                 .rounded(px(theme::RADIUS_LG))
-                .bg(rgb(theme::WARNING_BG))
+                .bg(rgb(theme::warning_bg()))
                 .border_1()
-                .border_color(rgba(0xFCD34D33))
+                .border_color(rgba(theme::warning_alpha(0x33)))
                 .child(
                     icon(LucideIcon::CircleAlert)
                         .size(px(18.0))
-                        .text_color(rgb(theme::WARNING)),
+                        .text_color(rgb(theme::warning())),
                 )
                 .child(
                     div()
@@ -364,13 +364,13 @@ impl AppView {
                             div()
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(theme::WARNING))
+                                .text_color(rgb(theme::warning()))
                                 .child("Search plugins are third-party Python code"),
                         )
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(theme::TEXT))
+                                .text_color(rgb(theme::text()))
                                 .child("Installed plugins run with your user permissions: they can read files you can read and make network requests. They run in a separate process with a timeout and a minimal environment, but this is not a sandbox. Install only plugins from sources you trust."),
                         ),
                 ),
@@ -388,9 +388,9 @@ impl AppView {
                 .gap_3()
                 .p_4()
                 .rounded(px(theme::RADIUS_LG))
-                .bg(rgb(theme::SURFACE))
+                .bg(rgb(theme::surface()))
                 .border_1()
-                .border_color(rgba(theme::SUBTLE_BORDER))
+                .border_color(rgba(theme::subtle_border()))
                 .child(
                     div()
                         .flex()
@@ -400,13 +400,13 @@ impl AppView {
                             div()
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(theme::TEXT))
+                                .text_color(rgb(theme::text()))
                                 .child("Install a plugin"),
                         )
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child("Paste a direct link to a plugin .py file, or choose a file you downloaded. You will be asked to confirm before anything runs."),
                         ),
                 )
@@ -455,9 +455,9 @@ impl AppView {
                     .debug_selector(|| "plugins.message".to_string())
                     .text_sm()
                     .text_color(rgb(if is_error {
-                        theme::DANGER_TEXT
+                        theme::danger_text()
                     } else {
-                        theme::SUCCESS
+                        theme::success()
                     }))
                     .child(text),
             );
@@ -502,10 +502,10 @@ impl AppView {
                                 .px(px(5.0))
                                 .py(px(1.0))
                                 .rounded(px(theme::RADIUS_SM))
-                                .bg(rgb(theme::ELEVATED))
+                                .bg(rgb(theme::elevated()))
                                 .text_xs()
                                 .font_family(theme::FONT_MONO)
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child(count.to_string()),
                         )
                         .on_click(cx.listener(move |view, _, _, cx| {
@@ -536,7 +536,7 @@ impl AppView {
                             div()
                                 .text_lg()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(theme::TEXT))
+                                .text_color(rgb(theme::text()))
                                 .child(format!("Installed plugins ({})", plugins.len())),
                         )
                         .when(!query.is_empty() || filter != PluginsFilter::All, |el| {
@@ -570,20 +570,20 @@ impl AppView {
                     .gap_2()
                     .py(px(34.0))
                     .rounded(px(theme::RADIUS_LG))
-                    .bg(rgb(theme::SURFACE))
+                    .bg(rgb(theme::surface()))
                     .border_1()
-                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .border_color(rgba(theme::subtle_border()))
                     .child(
                         div()
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child(format!("No {} plugins match", filter.label())),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Try a different search or clear the filters."),
                     ),
             );
@@ -652,7 +652,7 @@ impl AppView {
             .items_center()
             .gap_3()
             .text_xs()
-            .text_color(rgb(theme::TEXT_MUTED));
+            .text_color(rgb(theme::text_muted()));
         if let Some(author) = &plugin.author {
             meta = meta.child(
                 div()
@@ -703,13 +703,13 @@ impl AppView {
                                 .size(px(38.0))
                                 .flex_shrink_0()
                                 .rounded(px(theme::RADIUS_MD))
-                                .bg(rgb(theme::SELECTED_BG))
+                                .bg(rgb(theme::selected_bg()))
                                 .border_1()
-                                .border_color(rgba(0x8B5CF64D))
+                                .border_color(rgba(theme::accent_alpha(0x4D)))
                                 .child(
                                     icon(LucideIcon::Plug)
                                         .size(px(18.0))
-                                        .text_color(rgb(theme::ACCENT_SOFT)),
+                                        .text_color(rgb(theme::accent_soft())),
                                 ),
                         )
                         .child(
@@ -722,7 +722,7 @@ impl AppView {
                                     div()
                                         .text_base()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(theme::TEXT))
+                                        .text_color(rgb(theme::text()))
                                         .truncate()
                                         .child(plugin.name.clone()),
                                 )
@@ -730,7 +730,7 @@ impl AppView {
                                     div()
                                         .text_xs()
                                         .font_family(theme::FONT_MONO)
-                                        .text_color(rgb(theme::TEXT_MUTED))
+                                        .text_color(rgb(theme::text_muted()))
                                         .truncate()
                                         .child(plugin.engine.clone()),
                                 ),
@@ -743,20 +743,20 @@ impl AppView {
                         .py(px(3.0))
                         .rounded(px(theme::RADIUS_SM))
                         .bg(if !healthy {
-                            rgb(theme::DANGER_BG)
+                            rgb(theme::danger_bg())
                         } else if plugin.enabled {
-                            rgb(theme::SUCCESS_BG)
+                            rgb(theme::success_bg())
                         } else {
-                            rgb(theme::ELEVATED)
+                            rgb(theme::elevated())
                         })
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgb(if !healthy {
-                            theme::DANGER_TEXT
+                            theme::danger_text()
                         } else if plugin.enabled {
-                            theme::SUCCESS
+                            theme::success()
                         } else {
-                            theme::TEXT_MUTED
+                            theme::text_muted()
                         }))
                         .child(status),
                 ),
@@ -769,7 +769,7 @@ impl AppView {
                 div()
                     .text_xs()
                     .font_family(theme::FONT_MONO)
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .truncate()
                     .child(source.clone()),
             );
@@ -778,7 +778,7 @@ impl AppView {
             body = body.child(
                 div()
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("All-category searches only"),
             );
         } else {
@@ -795,9 +795,9 @@ impl AppView {
                         .px(px(8.0))
                         .py(px(3.0))
                         .rounded(px(theme::RADIUS_SM))
-                        .bg(rgb(theme::ELEVATED))
+                        .bg(rgb(theme::elevated()))
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(category.clone())
                 }),
             ));
@@ -811,10 +811,10 @@ impl AppView {
                     .gap_2()
                     .p_2()
                     .rounded(px(theme::RADIUS_SM))
-                    .bg(rgb(theme::DANGER_BG))
+                    .bg(rgb(theme::danger_bg()))
                     .text_xs()
                     .font_family(theme::FONT_MONO)
-                    .text_color(rgb(theme::DANGER_TEXT))
+                    .text_color(rgb(theme::danger_text()))
                     .child(icon(LucideIcon::CircleAlert).size(px(13.0)))
                     .child(error.clone()),
             );
@@ -827,11 +827,11 @@ impl AppView {
             .gap_3()
             .pt_2()
             .border_t_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
+            .border_color(rgba(theme::subtle_border()))
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(format!("Installed {}", format_date(plugin.installed_at))),
             )
             .child(
@@ -905,10 +905,10 @@ impl AppView {
             .w_full()
             .p_4()
             .rounded(px(theme::RADIUS_LG))
-            .bg(rgb(theme::SURFACE))
+            .bg(rgb(theme::surface()))
             .border_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
-            .hover(|style| style.border_color(rgba(0x8B5CF666)))
+            .border_color(rgba(theme::subtle_border()))
+            .hover(|style| style.border_color(rgba(theme::accent_alpha(0x66))))
             .child(body)
             .child(footer)
             .into_any_element()

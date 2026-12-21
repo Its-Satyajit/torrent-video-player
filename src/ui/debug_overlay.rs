@@ -49,11 +49,11 @@ pub fn render_debug_overlay(window: &mut Window, screen: &str) -> AnyElement {
             .px_2()
             .py_1()
             .rounded_md()
-            .bg(rgb(theme::BG))
+            .bg(rgb(theme::bg()))
             .border_1()
-            .border_color(rgb(theme::ACCENT))
+            .border_color(rgb(theme::accent()))
             .text_xs()
-            .text_color(rgb(theme::TEXT))
+            .text_color(rgb(theme::text()))
             .font_family(theme::FONT_MONO)
             .child(format!(
                 "DEBUG {:.0}x{:.0} screen={} components={} overflow={}",
@@ -87,11 +87,11 @@ pub fn render_debug_overlay(window: &mut Window, screen: &str) -> AnyElement {
             .and_then(Value::as_bool)
             .unwrap_or(false);
         let border = if overflow {
-            rgb(theme::DANGER_TEXT)
+            rgb(theme::danger_text())
         } else if focused {
-            rgb(0xFACC15)
+            rgb(theme::warning())
         } else {
-            rgb(theme::ACCENT)
+            rgb(theme::accent())
         };
         let id = component
             .get("id")
@@ -111,11 +111,11 @@ pub fn render_debug_overlay(window: &mut Window, screen: &str) -> AnyElement {
             )
         };
         let chip_color = if overflow {
-            rgb(theme::DANGER_TEXT)
+            rgb(theme::danger_text())
         } else if focused {
-            rgb(0xFACC15)
+            rgb(theme::warning())
         } else {
-            rgb(theme::TEXT)
+            rgb(theme::text())
         };
         let mut box_el = div()
             .absolute()
@@ -131,7 +131,7 @@ pub fn render_debug_overlay(window: &mut Window, screen: &str) -> AnyElement {
                     .top(px(-1.0))
                     .left(px(-1.0))
                     .px_1()
-                    .bg(rgb(theme::BG))
+                    .bg(rgb(theme::bg()))
                     .text_color(chip_color)
                     .font_family(theme::FONT_MONO)
                     .text_xs()
@@ -146,7 +146,7 @@ pub fn render_debug_overlay(window: &mut Window, screen: &str) -> AnyElement {
                     .right_0()
                     .bottom_0()
                     .border_2()
-                    .border_color(rgb(0xFACC15)),
+                    .border_color(rgb(theme::warning())),
             );
         }
         children.push(box_el.into_any_element());
@@ -174,9 +174,9 @@ pub fn render_debug_overlay(window: &mut Window, screen: &str) -> AnyElement {
                 .px_2()
                 .py_1()
                 .rounded_md()
-                .bg(rgb(theme::DANGER_BG))
+                .bg(rgb(theme::danger_bg()))
                 .text_xs()
-                .text_color(rgb(theme::DANGER_TEXT))
+                .text_color(rgb(theme::danger_text()))
                 .font_family(theme::FONT_MONO)
                 .child(summary)
                 .into_any_element(),

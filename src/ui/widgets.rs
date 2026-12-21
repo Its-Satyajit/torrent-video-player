@@ -431,9 +431,9 @@ impl Render for TextInput {
             self.text.clone()
         };
         let text_color = if is_empty {
-            rgb(theme::TEXT_MUTED)
+            rgb(theme::text_muted())
         } else {
-            rgb(theme::TEXT)
+            rgb(theme::text())
         };
         let id = self.id;
         let large = self.large;
@@ -472,17 +472,17 @@ impl Render for TextInput {
             .px_3()
             .rounded_lg()
             .border_1()
-            .border_color(rgb(theme::BORDER))
-            .bg(rgb(theme::ELEVATED))
-            .focus(|style| style.border_color(rgb(theme::FOCUS)))
+            .border_color(rgb(theme::border()))
+            .bg(rgb(theme::elevated()))
+            .focus(|style| style.border_color(rgb(theme::focus())))
             .cursor_text();
         if large {
             field = field
                 .h(px(52.0))
                 .px_4()
                 .rounded(px(14.0))
-                .bg(rgb(theme::SURFACE))
-                .border_color(rgba(theme::SUBTLE_BORDER));
+                .bg(rgb(theme::surface()))
+                .border_color(rgb(theme::border()));
         }
         field = field.child(
             canvas(
@@ -506,7 +506,7 @@ impl Render for TextInput {
                     .path(leading_icon.asset_path())
                     .size(px(20.0))
                     .flex_none()
-                    .text_color(rgb(theme::TEXT_MUTED)),
+                    .text_color(rgb(theme::text_muted())),
             );
         }
         let mut text = div()
@@ -528,9 +528,9 @@ impl Render for TextInput {
                     .py_0p5()
                     .rounded(px(theme::RADIUS_SM))
                     .border_1()
-                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .border_color(rgba(theme::subtle_border()))
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(hint),
             );
         }
@@ -560,18 +560,18 @@ pub fn button(
         .h(px(34.0))
         .px(px(13.0))
         .rounded(px(theme::RADIUS_MD))
-        .bg(rgb(theme::SURFACE_ELEVATED))
-        .text_color(rgb(theme::TEXT))
+        .bg(rgb(theme::surface_elevated()))
+        .text_color(rgb(theme::text()))
         .border_1()
-        .border_color(rgba(theme::SUBTLE_BORDER))
+        .border_color(rgb(theme::border()))
         .text_sm()
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .hover(|s| {
-            s.bg(rgb(theme::SURFACE_HOVER))
-                .border_color(rgba(0xFFFFFF24))
+            s.bg(rgb(theme::surface_hover()))
+                .border_color(rgba(theme::text_alpha(0x24)))
         })
-        .active(|s| s.bg(rgb(theme::BORDER)))
+        .active(|s| s.bg(rgb(theme::surface_hover())))
         .child(label);
     crate::ui::components::focusable(el)
 }
@@ -597,18 +597,18 @@ pub fn primary_button(
         .h(px(34.0))
         .px(px(14.0))
         .rounded(px(theme::RADIUS_MD))
-        .bg(rgb(theme::ACCENT))
-        .text_color(rgb(theme::INK))
+        .bg(rgb(theme::accent()))
+        .text_color(rgb(theme::ink()))
         .border_1()
-        .border_color(rgb(theme::ACCENT))
+        .border_color(rgb(theme::accent()))
         .text_sm()
         .font_weight(FontWeight::SEMIBOLD)
         .cursor_pointer()
         .hover(|s| {
-            s.bg(rgb(theme::ACCENT_HOVER))
-                .border_color(rgb(theme::ACCENT_HOVER))
+            s.bg(rgb(theme::accent_hover()))
+                .border_color(rgb(theme::accent_hover()))
         })
-        .active(|s| s.bg(rgb(theme::ACCENT_ACTIVE)))
+        .active(|s| s.bg(rgb(theme::accent_active())))
         .child(label);
     crate::ui::components::focusable(el)
 }
@@ -633,14 +633,14 @@ pub fn danger_button(
         .h(px(34.0))
         .px(px(13.0))
         .rounded(px(theme::RADIUS_MD))
-        .bg(rgb(theme::DANGER_BG))
-        .text_color(rgb(theme::TEXT))
+        .bg(rgb(theme::danger_bg()))
+        .text_color(rgb(theme::text()))
         .border_1()
-        .border_color(rgba(0xFCA5A533))
+        .border_color(rgba(theme::danger_alpha(0x33)))
         .text_sm()
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(theme::DANGER_HOVER)))
+        .hover(|s| s.bg(rgb(theme::danger_hover())))
         .child(label);
     crate::ui::components::focusable(el)
 }
@@ -667,11 +667,33 @@ pub fn accessible_progress_bar(
 }
 
 pub fn progress_bar(fraction: f32) -> impl IntoElement {
+    progress_bar_with_colors(
+        fraction,
+        rgb(theme::accent_soft()),
+        rgb(theme::surface_elevated()),
+    )
+}
+
+/// Progress bar drawn on top of artwork or video, where it keeps the fixed
+/// light media colors in both app appearances.
+pub fn progress_bar_on_media(fraction: f32) -> impl IntoElement {
+    progress_bar_with_colors(
+        fraction,
+        rgb(theme::MEDIA_ACCENT),
+        rgba(theme::media_alpha(0x40)),
+    )
+}
+
+fn progress_bar_with_colors(
+    fraction: f32,
+    fill_color: gpui::Rgba,
+    track_color: gpui::Rgba,
+) -> impl IntoElement {
     let fraction = fraction.clamp(0.0, 1.0);
     let fill = div()
         .h_full()
         .rounded_full()
-        .bg(rgb(theme::ACCENT_SOFT))
+        .bg(fill_color)
         .w(relative(fraction));
     // A video that has only just started would otherwise render a sub-pixel
     // sliver that looks identical to no progress at all.
@@ -684,7 +706,9 @@ pub fn progress_bar(fraction: f32) -> impl IntoElement {
         .w_full()
         .h(px(6.0))
         .rounded_full()
-        .bg(rgb(theme::BORDER))
+        .border_1()
+        .border_color(rgb(theme::border()))
+        .bg(track_color)
         .child(fill)
 }
 
@@ -695,9 +719,9 @@ pub fn card() -> Div {
         .gap_3()
         .p_4()
         .rounded(px(theme::RADIUS_LG))
-        .bg(rgb(theme::SURFACE))
+        .bg(rgb(theme::surface()))
         .border_1()
-        .border_color(rgba(theme::SUBTLE_BORDER))
+        .border_color(rgba(theme::subtle_border()))
 }
 
 /// Poster-style media card used by the Library grid.
@@ -730,12 +754,12 @@ pub fn media_card(
             .child(
                 icon(LucideIcon::Image)
                     .size(px(22.0))
-                    .text_color(rgb(theme::TEXT_MUTED)),
+                    .text_color(rgb(theme::text_muted())),
             )
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("No preview"),
             )
             .into_any_element(),
@@ -752,16 +776,16 @@ pub fn media_card(
         .flex_col()
         .rounded_lg()
         .overflow_hidden()
-        .bg(rgb(theme::SURFACE))
+        .bg(rgb(theme::surface()))
         .border_1()
-        .border_color(rgb(theme::ELEVATED))
-        .hover(|style| style.border_color(rgb(theme::ACCENT)))
+        .border_color(rgb(theme::elevated()))
+        .hover(|style| style.border_color(rgb(theme::accent())))
         .child(
             div()
                 .relative()
                 .w_full()
                 .h(px(132.0))
-                .bg(rgb(theme::BG))
+                .bg(rgb(theme::bg()))
                 .child(preview)
                 .child(
                     div()
@@ -771,9 +795,9 @@ pub fn media_card(
                         .px_2()
                         .py_0p5()
                         .rounded_sm()
-                        .bg(rgb(theme::BG))
+                        .bg(rgb(theme::bg()))
                         .text_xs()
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(badge.into()),
                 ),
         )
@@ -788,7 +812,7 @@ pub fn media_card(
                     div()
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .truncate()
                         .child(title),
                 )
@@ -796,7 +820,7 @@ pub fn media_card(
                     div()
                         .text_xs()
                         .font_family(theme::FONT_MONO)
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .truncate()
                         .child(subtitle.into()),
                 )
@@ -837,12 +861,12 @@ pub fn poster_card(
             .child(
                 icon(LucideIcon::Image)
                     .size(px(22.0))
-                    .text_color(rgb(theme::TEXT_MUTED)),
+                    .text_color(rgb(theme::text_muted())),
             )
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("No poster"),
             )
             .into_any_element(),
@@ -858,16 +882,16 @@ pub fn poster_card(
         .flex_col()
         .rounded_lg()
         .overflow_hidden()
-        .bg(rgb(theme::SURFACE))
+        .bg(rgb(theme::surface()))
         .border_1()
-        .border_color(rgb(theme::ELEVATED))
-        .hover(|style| style.border_color(rgb(theme::ACCENT)))
+        .border_color(rgb(theme::elevated()))
+        .hover(|style| style.border_color(rgb(theme::accent())))
         .child(
             div()
                 .relative()
                 .w_full()
                 .h(px(252.0))
-                .bg(rgb(theme::BG))
+                .bg(rgb(theme::bg()))
                 .child(preview)
                 .child(
                     div()
@@ -877,9 +901,9 @@ pub fn poster_card(
                         .px_2()
                         .py_0p5()
                         .rounded_sm()
-                        .bg(rgb(theme::BG))
+                        .bg(rgb(theme::bg()))
                         .text_xs()
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(badge.into()),
                 ),
         )
@@ -894,14 +918,14 @@ pub fn poster_card(
                     div()
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .truncate()
                         .child(title),
                 )
                 .child(
                     div()
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .truncate()
                         .child(subtitle.into()),
                 )
@@ -909,7 +933,7 @@ pub fn poster_card(
                     el.child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .truncate()
                             .child(extra),
                     )
@@ -944,11 +968,11 @@ pub fn ghost_button(
         .border_1()
         .border_color(rgba(0x00000000))
         .text_sm()
-        .text_color(rgb(theme::TEXT_MUTED))
+        .text_color(rgb(theme::text_muted()))
         .cursor_pointer()
         .hover(|s| {
-            s.bg(rgb(theme::SURFACE_ELEVATED))
-                .text_color(rgb(theme::TEXT))
+            s.bg(rgb(theme::surface_elevated()))
+                .text_color(rgb(theme::text()))
         })
         .child(label);
     crate::ui::components::focusable(el)
@@ -976,7 +1000,7 @@ pub fn section_header(
             div()
                 .text_lg()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::TEXT))
+                .text_color(rgb(theme::text()))
                 .child(title),
         )
         .when_some(action, |el, action| el.child(action))
@@ -1004,9 +1028,9 @@ pub fn empty_state(
         .gap_3()
         .p_8()
         .rounded(px(theme::RADIUS_XL))
-        .bg(rgb(theme::SURFACE))
+        .bg(rgb(theme::surface()))
         .border_1()
-        .border_color(rgba(theme::SUBTLE_BORDER))
+        .border_color(rgba(theme::subtle_border()))
         .child(
             div()
                 .flex()
@@ -1014,20 +1038,20 @@ pub fn empty_state(
                 .justify_center()
                 .size(px(48.0))
                 .rounded_full()
-                .bg(rgba(0x8B5CF61A))
+                .bg(rgba(theme::accent_alpha(0x1A)))
                 .border_1()
-                .border_color(rgba(0x8B5CF64D))
+                .border_color(rgba(theme::accent_alpha(0x4D)))
                 .child(
                     icon(LucideIcon::Clapperboard)
                         .size(px(21.0))
-                        .text_color(rgb(theme::ACCENT)),
+                        .text_color(rgb(theme::accent())),
                 ),
         )
         .child(
             div()
                 .text_xl()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::TEXT))
+                .text_color(rgb(theme::text()))
                 .child(title),
         )
         .child(
@@ -1035,7 +1059,7 @@ pub fn empty_state(
                 .max_w(px(460.0))
                 .text_center()
                 .text_sm()
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child(body),
         )
         .when_some(action, |el, action| el.child(action))
@@ -1069,17 +1093,20 @@ pub fn chip(
         .child(label);
     if active {
         el = el
-            .bg(rgb(theme::SELECTED_BG))
-            .text_color(rgb(theme::TEXT))
+            .bg(rgb(theme::selected_bg()))
+            .text_color(rgb(theme::text()))
             .border_1()
-            .border_color(rgb(theme::ACCENT));
+            .border_color(rgb(theme::accent()));
     } else {
         el = el
-            .bg(rgb(theme::SURFACE_ELEVATED))
-            .text_color(rgb(theme::TEXT_MUTED))
+            .bg(rgb(theme::surface_elevated()))
+            .text_color(rgb(theme::text_muted()))
             .border_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
-            .hover(|s| s.bg(rgb(theme::SURFACE_HOVER)).text_color(rgb(theme::TEXT)));
+            .border_color(rgb(theme::border()))
+            .hover(|s| {
+                s.bg(rgb(theme::surface_hover()))
+                    .text_color(rgb(theme::text()))
+            });
     }
     crate::ui::components::focusable(el)
 }

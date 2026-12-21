@@ -8,8 +8,9 @@ Implementation tickets live in `.scratch/app-wide-redesign/` and
 
 ## Direction
 
-A native desktop media application: cinematic and content-first, dark-first,
-restrained purple accent, clear typographic hierarchy, generous whitespace,
+A native desktop media application: cinematic and content-first, neutral
+Ocean-inspired surfaces with one purposeful blue accent in separate light and
+dark palettes, clear typographic hierarchy, generous whitespace,
 subtle separators and elevation, and a compact horizontal top navigation bar.
 No permanent sidebar. Each page has its own composition:
 
@@ -47,35 +48,47 @@ No permanent sidebar. Each page has its own composition:
 
 ## Design tokens
 
-Tokens live in [`src/ui/theme.rs`](../src/ui/theme.rs) and are covered by WCAG
-contrast unit tests.
+Tokens live in [`src/ui/theme.rs`](../src/ui/theme.rs) as a `Palette` with
+separate light and dark values. The app follows the platform window appearance
+(`AppView` observes `WindowAppearance`) and resolves role accessors at runtime,
+so no page or component carries literal color values. Both palettes are covered
+by WCAG contrast unit tests.
 
-| Token | Hex | Use |
+Palette roles: `bg`, `elevated`, `surface`, `surface_elevated`, `surface_hover`,
+`accent`, `accent_hover`, `accent_active`, `accent_soft`, `focus`, `text`,
+`text_muted`, `border`, `subtle_border`, `selected_bg`, `accent_tint`, `ink`,
+`success_bg`/`success`, `danger_bg`/`danger_hover`/`danger_text`,
+`warning_bg`/`warning`, `overlay`, `link`, placeholder tints and `player_*`.
+
+| Role | Light | Dark |
 |---|---|---|
-| `BG` | `#0B0B0F` | Application background |
-| `ELEVATED` | `#111116` | Elevated background, input wells |
-| `SURFACE` | `#18181F` | Cards, panels, popovers |
-| `SURFACE_ELEVATED` | `#202029` | Hover/raised rows and menus |
-| `ACCENT` | `#8B5CF6` | Primary actions, active nav, progress fill |
-| `ACCENT_HOVER` / `ACCENT_ACTIVE` | `#9D74F8` / `#7C4DE8` | Accent interaction states |
-| `ACCENT_SOFT` | `#A78BFA` | Secondary accent, focus/hover highlights |
-| `TEXT` | `#F5F5F7` | Primary text |
-| `TEXT_MUTED` | `#92929F` | Secondary/supporting text |
-| `SUBTLE_BORDER` | `rgba(255,255,255,0.08)` | Hairline borders/dividers |
-| `BORDER` | `#26262F` | Stronger borders and input outlines |
-| `SELECTED_BG` | `#241C3A` | Selected nav/tab/row tint |
-| `FOCUS` | `#A78BFA` | Visible keyboard focus ring |
-| `SUCCESS_BG` / `SUCCESS` | `#143326` / `#6EE7B7` | Enabled/success states |
-| `DANGER_BG` / `DANGER_HOVER` / `DANGER_TEXT` | `#3A1A21` / `#4D222C` / `#FCA5A5` | Destructive/error states |
-| `WARNING_BG` / `WARNING` | `#3A2E16` / `#FCD34D` | Warnings |
-| `INK` | `#0B0B0F` | Text/icons on accent fills |
+| Background | `#FFFFFF` | `#0B1220` |
+| Elevated | `#F8FAFC` | `#0F1A2E` |
+| Surface | `#F1F5F9` | `#16213A` |
+| Surface elevated / hover | `#E2E8F0` | `#1E2C4A` / `#24345A` |
+| Primary action | `#1D4ED8` | `#60A5FA` |
+| Action hover / active | `#1E40AF` / `#1E3A8A` | `#7CB8FB` / `#3B82F6` |
+| Text on primary action | `#FFFFFF` | `#0B1220` |
+| Link / accent text | `#1D4ED8` | `#93C5FD` |
+| Main text | `#0F172A` | `#F1F5F9` |
+| Muted text | `#475569` | `#A3B1C6` |
+| Border | `#64748B` | `#7C8BA3` |
+| Focus ring | `#1D4ED8` | `#93C5FD` |
+| Selected background | `#DBEAFE` | `#1E3A5F` |
+| Success / bg | `#166534` / `#DCFCE7` | `#6EE7B7` / `#123326` |
+| Danger text / bg | `#991B1B` / `#FEE2E2` | `#FCA5A5` / `#3A1A21` |
+| Warning / bg | `#92400E` / `#FEF3C7` | `#FCD34D` / `#3A2E16` |
 
-Player tokens (`PLAYER_*`) use `#08080C` canvas, `#111116` elevated,
-`#191920` surface, `#F5F5F7` primary, `#92929F` secondary, `#8B5CF6` accent,
-`#44444E` progress track, `#A78BFA` progress fill and focus ring.
+Hairline dividers use `subtle_border` (12% ink alpha). Media overlays (video,
+artwork scrims, the cinematic player chrome) use the fixed dark `MEDIA_*` /
+`PLAYER_*` tokens in both appearances so light text stays legible over
+arbitrary video and posters; the player canvas remains dark in light mode by
+design.
 
-Contrast verified (sRGB): `TEXT` on `BG`/`SURFACE` >= 7.0 (AAA); `TEXT_MUTED`
-on `BG`/`SURFACE` >= 4.5 (AA); `INK` on `ACCENT` >= 4.5 (AA).
+Contrast verified in sRGB for both palettes: primary text >= 7:1 on all
+surfaces; muted/accent/status text >= 4.5:1 on all surfaces and tinted status
+backgrounds; primary-action ink, hover and active states >= 4.5:1; borders,
+focus rings and selected accents >= 3:1.
 
 ## Typography and spacing
 

@@ -22,7 +22,7 @@ fn dialog_frame(id: &'static str, title: String, body: AnyElement) -> AnyElement
         .items_center()
         .justify_center()
         .p_6()
-        .bg(gpui::rgba(0x0B0E14E6))
+        .bg(gpui::rgba(theme::with_alpha(theme::overlay(), 0xE6)))
         .occlude()
         .child(
             div()
@@ -44,14 +44,14 @@ fn dialog_frame(id: &'static str, title: String, body: AnyElement) -> AnyElement
                 .gap_4()
                 .p_6()
                 .rounded(px(theme::RADIUS_XL))
-                .bg(rgb(theme::SURFACE))
+                .bg(rgb(theme::surface()))
                 .border_1()
-                .border_color(rgb(theme::ELEVATED))
+                .border_color(rgb(theme::elevated()))
                 .child(
                     div()
                         .text_xl()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(title),
                 )
                 .child(body),
@@ -64,12 +64,12 @@ fn placeholder_poster(width: f32, height: f32, text: &'static str) -> AnyElement
         .w(px(width))
         .h(px(height))
         .rounded(px(theme::RADIUS_MD))
-        .bg(rgb(theme::BG))
+        .bg(rgb(theme::bg()))
         .flex()
         .items_center()
         .justify_center()
         .text_xs()
-        .text_color(rgb(theme::TEXT_MUTED))
+        .text_color(rgb(theme::text_muted()))
         .child(text)
         .into_any_element()
 }
@@ -121,11 +121,11 @@ impl AppView {
                 div()
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(theme::TEXT))
+                    .text_color(rgb(theme::text()))
                     .child("Where to watch"),
             );
         if !matching_item {
-            section = section.child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
+            section = section.child(div().text_xs().text_color(rgb(theme::text_muted())).child(
                 "Availability is loaded when the details dialog opens for a TMDB-matched title.",
             ));
         } else {
@@ -134,13 +134,13 @@ impl AppView {
                     section = section.child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(format!("Checking streaming availability ({region})…")),
                     );
                 }
                 AvailabilityState::Failed { region, .. } => {
                     section =
-                        section.child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
+                        section.child(div().text_xs().text_color(rgb(theme::text_muted())).child(
                             format!("Streaming availability is unavailable right now ({region})."),
                         ));
                 }
@@ -149,7 +149,7 @@ impl AppView {
                         section = section.child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child(format!("No streaming offers listed for {}.", info.region)),
                         );
                     }
@@ -189,7 +189,7 @@ impl AppView {
                             .gap(px(1.0));
                         for line in offer_lines {
                             offers = offers
-                                .child(div().text_xs().text_color(rgb(theme::TEXT)).child(line));
+                                .child(div().text_xs().text_color(rgb(theme::text())).child(line));
                         }
                         section = section.child(offers);
                     }
@@ -197,7 +197,7 @@ impl AppView {
                         section = section.child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child(format!("No streaming availability data for {}.", region)),
                         );
                     }
@@ -230,7 +230,7 @@ impl AppView {
                     .accessibility_id("media_details.availability.attribution")
                     .debug_selector(|| "media_details.availability.attribution".to_string())
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(crate::media::availability::ATTRIBUTION),
             )
             .into_any_element()
@@ -293,13 +293,13 @@ impl AppView {
                 .child(
                     div()
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(summary_parts.join(" · ")),
                 )
                 .child(
                     div()
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(format!(
                             "{}  •  {}",
                             item.video.relative_path,
@@ -307,7 +307,7 @@ impl AppView {
                         )),
                 )
                 .when_some(item.overview.clone(), |el, overview| {
-                    el.child(div().text_sm().text_color(rgb(theme::TEXT)).child(overview))
+                    el.child(div().text_sm().text_color(rgb(theme::text())).child(overview))
                 })
                 .when_some(item.metadata_provenance.clone(), |el, provenance| {
                     let matched = provenance
@@ -336,7 +336,7 @@ impl AppView {
                             .accessibility_id("media_details.provenance")
                             .debug_selector(|| "media_details.provenance".to_string())
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(provenance_text),
                     )
                 }),
@@ -385,7 +385,7 @@ impl AppView {
                     div()
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child("Category"),
                 )
                 .child(div().flex().flex_wrap().items_center().gap_2().children(
@@ -438,7 +438,7 @@ impl AppView {
                     .gap_3()
                     .p_3()
                     .rounded(px(theme::RADIUS_MD))
-                    .bg(rgb(theme::BG))
+                    .bg(rgb(theme::bg()))
                     .child(
                         div()
                             .flex()
@@ -446,13 +446,18 @@ impl AppView {
                             .gap_0p5()
                             .flex_1()
                             .min_w_0()
-                            .child(div().text_sm().text_color(rgb(theme::TEXT)).child(format!(
-                                "{}  ·  {}  ·  {}",
-                                subtitle.display_label(),
-                                subtitle.format.label(),
-                                subtitle.relative_path
-                            )))
-                            .child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(theme::text()))
+                                    .child(format!(
+                                        "{}  ·  {}  ·  {}",
+                                        subtitle.display_label(),
+                                        subtitle.format.label(),
+                                        subtitle.relative_path
+                                    )),
+                            )
+                            .child(div().text_xs().text_color(rgb(theme::text_muted())).child(
                                 format!(
                                     "{state_text}  ·  {}",
                                     if subtitle.local_path.is_some() {
@@ -521,21 +526,21 @@ impl AppView {
             div()
                 .text_sm()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(theme::TEXT))
+                .text_color(rgb(theme::text()))
                 .child("Subtitles"),
         );
         if subtitle_rows.is_empty() {
             subtitle_section = subtitle_section.child(
                 div()
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("No external subtitle files were detected in this torrent. Embedded subtitle tracks are available in the player."),
             );
         } else {
             subtitle_section = subtitle_section.child(
                 div()
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("Subtitle files are listed from the torrent's file list and only retrieved when selected. Embedded tracks appear in the player."),
             );
             for row in subtitle_rows {
@@ -582,7 +587,7 @@ impl AppView {
                     .gap_3()
                     .p_3()
                     .rounded(px(theme::RADIUS_MD))
-                    .bg(rgb(theme::BG))
+                    .bg(rgb(theme::bg()))
                     .child(preview)
                     .child(
                         div()
@@ -591,19 +596,24 @@ impl AppView {
                             .gap_0p5()
                             .flex_1()
                             .min_w_0()
-                            .child(div().text_sm().text_color(rgb(theme::TEXT)).child(format!(
-                                "{}  ·  {}{}",
-                                art.role.label(),
-                                source_label,
-                                if is_current_poster {
-                                    "  ·  current poster"
-                                } else if art.user_selected {
-                                    "  ·  chosen by you"
-                                } else {
-                                    ""
-                                }
-                            )))
-                            .child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(theme::text()))
+                                    .child(format!(
+                                        "{}  ·  {}{}",
+                                        art.role.label(),
+                                        source_label,
+                                        if is_current_poster {
+                                            "  ·  current poster"
+                                        } else if art.user_selected {
+                                            "  ·  chosen by you"
+                                        } else {
+                                            ""
+                                        }
+                                    )),
+                            )
+                            .child(div().text_xs().text_color(rgb(theme::text_muted())).child(
                                 if available {
                                     format!("Validated image  ·  {dimensions}")
                                 } else if art.validated {
@@ -648,7 +658,7 @@ impl AppView {
                     div()
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child("Artwork"),
                 )
                 .child(
@@ -688,7 +698,7 @@ impl AppView {
             artwork_section = artwork_section.child(
                 div()
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("No poster or artwork images were identified in this torrent."),
             );
         } else {
@@ -755,44 +765,47 @@ impl AppView {
         let view = self.media_library_cached();
         let series: SeriesGroup = view.series.iter().find(|s| s.key == key)?.clone();
         let mut body = div().flex().flex_col().gap_4();
-        body = body.child(
-            div()
-                .flex()
-                .gap_4()
-                .child(match series.poster_path.clone() {
-                    Some(path) if std::path::Path::new(&path).is_file() => {
-                        img(std::path::PathBuf::from(path))
-                            .w(px(100.0))
-                            .h(px(150.0))
-                            .rounded(px(theme::RADIUS_MD))
-                            .object_fit(gpui::ObjectFit::Cover)
-                            .into_any_element()
-                    }
-                    _ => placeholder_poster(100.0, 150.0, "No poster"),
-                })
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(theme::TEXT_MUTED))
-                                .child(format!(
+        body =
+            body.child(
+                div()
+                    .flex()
+                    .gap_4()
+                    .child(match series.poster_path.clone() {
+                        Some(path) if std::path::Path::new(&path).is_file() => {
+                            img(std::path::PathBuf::from(path))
+                                .w(px(100.0))
+                                .h(px(150.0))
+                                .rounded(px(theme::RADIUS_MD))
+                                .object_fit(gpui::ObjectFit::Cover)
+                                .into_any_element()
+                        }
+                        _ => placeholder_poster(100.0, 150.0, "No poster"),
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().text_xs().text_color(rgb(theme::text_muted())).child(
+                                format!(
                                     "{} · {} season(s) · {} episode(s)",
                                     series.category.label(),
                                     series.seasons.len(),
                                     series.episode_count
-                                )),
-                        )
-                        .when_some(series.overview.clone(), |el, overview| {
-                            el.child(div().text_sm().text_color(rgb(theme::TEXT)).child(overview))
-                        }),
-                ),
-        );
+                                ),
+                            ))
+                            .when_some(series.overview.clone(), |el, overview| {
+                                el.child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(rgb(theme::text()))
+                                        .child(overview),
+                                )
+                            }),
+                    ),
+            );
         for season in &series.seasons {
             body = body.child(self.render_season_section(season, cx));
         }
@@ -830,7 +843,7 @@ impl AppView {
                 div()
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(theme::TEXT))
+                    .text_color(rgb(theme::text()))
                     .child(heading),
             );
         for episode in &season.episodes {
@@ -893,7 +906,7 @@ impl AppView {
                     .gap_3()
                     .p_2()
                     .rounded(px(theme::RADIUS_MD))
-                    .bg(rgb(theme::BG))
+                    .bg(rgb(theme::bg()))
                     .child(preview)
                     .child(
                         div()
@@ -902,13 +915,13 @@ impl AppView {
                             .gap_0p5()
                             .flex_1()
                             .min_w_0()
-                            .child(div().text_sm().text_color(rgb(theme::TEXT)).child(
+                            .child(div().text_sm().text_color(rgb(theme::text())).child(
                                 match episode.episode_label() {
                                     Some(label) => format!("{label}  ·  {}", episode.title),
                                     None => episode.title.clone(),
                                 },
                             ))
-                            .child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
+                            .child(div().text_xs().text_color(rgb(theme::text_muted())).child(
                                 match (&subtitle_note, &episode.resolution) {
                                     (Some(subs), Some(res)) => format!("{res}  ·  {subs}"),
                                     (Some(subs), None) => subs.clone(),
@@ -995,13 +1008,13 @@ impl AppView {
                 .child(
                     div()
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(format!("Torrent name: {}", result.name)),
                 )
                 .child(
                     div()
                         .text_sm()
-                        .text_color(rgb(theme::ACCENT))
+                        .text_color(rgb(theme::accent()))
                         .child(inspection_state.state_label()),
                 ),
         );
@@ -1027,19 +1040,19 @@ impl AppView {
                 body = body.child(
                     div()
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(summary_parts.join(" · ")),
                 );
                 let mut videos = div().flex().flex_col().gap_1().child(
                     div()
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(format!("Video files ({})", inspection.videos.len())),
                 );
                 for video in &inspection.videos {
                     videos =
-                        videos.child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
+                        videos.child(div().text_xs().text_color(rgb(theme::text_muted())).child(
                             format!(
                                 "{}  ·  {}  ·  {}{}",
                                 video.relative_path,
@@ -1060,14 +1073,14 @@ impl AppView {
                     div()
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(format!("Subtitle files ({subtitle_count})")),
                 );
                 if subtitle_count == 0 {
                     subtitles = subtitles.child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("No external subtitle files detected."),
                     );
                 }
@@ -1085,15 +1098,17 @@ impl AppView {
                         (None, true) => "  ·  ambiguous match (not auto-attached)".to_string(),
                         (None, false) => "  ·  not attached automatically".to_string(),
                     };
-                    subtitles =
-                        subtitles.child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
-                            format!(
+                    subtitles = subtitles.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::text_muted()))
+                            .child(format!(
                                 "{}  ·  {}{}",
                                 subtitle.relative_path,
                                 subtitle.language_label(),
                                 note
-                            ),
-                        ));
+                            )),
+                    );
                 }
                 body = body.child(subtitles);
 
@@ -1102,14 +1117,14 @@ impl AppView {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child(format!("Artwork images ({})", inspection.artwork.len())),
                     );
                     for candidate in &inspection.artwork {
                         artwork = artwork.child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child(format!(
                                     "{}  ·  {}",
                                     candidate.relative_path,
@@ -1145,17 +1160,17 @@ impl AppView {
                 body = body.child(
                     div()
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(format!(
                             "{other_files} other file(s) are not needed for playback and are not selected."
                         )),
                 );
             }
             ResultInspection::NoVideo(inspection) => {
-                body = body.child(div().text_sm().text_color(rgb(theme::TEXT)).child(
+                body = body.child(div().text_sm().text_color(rgb(theme::text())).child(
                     "Metadata resolved, but no supported video file was found in this torrent.",
                 ));
-                body = body.child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
+                body = body.child(div().text_xs().text_color(rgb(theme::text_muted())).child(
                     format!(
                             "{} file(s): {}",
                             inspection.files.len(),
@@ -1173,7 +1188,7 @@ impl AppView {
                 body = body.child(
                     div()
                         .text_sm()
-                        .text_color(rgb(theme::DANGER_TEXT))
+                        .text_color(rgb(theme::danger_text()))
                         .child(format!("Metadata could not be resolved: {message}")),
                 );
             }
@@ -1183,7 +1198,7 @@ impl AppView {
                 body = body.child(
                     div()
                         .text_sm()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child("The torrent's file list is checked without downloading the video. Results only appear as videos once a supported video file is confirmed."),
                 );
             }
@@ -1194,11 +1209,11 @@ impl AppView {
             div()
                 .text_sm()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(theme::TEXT))
+                .text_color(rgb(theme::text()))
                 .child("Sources"),
         );
         for source in result.sources() {
-            sources = sources.child(div().text_xs().text_color(rgb(theme::TEXT_MUTED)).child(
+            sources = sources.child(div().text_xs().text_color(rgb(theme::text_muted())).child(
                 format!(
                     "{}  ·  {} seed(s)  ·  {}",
                     source.engine_name, source.seeds, source.link

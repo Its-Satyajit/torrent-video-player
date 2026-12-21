@@ -253,6 +253,12 @@ impl AppView {
                 coordinator.state().settings.autoplay_on_open
             ),
         );
+        // Follow the platform light/dark appearance and repaint on changes.
+        crate::ui::theme::follow_appearance(window.appearance());
+        let appearance_subscription = cx.observe_window_appearance(window, |_, window, cx| {
+            crate::ui::theme::follow_appearance(window.appearance());
+            cx.notify();
+        });
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
         let settings = coordinator.state().settings.clone();
@@ -608,6 +614,7 @@ impl AppView {
             _debug_bridge_task: debug_bridge_task,
             _subscriptions: vec![
                 quit_subscription,
+                appearance_subscription,
                 library_search_sub,
                 plugins_search_sub,
                 settings_search_sub,
@@ -943,7 +950,7 @@ impl AppView {
             .items_center()
             .justify_center()
             .p_6()
-            .bg(gpui::rgba(0x0B0E14E6))
+            .bg(gpui::rgba(theme::with_alpha(theme::overlay(), 0xE6)))
             .occlude()
             .child(
                 div()
@@ -962,9 +969,9 @@ impl AppView {
                     .gap_4()
                     .p_6()
                     .rounded(px(theme::RADIUS_XL))
-                    .bg(rgb(theme::SURFACE))
+                    .bg(rgb(theme::surface()))
                     .border_1()
-                    .border_color(rgb(theme::ELEVATED))
+                    .border_color(rgb(theme::elevated()))
                     .child(
                         div()
                             .flex()
@@ -974,7 +981,7 @@ impl AppView {
                                 div()
                                     .text_xl()
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .child("Add Video"),
                             )
                             .child(
@@ -987,7 +994,7 @@ impl AppView {
                     .child(
                         div()
                             .text_sm()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Paste a magnet link, a .torrent file path or URL. Torrents stream while they download, so playback can start before the download finishes."),
                     )
                     .child(
@@ -1031,7 +1038,7 @@ impl AppView {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Tip: drag and drop a .torrent or video file anywhere on the window. Press Enter to add, Escape to close."),
                     ),
             )
@@ -1117,7 +1124,7 @@ impl AppView {
             .items_center()
             .justify_center()
             .p_6()
-            .bg(gpui::rgba(0x0B0E14E6))
+            .bg(gpui::rgba(theme::with_alpha(theme::overlay(), 0xE6)))
             .occlude()
             .child(
                 div()
@@ -1136,26 +1143,26 @@ impl AppView {
                     .gap_4()
                     .p_6()
                     .rounded(px(theme::RADIUS_XL))
-                    .bg(rgb(theme::SURFACE))
+                    .bg(rgb(theme::surface()))
                     .border_1()
-                    .border_color(rgb(theme::ELEVATED))
+                    .border_color(rgb(theme::elevated()))
                     .child(
                         div()
                             .text_xl()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child("Install this plugin?"),
                     )
                     .child(
                         div()
                             .text_sm()
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child("Search plugins are third-party Python code. Once installed, a plugin runs with your user permissions: it can read files you can read and make network requests."),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Plugins run in a separate process with a timeout, a private working directory and a minimal environment, but that is process isolation, not a sandbox. Only continue if you trust the source."),
                     )
                     .child(
@@ -1163,10 +1170,10 @@ impl AppView {
                             .px_3()
                             .py_2()
                             .rounded(px(theme::RADIUS_MD))
-                            .bg(rgb(theme::BG))
+                            .bg(rgb(theme::bg()))
                             .text_xs()
                             .font_family(theme::FONT_MONO)
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(target_text),
                     )
                     .child(
@@ -1211,14 +1218,14 @@ impl AppView {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgb(crate::ui::theme::SELECTED_BG))
+            .bg(rgb(crate::ui::theme::selected_bg()))
             .border_2()
-            .border_color(rgb(crate::ui::theme::ACCENT))
+            .border_color(rgb(crate::ui::theme::accent()))
             .child(
                 div()
                     .text_xl()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(rgb(crate::ui::theme::TEXT))
+                    .text_color(rgb(crate::ui::theme::text()))
                     .child("Drop .torrent or video to add"),
             )
             .into_any_element()
@@ -1505,14 +1512,14 @@ impl AppView {
         let notification = self.coordinator.state().notification.clone()?;
         use crate::ui::theme;
         let bg = if notification.is_error {
-            rgb(theme::DANGER_BG)
+            rgb(theme::danger_bg())
         } else {
-            rgb(theme::SELECTED_BG)
+            rgb(theme::selected_bg())
         };
         let border = if notification.is_error {
-            rgb(theme::DANGER_TEXT)
+            rgb(theme::danger_text())
         } else {
-            rgb(theme::ACCENT)
+            rgb(theme::accent())
         };
         Some(
             div()
@@ -1542,7 +1549,7 @@ impl AppView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .text_sm()
                         .child(notification.message),
                 )
@@ -1563,6 +1570,7 @@ impl AppView {
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let render_started = Instant::now();
+        crate::ui::theme::follow_appearance(window.appearance());
         self.ensure_backend(window);
         let current = self.coordinator.state().screen;
         if self.last_rendered_screen != Some(current) {
@@ -1778,8 +1786,8 @@ impl Render for AppView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(crate::ui::theme::BG))
-            .text_color(rgb(crate::ui::theme::TEXT))
+            .bg(rgb(crate::ui::theme::bg()))
+            .text_color(rgb(crate::ui::theme::text()))
             .font_family(crate::ui::theme::FONT_UI)
             .when_some(top_nav, |root, nav| root.child(nav))
             .child(

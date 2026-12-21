@@ -35,7 +35,7 @@ impl AppView {
                 .child(
                     div()
                         .text_xl()
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child("Nothing selected"),
                 )
                 .child(button("details.home", "Go to Home").on_click(cx.listener(
@@ -116,7 +116,7 @@ impl AppView {
                             div()
                                 .text_2xl()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(theme::TEXT))
+                                .text_color(rgb(theme::text()))
                                 .truncate()
                                 .child(view.name.clone()),
                         )
@@ -124,7 +124,7 @@ impl AppView {
                             div()
                                 .text_sm()
                                 .font_family(theme::FONT_MONO)
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child(subtitle),
                         )
                         .when_some(view.source_engine.clone(), |el, engine| {
@@ -134,7 +134,7 @@ impl AppView {
                                     .role(gpui::Role::Group)
                                     .accessibility_id("details.source")
                                     .text_sm()
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .aria_label(format!("Added from {engine}"))
                                     .debug_selector(|| "details.source".to_string())
                                     .child(format!("Added from {engine}")),
@@ -146,9 +146,9 @@ impl AppView {
                         .px_2()
                         .py_1()
                         .rounded(px(theme::RADIUS_SM))
-                        .bg(rgb(theme::ELEVATED))
+                        .bg(rgb(theme::elevated()))
                         .text_sm()
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(view.status.label()),
                 ),
         );
@@ -158,23 +158,23 @@ impl AppView {
                 card()
                     .child(
                         div()
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child("Looking up the torrent..."),
                     )
                     .child(
                         div()
                             .text_sm()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Metadata resolution can take a little while. You can keep browsing; playback starts as soon as the video is ready."),
                     ),
             );
         }
         if let Some(error) = &view.error {
             content = content.child(
-                card().border_color(rgb(theme::DANGER_BG)).child(
+                card().border_color(rgb(theme::danger_bg())).child(
                     div()
                         .text_sm()
-                        .text_color(rgb(theme::DANGER_TEXT))
+                        .text_color(rgb(theme::danger_text()))
                         .child(error.clone()),
                 ),
             );
@@ -288,7 +288,7 @@ impl AppView {
                             .justify_between()
                             .text_sm()
                             .font_family(theme::FONT_MONO)
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(format!(
                                 "{} / {}",
                                 format_bytes(view.stats.progress_bytes),
@@ -354,7 +354,7 @@ impl AppView {
         } else if view.status != TorrentStatus::ResolvingMetadata {
             content =
                 content.child(card().child(
-                    div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
+                    div().text_sm().text_color(rgb(theme::text_muted())).child(
                         "No video files found in this torrent. Other files are listed below.",
                     ),
                 ));
@@ -404,7 +404,7 @@ impl AppView {
                     div()
                         .text_sm()
                         .font_family(theme::FONT_MONO)
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(format!(
                             "Info hash: {}",
                             if view.info_hash.is_empty() {
@@ -418,7 +418,7 @@ impl AppView {
                     div()
                         .text_sm()
                         .font_family(theme::FONT_MONO)
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(format!(
                             "Directory: {}",
                             view.download_dir.display()
@@ -430,7 +430,7 @@ impl AppView {
                         .gap_4()
                         .text_sm()
                         .font_family(theme::FONT_MONO)
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(format!("Engine: {}", view.stats.engine_state))
                         .child(format!("Down: {}/s", format_bytes(view.stats.download_bps)))
                         .child(format!("Up: {}/s", format_bytes(view.stats.upload_bps)))
@@ -439,7 +439,7 @@ impl AppView {
                 .child(
                     div()
                         .text_sm()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child("Peer connections are direct: your IP address is visible to peers you connect to."),
                 )
                 .child(
@@ -579,7 +579,7 @@ impl AppView {
             .px_3()
             .ml(px(row.depth as f32 * TREE_INDENT))
             .rounded(px(theme::RADIUS_MD))
-            .bg(rgb(theme::ELEVATED))
+            .bg(rgb(theme::elevated()))
             .child(
                 div()
                     .flex()
@@ -602,7 +602,7 @@ impl AppView {
                             .size(px(22.0))
                             .rounded(px(theme::RADIUS_SM))
                             .cursor_pointer()
-                            .hover(|s| s.bg(rgb(theme::SURFACE_HOVER)))
+                            .hover(|s| s.bg(rgb(theme::surface_hover())))
                             .child(
                                 icon(if collapsed {
                                     LucideIcon::ChevronRight
@@ -610,7 +610,7 @@ impl AppView {
                                     LucideIcon::ChevronDown
                                 })
                                 .size(px(15.0))
-                                .text_color(rgb(theme::TEXT_MUTED)),
+                                .text_color(rgb(theme::text_muted())),
                             )
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 if !view.details_collapsed_folders.remove(&key_toggle) {
@@ -623,14 +623,14 @@ impl AppView {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child(row.label.clone()),
                     )
                     .child(
                         div()
                             .text_xs()
                             .font_family(theme::FONT_MONO)
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(format!(
                                 "{count} {} · {}",
                                 if count == 1 { "file" } else { "files" },
@@ -697,9 +697,9 @@ impl AppView {
             .ml(px(depth as f32 * TREE_INDENT))
             .rounded(px(theme::RADIUS_MD))
             .bg(if selected {
-                rgb(theme::SELECTED_BG)
+                rgb(theme::selected_bg())
             } else {
-                rgb(theme::BG)
+                rgb(theme::bg())
             })
             .child(
                 div()
@@ -712,14 +712,14 @@ impl AppView {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(div().text_color(rgb(theme::TEXT)).truncate().child(label))
+                            .child(div().text_color(rgb(theme::text())).truncate().child(label))
                             .when(file.is_video, |el| {
                                 el.child(
                                     div()
                                         .px_2()
                                         .rounded(px(theme::RADIUS_SM))
-                                        .bg(rgb(theme::ELEVATED))
-                                        .text_color(rgb(theme::TEXT_MUTED))
+                                        .bg(rgb(theme::elevated()))
+                                        .text_color(rgb(theme::text_muted()))
                                         .text_xs()
                                         .child("VIDEO"),
                                 )
@@ -729,8 +729,8 @@ impl AppView {
                                     div()
                                         .px_2()
                                         .rounded(px(theme::RADIUS_SM))
-                                        .bg(rgb(theme::ACCENT))
-                                        .text_color(rgb(theme::INK))
+                                        .bg(rgb(theme::accent()))
+                                        .text_color(rgb(theme::ink()))
                                         .text_xs()
                                         .child("UP NEXT"),
                                 )
@@ -740,7 +740,7 @@ impl AppView {
                         div()
                             .text_sm()
                             .font_family(theme::FONT_MONO)
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(format_bytes(file.size)),
                     ),
             )
@@ -780,7 +780,7 @@ impl AppView {
                     ),
             );
         if selected {
-            item = item.border_1().border_color(rgb(theme::ACCENT));
+            item = item.border_1().border_color(rgb(theme::accent()));
         }
         item.into_any_element()
     }

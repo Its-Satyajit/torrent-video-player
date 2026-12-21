@@ -1,59 +1,360 @@
-//! Design tokens for the GPUI shell.
+//! Semantic color tokens for the GPUI shell.
 //!
-//! The palette follows the product design direction: dark charcoal foundation,
-//! soft indigo accent, and readable primary/secondary text. Contrast ratios are
-//! verified in unit tests below.
+//! Colours are role-based (background, surface, text, border, action, focus,
+//! status) and resolve at runtime from the platform light/dark appearance.
+//! Both palettes are verified for WCAG AA contrast in the unit tests below.
 
-use gpui::App;
+use gpui::{App, WindowAppearance};
 use std::borrow::Cow;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-// Application-wide streaming palette shared by the shell, pages and Discover.
-pub const BG: u32 = 0x0B0B0F;
-pub const ELEVATED: u32 = 0x111116;
-pub const SURFACE: u32 = 0x18181F;
-pub const SURFACE_ELEVATED: u32 = 0x202029;
-pub const SURFACE_HOVER: u32 = 0x262632;
-pub const ACCENT: u32 = 0x8B5CF6;
-pub const ACCENT_HOVER: u32 = 0x9D74F8;
-pub const ACCENT_ACTIVE: u32 = 0x7C4DE8;
-pub const ACCENT_SOFT: u32 = 0xA78BFA;
-pub const FOCUS: u32 = 0xA78BFA;
-pub const TEXT: u32 = 0xF5F5F7;
-pub const TEXT_MUTED: u32 = 0x92929F;
-pub const BORDER: u32 = 0x26262F;
-/// Subtle 8% white border: `rgba(255,255,255,0.08)`.
-pub const SUBTLE_BORDER: u32 = 0xFFFFFF14;
-pub const SELECTED_BG: u32 = 0x241C3A;
-pub const ACCENT_TINT: u32 = 0x8B5CF626;
-pub const SUCCESS_BG: u32 = 0x143326;
-pub const SUCCESS: u32 = 0x6EE7B7;
-pub const DANGER_BG: u32 = 0x3A1A21;
-pub const DANGER_HOVER: u32 = 0x4D222C;
-pub const DANGER_TEXT: u32 = 0xFCA5A5;
-pub const WARNING_BG: u32 = 0x3A2E16;
-pub const WARNING: u32 = 0xFCD34D;
-pub const OVERLAY: u32 = 0x08080C;
-pub const INK: u32 = 0x0B0B0F;
+static DARK_MODE: AtomicBool = AtomicBool::new(true);
 
-/// Corner radius scale (logical pixels).
-// Cinematic player tokens (mirrors gpuicn's shadcn/Nova surface hierarchy in
-// the project's GPUI-CE theme; see docs/adr/0007-player-overlays-and-gpuicn.md).
-pub const PLAYER_BG: u32 = 0x08080C;
-pub const PLAYER_ELEVATED: u32 = 0x111116;
-pub const PLAYER_SURFACE: u32 = 0x191920;
-pub const PLAYER_TEXT: u32 = 0xF5F5F7;
-pub const PLAYER_TEXT_MUTED: u32 = 0x92929F;
-pub const PLAYER_ACCENT: u32 = 0x8B5CF6;
-pub const PLAYER_PROGRESS_TRACK: u32 = 0x44444E;
-pub const PLAYER_PROGRESS_FILL: u32 = 0xA78BFA;
-/// Downloaded-but-not-yet-played span inside the seek bar (YouTube-style).
-pub const PLAYER_PROGRESS_BUFFERED: u32 = 0x6A617F;
-pub const PLAYER_FOCUS: u32 = 0xA78BFA;
-pub const PLAYER_BORDER: u32 = 0xFFFFFF14;
-pub const PLAYER_HOVER: u32 = 0xFFFFFF1A;
-pub const PLAYER_SELECTED: u32 = 0x8B5CF626;
+/// Whether the active palette is the dark one.
+pub fn is_dark() -> bool {
+    DARK_MODE.load(Ordering::Relaxed)
+}
 
-/// Corner radius scale (logical pixels).
+/// Select the light or dark palette.
+pub fn set_dark(dark: bool) {
+    DARK_MODE.store(dark, Ordering::Relaxed);
+}
+
+/// Follow the platform window appearance (light/dark and vibrant variants).
+pub fn follow_appearance(appearance: WindowAppearance) {
+    set_dark(matches!(
+        appearance,
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    ));
+}
+
+/// One complete semantic palette. Light and dark are authored separately.
+#[derive(Clone, Copy, Debug)]
+pub struct Palette {
+    pub bg: u32,
+    pub elevated: u32,
+    pub surface: u32,
+    pub surface_elevated: u32,
+    pub surface_hover: u32,
+    pub accent: u32,
+    pub accent_hover: u32,
+    pub accent_active: u32,
+    pub accent_soft: u32,
+    pub focus: u32,
+    pub text: u32,
+    pub text_muted: u32,
+    pub border: u32,
+    pub subtle_border: u32,
+    pub selected_bg: u32,
+    pub accent_tint: u32,
+    pub ink: u32,
+    pub success_bg: u32,
+    pub success: u32,
+    pub danger_bg: u32,
+    pub danger_hover: u32,
+    pub danger_text: u32,
+    pub warning_bg: u32,
+    pub warning: u32,
+    pub overlay: u32,
+    pub link: u32,
+    pub placeholder_highlight: u32,
+    pub placeholder_base: u32,
+    pub player_bg: u32,
+    pub player_elevated: u32,
+    pub player_surface: u32,
+    pub player_text: u32,
+    pub player_text_muted: u32,
+    pub player_accent: u32,
+    pub player_progress_track: u32,
+    pub player_progress_fill: u32,
+    pub player_progress_buffered: u32,
+    pub player_focus: u32,
+    pub player_border: u32,
+    pub player_hover: u32,
+    pub player_selected: u32,
+}
+
+impl Palette {
+    /// Ocean-inspired light palette: white canvas, slate surfaces, blue action.
+    pub const fn light() -> Self {
+        Self {
+            bg: 0xFFFFFF,
+            elevated: 0xF8FAFC,
+            surface: 0xF1F5F9,
+            surface_elevated: 0xE2E8F0,
+            surface_hover: 0xE2E8F0,
+            accent: 0x1D4ED8,
+            accent_hover: 0x1E40AF,
+            accent_active: 0x1E3A8A,
+            accent_soft: 0x1D4ED8,
+            focus: 0x1D4ED8,
+            text: 0x0F172A,
+            text_muted: 0x475569,
+            border: 0x64748B,
+            subtle_border: 0x0F172A1F,
+            selected_bg: 0xDBEAFE,
+            accent_tint: 0x1D4ED826,
+            ink: 0xFFFFFF,
+            success_bg: 0xDCFCE7,
+            success: 0x166534,
+            danger_bg: 0xFEE2E2,
+            danger_hover: 0xFECACA,
+            danger_text: 0x991B1B,
+            warning_bg: 0xFEF3C7,
+            warning: 0x92400E,
+            overlay: 0x0F172A,
+            link: 0x1D4ED8,
+            placeholder_highlight: 0xDBEAFE,
+            placeholder_base: 0xE2E8F0,
+            // The cinematic player overlays arbitrary video, so its chrome
+            // keeps a dark media palette in both app appearances.
+            player_bg: 0x080E1A,
+            player_elevated: 0x0F1A2E,
+            player_surface: 0x16213A,
+            player_text: 0xF1F5F9,
+            player_text_muted: 0xA3B1C6,
+            player_accent: 0x60A5FA,
+            player_progress_track: 0x64748B,
+            player_progress_fill: 0x60A5FA,
+            player_progress_buffered: 0x3E5A80,
+            player_focus: 0x93C5FD,
+            player_border: 0xF1F5F91F,
+            player_hover: 0xFFFFFF1A,
+            player_selected: 0x60A5FA26,
+        }
+    }
+
+    /// Ocean-inspired dark palette: navy canvas, layered surfaces, bright blue.
+    pub const fn dark() -> Self {
+        Self {
+            bg: 0x0B1220,
+            elevated: 0x0F1A2E,
+            surface: 0x16213A,
+            surface_elevated: 0x1E2C4A,
+            surface_hover: 0x24345A,
+            accent: 0x60A5FA,
+            accent_hover: 0x7CB8FB,
+            accent_active: 0x3B82F6,
+            accent_soft: 0x93C5FD,
+            focus: 0x93C5FD,
+            text: 0xF1F5F9,
+            text_muted: 0xA3B1C6,
+            border: 0x7C8BA3,
+            subtle_border: 0xF1F5F91F,
+            selected_bg: 0x1E3A5F,
+            accent_tint: 0x60A5FA26,
+            ink: 0x0B1220,
+            success_bg: 0x123326,
+            success: 0x6EE7B7,
+            danger_bg: 0x3A1A21,
+            danger_hover: 0x4D222C,
+            danger_text: 0xFCA5A5,
+            warning_bg: 0x3A2E16,
+            warning: 0xFCD34D,
+            overlay: 0x050A14,
+            link: 0x93C5FD,
+            placeholder_highlight: 0x1E2C4A,
+            placeholder_base: 0x101A2E,
+            player_bg: 0x080E1A,
+            player_elevated: 0x0F1A2E,
+            player_surface: 0x16213A,
+            player_text: 0xF1F5F9,
+            player_text_muted: 0xA3B1C6,
+            player_accent: 0x60A5FA,
+            player_progress_track: 0x64748B,
+            player_progress_fill: 0x60A5FA,
+            player_progress_buffered: 0x3E5A80,
+            player_focus: 0x93C5FD,
+            player_border: 0xF1F5F91F,
+            player_hover: 0xFFFFFF1A,
+            player_selected: 0x60A5FA26,
+        }
+    }
+
+    pub const fn is_light(&self) -> bool {
+        self.bg == 0xFFFFFF
+    }
+}
+
+const LIGHT: Palette = Palette::light();
+const DARK: Palette = Palette::dark();
+
+/// The active palette snapshot.
+pub fn palette() -> &'static Palette {
+    if is_dark() { &DARK } else { &LIGHT }
+}
+
+/// Pack an opaque `0xRRGGBB` color with an alpha byte into `0xRRGGBBAA`.
+pub const fn with_alpha(rgb: u32, alpha: u8) -> u32 {
+    ((rgb & 0x00FF_FFFF) << 8) | alpha as u32
+}
+
+// Semantic role accessors. Callers use these instead of literal color values.
+pub fn bg() -> u32 {
+    palette().bg
+}
+pub fn elevated() -> u32 {
+    palette().elevated
+}
+pub fn surface() -> u32 {
+    palette().surface
+}
+pub fn surface_elevated() -> u32 {
+    palette().surface_elevated
+}
+pub fn surface_hover() -> u32 {
+    palette().surface_hover
+}
+pub fn accent() -> u32 {
+    palette().accent
+}
+pub fn accent_hover() -> u32 {
+    palette().accent_hover
+}
+pub fn accent_active() -> u32 {
+    palette().accent_active
+}
+pub fn accent_soft() -> u32 {
+    palette().accent_soft
+}
+pub fn focus() -> u32 {
+    palette().focus
+}
+pub fn text() -> u32 {
+    palette().text
+}
+pub fn text_muted() -> u32 {
+    palette().text_muted
+}
+pub fn border() -> u32 {
+    palette().border
+}
+pub fn subtle_border() -> u32 {
+    palette().subtle_border
+}
+pub fn selected_bg() -> u32 {
+    palette().selected_bg
+}
+pub fn accent_tint() -> u32 {
+    palette().accent_tint
+}
+pub fn ink() -> u32 {
+    palette().ink
+}
+pub fn success_bg() -> u32 {
+    palette().success_bg
+}
+pub fn success() -> u32 {
+    palette().success
+}
+pub fn danger_bg() -> u32 {
+    palette().danger_bg
+}
+pub fn danger_hover() -> u32 {
+    palette().danger_hover
+}
+pub fn danger_text() -> u32 {
+    palette().danger_text
+}
+pub fn warning_bg() -> u32 {
+    palette().warning_bg
+}
+pub fn warning() -> u32 {
+    palette().warning
+}
+pub fn overlay() -> u32 {
+    palette().overlay
+}
+pub fn link() -> u32 {
+    palette().link
+}
+pub fn placeholder_highlight() -> u32 {
+    palette().placeholder_highlight
+}
+pub fn placeholder_base() -> u32 {
+    palette().placeholder_base
+}
+
+pub fn player_bg() -> u32 {
+    palette().player_bg
+}
+pub fn player_elevated() -> u32 {
+    palette().player_elevated
+}
+pub fn player_surface() -> u32 {
+    palette().player_surface
+}
+pub fn player_text() -> u32 {
+    palette().player_text
+}
+pub fn player_text_muted() -> u32 {
+    palette().player_text_muted
+}
+pub fn player_accent() -> u32 {
+    palette().player_accent
+}
+pub fn player_progress_track() -> u32 {
+    palette().player_progress_track
+}
+pub fn player_progress_fill() -> u32 {
+    palette().player_progress_fill
+}
+pub fn player_progress_buffered() -> u32 {
+    palette().player_progress_buffered
+}
+pub fn player_focus() -> u32 {
+    palette().player_focus
+}
+pub fn player_border() -> u32 {
+    palette().player_border
+}
+pub fn player_hover() -> u32 {
+    palette().player_hover
+}
+pub fn player_selected() -> u32 {
+    palette().player_selected
+}
+
+// Alpha variants for tints, borders and scrims derived from semantic roles.
+pub fn accent_alpha(alpha: u8) -> u32 {
+    with_alpha(accent(), alpha)
+}
+pub fn text_alpha(alpha: u8) -> u32 {
+    with_alpha(text(), alpha)
+}
+pub fn danger_alpha(alpha: u8) -> u32 {
+    with_alpha(danger_text(), alpha)
+}
+pub fn warning_alpha(alpha: u8) -> u32 {
+    with_alpha(warning(), alpha)
+}
+pub fn player_alpha(alpha: u8) -> u32 {
+    with_alpha(player_text(), alpha)
+}
+
+/// Text/icons drawn on top of the player's accent fill.
+pub const PLAYER_INK: u32 = 0x0B1220;
+pub const PLAYER_ACCENT_HOVER: u32 = 0x7CB8FB;
+pub const PLAYER_ACCENT_ACTIVE: u32 = 0x3B82F6;
+
+/// Overlays that sit directly on top of video or artwork stay dark in both
+/// appearances so their light text remains legible over arbitrary imagery.
+pub const MEDIA_SCRIM_RGB: u32 = 0x0B1220;
+pub const MEDIA_TEXT: u32 = 0xF1F5F9;
+pub const MEDIA_TEXT_MUTED: u32 = 0xCBD5E1;
+pub const MEDIA_ACCENT: u32 = 0x93C5FD;
+pub const MEDIA_SUCCESS: u32 = 0x6EE7B7;
+pub const MEDIA_WARNING: u32 = 0xFCD34D;
+pub const MEDIA_DANGER: u32 = 0xFCA5A5;
+
+pub const fn media_scrim(alpha: u8) -> u32 {
+    with_alpha(MEDIA_SCRIM_RGB, alpha)
+}
+pub const fn media_alpha(alpha: u8) -> u32 {
+    with_alpha(MEDIA_TEXT, alpha)
+}
+
+// Corner radius scale (logical pixels).
 pub const RADIUS_SM: f32 = 6.0;
 pub const RADIUS_MD: f32 = 10.0;
 pub const RADIUS_LG: f32 = 14.0;
@@ -108,38 +409,116 @@ mod tests {
     }
 
     #[test]
-    fn palette_meets_wcag_aa_contrast() {
-        for background in [BG, ELEVATED, SURFACE, SURFACE_ELEVATED] {
+    fn both_palettes_meet_wcag_aa_contrast() {
+        for palette in [Palette::light(), Palette::dark()] {
+            let mode = if palette.is_light() { "light" } else { "dark" };
+            for background in [
+                palette.bg,
+                palette.elevated,
+                palette.surface,
+                palette.surface_elevated,
+            ] {
+                assert!(
+                    contrast(palette.text, background) >= 7.0,
+                    "{mode}: primary text on {background:#x} should exceed AAA"
+                );
+                assert!(
+                    contrast(palette.text_muted, background) >= 4.5,
+                    "{mode}: secondary text on {background:#x} should meet AA"
+                );
+                assert!(
+                    contrast(palette.accent, background) >= 4.5,
+                    "{mode}: accent text on {background:#x} should meet AA"
+                );
+                assert!(
+                    contrast(palette.border, background) >= 3.0,
+                    "{mode}: control border on {background:#x} should meet 3:1"
+                );
+                assert!(
+                    contrast(palette.focus, background) >= 3.0,
+                    "{mode}: focus ring on {background:#x} should meet 3:1"
+                );
+            }
             assert!(
-                contrast(TEXT, background) >= 7.0,
-                "primary text on {background:#x} should exceed AAA"
+                contrast(palette.ink, palette.accent) >= 4.5,
+                "{mode}: text on primary action should meet AA"
             );
             assert!(
-                contrast(TEXT_MUTED, background) >= 4.5,
-                "secondary text on {background:#x} should meet AA"
+                contrast(palette.text, palette.selected_bg) >= 4.5,
+                "{mode}: selected text should meet AA"
             );
+            assert!(
+                contrast(palette.accent_soft, palette.selected_bg) >= 3.0,
+                "{mode}: selected accent icon should meet 3:1"
+            );
+            assert!(
+                contrast(palette.success, palette.success_bg) >= 4.5,
+                "{mode}: success message should meet AA"
+            );
+            assert!(
+                contrast(palette.danger_text, palette.danger_bg) >= 4.5,
+                "{mode}: danger message should meet AA"
+            );
+            assert!(
+                contrast(palette.warning, palette.warning_bg) >= 4.5,
+                "{mode}: warning message should meet AA"
+            );
+            for background in [
+                palette.player_bg,
+                palette.player_elevated,
+                palette.player_surface,
+            ] {
+                assert!(
+                    contrast(palette.player_text, background) >= 7.0,
+                    "{mode}: player primary text on {background:#x} should exceed AAA"
+                );
+                assert!(
+                    contrast(palette.player_text_muted, background) >= 4.5,
+                    "{mode}: player secondary text on {background:#x} should meet AA"
+                );
+            }
+            assert!(
+                contrast(palette.player_progress_fill, palette.player_bg) >= 4.5,
+                "{mode}: player progress fill should be visible on the canvas"
+            );
+            assert!(
+                contrast(palette.ink, palette.accent_hover) >= 4.5,
+                "{mode}: text on hovered primary action should meet AA"
+            );
+            assert!(
+                contrast(palette.ink, palette.accent_active) >= 4.5,
+                "{mode}: text on pressed primary action should meet AA"
+            );
+            for background in [
+                palette.bg,
+                palette.elevated,
+                palette.surface,
+                palette.surface_elevated,
+            ] {
+                assert!(
+                    contrast(palette.success, background) >= 4.5,
+                    "{mode}: success text on {background:#x} should meet AA"
+                );
+                assert!(
+                    contrast(palette.danger_text, background) >= 4.5,
+                    "{mode}: danger text on {background:#x} should meet AA"
+                );
+                assert!(
+                    contrast(palette.warning, background) >= 4.5,
+                    "{mode}: warning text on {background:#x} should meet AA"
+                );
+            }
         }
-        assert!(
-            contrast(INK, ACCENT) >= 4.5,
-            "dark ink on accent button should meet AA"
-        );
-        assert!(
-            contrast(TEXT, DANGER_BG) >= 4.5,
-            "danger button text should meet AA"
-        );
-        for background in [PLAYER_BG, PLAYER_ELEVATED, PLAYER_SURFACE] {
-            assert!(
-                contrast(PLAYER_TEXT, background) >= 7.0,
-                "player primary text on {background:#x} should exceed AAA"
-            );
-            assert!(
-                contrast(PLAYER_TEXT_MUTED, background) >= 4.5,
-                "player secondary text on {background:#x} should meet AA"
-            );
-        }
-        assert!(
-            contrast(PLAYER_PROGRESS_FILL, PLAYER_BG) >= 4.5,
-            "player progress fill should be visible on the canvas"
-        );
+    }
+
+    #[test]
+    fn media_overlay_tokens_stay_legible() {
+        assert!(contrast(MEDIA_TEXT, MEDIA_SCRIM_RGB) >= 7.0);
+        assert!(contrast(MEDIA_TEXT_MUTED, MEDIA_SCRIM_RGB) >= 4.5);
+        assert!(contrast(MEDIA_ACCENT, MEDIA_SCRIM_RGB) >= 4.5);
+        assert!(contrast(MEDIA_SUCCESS, MEDIA_SCRIM_RGB) >= 4.5);
+        assert!(contrast(MEDIA_WARNING, MEDIA_SCRIM_RGB) >= 4.5);
+        assert!(contrast(MEDIA_DANGER, MEDIA_SCRIM_RGB) >= 4.5);
+        assert!(contrast(PLAYER_INK, Palette::dark().player_accent) >= 4.5);
     }
 }

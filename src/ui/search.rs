@@ -147,22 +147,26 @@ fn filter_option(id: String, label: impl Into<String>, active: bool) -> Stateful
             .flex()
             .items_center()
             .gap(px(5.0))
-            .bg(rgba(0x8B5CF62E))
-            .border_color(rgba(0x8B5CF699))
-            .text_color(rgb(theme::TEXT))
+            .bg(rgba(theme::accent_alpha(0x2E)))
+            .border_color(rgba(theme::accent_alpha(0x99)))
+            .text_color(rgb(theme::text()))
             .font_weight(FontWeight::MEDIUM)
             .child(
                 icon(LucideIcon::Check)
                     .size(px(12.0))
-                    .text_color(rgb(theme::ACCENT)),
+                    .text_color(rgb(theme::accent())),
             )
             .child(label);
     } else {
         el = el
-            .bg(rgb(theme::ELEVATED))
-            .border_color(rgba(theme::SUBTLE_BORDER))
-            .text_color(rgb(theme::TEXT_MUTED))
-            .hover(|style| style.bg(rgb(theme::BORDER)).text_color(rgb(theme::TEXT)))
+            .bg(rgb(theme::elevated()))
+            .border_color(rgb(theme::border()))
+            .text_color(rgb(theme::text_muted()))
+            .hover(|style| {
+                style
+                    .bg(rgb(theme::surface_elevated()))
+                    .text_color(rgb(theme::text()))
+            })
             .child(label);
     }
     components::focusable(el)
@@ -177,7 +181,7 @@ fn filter_group(title: &'static str, options: Vec<AnyElement>) -> AnyElement {
             div()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child(title),
         )
         .child(
@@ -268,11 +272,11 @@ fn discover_empty_state(
                 .rounded(px(20.0))
                 .bg(linear_gradient(
                     135.0,
-                    linear_color_stop(rgb(0x181822), 0.0),
-                    linear_color_stop(rgb(0x101014), 1.0),
+                    linear_color_stop(rgb(theme::surface_elevated()), 0.0),
+                    linear_color_stop(rgb(theme::elevated()), 1.0),
                 ))
                 .border_1()
-                .border_color(rgba(theme::SUBTLE_BORDER))
+                .border_color(rgba(theme::subtle_border()))
                 .child(
                     div()
                         .absolute()
@@ -280,7 +284,7 @@ fn discover_empty_state(
                         .right(px(-70.0))
                         .size(px(260.0))
                         .rounded_full()
-                        .bg(rgba(0x8B5CF614)),
+                        .bg(rgba(theme::accent_alpha(0x14))),
                 )
                 .child(
                     div()
@@ -289,7 +293,7 @@ fn discover_empty_state(
                         .left(px(-50.0))
                         .size(px(220.0))
                         .rounded_full()
-                        .bg(rgba(0x8B5CF60A)),
+                        .bg(rgba(theme::accent_alpha(0x0A))),
                 )
                 .child(
                     div()
@@ -300,22 +304,22 @@ fn discover_empty_state(
                         .rounded(px(18.0))
                         .bg(linear_gradient(
                             135.0,
-                            linear_color_stop(rgba(0x8B5CF63D), 0.0),
-                            linear_color_stop(rgba(0x8B5CF614), 1.0),
+                            linear_color_stop(rgba(theme::accent_alpha(0x3D)), 0.0),
+                            linear_color_stop(rgba(theme::accent_alpha(0x14)), 1.0),
                         ))
                         .border_1()
-                        .border_color(rgba(0x8B5CF666))
+                        .border_color(rgba(theme::accent_alpha(0x66)))
                         .child(
                             icon(icon_kind)
                                 .size(px(25.0))
-                                .text_color(rgb(theme::ACCENT)),
+                                .text_color(rgb(theme::accent())),
                         ),
                 )
                 .child(
                     div()
                         .text_xl()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(title),
                 )
                 .child(
@@ -323,7 +327,7 @@ fn discover_empty_state(
                         .max_w(px(460.0))
                         .text_center()
                         .text_sm()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(body),
                 )
                 .when_some(action, |el, action| el.child(action)),
@@ -335,11 +339,11 @@ fn discover_alert(id: Option<String>, title: String, body: String) -> AnyElement
     let title_row = div()
         .text_sm()
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(theme::DANGER_TEXT))
+        .text_color(rgb(theme::danger_text()))
         .child(title.clone());
     let body_row = div()
         .text_xs()
-        .text_color(rgb(theme::TEXT_MUTED))
+        .text_color(rgb(theme::text_muted()))
         .child(body);
     if let Some(id) = id {
         let debug_id = id.clone();
@@ -355,9 +359,9 @@ fn discover_alert(id: Option<String>, title: String, body: String) -> AnyElement
             .w_full()
             .p(px(14.0))
             .rounded(px(10.0))
-            .bg(rgb(theme::DANGER_BG))
+            .bg(rgb(theme::danger_bg()))
             .border_1()
-            .border_color(rgba(0xFCA5A533))
+            .border_color(rgba(theme::danger_alpha(0x33)))
             .child(title_row)
             .child(body_row)
             .into_any_element();
@@ -369,9 +373,9 @@ fn discover_alert(id: Option<String>, title: String, body: String) -> AnyElement
         .w_full()
         .p(px(14.0))
         .rounded(px(10.0))
-        .bg(rgb(theme::DANGER_BG))
+        .bg(rgb(theme::danger_bg()))
         .border_1()
-        .border_color(rgba(0xFCA5A533))
+        .border_color(rgba(theme::danger_alpha(0x33)))
         .child(title_row)
         .child(body_row)
         .into_any_element()
@@ -455,7 +459,7 @@ impl AppView {
             .overflow_x_scroll()
             .restrict_scroll_to_axis()
             .border_b_1()
-            .border_color(rgba(theme::SUBTLE_BORDER));
+            .border_color(rgba(theme::subtle_border()));
         for (name, label) in DISCOVER_CATEGORIES {
             let active = category == name;
             let id = format!("search.category.{name}");
@@ -473,7 +477,7 @@ impl AppView {
                 .pb(px(10.0))
                 .border_b_2()
                 .border_color(if active {
-                    rgb(theme::ACCENT)
+                    rgb(theme::accent())
                 } else {
                     rgba(0xFFFFFF00)
                 })
@@ -484,12 +488,12 @@ impl AppView {
                     FontWeight::NORMAL
                 })
                 .text_color(if active {
-                    rgb(theme::TEXT)
+                    rgb(theme::text())
                 } else {
-                    rgb(theme::TEXT_MUTED)
+                    rgb(theme::text_muted())
                 })
                 .cursor_pointer()
-                .hover(|style| style.text_color(rgb(theme::TEXT)))
+                .hover(|style| style.text_color(rgb(theme::text())))
                 .child(label)
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.select_discover_category(name, cx);
@@ -538,32 +542,36 @@ impl AppView {
             .px(px(12.0))
             .rounded(px(9.0))
             .bg(if open {
-                rgb(theme::ELEVATED)
+                rgb(theme::elevated())
             } else {
-                rgb(theme::SURFACE)
+                rgb(theme::surface())
             })
             .border_1()
             .border_color(if active_count > 0 || open {
-                rgba(0x8B5CF680)
+                rgba(theme::accent_alpha(0x80))
             } else {
-                rgba(theme::SUBTLE_BORDER)
+                rgb(theme::border())
             })
             .text_xs()
             .font_weight(FontWeight::MEDIUM)
             .text_color(rgb(if open || active_count > 0 {
-                theme::TEXT
+                theme::text()
             } else {
-                theme::TEXT_MUTED
+                theme::text_muted()
             }))
             .cursor_pointer()
-            .hover(|style| style.bg(rgb(theme::ELEVATED)).text_color(rgb(theme::TEXT)))
+            .hover(|style| {
+                style
+                    .bg(rgb(theme::elevated()))
+                    .text_color(rgb(theme::text()))
+            })
             .child(
                 icon(LucideIcon::SlidersHorizontal)
                     .size(px(15.0))
                     .text_color(rgb(if open || active_count > 0 {
-                        theme::ACCENT
+                        theme::accent()
                     } else {
-                        theme::TEXT_MUTED
+                        theme::text_muted()
                     })),
             )
             .child("Filters")
@@ -577,10 +585,10 @@ impl AppView {
                         .h(px(18.0))
                         .px(px(4.0))
                         .rounded(px(5.0))
-                        .bg(rgb(theme::ACCENT))
+                        .bg(rgb(theme::accent()))
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::INK))
+                        .text_color(rgb(theme::ink()))
                         .child(active_count.to_string()),
                 )
             })
@@ -593,7 +601,7 @@ impl AppView {
         let status = div()
             .flex_none()
             .text_xs()
-            .text_color(rgb(theme::TEXT_MUTED))
+            .text_color(rgb(theme::text_muted()))
             .truncate()
             .child(status_text);
         let controls = div()
@@ -769,13 +777,13 @@ impl AppView {
                     .child(
                         div()
                             .text_sm()
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child("Video torrents only"),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Hide non-video, unavailable and not-yet-checked results."),
                     ),
             )
@@ -789,21 +797,21 @@ impl AppView {
                     .p(px(2.0))
                     .rounded_full()
                     .bg(rgb(if video_only {
-                        theme::ACCENT
+                        theme::accent()
                     } else {
-                        theme::ELEVATED
+                        theme::elevated()
                     }))
                     .border_1()
                     .border_color(if video_only {
-                        rgba(0x8B5CF699)
+                        rgba(theme::accent_alpha(0x99))
                     } else {
-                        rgba(theme::SUBTLE_BORDER)
+                        rgba(theme::subtle_border())
                     })
                     .when(video_only, |el| el.justify_end())
                     .child(div().size(px(14.0)).rounded_full().bg(rgb(if video_only {
-                        theme::TEXT
+                        theme::text()
                     } else {
-                        theme::TEXT_MUTED
+                        theme::text_muted()
                     }))),
             )
             .into_any_element();
@@ -821,13 +829,17 @@ impl AppView {
             .py(px(5.0))
             .rounded(px(7.0))
             .text_xs()
-            .text_color(rgb(theme::TEXT_MUTED))
+            .text_color(rgb(theme::text_muted()))
             .cursor_pointer()
-            .hover(|style| style.bg(rgb(theme::ELEVATED)).text_color(rgb(theme::TEXT)))
+            .hover(|style| {
+                style
+                    .bg(rgb(theme::elevated()))
+                    .text_color(rgb(theme::text()))
+            })
             .child(
                 icon(LucideIcon::RotateCcw)
                     .size(px(12.0))
-                    .text_color(rgb(theme::TEXT_MUTED)),
+                    .text_color(rgb(theme::text_muted())),
             )
             .child("Reset")
             .on_click(cx.listener(|view, _, _, cx| {
@@ -862,18 +874,18 @@ impl AppView {
             .px(px(12.0))
             .py(px(5.0))
             .rounded(px(7.0))
-            .bg(rgb(theme::ELEVATED))
+            .bg(rgb(theme::elevated()))
             .border_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
+            .border_color(rgba(theme::subtle_border()))
             .text_xs()
             .font_weight(FontWeight::MEDIUM)
-            .text_color(rgb(theme::TEXT))
+            .text_color(rgb(theme::text()))
             .cursor_pointer()
-            .hover(|style| style.bg(rgb(theme::BORDER)))
+            .hover(|style| style.bg(rgb(theme::surface_elevated())))
             .child(
                 icon(LucideIcon::Check)
                     .size(px(12.0))
-                    .text_color(rgb(theme::TEXT)),
+                    .text_color(rgb(theme::text())),
             )
             .child("Done")
             .on_click(cx.listener(|view, _, _, cx| {
@@ -907,9 +919,9 @@ impl AppView {
             .w_full()
             .p(px(if compact { 16.0 } else { 20.0 }))
             .rounded(px(14.0))
-            .bg(rgb(theme::SURFACE))
+            .bg(rgb(theme::surface()))
             .border_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
+            .border_color(rgba(theme::subtle_border()))
             .child(
                 div()
                     .flex()
@@ -920,7 +932,7 @@ impl AppView {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child("Advanced filters"),
                     )
                     .child(
@@ -1020,7 +1032,7 @@ impl AppView {
                     .debug_selector(|| "search.heading".to_string())
                     .text_2xl()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::TEXT))
+                    .text_color(rgb(theme::text()))
                     .child("Discover"),
             )
             .child(
@@ -1031,7 +1043,7 @@ impl AppView {
                     .accessibility_id("search.subtitle")
                     .debug_selector(|| "search.subtitle".to_string())
                     .text_sm()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child("Find something worth watching."),
             );
         let manage_plugins = div()
@@ -1041,7 +1053,7 @@ impl AppView {
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(source_count_label(enabled_count, plugins.len())),
             )
             .child(components::focusable(
@@ -1058,13 +1070,17 @@ impl AppView {
                     .py(px(4.0))
                     .rounded(px(7.0))
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme::ELEVATED)).text_color(rgb(theme::TEXT)))
+                    .hover(|style| {
+                        style
+                            .bg(rgb(theme::elevated()))
+                            .text_color(rgb(theme::text()))
+                    })
                     .child(
                         icon(LucideIcon::Plug)
                             .size(px(13.0))
-                            .text_color(rgb(theme::TEXT_MUTED)),
+                            .text_color(rgb(theme::text_muted())),
                     )
                     .child("Manage plugins")
                     .on_click(cx.listener(|view, _, _, cx| {
@@ -1096,14 +1112,14 @@ impl AppView {
                 .h(px(52.0))
                 .px(px(20.0))
                 .rounded(px(14.0))
-                .bg(rgb(theme::SURFACE))
+                .bg(rgb(theme::surface()))
                 .border_1()
-                .border_color(rgba(theme::SUBTLE_BORDER))
+                .border_color(rgba(theme::subtle_border()))
                 .text_sm()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(theme::TEXT))
+                .text_color(rgb(theme::text()))
                 .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::ELEVATED)))
+                .hover(|style| style.bg(rgb(theme::elevated())))
                 .child("Cancel")
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.coordinator.execute(Command::SearchCancel);
@@ -1124,17 +1140,17 @@ impl AppView {
                 .h(px(52.0))
                 .px(px(22.0))
                 .rounded(px(14.0))
-                .bg(rgb(theme::ACCENT))
+                .bg(rgb(theme::accent()))
                 .text_sm()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::INK))
+                .text_color(rgb(theme::ink()))
                 .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
-                .active(|style| style.bg(rgb(theme::ACCENT_ACTIVE)))
+                .hover(|style| style.bg(rgb(theme::accent_hover())))
+                .active(|style| style.bg(rgb(theme::accent_active())))
                 .child(
                     icon(LucideIcon::Search)
                         .size(px(16.0))
-                        .text_color(rgb(theme::INK)),
+                        .text_color(rgb(theme::ink())),
                 )
                 .child("Search")
                 .on_click(cx.listener(|view, _, _, cx| view.run_discover_search(cx)));
@@ -1178,12 +1194,12 @@ impl AppView {
                     .px(px(16.0))
                     .py(px(8.0))
                     .rounded(px(9.0))
-                    .bg(rgb(theme::ACCENT))
+                    .bg(rgb(theme::accent()))
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::INK))
+                    .text_color(rgb(theme::ink()))
                     .cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+                    .hover(|style| style.bg(rgb(theme::accent_hover())))
                     .child("Install search plugins")
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.coordinator.navigate(Screen::SearchPlugins);
@@ -1215,12 +1231,12 @@ impl AppView {
                     .px(px(16.0))
                     .py(px(8.0))
                     .rounded(px(9.0))
-                    .bg(rgb(theme::ACCENT))
+                    .bg(rgb(theme::accent()))
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::INK))
+                    .text_color(rgb(theme::ink()))
                     .cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+                    .hover(|style| style.bg(rgb(theme::accent_hover())))
                     .child("Manage search plugins")
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.coordinator.navigate(Screen::SearchPlugins);
@@ -1274,7 +1290,7 @@ impl AppView {
                     .debug_selector(|| "search.sources_failed".to_string())
                     .w_full()
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(format!(
                         "{} {noun} didn’t respond: {}. Continuing with the other sources — details are in the app log.",
                         failed_engines.len(),
@@ -1289,8 +1305,8 @@ impl AppView {
                     .items_center()
                     .gap(px(8.0))
                     .text_sm()
-                    .text_color(rgb(theme::ACCENT))
-                    .child(div().size(px(6.0)).rounded_full().bg(rgb(theme::ACCENT)))
+                    .text_color(rgb(theme::accent()))
+                    .child(div().size(px(6.0)).rounded_full().bg(rgb(theme::accent())))
                     .child(format!("Fetching torrent through {engine_name}…")),
             );
         }
@@ -1352,7 +1368,7 @@ impl AppView {
                         .flex_1()
                         .min_w_0()
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(line),
                 )
                 .when(summary.deferred > 0, |el| {
@@ -1485,8 +1501,8 @@ impl AppView {
                             .flex()
                             .items_center()
                             .gap(px(8.0))
-                            .child(div().size(px(7.0)).rounded_full().bg(rgb(theme::ACCENT)))
-                            .child(div().text_sm().text_color(rgb(theme::TEXT_MUTED)).child(
+                            .child(div().size(px(7.0)).rounded_full().bg(rgb(theme::accent())))
+                            .child(div().text_sm().text_color(rgb(theme::text_muted())).child(
                                 if search.engines_total > 0 {
                                     format!(
                                         "Searching {} for “{}”… {}/{} sources done",

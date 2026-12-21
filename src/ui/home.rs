@@ -6,7 +6,9 @@ use crate::core::state::{
 use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
-use crate::ui::widgets::{button, empty_state, ghost_button, primary_button, progress_bar};
+use crate::ui::widgets::{
+    button, empty_state, ghost_button, primary_button, progress_bar, progress_bar_on_media,
+};
 use gpui::{
     AnyElement, Context, FontWeight, ObjectFit, Window, div, img, linear_color_stop,
     linear_gradient, prelude::*, px, relative, rgb, rgba,
@@ -65,7 +67,7 @@ impl AppView {
                             .debug_selector(|| "home.heading".to_string())
                             .text_3xl()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child("Home"),
                     )
                     .child(
@@ -76,7 +78,7 @@ impl AppView {
                             .accessibility_id("home.subtitle")
                             .debug_selector(|| "home.subtitle".to_string())
                             .text_sm()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(if has_content {
                                 "Pick up where you left off, or find something new to watch."
                             } else {
@@ -218,16 +220,16 @@ impl AppView {
                             .flex()
                             .flex_col()
                             .rounded(px(theme::RADIUS_LG))
-                            .bg(rgb(theme::SURFACE))
+                            .bg(rgb(theme::surface()))
                             .border_1()
-                            .border_color(rgba(theme::SUBTLE_BORDER))
+                            .border_color(rgba(theme::subtle_border()))
                             .when(!rows.is_empty(), |el| {
                                 el.child(div().flex().flex_col().children(
                                     rows.into_iter().enumerate().map(|(i, row)| {
                                         div()
                                             .when(i > 0, |el| {
                                                 el.border_t_1()
-                                                    .border_color(rgba(theme::SUBTLE_BORDER))
+                                                    .border_color(rgba(theme::subtle_border()))
                                             })
                                             .child(row)
                                     }),
@@ -239,9 +241,9 @@ impl AppView {
                                         .px_4()
                                         .py_2()
                                         .border_t_1()
-                                        .border_color(rgba(theme::SUBTLE_BORDER))
+                                        .border_color(rgba(theme::subtle_border()))
                                         .text_xs()
-                                        .text_color(rgb(theme::TEXT_MUTED))
+                                        .text_color(rgb(theme::text_muted()))
                                         .child(format!(
                                             "+{more} more active transfer{}",
                                             if more == 1 { "" } else { "s" }
@@ -365,8 +367,8 @@ impl AppView {
             .rounded(px(theme::RADIUS_XL))
             .overflow_hidden()
             .border_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
-            .bg(rgb(theme::ELEVATED))
+            .border_color(rgba(theme::subtle_border()))
+            .bg(rgb(theme::elevated()))
             .child(backdrop)
             .child(
                 div()
@@ -377,8 +379,8 @@ impl AppView {
                     .bottom_0()
                     .bg(linear_gradient(
                         0.0,
-                        linear_color_stop(rgba(0x0B0B0FF5), 0.0),
-                        linear_color_stop(rgba(0x0B0B0F00), 0.72),
+                        linear_color_stop(rgba(theme::media_scrim(0xFA)), 0.0),
+                        linear_color_stop(rgba(theme::media_scrim(0x00)), 0.95),
                     )),
             )
             .child(
@@ -402,7 +404,7 @@ impl AppView {
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::ACCENT_SOFT))
+                                    .text_color(rgb(theme::MEDIA_TEXT))
                                     .child("CONTINUE WATCHING"),
                             )
                             .child(
@@ -410,7 +412,7 @@ impl AppView {
                                     .when(compact, |el| el.text_2xl())
                                     .when(!compact, |el| el.text_3xl())
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::MEDIA_TEXT))
                                     .truncate()
                                     .child(hero_title),
                             )
@@ -418,7 +420,7 @@ impl AppView {
                                 el.child(
                                     div()
                                         .text_sm()
-                                        .text_color(rgb(theme::TEXT_MUTED))
+                                        .text_color(rgb(theme::MEDIA_TEXT_MUTED))
                                         .child(meta),
                                 )
                             })
@@ -426,7 +428,7 @@ impl AppView {
                                 div()
                                     .text_xs()
                                     .font_family(theme::FONT_MONO)
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::MEDIA_TEXT_MUTED))
                                     .child(format!(
                                         "{} / {}  ·  Last played {}",
                                         format_time(entry.position),
@@ -439,7 +441,7 @@ impl AppView {
                                     .w_full()
                                     .max_w(px(380.0))
                                     .pt_1()
-                                    .child(progress_bar(fraction)),
+                                    .child(progress_bar_on_media(fraction)),
                             )
                             .child(div().pt_2().flex().items_center().gap_2().child(
                                 primary_button("home.hero.resume", "Resume").on_click(cx.listener(
@@ -561,8 +563,8 @@ impl AppView {
             .rounded(px(theme::RADIUS_XL))
             .overflow_hidden()
             .border_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
-            .bg(rgb(theme::ELEVATED))
+            .border_color(rgba(theme::subtle_border()))
+            .bg(rgb(theme::elevated()))
             .child(
                 div()
                     .absolute()
@@ -582,8 +584,8 @@ impl AppView {
                     .bottom_0()
                     .bg(linear_gradient(
                         0.0,
-                        linear_color_stop(rgba(0x0B0B0FF5), 0.0),
-                        linear_color_stop(rgba(0x0B0B0F00), 0.75),
+                        linear_color_stop(rgba(theme::media_scrim(0xFA)), 0.0),
+                        linear_color_stop(rgba(theme::media_scrim(0x00)), 0.95),
                     )),
             )
             .child(
@@ -602,7 +604,7 @@ impl AppView {
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::ACCENT_SOFT))
+                            .text_color(rgb(theme::MEDIA_TEXT))
                             .child("FEATURED IN YOUR LIBRARY"),
                     )
                     .child(
@@ -610,14 +612,14 @@ impl AppView {
                             .when(compact, |el| el.text_2xl())
                             .when(!compact, |el| el.text_3xl())
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::MEDIA_TEXT))
                             .truncate()
                             .child(title),
                     )
                     .child(
                         div()
                             .text_sm()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::MEDIA_TEXT_MUTED))
                             .child(meta),
                     )
                     .child(div().pt_1().flex().items_center().gap_2().child(action)),
@@ -655,15 +657,15 @@ impl AppView {
             .flex_shrink_0()
             .rounded(px(theme::RADIUS_LG))
             .overflow_hidden()
-            .bg(rgb(theme::SURFACE))
+            .bg(rgb(theme::surface()))
             .border_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
+            .border_color(rgba(theme::subtle_border()))
             .child(
                 div()
                     .relative()
                     .w_full()
                     .h(px(146.0))
-                    .bg(rgb(theme::ELEVATED))
+                    .bg(rgb(theme::elevated()))
                     .overflow_hidden()
                     .child(preview)
                     .child(
@@ -673,12 +675,12 @@ impl AppView {
                             .right_0()
                             .bottom_0()
                             .h(px(4.0))
-                            .bg(rgba(0x0B0B0FD9))
+                            .bg(rgba(theme::media_scrim(0xD9)))
                             .child(
                                 div()
                                     .h_full()
                                     .w(relative(fraction))
-                                    .bg(rgb(theme::ACCENT_SOFT)),
+                                    .bg(rgb(theme::MEDIA_ACCENT)),
                             ),
                     ),
             )
@@ -692,7 +694,7 @@ impl AppView {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .truncate()
                             .child(entry.title.clone()),
                     )
@@ -700,7 +702,7 @@ impl AppView {
                         div()
                             .text_xs()
                             .font_family(theme::FONT_MONO)
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .truncate()
                             .child(format!(
                                 "{} / {}  ·  {}",
@@ -1015,7 +1017,7 @@ impl AppView {
                                 div()
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .truncate()
                                     .child(t.name.clone()),
                             )
@@ -1023,7 +1025,7 @@ impl AppView {
                                 div()
                                     .text_xs()
                                     .font_family(theme::FONT_MONO)
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child(format!(
                                         "{} / {}  ·  {}  ·  ↓ {}/s",
                                         format_bytes(t.stats.progress_bytes),
@@ -1095,7 +1097,7 @@ impl AppView {
                 el.child(
                     div()
                         .text_sm()
-                        .text_color(rgb(theme::DANGER_TEXT))
+                        .text_color(rgb(theme::danger_text()))
                         .child(err),
                 )
             })

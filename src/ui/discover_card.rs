@@ -55,12 +55,16 @@ fn image_action(id: String, label: &'static str, icon_kind: LucideIcon) -> State
             .justify_center()
             .size(px(26.0))
             .rounded(px(7.0))
-            .bg(rgba(0x0B0B0FCC))
+            .bg(rgba(theme::media_scrim(0xCC)))
             .border_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
+            .border_color(rgba(theme::media_alpha(0x33)))
             .cursor_pointer()
-            .hover(|style| style.bg(rgb(theme::ELEVATED)))
-            .child(icon(icon_kind).size(px(13.0)).text_color(rgb(theme::TEXT))),
+            .hover(|style| style.bg(rgba(theme::media_scrim(0xF2))))
+            .child(
+                icon(icon_kind)
+                    .size(px(13.0))
+                    .text_color(rgb(theme::MEDIA_TEXT)),
+            ),
     )
 }
 
@@ -68,7 +72,7 @@ fn skeleton_block(animation_id: String, height: f32, width: Option<f32>) -> AnyE
     let mut block = div()
         .h(px(height))
         .rounded(px(6.0))
-        .bg(rgb(theme::ELEVATED));
+        .bg(rgb(theme::elevated()));
     if let Some(width) = width {
         block = block.w(px(width));
     } else {
@@ -100,9 +104,9 @@ pub(crate) fn render_discover_skeleton_card(index: usize, image_height: f32) -> 
         .flex_col()
         .rounded(px(12.0))
         .overflow_hidden()
-        .bg(rgb(theme::SURFACE))
+        .bg(rgb(theme::surface()))
         .border_1()
-        .border_color(rgba(theme::SUBTLE_BORDER))
+        .border_color(rgba(theme::subtle_border()))
         .child(skeleton_block(
             format!("discover-skeleton-{index}-image"),
             image_height,
@@ -229,42 +233,42 @@ impl AppView {
                 ResultInspection::Confirmed(_) => (
                     "",
                     "Video detected".to_string(),
-                    theme::SUCCESS,
+                    theme::MEDIA_SUCCESS,
                     false,
                     true,
                 ),
                 ResultInspection::Pending => (
                     "Queued",
                     "Queued for checking…".to_string(),
-                    theme::ACCENT,
+                    theme::MEDIA_ACCENT,
                     false,
                     false,
                 ),
                 ResultInspection::Resolving => (
                     "Checking…",
                     "Resolving magnet metadata and checking video contents…".to_string(),
-                    theme::ACCENT,
+                    theme::MEDIA_ACCENT,
                     false,
                     false,
                 ),
                 ResultInspection::Deferred => (
                     "Not checked",
                     "Not checked yet".to_string(),
-                    theme::TEXT_MUTED,
+                    theme::MEDIA_TEXT_MUTED,
                     false,
                     false,
                 ),
                 ResultInspection::NoVideo(_) => (
                     "No video",
                     "No supported video found".to_string(),
-                    theme::DANGER_TEXT,
+                    theme::MEDIA_DANGER,
                     true,
                     false,
                 ),
                 ResultInspection::Unavailable(message) => (
                     "Unavailable",
                     format!("Metadata unavailable: {message}"),
-                    theme::DANGER_TEXT,
+                    theme::MEDIA_DANGER,
                     true,
                     false,
                 ),
@@ -289,7 +293,7 @@ impl AppView {
                 .child(
                     icon(LucideIcon::CircleCheck)
                         .size(px(13.0))
-                        .text_color(rgb(theme::SUCCESS)),
+                        .text_color(rgb(theme::success())),
                 )
                 .into_any_element();
             (None, Some(tick))
@@ -306,9 +310,9 @@ impl AppView {
                 .px_2()
                 .py_0p5()
                 .rounded(px(5.0))
-                .bg(rgba(0x0B0B0FE6))
+                .bg(rgba(theme::media_scrim(0xE6)))
                 .border_1()
-                .border_color(rgba(theme::SUBTLE_BORDER))
+                .border_color(rgba(theme::media_alpha(0x33)))
                 .text_xs()
                 .text_color(rgb(state_color))
                 .child(state_short)
@@ -341,17 +345,17 @@ impl AppView {
                     .py_0p5()
                     .rounded(px(5.0))
                     .border_1()
-                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .border_color(rgba(theme::subtle_border()))
                     .child(
                         icon(LucideIcon::Copy)
                             .size(px(12.0))
-                            .text_color(rgb(theme::WARNING)),
+                            .text_color(rgb(theme::warning())),
                     )
                     .child(
                         div()
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme::WARNING))
+                            .text_color(rgb(theme::warning()))
                             .child(format!("×{}", entry.same_content)),
                     )
                     .into_any_element(),
@@ -370,8 +374,8 @@ impl AppView {
                 .size_full()
                 .bg(linear_gradient(
                     135.0,
-                    linear_color_stop(rgb(0x20202C), 0.0),
-                    linear_color_stop(rgb(0x101014), 1.0),
+                    linear_color_stop(rgb(theme::surface_elevated()), 0.0),
+                    linear_color_stop(rgb(theme::elevated()), 1.0),
                 ))
                 .flex()
                 .items_center()
@@ -383,14 +387,14 @@ impl AppView {
                         .justify_center()
                         .size(px(66.0))
                         .rounded(px(20.0))
-                        .bg(rgba(0x8B5CF61F))
+                        .bg(rgba(theme::accent_alpha(0x1F)))
                         .border_1()
-                        .border_color(rgba(0x8B5CF64D))
+                        .border_color(rgba(theme::accent_alpha(0x4D)))
                         .child(
                             div()
                                 .text_3xl()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(theme::TEXT))
+                                .text_color(rgb(theme::text()))
                                 .child(monogram),
                         ),
                 )
@@ -398,7 +402,7 @@ impl AppView {
                     div().absolute().right(px(10.0)).bottom(px(9.0)).child(
                         icon(LucideIcon::Clapperboard)
                             .size(px(15.0))
-                            .text_color(rgba(0xFFFFFF33)),
+                            .text_color(rgba(theme::text_alpha(0x33))),
                     ),
                 )
                 .into_any_element(),
@@ -465,13 +469,13 @@ impl AppView {
                         .items_center()
                         .gap(px(4.0))
                         .text_xs()
-                        .text_color(rgb(theme::ACCENT))
+                        .text_color(rgb(theme::accent()))
                         .cursor_pointer()
-                        .hover(|style| style.text_color(rgb(theme::TEXT)))
+                        .hover(|style| style.text_color(rgb(theme::text())))
                         .child(
                             icon(LucideIcon::RefreshCw)
                                 .size(px(11.0))
-                                .text_color(rgb(theme::ACCENT)),
+                                .text_color(rgb(theme::accent())),
                         )
                         .child("Check contents")
                         .on_click(cx.listener(move |view, _, _, cx| {
@@ -491,9 +495,9 @@ impl AppView {
         let play_id = format!("search.result.{index}.play");
         let play_debug = play_id.clone();
         let play_fg = if play_enabled {
-            theme::INK
+            theme::ink()
         } else {
-            theme::TEXT_MUTED
+            theme::text_muted()
         };
         let stream_button = div()
             .id(play_id.clone())
@@ -510,16 +514,16 @@ impl AppView {
             .h(px(34.0))
             .rounded(px(8.0))
             .bg(if play_enabled {
-                rgb(theme::ACCENT)
+                rgb(theme::accent())
             } else {
-                rgb(theme::ELEVATED)
+                rgb(theme::elevated())
             })
             .text_color(rgb(play_fg))
             .text_xs()
             .font_weight(FontWeight::SEMIBOLD)
             .when(play_enabled, |el| {
                 el.cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
+                    .hover(|style| style.bg(rgb(theme::accent_hover())))
             })
             .child(
                 icon(LucideIcon::Play)
@@ -557,19 +561,19 @@ impl AppView {
             .h(px(34.0))
             .px(px(14.0))
             .rounded(px(8.0))
-            .bg(rgb(theme::ELEVATED))
+            .bg(rgb(theme::elevated()))
             .border_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
+            .border_color(rgba(theme::subtle_border()))
             .text_color(rgb(if play_enabled {
-                theme::TEXT
+                theme::text()
             } else {
-                theme::TEXT_MUTED
+                theme::text_muted()
             }))
             .text_xs()
             .font_weight(FontWeight::MEDIUM)
             .when(play_enabled, |el| {
                 el.cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme::SURFACE)))
+                    .hover(|style| style.bg(rgb(theme::surface())))
             })
             .child("Add")
             .on_click(cx.listener(move |view, _, _, cx| {
@@ -603,21 +607,21 @@ impl AppView {
             .flex_col()
             .rounded(px(12.0))
             .overflow_hidden()
-            .bg(rgb(theme::SURFACE))
+            .bg(rgb(theme::surface()))
             .border_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
+            .border_color(rgba(theme::subtle_border()))
             .when(hover_error, |el| el.opacity(0.86))
             .hover(|style| {
                 style
-                    .border_color(rgba(0x8B5CF680))
-                    .bg(rgb(theme::ELEVATED))
+                    .border_color(rgba(theme::accent_alpha(0x80)))
+                    .bg(rgb(theme::elevated()))
             })
             .child(
                 div()
                     .relative()
                     .w_full()
                     .h(px(image_height))
-                    .bg(rgb(theme::BG))
+                    .bg(rgb(theme::bg()))
                     .overflow_hidden()
                     .child(artwork)
                     .when_some(resolution, |el, resolution| {
@@ -629,12 +633,12 @@ impl AppView {
                                 .px_2()
                                 .py_0p5()
                                 .rounded(px(5.0))
-                                .bg(rgba(0x0B0B0FCC))
+                                .bg(rgba(theme::media_scrim(0xCC)))
                                 .border_1()
-                                .border_color(rgba(theme::SUBTLE_BORDER))
+                                .border_color(rgba(theme::media_alpha(0x33)))
                                 .text_xs()
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(theme::TEXT))
+                                .text_color(rgb(theme::MEDIA_TEXT))
                                 .child(resolution),
                         )
                     })
@@ -653,7 +657,7 @@ impl AppView {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .truncate()
                             .child(title),
                     )
@@ -661,7 +665,7 @@ impl AppView {
                         div()
                             .min_h(px(14.0))
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .truncate()
                             .child(meta_text),
                     )
@@ -675,7 +679,7 @@ impl AppView {
                                 div()
                                     .text_xs()
                                     .font_family(theme::FONT_MONO)
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child(size_text),
                             )
                             .child(
@@ -692,14 +696,14 @@ impl AppView {
                                             .child(
                                                 div()
                                                     .text_xs()
-                                                    .text_color(rgb(theme::TEXT_MUTED))
+                                                    .text_color(rgb(theme::text_muted()))
                                                     .child("Seeds"),
                                             )
                                             .child(
                                                 div()
                                                     .text_xs()
                                                     .font_family(theme::FONT_MONO)
-                                                    .text_color(rgb(theme::SUCCESS))
+                                                    .text_color(rgb(theme::success()))
                                                     .child(seeds_text),
                                             ),
                                     )
@@ -711,14 +715,14 @@ impl AppView {
                                             .child(
                                                 div()
                                                     .text_xs()
-                                                    .text_color(rgb(theme::TEXT_MUTED))
+                                                    .text_color(rgb(theme::text_muted()))
                                                     .child("Leech"),
                                             )
                                             .child(
                                                 div()
                                                     .text_xs()
                                                     .font_family(theme::FONT_MONO)
-                                                    .text_color(rgb(theme::TEXT_MUTED))
+                                                    .text_color(rgb(theme::text_muted()))
                                                     .child(leech_text),
                                             ),
                                     ),
@@ -746,14 +750,14 @@ impl AppView {
                                 icon(LucideIcon::Globe)
                                     .size(px(11.0))
                                     .flex_none()
-                                    .text_color(rgb(theme::ACCENT)),
+                                    .text_color(rgb(theme::accent())),
                             )
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
                                     .text_xs()
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .truncate()
                                     .child(provider_text),
                             )

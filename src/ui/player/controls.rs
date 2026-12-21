@@ -111,30 +111,30 @@ pub(crate) fn player_icon_button(
         .border_2()
         .border_color(rgba(0x00000000))
         .bg(if selected {
-            rgba(theme::PLAYER_SELECTED)
+            rgba(theme::player_selected())
         } else {
             rgba(0x00000000)
         })
         .text_color(if selected {
-            rgb(theme::PLAYER_PROGRESS_FILL)
+            rgb(theme::player_progress_fill())
         } else {
-            rgb(theme::PLAYER_TEXT)
+            rgb(theme::player_text())
         })
         .cursor_pointer()
-        .hover(|style| style.bg(rgba(theme::PLAYER_HOVER)))
-        .active(|style| style.bg(rgba(0xFFFFFF24)))
+        .hover(|style| style.bg(rgba(theme::player_hover())))
+        .active(|style| style.bg(rgba(theme::player_alpha(0x24))))
         .focus_visible(|style| {
             style
-                .border_color(rgb(theme::PLAYER_FOCUS))
-                .bg(rgba(theme::PLAYER_HOVER))
+                .border_color(rgb(theme::player_focus()))
+                .bg(rgba(theme::player_hover()))
         })
         .child(
             icon(icon_kind)
                 .size(px(icon_pixels))
                 .text_color(if selected {
-                    rgb(theme::PLAYER_PROGRESS_FILL)
+                    rgb(theme::player_progress_fill())
                 } else {
-                    rgb(theme::PLAYER_TEXT)
+                    rgb(theme::player_text())
                 }),
         )
         .on_click(cx.listener(move |view, _, window, cx| {
@@ -176,11 +176,11 @@ fn player_episode_button(
             .border_2()
             .border_color(rgba(0x00000000))
             .opacity(0.35)
-            .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+            .text_color(rgb(theme::player_text_muted()))
             .child(
                 icon(icon_kind)
                     .size(px(PlayerButtonSize::Md.icon_pixels()))
-                    .text_color(rgb(theme::PLAYER_TEXT_MUTED)),
+                    .text_color(rgb(theme::player_text_muted())),
             );
     };
     player_icon_button(
@@ -234,23 +234,23 @@ pub(crate) fn player_text_button(
         .border_2()
         .border_color(rgba(0x00000000))
         .bg(if selected {
-            rgba(theme::PLAYER_SELECTED)
+            rgba(theme::player_selected())
         } else {
             rgba(0x00000000)
         })
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
         .text_color(if selected {
-            rgb(theme::PLAYER_PROGRESS_FILL)
+            rgb(theme::player_progress_fill())
         } else {
-            rgb(theme::PLAYER_TEXT)
+            rgb(theme::player_text())
         })
         .cursor_pointer()
-        .hover(|style| style.bg(rgba(theme::PLAYER_HOVER)))
+        .hover(|style| style.bg(rgba(theme::player_hover())))
         .focus_visible(|style| {
             style
-                .border_color(rgb(theme::PLAYER_FOCUS))
-                .bg(rgba(theme::PLAYER_HOVER))
+                .border_color(rgb(theme::player_focus()))
+                .bg(rgba(theme::player_hover()))
         })
         .child(text.to_string())
         .on_click(cx.listener(move |view, _, window, cx| {
@@ -296,13 +296,17 @@ fn player_play_button(
         .rounded_full()
         .border_2()
         .border_color(rgba(0x00000000))
-        .bg(rgb(theme::PLAYER_ACCENT))
-        .text_color(rgb(theme::INK))
+        .bg(rgb(theme::player_accent()))
+        .text_color(rgb(theme::PLAYER_INK))
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
-        .active(|style| style.bg(rgb(theme::ACCENT_ACTIVE)))
-        .focus_visible(|style| style.border_color(rgb(theme::PLAYER_TEXT)).shadow_lg())
-        .child(icon(icon_kind).size(px(32.0)).text_color(rgb(theme::INK)))
+        .hover(|style| style.bg(rgb(theme::PLAYER_ACCENT_HOVER)))
+        .active(|style| style.bg(rgb(theme::PLAYER_ACCENT_ACTIVE)))
+        .focus_visible(|style| style.border_color(rgb(theme::player_text())).shadow_lg())
+        .child(
+            icon(icon_kind)
+                .size(px(32.0))
+                .text_color(rgb(theme::PLAYER_INK)),
+        )
         .on_click(cx.listener(move |view, _, window, cx| {
             window.focus(&click_focus, cx);
             view.perform_player_action(click_action.clone(), window, cx);
@@ -399,7 +403,7 @@ impl AppView {
             .border_1()
             .border_color(rgba(0x00000000))
             .cursor_pointer()
-            .focus_visible(|style| style.border_color(rgb(theme::PLAYER_FOCUS)))
+            .focus_visible(|style| style.border_color(rgb(theme::player_focus())))
             .on_action(
                 cx.listener(|view, _: &crate::app::SeekBackward, window, cx| {
                     view.perform_player_action(PlayerAction::SeekBy(-10.0), window, cx);
@@ -422,7 +426,7 @@ impl AppView {
                     .w_full()
                     .h(px(4.0))
                     .rounded_full()
-                    .bg(rgb(theme::PLAYER_PROGRESS_TRACK))
+                    .bg(rgb(theme::player_progress_track()))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |view, event: &gpui::MouseDownEvent, window, cx| {
@@ -461,7 +465,7 @@ impl AppView {
                             .bottom(px(0.0))
                             .w(relative((buffered - fraction).max(0.0)))
                             .rounded_full()
-                            .bg(rgb(theme::PLAYER_PROGRESS_BUFFERED)),
+                            .bg(rgb(theme::player_progress_buffered())),
                     )
                     .child(
                         div()
@@ -471,7 +475,7 @@ impl AppView {
                             .bottom(px(0.0))
                             .w(relative(fraction))
                             .rounded_full()
-                            .bg(rgb(theme::PLAYER_PROGRESS_FILL)),
+                            .bg(rgb(theme::player_progress_fill())),
                     )
                     .child(
                         div()
@@ -481,9 +485,9 @@ impl AppView {
                             .ml(px(-6.0))
                             .size(px(12.0))
                             .rounded_full()
-                            .bg(rgb(theme::PLAYER_PROGRESS_FILL))
+                            .bg(rgb(theme::player_progress_fill()))
                             .border_1()
-                            .border_color(rgb(theme::PLAYER_BG)),
+                            .border_color(rgb(theme::player_bg())),
                     ),
             )
             .opacity(if disabled { 0.55 } else { 1.0 })
@@ -519,7 +523,7 @@ impl AppView {
             .border_1()
             .border_color(rgba(0x00000000))
             .cursor_pointer()
-            .focus_visible(|style| style.border_color(rgb(theme::PLAYER_FOCUS)))
+            .focus_visible(|style| style.border_color(rgb(theme::player_focus())))
             .on_action(cx.listener(|view, _: &crate::app::VolumeUp, window, cx| {
                 view.perform_player_action(PlayerAction::AdjustVolume(5.0), window, cx);
                 cx.stop_propagation();
@@ -538,7 +542,7 @@ impl AppView {
                     .w_full()
                     .h(px(4.0))
                     .rounded_full()
-                    .bg(rgb(theme::PLAYER_PROGRESS_TRACK))
+                    .bg(rgb(theme::player_progress_track()))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |view, event: &gpui::MouseDownEvent, window, cx| {
@@ -575,9 +579,9 @@ impl AppView {
                             .w(relative(fraction))
                             .rounded_full()
                             .bg(if player.muted {
-                                rgb(theme::PLAYER_PROGRESS_TRACK)
+                                rgb(theme::player_progress_track())
                             } else {
-                                rgb(theme::PLAYER_PROGRESS_FILL)
+                                rgb(theme::player_progress_fill())
                             }),
                     )
                     .child(
@@ -589,12 +593,12 @@ impl AppView {
                             .size(px(12.0))
                             .rounded_full()
                             .bg(if player.muted {
-                                rgb(theme::PLAYER_TEXT_MUTED)
+                                rgb(theme::player_text_muted())
                             } else {
-                                rgb(theme::PLAYER_PROGRESS_FILL)
+                                rgb(theme::player_progress_fill())
                             })
                             .border_1()
-                            .border_color(rgb(theme::PLAYER_BG)),
+                            .border_color(rgb(theme::player_bg())),
                     ),
             )
     }
@@ -770,11 +774,11 @@ impl AppView {
             .gap(px(4.0))
             .text_size(px(12.5))
             .font_family(theme::FONT_MONO)
-            .text_color(rgb(theme::PLAYER_TEXT))
+            .text_color(rgb(theme::player_text()))
             .child(format_time(player.position))
             .child(
                 div()
-                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .text_color(rgb(theme::player_text_muted()))
                     .child(format!("/ {}", format_time(player.duration))),
             );
 
@@ -853,8 +857,8 @@ impl AppView {
 fn linear_gradient_bottom() -> gpui::Background {
     gpui::linear_gradient(
         0.0,
-        gpui::linear_color_stop(rgba(0x08080CFF), 0.0),
-        gpui::linear_color_stop(rgba(0x08080C00), 1.0),
+        gpui::linear_color_stop(rgba(theme::media_scrim(0xFF)), 0.0),
+        gpui::linear_color_stop(rgba(theme::media_scrim(0x00)), 1.0),
     )
 }
 
@@ -923,17 +927,17 @@ pub(crate) fn player_menu_item(
         .border_1()
         .border_color(rgba(0x00000000))
         .bg(if selected {
-            rgba(theme::PLAYER_SELECTED)
+            rgba(theme::player_selected())
         } else {
             rgba(0x00000000)
         })
         .cursor_pointer()
         .opacity(if disabled { 0.42 } else { 1.0 })
-        .hover(|style| style.bg(rgba(theme::PLAYER_HOVER)))
+        .hover(|style| style.bg(rgba(theme::player_hover())))
         .focus_visible(|style| {
             style
-                .border_color(rgb(theme::PLAYER_FOCUS))
-                .bg(rgba(theme::PLAYER_HOVER))
+                .border_color(rgb(theme::player_focus()))
+                .bg(rgba(theme::player_hover()))
         })
         .child(
             div()
@@ -946,7 +950,7 @@ pub(crate) fn player_menu_item(
                     el.child(
                         icon(LucideIcon::Check)
                             .size(px(16.0))
-                            .text_color(rgb(theme::PLAYER_PROGRESS_FILL)),
+                            .text_color(rgb(theme::player_progress_fill())),
                     )
                 })
                 .when(!selected, |el| {
@@ -954,7 +958,7 @@ pub(crate) fn player_menu_item(
                         el.child(
                             icon(icon_kind)
                                 .size(px(16.0))
-                                .text_color(rgb(theme::PLAYER_TEXT_MUTED)),
+                                .text_color(rgb(theme::player_text_muted())),
                         )
                     })
                 }),
@@ -970,7 +974,7 @@ pub(crate) fn player_menu_item(
                     div()
                         .text_size(px(13.0))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::PLAYER_TEXT))
+                        .text_color(rgb(theme::player_text()))
                         .truncate()
                         .child(label.to_string()),
                 )
@@ -978,7 +982,7 @@ pub(crate) fn player_menu_item(
                     el.child(
                         div()
                             .text_size(px(11.5))
-                            .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                            .text_color(rgb(theme::player_text_muted()))
                             .truncate()
                             .child(description),
                     )
@@ -990,7 +994,7 @@ pub(crate) fn player_menu_item(
                     .flex_none()
                     .text_size(px(11.0))
                     .font_family(theme::FONT_MONO)
-                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .text_color(rgb(theme::player_text_muted()))
                     .child(trailing),
             )
         })
@@ -1034,25 +1038,25 @@ pub(crate) fn player_menu_option_button(
         .rounded(px(8.0))
         .border_1()
         .border_color(if selected {
-            rgba(0x8B5CF659)
+            rgba(theme::with_alpha(theme::player_accent(), 0x59))
         } else {
-            rgba(theme::PLAYER_BORDER)
+            rgba(theme::player_border())
         })
         .bg(if selected {
-            rgba(theme::PLAYER_SELECTED)
+            rgba(theme::player_selected())
         } else {
             rgba(0x00000000)
         })
         .text_size(px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(if selected {
-            rgb(theme::PLAYER_PROGRESS_FILL)
+            rgb(theme::player_progress_fill())
         } else {
-            rgb(theme::PLAYER_TEXT)
+            rgb(theme::player_text())
         })
         .cursor_pointer()
-        .hover(|style| style.bg(rgba(theme::PLAYER_HOVER)))
-        .focus_visible(|style| style.border_color(rgb(theme::PLAYER_FOCUS)))
+        .hover(|style| style.bg(rgba(theme::player_hover())))
+        .focus_visible(|style| style.border_color(rgb(theme::player_focus())))
         .child(label.to_string())
         .on_click(cx.listener(move |view, _, window, cx| {
             view.perform_player_action(click_action.clone(), window, cx);
@@ -1103,15 +1107,15 @@ pub(crate) fn player_menu_icon_button(
         .size(px(28.0))
         .rounded(px(8.0))
         .border_1()
-        .border_color(rgba(theme::PLAYER_BORDER))
-        .bg(rgba(theme::PLAYER_ELEVATED))
+        .border_color(rgba(theme::player_border()))
+        .bg(rgb(theme::player_elevated()))
         .cursor_pointer()
-        .hover(|style| style.bg(rgba(theme::PLAYER_HOVER)))
-        .focus_visible(|style| style.border_color(rgb(theme::PLAYER_FOCUS)))
+        .hover(|style| style.bg(rgba(theme::player_hover())))
+        .focus_visible(|style| style.border_color(rgb(theme::player_focus())))
         .child(
             icon(icon_kind)
                 .size(px(16.0))
-                .text_color(rgb(theme::PLAYER_TEXT)),
+                .text_color(rgb(theme::player_text())),
         )
         .on_click(cx.listener(move |view, _, window, cx| {
             view.perform_player_action(click_action.clone(), window, cx);
@@ -1131,7 +1135,7 @@ pub(crate) fn menu_section_label(text: &str) -> Div {
         .pb(px(4.0))
         .text_size(px(11.0))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+        .text_color(rgb(theme::player_text_muted()))
         .child(text.to_string())
 }
 
@@ -1140,5 +1144,5 @@ pub(crate) fn menu_separator() -> Div {
         .my(px(6.0))
         .h(px(1.0))
         .w_full()
-        .bg(rgba(theme::PLAYER_BORDER))
+        .bg(rgba(theme::player_border()))
 }

@@ -38,13 +38,13 @@ impl AppView {
                                 div()
                                     .text_3xl()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .child("Recently watched"),
                             )
                             .child(
                                 div()
                                     .text_sm()
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child("Resume videos you have played, including torrents that are no longer in the library."),
                             ),
                     )
@@ -65,13 +65,13 @@ impl AppView {
                     .child(
                         div()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme::TEXT))
+                            .text_color(rgb(theme::text()))
                             .child("Nothing played yet"),
                     )
                     .child(
                         div()
                             .text_sm()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child("Open a local video or play a torrent, and it will appear here with its saved position."),
                     )
                     .child(
@@ -94,13 +94,13 @@ impl AppView {
                     div()
                         .text_lg()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child("Continue watching"),
                 )
                 .child(
                     div()
                         .text_sm()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child(format!(
                             "{} {}",
                             history.len(),
@@ -129,9 +129,9 @@ impl AppView {
                     .gap_4()
                     .p_3()
                     .rounded_md()
-                    .bg(rgb(theme::BG))
+                    .bg(rgb(theme::bg()))
                     .border_1()
-                    .border_color(rgb(theme::BORDER))
+                    .border_color(rgb(theme::border()))
                     .child(
                         div()
                             .flex()
@@ -141,7 +141,7 @@ impl AppView {
                             .gap_1()
                             .child(
                                 div()
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .child(entry.title.clone()),
                             )
@@ -149,7 +149,7 @@ impl AppView {
                                 div()
                                     .font_family(theme::FONT_MONO)
                                     .text_sm()
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child(format!(
                                         "{} / {}  •  Last played {}",
                                         format_time(entry.position),

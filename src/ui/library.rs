@@ -355,7 +355,7 @@ impl AppView {
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child("Sort"),
                         )
                         .child(
@@ -365,9 +365,9 @@ impl AppView {
                                 .gap_1()
                                 .p(px(2.0))
                                 .rounded(px(theme::RADIUS_MD))
-                                .bg(rgb(theme::SURFACE))
+                                .bg(rgb(theme::surface()))
                                 .border_1()
-                                .border_color(rgba(theme::SUBTLE_BORDER))
+                                .border_color(rgba(theme::subtle_border()))
                                 .child(
                                     components::segmented_option(
                                         "library.sort.recent",
@@ -545,9 +545,9 @@ impl AppView {
                 .py(px(34.0))
                 .px_4()
                 .rounded(px(theme::RADIUS_LG))
-                .bg(rgb(theme::SURFACE))
+                .bg(rgb(theme::surface()))
                 .border_1()
-                .border_color(rgba(theme::SUBTLE_BORDER))
+                .border_color(rgba(theme::subtle_border()))
                 .child(
                     div()
                         .flex()
@@ -555,18 +555,18 @@ impl AppView {
                         .justify_center()
                         .size(px(44.0))
                         .rounded_full()
-                        .bg(rgba(0x8B5CF626))
+                        .bg(rgba(theme::accent_alpha(0x26)))
                         .child(
                             icon(LucideIcon::Library)
                                 .size(px(20.0))
-                                .text_color(rgb(theme::ACCENT_SOFT)),
+                                .text_color(rgb(theme::accent_soft())),
                         ),
                 )
                 .child(
                     div()
                         .text_lg()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child("No media in your library yet"),
                 )
                 .child(
@@ -574,7 +574,7 @@ impl AppView {
                         .max_w(px(460.0))
                         .text_center()
                         .text_sm()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .child("Play or add a video torrent from Discover and it is organized here as a movie or TV series, with its poster and subtitles."),
                 )
                 .child(actions)
@@ -596,7 +596,7 @@ impl AppView {
                     div()
                         .text_lg()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child("Media"),
                 ),
             )
@@ -1036,20 +1036,20 @@ fn compact_empty_panel(title: &str, body: &str) -> AnyElement {
         .py(px(28.0))
         .px_4()
         .rounded(px(theme::RADIUS_LG))
-        .bg(rgb(theme::SURFACE))
+        .bg(rgb(theme::surface()))
         .border_1()
-        .border_color(rgba(theme::SUBTLE_BORDER))
+        .border_color(rgba(theme::subtle_border()))
         .child(
             div()
                 .text_sm()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(theme::TEXT))
+                .text_color(rgb(theme::text()))
                 .child(title.to_string()),
         )
         .child(
             div()
                 .text_xs()
-                .text_color(rgb(theme::TEXT_MUTED))
+                .text_color(rgb(theme::text_muted()))
                 .child(body.to_string()),
         )
         .into_any_element()
@@ -1088,7 +1088,7 @@ fn render_library_row(
         .when(!compact, |el| el.items_center().gap_4())
         .w_full()
         .p_3()
-        .hover(|style| style.bg(rgb(theme::SURFACE_ELEVATED)))
+        .hover(|style| style.bg(rgb(theme::surface_elevated())))
         .child(
             div()
                 .relative()
@@ -1097,7 +1097,7 @@ fn render_library_row(
                 .h(px(if compact { 56.0 } else { 112.0 }))
                 .rounded(px(theme::RADIUS_MD))
                 .overflow_hidden()
-                .bg(rgb(theme::ELEVATED))
+                .bg(rgb(theme::elevated()))
                 .child(preview),
         )
         .child(
@@ -1116,7 +1116,7 @@ fn render_library_row(
                             div()
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(theme::TEXT))
+                                .text_color(rgb(theme::text()))
                                 .truncate()
                                 .child(title),
                         )
@@ -1126,16 +1126,16 @@ fn render_library_row(
                                 .px_2()
                                 .py_0p5()
                                 .rounded(px(theme::RADIUS_SM))
-                                .bg(rgb(theme::ELEVATED))
+                                .bg(rgb(theme::elevated()))
                                 .text_xs()
-                                .text_color(rgb(theme::TEXT_MUTED))
+                                .text_color(rgb(theme::text_muted()))
                                 .child(badge),
                         ),
                 )
                 .child(
                     div()
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED))
+                        .text_color(rgb(theme::text_muted()))
                         .truncate()
                         .child(subtitle),
                 )
@@ -1391,14 +1391,14 @@ impl LibraryRowData {
                     div()
                         .text_lg()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::TEXT))
+                        .text_color(rgb(theme::text()))
                         .child(*title),
                 );
                 let heading = match subtitle {
                     Some(subtitle) => heading.child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_MUTED))
+                            .text_color(rgb(theme::text_muted()))
                             .child(subtitle.clone()),
                     ),
                     None => heading,
@@ -1531,19 +1531,19 @@ impl LibraryRowData {
             // panel even though every row is built separately.
             let mut cell = div()
                 .w_full()
-                .bg(rgb(theme::SURFACE))
+                .bg(rgb(theme::surface()))
                 .border_l_1()
                 .border_r_1()
-                .border_color(rgba(theme::SUBTLE_BORDER))
+                .border_color(rgba(theme::subtle_border()))
                 .when(!first, |el| {
-                    el.border_t_1().border_color(rgba(theme::SUBTLE_BORDER))
+                    el.border_t_1().border_color(rgba(theme::subtle_border()))
                 })
                 .when(first, |el| el.rounded_t(px(theme::RADIUS_LG)))
                 .when(last, |el| el.rounded_b(px(theme::RADIUS_LG)))
                 .overflow_hidden()
                 .children(cells);
             if last {
-                cell = cell.border_b_1().border_color(rgba(theme::SUBTLE_BORDER));
+                cell = cell.border_b_1().border_color(rgba(theme::subtle_border()));
             }
             return cell.into_any_element();
         }

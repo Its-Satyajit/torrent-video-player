@@ -66,18 +66,18 @@ impl AppView {
                     .justify_center()
                     .size(px(30.0))
                     .rounded(px(theme::RADIUS_MD))
-                    .bg(rgb(theme::ACCENT))
+                    .bg(rgb(theme::accent()))
                     .child(
                         icon(LucideIcon::Clapperboard)
                             .size(px(16.0))
-                            .text_color(rgb(theme::INK)),
+                            .text_color(rgb(theme::ink())),
                     ),
             )
             .child(
                 div()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::TEXT))
+                    .text_color(rgb(theme::text()))
                     .child(if compact {
                         "TVP"
                     } else {
@@ -113,19 +113,19 @@ impl AppView {
             .when(compact, |el| el.w(px(34.0)))
             .when(!compact, |el| el.px(px(12.0)))
             .rounded(px(theme::RADIUS_MD))
-            .bg(rgb(theme::ACCENT))
+            .bg(rgb(theme::accent()))
             .border_1()
-            .border_color(rgb(theme::ACCENT))
-            .text_color(rgb(theme::INK))
+            .border_color(rgb(theme::accent()))
+            .text_color(rgb(theme::ink()))
             .text_sm()
             .font_weight(FontWeight::SEMIBOLD)
             .cursor_pointer()
-            .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
-            .active(|style| style.bg(rgb(theme::ACCENT_ACTIVE)))
+            .hover(|style| style.bg(rgb(theme::accent_hover())))
+            .active(|style| style.bg(rgb(theme::accent_active())))
             .child(
                 icon(LucideIcon::Plus)
                     .size(px(15.0))
-                    .text_color(rgb(theme::INK)),
+                    .text_color(rgb(theme::ink())),
             )
             .when(!compact, |el| el.child("Add Video"))
             .on_click(cx.listener(|view, _, window, cx| {
@@ -195,9 +195,9 @@ impl AppView {
             .h(px(layout::TOP_NAV_HEIGHT))
             .flex_shrink_0()
             .px(px(if compact { 14.0 } else { 20.0 }))
-            .bg(gpui::rgba(0x0B0B0FF5))
+            .bg(gpui::rgba(theme::with_alpha(theme::bg(), 0xF5)))
             .border_b_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
+            .border_color(rgba(theme::subtle_border()))
             .child(brand)
             .child(center)
             .child(right)
@@ -215,9 +215,9 @@ impl AppView {
     ) -> AnyElement {
         let selected = current == screen || (screen == Screen::Home && current == Screen::History);
         let fg = if selected {
-            theme::TEXT
+            theme::text()
         } else {
-            theme::TEXT_MUTED
+            theme::text_muted()
         };
         let el = div()
             .id(id)
@@ -235,7 +235,7 @@ impl AppView {
             .rounded(px(theme::RADIUS_MD))
             .border_1()
             .border_color(if selected {
-                rgba(0x8B5CF64D)
+                rgba(theme::accent_alpha(0x4D))
             } else {
                 rgba(0x00000000)
             })
@@ -249,14 +249,14 @@ impl AppView {
             .cursor_pointer()
             .hover(|style| {
                 style
-                    .bg(rgb(theme::SURFACE_ELEVATED))
-                    .text_color(rgb(theme::TEXT))
+                    .bg(rgb(theme::surface_elevated()))
+                    .text_color(rgb(theme::text()))
             })
-            .when(selected, |el| el.bg(rgb(theme::SELECTED_BG)))
+            .when(selected, |el| el.bg(rgb(theme::selected_bg())))
             .child(icon(icon_kind).size(px(15.0)).text_color(rgb(if selected {
-                theme::ACCENT_SOFT
+                theme::accent_soft()
             } else {
-                theme::TEXT_MUTED
+                theme::text_muted()
             })))
             .child(label)
             .on_click(cx.listener(move |view, _, _, cx| {
@@ -297,9 +297,9 @@ impl AppView {
                 .border_1()
                 .border_color(rgba(0x00000000))
                 .text_sm()
-                .text_color(rgb(theme::TEXT))
+                .text_color(rgb(theme::text()))
                 .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::SURFACE_ELEVATED)))
+                .hover(|style| style.bg(rgb(theme::surface_elevated())))
                 .child(
                     div()
                         .flex()
@@ -308,7 +308,7 @@ impl AppView {
                         .child(
                             icon(icon_kind)
                                 .size(px(15.0))
-                                .text_color(rgb(theme::TEXT_MUTED)),
+                                .text_color(rgb(theme::text_muted())),
                         )
                         .child(label),
                 );
@@ -329,9 +329,9 @@ impl AppView {
             .gap_1()
             .p_3()
             .rounded(px(theme::RADIUS_LG))
-            .bg(rgb(theme::SURFACE))
+            .bg(rgb(theme::surface()))
             .border_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
+            .border_color(rgba(theme::subtle_border()))
             .occlude()
             .child(
                 div()
@@ -347,13 +347,13 @@ impl AppView {
                             .justify_center()
                             .size(px(32.0))
                             .rounded_full()
-                            .bg(rgba(0x8B5CF624))
+                            .bg(rgba(theme::accent_alpha(0x24)))
                             .border_1()
-                            .border_color(rgba(0x8B5CF659))
+                            .border_color(rgba(theme::accent_alpha(0x59)))
                             .child(
                                 icon(LucideIcon::User)
                                     .size(px(15.0))
-                                    .text_color(rgb(theme::ACCENT_SOFT)),
+                                    .text_color(rgb(theme::accent_soft())),
                             ),
                     )
                     .child(
@@ -365,13 +365,13 @@ impl AppView {
                                 div()
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .child("Local profile"),
                             )
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(theme::TEXT_MUTED))
+                                    .text_color(rgb(theme::text_muted()))
                                     .child("Local · no account needed"),
                             ),
                     ),
@@ -411,10 +411,10 @@ impl AppView {
                     .mt_1()
                     .pt_2()
                     .border_t_1()
-                    .border_color(rgba(theme::SUBTLE_BORDER))
+                    .border_color(rgba(theme::subtle_border()))
                     .px_2()
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED))
+                    .text_color(rgb(theme::text_muted()))
                     .child(format!(
                         "Torrent Video Player v{}",
                         env!("CARGO_PKG_VERSION")
@@ -481,9 +481,9 @@ impl AppView {
             .flex_col()
             .gap_1()
             .p_4()
-            .bg(rgb(theme::SURFACE))
+            .bg(rgb(theme::surface()))
             .border_b_1()
-            .border_color(rgba(theme::SUBTLE_BORDER))
+            .border_color(rgba(theme::subtle_border()))
             .occlude()
             .children(nav_items.into_iter().map(|(screen, label, id, icon_kind)| {
                 let selected = current == screen
@@ -506,19 +506,19 @@ impl AppView {
                     .rounded(px(theme::RADIUS_MD))
                     .border_1()
                     .border_color(if selected {
-                        rgba(0x8B5CF666)
+                        rgba(theme::accent_alpha(0x66))
                     } else {
                         rgba(0x00000000)
                     })
                     .text_sm()
-                    .text_color(rgb(theme::TEXT))
-                    .when(selected, |el| el.bg(rgba(0x8B5CF624)))
+                    .text_color(rgb(theme::text()))
+                    .when(selected, |el| el.bg(rgba(theme::accent_alpha(0x24))))
                     .cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme::SURFACE_ELEVATED)))
+                    .hover(|style| style.bg(rgb(theme::surface_elevated())))
                     .child(icon(icon_kind).size(px(16.0)).text_color(rgb(if selected {
-                        theme::ACCENT_SOFT
+                        theme::accent_soft()
                     } else {
-                        theme::TEXT_MUTED
+                        theme::text_muted()
                     })))
                     .child(label)
                     .on_click(cx.listener(move |view, _, _, cx| {

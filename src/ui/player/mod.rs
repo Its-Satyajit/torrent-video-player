@@ -278,9 +278,9 @@ pub(crate) fn title_for_player(
 
 pub(crate) fn status_label_and_color(player: &crate::core::state::PlayerState) -> (String, u32) {
     match player.status {
-        PlaybackStatus::Buffering => ("Buffering...".to_string(), theme::PLAYER_PROGRESS_FILL),
-        PlaybackStatus::Opening => ("Opening...".to_string(), theme::PLAYER_PROGRESS_FILL),
-        PlaybackStatus::Seeking => ("Seeking...".to_string(), theme::PLAYER_PROGRESS_FILL),
+        PlaybackStatus::Buffering => ("Buffering...".to_string(), theme::player_progress_fill()),
+        PlaybackStatus::Opening => ("Opening...".to_string(), theme::player_progress_fill()),
+        PlaybackStatus::Seeking => ("Seeking...".to_string(), theme::player_progress_fill()),
         PlaybackStatus::Failed => (
             format!(
                 "Playback failed: {}",
@@ -289,12 +289,12 @@ pub(crate) fn status_label_and_color(player: &crate::core::state::PlayerState) -
                     .clone()
                     .unwrap_or_else(|| "unknown error".into())
             ),
-            theme::DANGER_TEXT,
+            theme::MEDIA_DANGER,
         ),
-        PlaybackStatus::Playing => ("Playing".to_string(), theme::PLAYER_TEXT_MUTED),
-        PlaybackStatus::Paused => ("Paused".to_string(), theme::PLAYER_TEXT_MUTED),
-        PlaybackStatus::Ended => ("Finished".to_string(), theme::PLAYER_TEXT_MUTED),
-        PlaybackStatus::Idle => ("No media loaded".to_string(), theme::PLAYER_TEXT_MUTED),
+        PlaybackStatus::Playing => ("Playing".to_string(), theme::player_text_muted()),
+        PlaybackStatus::Paused => ("Paused".to_string(), theme::player_text_muted()),
+        PlaybackStatus::Ended => ("Finished".to_string(), theme::player_text_muted()),
+        PlaybackStatus::Idle => ("No media loaded".to_string(), theme::player_text_muted()),
     }
 }
 
@@ -789,8 +789,8 @@ impl AppView {
             .relative()
             .size_full()
             .overflow_hidden()
-            .bg(rgb(theme::PLAYER_BG))
-            .text_color(rgb(theme::PLAYER_TEXT))
+            .bg(rgb(theme::player_bg()))
+            .text_color(rgb(theme::player_text()))
             .font_family(theme::FONT_UI)
             .child(self.render_video_canvas(
                 &player,

@@ -28,8 +28,8 @@ pub fn overlay_label(status: PlaybackStatus) -> Option<&'static str> {
 fn top_gradient() -> gpui::Background {
     linear_gradient(
         180.0,
-        linear_color_stop(rgba(0x08080CEB), 0.0),
-        linear_color_stop(rgba(0x08080C00), 1.0),
+        linear_color_stop(rgba(theme::media_scrim(0xEB)), 0.0),
+        linear_color_stop(rgba(theme::media_scrim(0x00)), 1.0),
     )
 }
 
@@ -153,9 +153,9 @@ impl AppView {
             .gap(px(6.0))
             .p(px(12.0))
             .rounded(px(16.0))
-            .bg(rgb(theme::PLAYER_SURFACE))
+            .bg(rgb(theme::player_surface()))
             .border_1()
-            .border_color(rgba(theme::PLAYER_BORDER))
+            .border_color(rgba(theme::player_border()))
             .shadow_lg()
             .child(
                 div()
@@ -164,7 +164,7 @@ impl AppView {
                     .gap(px(6.0))
                     .text_size(px(11.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .text_color(rgb(theme::player_text_muted()))
                     .child(
                         icon(if next.is_some() {
                             LucideIcon::SkipForward
@@ -172,7 +172,7 @@ impl AppView {
                             LucideIcon::CircleCheck
                         })
                         .size(px(14.0))
-                        .text_color(rgb(theme::PLAYER_PROGRESS_FILL)),
+                        .text_color(rgb(theme::player_progress_fill())),
                     )
                     .child(heading),
             )
@@ -185,7 +185,7 @@ impl AppView {
                     .debug_selector(|| "player.end_card.label".to_string())
                     .text_size(px(14.0))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::PLAYER_TEXT))
+                    .text_color(rgb(theme::player_text()))
                     .child(label),
             );
         if let Some(seconds) = seconds {
@@ -197,7 +197,7 @@ impl AppView {
                     .accessibility_id("player.end_card.countdown")
                     .debug_selector(|| "player.end_card.countdown".to_string())
                     .text_size(px(12.5))
-                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .text_color(rgb(theme::player_text_muted()))
                     .child(format!("Playing in {seconds}s")),
             );
         }
@@ -224,7 +224,7 @@ impl AppView {
             .top_0()
             .left_0()
             .size_full()
-            .bg(rgb(theme::PLAYER_BG))
+            .bg(rgb(theme::player_bg()))
             .flex()
             .items_center()
             .justify_center()
@@ -284,7 +284,7 @@ impl AppView {
         if !subtitle.is_empty() {
             meta = meta.child(
                 div()
-                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .text_color(rgb(theme::player_text_muted()))
                     .text_size(px(12.5))
                     .child(subtitle.to_string()),
             );
@@ -303,13 +303,13 @@ impl AppView {
                     .px(px(8.0))
                     .py(px(2.0))
                     .rounded_full()
-                    .bg(rgba(0xFFFFFF14))
+                    .bg(rgba(theme::player_alpha(0x14)))
                     .text_size(px(11.0))
-                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .text_color(rgb(theme::player_text_muted()))
                     .child(
                         icon(LucideIcon::Download)
                             .size(px(11.0))
-                            .text_color(rgb(theme::PLAYER_PROGRESS_FILL)),
+                            .text_color(rgb(theme::player_progress_fill())),
                     )
                     .child(format!("Streaming {percent}%")),
             );
@@ -330,25 +330,25 @@ impl AppView {
                     .px(px(8.0))
                     .py(px(2.0))
                     .rounded_full()
-                    .bg(rgba(0xFFFFFF14))
+                    .bg(rgba(theme::player_alpha(0x14)))
                     .text_size(px(11.0))
-                    .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                    .text_color(rgb(theme::player_text_muted()))
                     .child(
                         icon(LucideIcon::Users)
                             .size(px(11.0))
-                            .text_color(rgb(theme::PLAYER_TEXT_MUTED)),
+                            .text_color(rgb(theme::player_text_muted())),
                     )
                     .child(format!("{}/{}", badge.peers_live, badge.peers_known))
                     .child(
                         icon(LucideIcon::ArrowDown)
                             .size(px(11.0))
-                            .text_color(rgb(theme::SUCCESS)),
+                            .text_color(rgb(theme::MEDIA_SUCCESS)),
                     )
                     .child(crate::torrent::stats::format_rate(badge.download_bps))
                     .child(
                         icon(LucideIcon::ArrowUp)
                             .size(px(11.0))
-                            .text_color(rgb(theme::PLAYER_PROGRESS_FILL)),
+                            .text_color(rgb(theme::player_progress_fill())),
                     )
                     .child(crate::torrent::stats::format_rate(badge.upload_bps)),
             );
@@ -366,7 +366,7 @@ impl AppView {
             .max_w(px(660.0))
             .child(
                 div()
-                    .text_color(rgb(theme::PLAYER_TEXT))
+                    .text_color(rgb(theme::player_text()))
                     .text_size(px(16.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .truncate()
@@ -433,7 +433,7 @@ impl AppView {
             .gap(px(12.0))
             .text_size(px(12.0))
             .font_family(theme::FONT_MONO)
-            .text_color(rgb(theme::PLAYER_TEXT_MUTED));
+            .text_color(rgb(theme::player_text_muted()));
         if let Some(item) = media_item {
             let mut meta = format!("{}  ·  {}", item.title, item.category.label());
             if let Some(episode) = item.episode_label() {
@@ -466,7 +466,7 @@ impl AppView {
                         .aria_label(meta.clone())
                         .accessibility_id("player.diagnostics.media")
                         .debug_selector(|| "player.diagnostics.media".to_string())
-                        .text_color(rgb(theme::PLAYER_TEXT))
+                        .text_color(rgb(theme::player_text()))
                         .child(meta),
                 )
                 .child(subtitle_line);
@@ -519,9 +519,9 @@ impl AppView {
             .gap(px(12.0))
             .p(px(16.0))
             .rounded(px(16.0))
-            .bg(rgb(theme::PLAYER_SURFACE))
+            .bg(rgb(theme::player_surface()))
             .border_1()
-            .border_color(rgba(theme::PLAYER_BORDER))
+            .border_color(rgba(theme::player_border()))
             .shadow_lg()
             .child(
                 div()
@@ -532,7 +532,7 @@ impl AppView {
                         div()
                             .text_size(px(14.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::PLAYER_TEXT))
+                            .text_color(rgb(theme::player_text()))
                             .child("Diagnostics"),
                     )
                     .child(close),
@@ -567,19 +567,19 @@ fn render_state_overlay(
                 .child(
                     icon(LucideIcon::Film)
                         .size(px(32.0))
-                        .text_color(rgb(theme::PLAYER_TEXT_MUTED)),
+                        .text_color(rgb(theme::player_text_muted())),
                 )
                 .child(
                     div()
                         .text_size(px(16.0))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::PLAYER_TEXT))
+                        .text_color(rgb(theme::player_text()))
                         .child("No video loaded"),
                 )
                 .child(
                     div()
                         .text_size(px(13.0))
-                        .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                        .text_color(rgb(theme::player_text_muted()))
                         .child("Choose something from your library to start watching."),
                 )
                 .into_any_element(),
@@ -604,25 +604,25 @@ fn render_state_overlay(
                     .px(px(24.0))
                     .py(px(20.0))
                     .rounded(px(16.0))
-                    .bg(rgba(0x191920E6))
+                    .bg(rgba(theme::with_alpha(theme::player_surface(), 0xE6)))
                     .border_1()
-                    .border_color(rgba(theme::PLAYER_BORDER))
+                    .border_color(rgba(theme::player_border()))
                     .child(
                         icon(LucideIcon::CircleAlert)
                             .size(px(28.0))
-                            .text_color(rgb(theme::DANGER_TEXT)),
+                            .text_color(rgb(theme::MEDIA_DANGER)),
                     )
                     .child(
                         div()
                             .text_size(px(16.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::PLAYER_TEXT))
+                            .text_color(rgb(theme::player_text()))
                             .child("Playback failed"),
                     )
                     .child(
                         div()
                             .text_size(px(13.0))
-                            .text_color(rgb(theme::PLAYER_TEXT_MUTED))
+                            .text_color(rgb(theme::player_text_muted()))
                             .text_center()
                             .child(message),
                     )
@@ -643,19 +643,19 @@ fn render_state_overlay(
                 .px(px(16.0))
                 .py(px(10.0))
                 .rounded(px(14.0))
-                .bg(rgba(0x111116E6))
+                .bg(rgba(theme::with_alpha(theme::player_elevated(), 0xE6)))
                 .border_1()
-                .border_color(rgba(theme::PLAYER_BORDER))
+                .border_color(rgba(theme::player_border()))
                 .child(
                     icon(icon_kind)
                         .size(px(16.0))
-                        .text_color(rgb(theme::PLAYER_PROGRESS_FILL)),
+                        .text_color(rgb(theme::player_progress_fill())),
                 )
                 .child(
                     div()
                         .text_size(px(13.0))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::PLAYER_TEXT))
+                        .text_color(rgb(theme::player_text()))
                         .child(label),
                 )
                 .into_any_element()
