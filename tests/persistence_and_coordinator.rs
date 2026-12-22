@@ -298,8 +298,12 @@ fn the_app_starts_on_home_and_never_resumes_playback_by_itself() {
             entry.position
         );
 
-        // Opening it by hand still resumes where it left off.
+        // Opening it by hand still resumes where it left off. mpv reports a
+        // first-frame position while the file is loading, before the pending
+        // resume seek is applied, so wait for the position to actually land
+        // near the saved one instead of accepting any playing state.
         coordinator.continue_history(&entry);
+        let resumed_target = (saved_position - 0.2).max(0.5);
         wait_until(
             || {
                 coordinator.process_events();
@@ -307,7 +311,7 @@ fn the_app_starts_on_home_and_never_resumes_playback_by_itself() {
                 matches!(
                     p.status,
                     PlaybackStatus::Playing | PlaybackStatus::Buffering | PlaybackStatus::Paused
-                ) && p.position >= saved_position - 1.2
+                ) && p.position >= resumed_target
             },
             Duration::from_secs(10),
             "resumed playback after opening by hand",
