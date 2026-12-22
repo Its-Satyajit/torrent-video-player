@@ -904,6 +904,7 @@ fn plugin_updates_from_source_url_and_keeps_settings() {
     let installed = h.manager.install_url(&url).expect("install from URL");
     assert_eq!(installed.version.as_deref(), Some("1.0"));
     let installed_at = installed.installed_at;
+    assert_eq!(installed.updated_at, installed_at);
     h.manager.set_enabled("minimal", false).unwrap();
 
     let outcome = h.manager.update_plugin("minimal").expect("update check");
@@ -918,6 +919,8 @@ fn plugin_updates_from_source_url_and_keeps_settings() {
     );
 
     *body.lock().unwrap() = Some(minimal_with_version("1.1"));
+    // Timestamps have one-second resolution; wait so the update is visible.
+    std::thread::sleep(Duration::from_millis(1_100));
     let outcome = h.manager.update_plugin("minimal").expect("update install");
     assert!(outcome.updated(), "{outcome:?}");
     assert_eq!(
@@ -937,6 +940,10 @@ fn plugin_updates_from_source_url_and_keeps_settings() {
         "an update keeps a disabled plugin disabled"
     );
     assert_eq!(plugin.installed_at, installed_at);
+    assert!(
+        plugin.updated_at > installed_at,
+        "an update records a newer last-updated timestamp"
+    );
     assert_eq!(plugin.source_url.as_deref(), Some(url.as_str()));
     let reloaded = SearchPluginManager::new(
         &h.data_dir(),
@@ -951,6 +958,8 @@ fn plugin_updates_from_source_url_and_keeps_settings() {
         .unwrap();
     assert_eq!(reloaded.version.as_deref(), Some("1.1"));
     assert!(!reloaded.enabled);
+    assert_eq!(reloaded.installed_at, installed_at);
+    assert_eq!(reloaded.updated_at, plugin.updated_at);
 
     // Local-file installs have no source URL to update from.
     let mut local = Harness::new();
@@ -1115,10 +1124,12 @@ fn coordinator_installs_multiple_plugin_urls_and_reports_partial_failures() {
             && engines.contains(&"discover")
             && message
                 .as_ref()
-                .is_some_and(|(text, _)| text.contains("Installed 2/3 plugins"))
+                .is_some_and(|(text, _)| text.contains("Installed 2 plugins"))
         {
             let (text, is_error) = message.unwrap();
             assert!(is_error, "a failed URL makes the bulk install an error");
+            assert!(text.contains("Minimal Test Engine"), "{text}");
+            assert!(text.contains("Discover Test Engine"), "{text}");
             assert!(text.contains("ftp://example.org/bad.py"), "{text}");
             break;
         }
@@ -1129,24 +1140,50 @@ fn coordinator_installs_multiple_plugin_urls_and_reports_partial_failures() {
         std::thread::sleep(Duration::from_millis(25));
     }
 
+    // Repeating the same URLs skips both instead of reinstalling them.
     coordinator.execute(Command::SearchInstallPluginsFromUrls {
-        urls: vec![minimal_url, discover_url],
+        urls: vec![minimal_url.clone(), discover_url, minimal_url.clone()],
     });
-    let deadline = Instant::now() + Duration::from_secs(90);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         coordinator.process_events();
         if let Some((text, is_error)) = coordinator.state().search.plugin_message.clone()
-            && text.contains("Installed 2 plugins")
+            && text.contains("Already installed")
         {
             assert!(!is_error, "{text}");
-            assert!(text.contains("Minimal Test Engine"), "{text}");
-            assert!(text.contains("Discover Test Engine"), "{text}");
+            assert!(
+                text.contains("Minimal Test Engine") && text.contains("Discover Test Engine"),
+                "{text}"
+            );
             break;
         }
         assert!(
             Instant::now() < deadline,
-            "bulk install success did not finish"
+            "bulk already-installed check did not finish"
         );
         std::thread::sleep(Duration::from_millis(25));
     }
+    assert_eq!(coordinator.search_plugins().len(), 2);
+
+    // The single-URL path also reports an already-installed URL without
+    // re-fetching or reinstalling it.
+    coordinator.execute(Command::SearchInstallPluginsFromUrls {
+        urls: vec![minimal_url],
+    });
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        coordinator.process_events();
+        if let Some((text, is_error)) = coordinator.state().search.plugin_message.clone()
+            && text.contains("Minimal Test Engine is already installed")
+        {
+            assert!(!is_error, "{text}");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "single already-installed check did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert_eq!(coordinator.search_plugins().len(), 2);
 }

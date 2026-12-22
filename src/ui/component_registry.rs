@@ -2207,6 +2207,20 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if let Some(rest) = suffix_after(&id, "search.error.", "") {
         crate::search::plugin::validate_engine_name(rest).ok()?;
         dynamic(&id, "status", "search", "Search engine error")
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".updated") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(&id, "label", "search_plugins", "Plugin last-updated date")
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".installed") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(&id, "label", "search_plugins", "Plugin installed date")
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".source") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(
+            &id,
+            "label",
+            "search_plugins",
+            "Plugin update source URL or local-file status",
+        )
     } else if let Some(rest) = suffix_after(&id, "plugins.", ".update") {
         crate::search::plugin::validate_engine_name(rest).ok()?;
         dynamic(
@@ -2397,6 +2411,24 @@ mod tests {
                 .expect("plugin update")
                 .component_type,
             "button"
+        );
+        assert_eq!(
+            lookup("plugins.minimal.updated")
+                .expect("plugin updated date")
+                .component_type,
+            "label"
+        );
+        assert_eq!(
+            lookup("plugins.minimal.installed")
+                .expect("plugin installed date")
+                .component_type,
+            "label"
+        );
+        assert_eq!(
+            lookup("plugins.minimal.source")
+                .expect("plugin update source")
+                .component_type,
+            "label"
         );
         assert!(lookup("plugins.not-valid.update").is_none());
         assert_eq!(

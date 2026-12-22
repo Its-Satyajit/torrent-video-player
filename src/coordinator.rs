@@ -1830,9 +1830,45 @@ impl AppCoordinator {
         let db = self.search_db.clone();
         let tx = self.event_tx.clone();
         std::thread::spawn(move || {
-            if urls.len() == 1 {
-                let mut manager = SearchPluginManager::new(&data_dir, db);
-                let (ok, message) = match manager.install_url(&urls[0]) {
+            // Deduplicate exact URLs (the UI parser already does this, but the
+            // command can be issued directly, e.g. by tests or tooling).
+            let mut unique_urls: Vec<String> = Vec::new();
+            for url in urls {
+                let url = url.trim();
+                if !url.is_empty() && !unique_urls.iter().any(|existing| existing == url) {
+                    unique_urls.push(url.to_string());
+                }
+            }
+            if unique_urls.is_empty() {
+                let _ = tx.send(AppEvent::SearchPluginsChanged {
+                    ok: false,
+                    message: "Enter one or more plugin URLs".to_string(),
+                });
+                return;
+            }
+
+            let mut manager = SearchPluginManager::new(&data_dir, db);
+            let existing: Vec<(String, String)> = manager
+                .plugins()
+                .iter()
+                .filter_map(|plugin| {
+                    plugin
+                        .source_url
+                        .as_ref()
+                        .map(|url| (url.trim().to_string(), plugin.name.clone()))
+                })
+                .collect();
+
+            if unique_urls.len() == 1 {
+                let url = &unique_urls[0];
+                if let Some((_, name)) = existing.iter().find(|(source, _)| source == url) {
+                    let _ = tx.send(AppEvent::SearchPluginsChanged {
+                        ok: true,
+                        message: format!("{name} is already installed"),
+                    });
+                    return;
+                }
+                let (ok, message) = match manager.install_url(url) {
                     Ok(plugin) => (
                         true,
                         if plugin.categories.is_empty() {
@@ -1850,37 +1886,53 @@ impl AppCoordinator {
                 let _ = tx.send(AppEvent::SearchPluginsChanged { ok, message });
                 return;
             }
-            let mut manager = SearchPluginManager::new(&data_dir, db);
-            let mut installed = Vec::new();
+
+            let mut installed: Vec<String> = Vec::new();
+            let mut already_installed: Vec<String> = Vec::new();
             let mut failures: Vec<String> = Vec::new();
-            for url in &urls {
+            for url in &unique_urls {
+                if let Some((_, name)) = existing.iter().find(|(source, _)| source == url) {
+                    if !already_installed.contains(name) {
+                        already_installed.push(name.clone());
+                    }
+                    continue;
+                }
                 match manager.install_url(url) {
                     Ok(plugin) => installed.push(plugin.name),
                     Err(error) => failures.push(format!("{url}: {error}")),
                 }
             }
-            let (ok, message) = if failures.is_empty() {
-                (
-                    true,
-                    format!(
-                        "Installed {} plugins ({})",
-                        installed.len(),
-                        installed.join(", ")
-                    ),
-                )
-            } else if installed.is_empty() {
-                (false, format!("Install failed: {}", failures.join("; ")))
+            let ok = failures.is_empty();
+            let mut parts: Vec<String> = Vec::new();
+            if !installed.is_empty() {
+                let noun = if installed.len() == 1 {
+                    "plugin"
+                } else {
+                    "plugins"
+                };
+                parts.push(format!(
+                    "Installed {} {noun} ({})",
+                    installed.len(),
+                    installed.join(", ")
+                ));
+            }
+            if !already_installed.is_empty() {
+                parts.push(format!(
+                    "Already installed: {}",
+                    already_installed.join(", ")
+                ));
+            }
+            if !failures.is_empty() {
+                parts.push(format!(
+                    "{} failed: {}",
+                    failures.len(),
+                    failures.join("; ")
+                ));
+            }
+            let message = if installed.is_empty() && already_installed.is_empty() {
+                format!("Install failed: {}", failures.join("; "))
             } else {
-                (
-                    false,
-                    format!(
-                        "Installed {}/{} plugins ({}); failed: {}",
-                        installed.len(),
-                        urls.len(),
-                        installed.join(", "),
-                        failures.join("; ")
-                    ),
-                )
+                parts.join(" · ")
             };
             let _ = tx.send(AppEvent::SearchPluginsChanged { ok, message });
         });

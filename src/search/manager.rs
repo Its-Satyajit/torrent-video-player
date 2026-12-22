@@ -55,6 +55,8 @@ pub struct InstalledPlugin {
     pub source_url: Option<String>,
     pub enabled: bool,
     pub installed_at: i64,
+    /// Last time the plugin source file was installed or replaced.
+    pub updated_at: i64,
     /// Set when Nova could not import the plugin, or when the runtime is
     /// missing; `None` means the plugin loaded cleanly.
     pub last_error: Option<String>,
@@ -72,6 +74,7 @@ impl InstalledPlugin {
             source_url: self.source_url.clone(),
             enabled: self.enabled,
             installed_at: self.installed_at,
+            updated_at: self.updated_at,
             last_error: self.last_error.clone(),
         }
     }
@@ -91,6 +94,7 @@ impl InstalledPlugin {
             source_url: saved.source_url.clone(),
             enabled: saved.enabled,
             installed_at: saved.installed_at,
+            updated_at: saved.updated_at.max(saved.installed_at),
             last_error: saved.last_error.clone(),
         }
     }
@@ -337,6 +341,7 @@ impl SearchPluginManager {
                     source_url: None,
                     enabled: true,
                     installed_at: now_unix(),
+                    updated_at: now_unix(),
                     last_error: None,
                 });
         }
@@ -628,6 +633,13 @@ impl SearchPluginManager {
                 .find(|cap| cap.engine == engine)
         });
         let existing = self.plugins.iter().find(|p| p.engine == engine).cloned();
+        let now = now_unix();
+        let installed_at = existing.as_ref().map(|p| p.installed_at).unwrap_or(now);
+        let updated_at = if existing.is_some() {
+            now
+        } else {
+            installed_at
+        };
         let plugin = InstalledPlugin {
             engine: engine.to_string(),
             name: capability
@@ -644,10 +656,8 @@ impl SearchPluginManager {
             author: header.author,
             source_url: source_url.or_else(|| existing.as_ref().and_then(|p| p.source_url.clone())),
             enabled: existing.as_ref().map(|p| p.enabled).unwrap_or(true),
-            installed_at: existing
-                .as_ref()
-                .map(|p| p.installed_at)
-                .unwrap_or_else(now_unix),
+            installed_at,
+            updated_at,
             last_error: None,
         };
         self.upsert_plugin(plugin.clone());
@@ -1217,8 +1227,13 @@ fn record_reliability(
     log(
         "search",
         format!(
-            "reliability engine={engine} category={category} score={:.3} samples={} latency_ms={}",
-            updated.score, updated.samples, updated.latency_ms
+            "reliability engine={engine} category={category} score={:.3} samples={} latency_ms={} successes={} failures={} timeouts={}",
+            updated.score,
+            updated.samples,
+            updated.latency_ms,
+            updated.successes,
+            updated.failures,
+            updated.timeouts
         ),
     );
     let Some(db) = db else {
@@ -1230,6 +1245,11 @@ fn record_reliability(
         score: updated.score,
         samples: updated.samples,
         latency_ms: updated.latency_ms,
+        successes: updated.successes,
+        failures: updated.failures,
+        timeouts: updated.timeouts,
+        last_latency_ms: updated.last_latency_ms,
+        last_results: updated.last_results,
         updated_at: now_unix(),
     };
     if let Err(error) = db.save_engine_reliability(&row) {

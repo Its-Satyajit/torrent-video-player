@@ -20,3 +20,9 @@ Status: resolved
 Implemented `parse_plugin_urls`, `PluginInstallTarget::Urls`, bulk trust dialog
 copy, `Command::SearchInstallPluginsFromUrls`, `spawn_plugins_install`,
 `TextInput::with_newline_separator` and the updated Plugins install panel.
+
+Follow-up: bulk installs now also dedupe URLs in the coordinator (for direct
+command callers), compare trimmed URLs against installed plugins' saved
+`source_url`, and skip already-installed URLs with an "already installed"
+result instead of re-fetching/reinstalling. Covered by the coordinator bulk
+install test.

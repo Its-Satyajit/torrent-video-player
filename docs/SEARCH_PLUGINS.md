@@ -206,13 +206,19 @@ plugins on the list were not tested and are not claimed as compatible.
 - **Search plugins** screen: runtime status (`Python 3.x.y`), the
   third-party-code warning, **Install URLs** (accepts one or more direct `.py`
   URLs separated by commas or new lines, including pasted multi-line lists;
-  one trust confirmation covers the whole list and each URL installs
-  independently with failures reported together), **Install .py file…**,
+  one trust confirmation covers the whole list, duplicate URLs are removed,
+  URLs already installed from the same source are skipped as "already
+  installed", and each new URL installs independently with failures reported
+  together), **Install .py file…**,
   **Check plugins** (re-import installed files) and **Check for updates**
   (re-fetch every URL-installed plugin and install changed files). Each
-  installed card shows name, engine id, version, author, site URL, source URL,
-  categories, status (`Ready` / `Load error` + message), **Update** (only for
-  plugins installed from a URL), enable / disable, reset score and remove.
+  installed card shows name, engine id, version, author, site URL, status
+  (`Ready` / `Load error` + message), a details box with the **last-updated**
+  date, **installed** date, labelled update source (saved URL or "Local file —
+  no update source") and categories, and a reliability panel with score bar,
+  Trusted/Learning badge, searches, ok/failed/timed-out counts, average and
+  last latency, last-run results, plus **Update** (only for plugins installed
+  from a URL), enable / disable, reset score and remove.
 - **Settings → Search**: default category for the Search screen,
   **Auto-update plugins** (on by default: checks URL-installed plugins on
   startup and every 24 hours while the app runs, installing changed source

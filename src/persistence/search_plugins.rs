@@ -14,6 +14,8 @@ pub struct SavedSearchPlugin {
     pub source_url: Option<String>,
     pub enabled: bool,
     pub installed_at: i64,
+    /// Last time the plugin source file was installed or replaced.
+    pub updated_at: i64,
     pub last_error: Option<String>,
 }
 
@@ -22,8 +24,8 @@ impl Database {
         let conn = self.lock()?;
         conn.execute(
             "INSERT INTO search_plugins
-                (engine, name, site_url, categories, version, author, source_url, enabled, installed_at, last_error)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                (engine, name, site_url, categories, version, author, source_url, enabled, installed_at, updated_at, last_error)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(engine) DO UPDATE SET
                 name = excluded.name,
                 site_url = excluded.site_url,
@@ -32,6 +34,7 @@ impl Database {
                 author = excluded.author,
                 source_url = excluded.source_url,
                 enabled = excluded.enabled,
+                updated_at = excluded.updated_at,
                 last_error = excluded.last_error",
             rusqlite::params![
                 plugin.engine,
@@ -43,6 +46,7 @@ impl Database {
                 plugin.source_url,
                 plugin.enabled as i64,
                 plugin.installed_at,
+                plugin.updated_at,
                 plugin.last_error,
             ],
         )?;
@@ -53,7 +57,7 @@ impl Database {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
             "SELECT engine, name, site_url, categories, version, author, source_url,
-                    enabled, installed_at, last_error
+                    enabled, installed_at, updated_at, last_error
              FROM search_plugins ORDER BY name COLLATE NOCASE, engine",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -67,7 +71,8 @@ impl Database {
                 source_url: row.get(6)?,
                 enabled: row.get::<_, i64>(7)? != 0,
                 installed_at: row.get(8)?,
-                last_error: row.get(9)?,
+                updated_at: row.get(9)?,
+                last_error: row.get(10)?,
             })
         })?;
         let mut plugins = Vec::new();

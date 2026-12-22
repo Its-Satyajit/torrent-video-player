@@ -182,7 +182,7 @@ description and shortcut metadata. Dynamic list items use patterns:
 | `search.category.{category}`, `search.engine.{engine}` | Discover category tabs and source filters |
 | `search.result.{index}` + `.play` `.library` `.desc` | Discover result cards and actions |
 | `search.error.{engine}` | Per-engine search error |
-| `plugins.{engine}.toggle` `.update` `.remove` `.category.{category}` | Search plugin rows |
+| `plugins.{engine}.toggle` `.update` `.remove` `.category.{category}` `.updated` `.installed` `.source` | Search plugin rows |
 | `search.content.{category}`, `search.sort.{sort}`, `search.min_seeders.{n}`, `search.size.{filter}` | Discover advanced filter options |
 | `search.skeleton.{index}` | Discover loading skeleton cards |
 | `history.entry.{id}.remove` | Remove one playback history entry |

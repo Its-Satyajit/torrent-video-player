@@ -11,6 +11,11 @@ pub struct SavedReliability {
     pub score: f32,
     pub samples: u32,
     pub latency_ms: u64,
+    pub successes: u32,
+    pub failures: u32,
+    pub timeouts: u32,
+    pub last_latency_ms: u64,
+    pub last_results: usize,
     pub updated_at: i64,
 }
 
@@ -19,7 +24,9 @@ impl Database {
     pub fn load_engine_reliability(&self) -> Result<Vec<SavedReliability>> {
         let conn = self.lock()?;
         let mut statement = conn.prepare(
-            "SELECT engine, category, score, samples, latency_ms, updated_at
+            "SELECT engine, category, score, samples, latency_ms,
+                    successes, failures, timeouts, last_latency_ms, last_results,
+                    updated_at
              FROM engine_reliability",
         )?;
         let rows = statement.query_map([], |row| {
@@ -29,7 +36,12 @@ impl Database {
                 score: row.get(2)?,
                 samples: row.get::<_, i64>(3)? as u32,
                 latency_ms: row.get::<_, i64>(4)? as u64,
-                updated_at: row.get(5)?,
+                successes: row.get::<_, i64>(5)? as u32,
+                failures: row.get::<_, i64>(6)? as u32,
+                timeouts: row.get::<_, i64>(7)? as u32,
+                last_latency_ms: row.get::<_, i64>(8)? as u64,
+                last_results: row.get::<_, i64>(9)? as usize,
+                updated_at: row.get(10)?,
             })
         })?;
         let mut out = Vec::new();
@@ -44,12 +56,19 @@ impl Database {
         let conn = self.lock()?;
         conn.execute(
             "INSERT INTO engine_reliability
-                (engine, category, score, samples, latency_ms, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                (engine, category, score, samples, latency_ms,
+                 successes, failures, timeouts, last_latency_ms, last_results,
+                 updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(engine, category) DO UPDATE SET
                 score = excluded.score,
                 samples = excluded.samples,
                 latency_ms = excluded.latency_ms,
+                successes = excluded.successes,
+                failures = excluded.failures,
+                timeouts = excluded.timeouts,
+                last_latency_ms = excluded.last_latency_ms,
+                last_results = excluded.last_results,
                 updated_at = excluded.updated_at",
             rusqlite::params![
                 row.engine,
@@ -57,6 +76,11 @@ impl Database {
                 row.score,
                 row.samples as i64,
                 row.latency_ms as i64,
+                row.successes as i64,
+                row.failures as i64,
+                row.timeouts as i64,
+                row.last_latency_ms as i64,
+                row.last_results as i64,
                 row.updated_at,
             ],
         )?;
@@ -80,7 +104,16 @@ pub fn reliability_map(rows: Vec<SavedReliability>) -> HashMap<(String, String),
         .map(|row| {
             (
                 (row.engine, row.category),
-                Reliability::from_parts(row.score, row.samples, row.latency_ms),
+                Reliability::from_stored(
+                    row.score,
+                    row.samples,
+                    row.latency_ms,
+                    row.successes,
+                    row.failures,
+                    row.timeouts,
+                    row.last_latency_ms,
+                    row.last_results,
+                ),
             )
         })
         .collect()
@@ -104,6 +137,11 @@ mod tests {
             score: 0.72,
             samples: 4,
             latency_ms: 1_500,
+            successes: 3,
+            failures: 1,
+            timeouts: 0,
+            last_latency_ms: 1_200,
+            last_results: 9,
             updated_at: 1_700_000_000,
         })
         .unwrap();
@@ -113,6 +151,11 @@ mod tests {
             score: 0.8,
             samples: 5,
             latency_ms: 1_200,
+            successes: 4,
+            failures: 1,
+            timeouts: 1,
+            last_latency_ms: 1_100,
+            last_results: 12,
             updated_at: 1_700_000_100,
         })
         .unwrap();
@@ -121,6 +164,11 @@ mod tests {
         assert_eq!(rows[0].score, 0.8);
         assert_eq!(rows[0].samples, 5);
         assert_eq!(rows[0].latency_ms, 1_200);
+        assert_eq!(rows[0].successes, 4);
+        assert_eq!(rows[0].failures, 1);
+        assert_eq!(rows[0].timeouts, 1);
+        assert_eq!(rows[0].last_latency_ms, 1_100);
+        assert_eq!(rows[0].last_results, 12);
         let map = reliability_map(rows);
         let score = map[&("minimal".to_string(), "movies".to_string())];
         assert_eq!(score.ordering_key(), 0.8);

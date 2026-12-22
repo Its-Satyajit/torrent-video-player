@@ -38,8 +38,10 @@ there is no auto-update setting.
   successful automatic updates send a normal notification.
 - The install field accepts multiple plugin `.py` URLs separated by commas or
   new lines (pasted multi-line lists convert line breaks to commas), shows
-  one trust confirmation for the list, installs each URL independently and
-  reports successes and failures together.
+  one trust confirmation for the list, deduplicates repeated URLs, skips
+  URLs already installed from the same source as "already installed",
+  installs each remaining URL independently and reports successes and
+  failures together.
 - Tests, component registry and docs.
 
 ## Out of scope

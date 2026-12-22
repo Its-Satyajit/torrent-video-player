@@ -68,6 +68,16 @@ pub struct Reliability {
     pub score: f32,
     pub samples: u32,
     pub latency_ms: u64,
+    /// Completed runs that produced parseable output (`ok == true`).
+    pub successes: u32,
+    /// Runs that failed or timed out (`ok == false`).
+    pub failures: u32,
+    /// Failed runs that hit the engine timeout.
+    pub timeouts: u32,
+    /// Elapsed time of the most recent run, in milliseconds.
+    pub last_latency_ms: u64,
+    /// Result rows returned by the most recent run.
+    pub last_results: usize,
 }
 
 impl Default for Reliability {
@@ -83,10 +93,17 @@ impl Reliability {
             score: NEUTRAL_SCORE,
             samples: 0,
             latency_ms: 0,
+            successes: 0,
+            failures: 0,
+            timeouts: 0,
+            last_latency_ms: 0,
+            last_results: 0,
         }
     }
 
     /// Build a row from stored values (`samples == 0` ignores the rest).
+    /// Breakdown fields stay at zero so legacy/seeded rows don't invent a
+    /// success rate they never recorded.
     pub fn from_parts(score: f32, samples: u32, latency_ms: u64) -> Self {
         if samples == 0 {
             return Self::neutral();
@@ -95,7 +112,50 @@ impl Reliability {
             score: score.clamp(0.0, 1.0),
             samples,
             latency_ms,
+            successes: 0,
+            failures: 0,
+            timeouts: 0,
+            last_latency_ms: 0,
+            last_results: 0,
         }
+    }
+
+    /// Build a row from every persisted field.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_stored(
+        score: f32,
+        samples: u32,
+        latency_ms: u64,
+        successes: u32,
+        failures: u32,
+        timeouts: u32,
+        last_latency_ms: u64,
+        last_results: usize,
+    ) -> Self {
+        if samples == 0 {
+            return Self::neutral();
+        }
+        Self {
+            score: score.clamp(0.0, 1.0),
+            samples,
+            latency_ms,
+            successes,
+            failures,
+            timeouts,
+            last_latency_ms,
+            last_results,
+        }
+    }
+
+    /// Whether enough runs exist for the score to steer queue order/timeouts.
+    pub fn trusted(&self) -> bool {
+        self.samples >= MIN_TRUSTED_SAMPLES
+    }
+
+    /// Recorded success share, or `None` for legacy rows with no breakdown.
+    pub fn success_rate(&self) -> Option<f32> {
+        let total = self.successes + self.failures;
+        (total > 0).then(|| self.successes as f32 / total as f32)
     }
 
     /// Ordering key: the neutral prior until enough samples exist.
@@ -109,6 +169,16 @@ impl Reliability {
 
     /// Fold one finished run into the score, keeping the newest latency.
     pub fn record(&mut self, outcome: &EngineOutcome) {
+        if outcome.ok {
+            self.successes = self.successes.saturating_add(1);
+        } else {
+            self.failures = self.failures.saturating_add(1);
+            if outcome.timed_out {
+                self.timeouts = self.timeouts.saturating_add(1);
+            }
+        }
+        self.last_latency_ms = outcome.elapsed_ms;
+        self.last_results = outcome.results;
         let value = outcome.value();
         self.score = if self.samples == 0 {
             value
@@ -198,6 +268,44 @@ mod tests {
             "repeated timeouts must sink the score: {}",
             reliability.score
         );
+    }
+
+    #[test]
+    fn outcomes_accumulate_success_failure_and_last_run_details() {
+        let mut reliability = Reliability::neutral();
+        assert!(!reliability.trusted());
+        assert_eq!(reliability.success_rate(), None);
+        reliability.record(&ok(12, 640, Some(600)));
+        assert_eq!(reliability.successes, 1);
+        assert_eq!(reliability.failures, 0);
+        assert_eq!(reliability.timeouts, 0);
+        assert_eq!(reliability.last_latency_ms, 640);
+        assert_eq!(reliability.last_results, 12);
+        assert!(!reliability.trusted());
+        reliability.record(&EngineOutcome {
+            ok: false,
+            timed_out: true,
+            results: 0,
+            malformed: 0,
+            elapsed_ms: 30_000,
+            reference_ms: Some(600),
+        });
+        assert_eq!(reliability.successes, 1);
+        assert_eq!(reliability.failures, 1);
+        assert_eq!(reliability.timeouts, 1);
+        assert_eq!(reliability.last_latency_ms, 30_000);
+        assert_eq!(reliability.last_results, 0);
+        assert_eq!(reliability.success_rate(), Some(0.5));
+        reliability.record(&ok(4, 500, Some(600)));
+        assert!(reliability.trusted());
+        let stored = Reliability::from_stored(0.7, 3, 800, 2, 1, 1, 500, 4);
+        assert!(stored.trusted());
+        assert_eq!(stored.successes, 2);
+        assert_eq!(stored.failures, 1);
+        assert_eq!(stored.timeouts, 1);
+        assert_eq!(stored.last_latency_ms, 500);
+        assert_eq!(stored.last_results, 4);
+        assert_eq!(Reliability::from_parts(0.7, 3, 800).success_rate(), None);
     }
 
     #[test]

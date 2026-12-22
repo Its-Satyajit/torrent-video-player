@@ -138,6 +138,16 @@ CREATE INDEX IF NOT EXISTS idx_provider_cache_provider
 CREATE INDEX IF NOT EXISTS idx_provider_cache_expires
     ON provider_cache(expires_at);
 "#,
+    // v10: plugin last-update timestamps and richer reliability breakdown
+    r#"
+ALTER TABLE search_plugins ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+UPDATE search_plugins SET updated_at = installed_at WHERE updated_at = 0;
+ALTER TABLE engine_reliability ADD COLUMN successes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE engine_reliability ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE engine_reliability ADD COLUMN timeouts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE engine_reliability ADD COLUMN last_latency_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE engine_reliability ADD COLUMN last_results INTEGER NOT NULL DEFAULT 0;
+"#,
 ];
 
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;

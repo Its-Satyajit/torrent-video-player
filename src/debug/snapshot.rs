@@ -750,6 +750,8 @@ pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value
                     "source_url": plugin.source_url.as_deref().map(redact),
                     "categories": plugin.categories,
                     "enabled": plugin.enabled,
+                    "installed_at": plugin.installed_at,
+                    "updated_at": plugin.updated_at,
                     "last_error": plugin.last_error.as_deref().map(redact),
                 })).collect::<Vec<_>>(),
                 "runtime": view.coordinator.search_runtime_status().ok(),
@@ -760,6 +762,12 @@ pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value
                 "ordering_key": score.ordering_key(),
                 "samples": score.samples,
                 "latency_ms": score.latency_ms,
+                "successes": score.successes,
+                "failures": score.failures,
+                "timeouts": score.timeouts,
+                "last_latency_ms": score.last_latency_ms,
+                "last_results": score.last_results,
+                "trusted": score.trusted(),
             })).collect::<Vec<_>>(),
             })
     };

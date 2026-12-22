@@ -200,7 +200,8 @@ Keyboard accessibility uses actual GPUI-CE focus APIs:
 - Screen-reader behavior is exercised through the GPUI accessibility tree and
   debug snapshots, not a live screen reader.
 - No plugin marketplace catalog or per-plugin configuration exists in the
-  backend; the Plugins page exposes installed-plugin state, enable/remove and
-  source-URL updates (manual per plugin or all, plus optional automatic
-  updates from the saved URL).
+  backend; the Plugins page exposes installed-plugin state (including
+  last-updated/installed dates, update source and a reliability breakdown),
+  enable/remove and source-URL updates (manual per plugin or all, plus
+  optional automatic updates from the saved URL).
 - Windows/macOS packaging and WebTorrent production support remain future work.

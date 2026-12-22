@@ -2,6 +2,7 @@ use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{Screen, format_date};
 use crate::search::Reliability;
+use crate::search::reliability::MIN_TRUSTED_SAMPLES;
 use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
@@ -50,45 +51,169 @@ fn format_latency(latency_ms: u64) -> String {
     }
 }
 
-/// One-line score with a bar, shown on each installed plugin card.
+/// Reliability panel: score, trust state, outcome breakdown and latency,
+/// shown on each installed plugin card.
 fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElement {
     let id = format!("plugins.{engine}.reliability");
     let debug_id = id.clone();
-    let (label, detail, fraction, color) = match reliability {
-        Some(score) => (
-            format!("{:.0}%", score.score * 100.0),
-            format!(
-                "{} search{} · {}",
-                score.samples,
-                if score.samples == 1 { "" } else { "es" },
-                format_latency(score.latency_ms)
-            ),
-            score.score.clamp(0.0, 1.0),
-            if score.score >= 0.6 {
-                theme::success()
-            } else if score.score >= 0.35 {
-                theme::warning()
-            } else {
-                theme::danger_text()
-            },
-        ),
-        None => (
-            "not scored".to_string(),
-            "fills in after your next search".to_string(),
-            0.0,
-            theme::text_muted(),
-        ),
-    };
-    div()
+    let panel = div()
         .id(id.clone())
         .role(Role::Label)
-        .aria_label(format!("Reliability {label}: {detail}"))
         .accessibility_id(id)
         .debug_selector(move || debug_id.clone())
         .flex()
         .flex_col()
-        .gap(px(5.0))
-        .w_full()
+        .gap(px(7.0))
+        .p_3()
+        .rounded(px(theme::RADIUS_MD))
+        .bg(rgb(theme::elevated()))
+        .border_1()
+        .border_color(rgba(theme::subtle_border()));
+    let Some(score) = reliability else {
+        return panel
+            .aria_label("Reliability not scored: fills in after your next search")
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .text_xs()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(theme::text_muted()))
+                            .child("Reliability"),
+                    )
+                    .child(
+                        div()
+                            .text_color(rgb(theme::text_muted()))
+                            .child("not scored"),
+                    ),
+            )
+            .child(
+                div()
+                    .h(px(4.0))
+                    .w_full()
+                    .rounded_full()
+                    .bg(rgb(theme::surface_elevated())),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child("Fills in after your next search"),
+            )
+            .into_any_element();
+    };
+
+    let fraction = score.score.clamp(0.0, 1.0);
+    let color = if score.score >= 0.6 {
+        theme::success()
+    } else if score.score >= 0.35 {
+        theme::warning()
+    } else {
+        theme::danger_text()
+    };
+    let trusted = score.trusted();
+    let trust_label = if trusted {
+        "Trusted".to_string()
+    } else {
+        format!(
+            "Learning {}/{}",
+            score.samples.min(MIN_TRUSTED_SAMPLES),
+            MIN_TRUSTED_SAMPLES
+        )
+    };
+    let searches = format!(
+        "{} search{}",
+        score.samples,
+        if score.samples == 1 { "" } else { "es" }
+    );
+    let has_breakdown = score.successes + score.failures > 0;
+    let ok_label = format!("{} ok", score.successes);
+    let failed_label = format!("{} failed", score.failures);
+    let timeout_label = (score.timeouts > 0).then(|| format!("{} timed out", score.timeouts));
+    let avg_label =
+        (score.latency_ms > 0).then(|| format!("avg {}", format_latency(score.latency_ms)));
+    let last_label = (score.last_latency_ms > 0)
+        .then(|| format!("last {}", format_latency(score.last_latency_ms)));
+    let last_results_label = has_breakdown.then(|| {
+        format!(
+            "{} last result{}",
+            score.last_results,
+            if score.last_results == 1 { "" } else { "s" }
+        )
+    });
+
+    let mut aria_parts = vec![searches.clone()];
+    if has_breakdown {
+        aria_parts.push(ok_label.clone());
+        aria_parts.push(failed_label.clone());
+        if let Some(timeouts) = &timeout_label {
+            aria_parts.push(timeouts.clone());
+        }
+    }
+    if let Some(avg) = &avg_label {
+        aria_parts.push(avg.clone());
+    }
+    if let Some(last) = &last_label {
+        aria_parts.push(last.clone());
+    }
+    if let Some(last_results) = &last_results_label {
+        aria_parts.push(last_results.clone());
+    }
+    let aria_label = format!(
+        "Reliability {:.0}% ({trust_label}): {}",
+        score.score * 100.0,
+        aria_parts.join(", ")
+    );
+
+    let mut outcomes = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(10.0))
+        .gap_y(px(2.0))
+        .text_xs()
+        .child(div().text_color(rgb(theme::text_muted())).child(searches));
+    if has_breakdown {
+        outcomes = outcomes
+            .child(div().text_color(rgb(theme::success())).child(ok_label))
+            .child(
+                div()
+                    .text_color(rgb(if score.failures > 0 {
+                        theme::danger_text()
+                    } else {
+                        theme::text_muted()
+                    }))
+                    .child(failed_label),
+            );
+        if let Some(timeouts) = timeout_label {
+            outcomes = outcomes.child(div().text_color(rgb(theme::warning())).child(timeouts));
+        }
+    }
+
+    let mut performance = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(10.0))
+        .gap_y(px(2.0))
+        .text_xs()
+        .text_color(rgb(theme::text_muted()));
+    if let Some(avg) = avg_label {
+        performance = performance.child(div().child(avg));
+    }
+    if let Some(last) = last_label {
+        performance = performance.child(div().child(last));
+    }
+    if let Some(last_results) = last_results_label {
+        performance = performance.child(div().child(last_results));
+    }
+
+    panel
+        .aria_label(aria_label)
         .child(
             div()
                 .flex()
@@ -98,42 +223,59 @@ fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElem
                 .text_xs()
                 .child(
                     div()
-                        .text_color(rgb(theme::text_muted()))
-                        .child("Reliability"),
-                )
-                .child(
-                    div()
-                        .font_family(theme::FONT_MONO)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(color))
-                        .child(label),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(
-                    div()
-                        .flex_1()
-                        .h(px(4.0))
-                        .rounded_full()
-                        .bg(rgb(theme::elevated()))
+                        .flex()
+                        .items_center()
+                        .gap_2()
                         .child(
                             div()
-                                .h_full()
-                                .rounded_full()
-                                .w(relative(fraction))
-                                .bg(rgb(color)),
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(theme::text_muted()))
+                                .child("Reliability"),
+                        )
+                        .child(
+                            div()
+                                .px(px(6.0))
+                                .py(px(1.0))
+                                .rounded(px(theme::RADIUS_SM))
+                                .bg(rgb(if trusted {
+                                    theme::success_bg()
+                                } else {
+                                    theme::warning_bg()
+                                }))
+                                .text_color(rgb(if trusted {
+                                    theme::success()
+                                } else {
+                                    theme::warning()
+                                }))
+                                .child(trust_label),
                         ),
                 )
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(rgb(theme::text_muted()))
-                        .child(detail),
+                        .font_family(theme::FONT_MONO)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(color))
+                        .child(format!("{:.0}%", score.score * 100.0)),
                 ),
+        )
+        .child(
+            div()
+                .h(px(5.0))
+                .w_full()
+                .rounded_full()
+                .bg(rgb(theme::surface_elevated()))
+                .child(
+                    div()
+                        .h_full()
+                        .rounded_full()
+                        .w(relative(fraction))
+                        .bg(rgb(color)),
+                ),
+        )
+        .child(outcomes)
+        .when(
+            score.latency_ms > 0 || score.last_latency_ms > 0 || has_breakdown,
+            |el| el.child(performance),
         )
         .into_any_element()
 }
@@ -607,8 +749,9 @@ impl AppView {
         let available = (content_width - horizontal_padding).max(320.0);
         let columns = layout::responsive_columns(content_width, 360.0, 16.0, 4);
         let gap = 16.0;
-        let card_width =
-            ((available - gap * (columns.saturating_sub(1) as f32)) / columns as f32).max(300.0);
+        let card_width = ((available - gap * (columns.saturating_sub(1) as f32)) / columns as f32)
+            .max(300.0)
+            .min(available);
         let cards: Vec<AnyElement> = filtered
             .iter()
             .map(|plugin| {
@@ -774,44 +917,123 @@ impl AppView {
         if !plugin.site_url.is_empty() || plugin.version.is_some() || plugin.author.is_some() {
             body = body.child(meta);
         }
-        if let Some(source) = &plugin.source_url {
-            body = body.child(
-                div()
-                    .text_xs()
-                    .font_family(theme::FONT_MONO)
-                    .text_color(rgb(theme::text_muted()))
-                    .truncate()
-                    .child(source.clone()),
+        let updated_date = format_date(plugin.updated_at);
+        let updated_id = format!("plugins.{}.updated", plugin.engine);
+        let updated_debug = updated_id.clone();
+        let updated_aria = format!("Last updated {updated_date}");
+        let source_id = format!("plugins.{}.source", plugin.engine);
+        let source_debug = source_id.clone();
+        let source_aria = match &plugin.source_url {
+            Some(url) => format!("Update source: {url}"),
+            None => "Installed from a local file with no update source".to_string(),
+        };
+        let source_row = div()
+            .id(source_id.clone())
+            .role(gpui::Role::Label)
+            .aria_label(source_aria)
+            .accessibility_id(source_id)
+            .debug_selector(move || source_debug.clone())
+            .flex()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .min_w_0()
+            .text_xs()
+            .child(
+                icon(LucideIcon::RefreshCw)
+                    .size(px(13.0))
+                    .flex_none()
+                    .text_color(rgb(theme::accent())),
             );
-        }
-        if plugin.categories.is_empty() {
-            body = body.child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(theme::text_muted()))
-                    .child("All-category searches only"),
-            );
-        } else {
-            body = body.child(div().flex().flex_wrap().items_center().gap_2().children(
-                plugin.categories.iter().map(|category| {
-                    let id = format!("plugins.{}.category.{category}", plugin.engine);
-                    let debug_id = id.clone();
+        let source_row = match &plugin.source_url {
+            Some(url) => source_row
+                .child(
                     div()
-                        .id(id.clone())
-                        .role(gpui::Role::Label)
-                        .aria_label(category.clone())
-                        .accessibility_id(id)
-                        .debug_selector(move || debug_id.clone())
-                        .px(px(8.0))
-                        .py(px(3.0))
-                        .rounded(px(theme::RADIUS_SM))
-                        .bg(rgb(theme::elevated()))
-                        .text_xs()
+                        .flex_none()
                         .text_color(rgb(theme::text_muted()))
-                        .child(category.clone())
-                }),
-            ));
-        }
+                        .child("Source"),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(theme::FONT_MONO)
+                        .text_color(rgb(theme::text()))
+                        .child(url.clone()),
+                ),
+            None => source_row.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(rgb(theme::text_muted()))
+                    .child("Local file — no update source"),
+            ),
+        };
+        let updated_row = div()
+            .id(updated_id.clone())
+            .role(gpui::Role::Label)
+            .aria_label(updated_aria)
+            .accessibility_id(updated_id)
+            .debug_selector(move || updated_debug.clone())
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_xs()
+            .child(
+                icon(LucideIcon::Clock)
+                    .size(px(13.0))
+                    .flex_none()
+                    .text_color(rgb(theme::accent())),
+            )
+            .child(div().text_color(rgb(theme::text_muted())).child("Updated"))
+            .child(
+                div()
+                    .font_family(theme::FONT_MONO)
+                    .text_color(rgb(theme::text()))
+                    .child(updated_date),
+            );
+        let categories_block =
+            if plugin.categories.is_empty() {
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child("All-category searches only")
+            } else {
+                div().flex().flex_wrap().items_center().gap_2().children(
+                    plugin.categories.iter().map(|category| {
+                        let id = format!("plugins.{}.category.{category}", plugin.engine);
+                        let debug_id = id.clone();
+                        div()
+                            .id(id.clone())
+                            .role(gpui::Role::Label)
+                            .aria_label(category.clone())
+                            .accessibility_id(id)
+                            .debug_selector(move || debug_id.clone())
+                            .px(px(8.0))
+                            .py(px(3.0))
+                            .rounded(px(theme::RADIUS_SM))
+                            .bg(rgb(theme::elevated()))
+                            .text_xs()
+                            .text_color(rgb(theme::text_muted()))
+                            .child(category.clone())
+                    }),
+                )
+            };
+        body = body.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .rounded(px(theme::RADIUS_MD))
+                .bg(rgb(theme::bg()))
+                .border_1()
+                .border_color(rgba(theme::subtle_border()))
+                .child(updated_row)
+                .child(source_row)
+                .child(categories_block),
+        );
         body = body.child(render_reliability(&plugin.engine, reliability));
         if let Some(error) = &plugin.last_error {
             body = body.child(
@@ -832,23 +1054,40 @@ impl AppView {
 
         let footer = div()
             .flex()
-            .items_center()
-            .justify_between()
+            .flex_col()
             .gap_3()
-            .pt_2()
+            .pt_3()
             .border_t_1()
             .border_color(rgba(theme::subtle_border()))
-            .child(
+            .child({
+                let installed_id = format!("plugins.{}.installed", plugin.engine);
+                let installed_debug = installed_id.clone();
+                let installed_date = format_date(plugin.installed_at);
                 div()
+                    .id(installed_id.clone())
+                    .role(gpui::Role::Label)
+                    .aria_label(format!("Installed {installed_date}"))
+                    .accessibility_id(installed_id)
+                    .debug_selector(move || installed_debug.clone())
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
                     .text_xs()
                     .text_color(rgb(theme::text_muted()))
-                    .child(format!("Installed {}", format_date(plugin.installed_at))),
-            )
+                    .child(
+                        icon(LucideIcon::Calendar)
+                            .size(px(12.0))
+                            .text_color(rgb(theme::text_muted())),
+                    )
+                    .child(format!("Installed {installed_date}"))
+            })
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
+                    .w_full()
                     .when(has_source, |el| {
                         el.child(
                             button(format!("plugins.{}.update", plugin.engine), "Update")

@@ -796,6 +796,22 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
         );
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/plugins/discover.py");
+        db.save_engine_reliability(
+            &torrent_video_player::persistence::reliability::SavedReliability {
+                engine: "discover".to_string(),
+                category: "all".to_string(),
+                score: 0.8,
+                samples: 5,
+                latency_ms: 900,
+                successes: 4,
+                failures: 1,
+                timeouts: 0,
+                last_latency_ms: 800,
+                last_results: 12,
+                updated_at: 1_700_000_000,
+            },
+        )
+        .unwrap();
         let mut manager =
             torrent_video_player::search::SearchPluginManager::new(&data_dir, Some(db));
         manager
@@ -818,6 +834,33 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
         component(&snap, "plugins.discover.update").is_object(),
         "URL-installed plugins expose a manual Update action"
     );
+    assert!(component(&snap, "plugins.discover.reset_score").is_object());
+    // Every part of the card, including all footer actions, stays inside the
+    // card container even with Update + Disable + Reset score + Remove.
+    let card_bounds = &component(&snap, "plugins.discover.card")["bounds"];
+    let card_left = card_bounds["x"].as_f64().unwrap();
+    let card_right = card_left + card_bounds["width"].as_f64().unwrap();
+    for child in snap["components"].as_array().unwrap() {
+        let Some(id) = child["id"].as_str() else {
+            continue;
+        };
+        if !id.starts_with("plugins.discover.") || id == "plugins.discover.card" {
+            continue;
+        }
+        let Some(bounds) = child["bounds"].as_object() else {
+            continue;
+        };
+        let Some(x) = bounds["x"].as_f64() else {
+            continue;
+        };
+        let Some(width) = bounds["width"].as_f64() else {
+            continue;
+        };
+        assert!(
+            x >= card_left - 0.5 && x + width <= card_right + 0.5,
+            "{id} overflows the plugin card: {bounds:?} outside {card_bounds:?}"
+        );
+    }
     click(&mut vcx, "plugins.discover.update");
     wait_for(&root, &mut vcx, "manual plugin update result", |vcx| {
         root.read_with(vcx, |view, _| {
@@ -2080,6 +2123,30 @@ fn redesign_pages_have_search_filters_and_keyboard_tab_activation() {
     assert!(component(&snap, "plugins.install_panel").is_object());
     assert!(component(&snap, &format!("plugins.{plugin_engine}.card")).is_object());
     assert!(component(&snap, &format!("plugins.{plugin_engine}.toggle")).is_object());
+    let updated = component(&snap, &format!("plugins.{plugin_engine}.updated"));
+    assert!(
+        updated["label"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("Last updated "),
+        "plugin cards show a last-updated date: {updated:?}"
+    );
+    let installed = component(&snap, &format!("plugins.{plugin_engine}.installed"));
+    assert!(
+        installed["label"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("Installed "),
+        "plugin cards keep the installed date: {installed:?}"
+    );
+    let source = component(&snap, &format!("plugins.{plugin_engine}.source"));
+    assert!(
+        source["label"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("local file"),
+        "local plugins explain that there is no update source: {source:?}"
+    );
     click(&mut vcx, "plugins.filter.disabled");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "plugins.no_matches").is_object());
@@ -2546,8 +2613,32 @@ fn plugins_page_shows_and_resets_reliability_scores() {
         label.contains('%'),
         "the plugin card shows a reliability percentage: {label}"
     );
+    assert!(
+        label.contains("Learning 1/3") && label.contains("1 ok") && label.contains("0 failed"),
+        "the reliability panel shows trust state and outcome breakdown: {label}"
+    );
+    assert!(
+        label.contains("avg ") && label.contains("last result"),
+        "the reliability panel shows average/last latency and last-run results: {label}"
+    );
     assert!(has_component(&snap, "plugins.discover.reset_score"));
 
+    // The richer card pushes the footer below the fold on the test viewport;
+    // scroll the Plugins page so the accessibility click reaches it.
+    for _ in 0..3 {
+        vcx.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+                    position: gpui::point(gpui::px(900.0), gpui::px(700.0)),
+                    delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-400.0))),
+                    modifiers: gpui::Modifiers::default(),
+                    touch_phase: gpui::TouchPhase::Moved,
+                }),
+                cx,
+            );
+        });
+        refresh(&mut vcx);
+    }
     click(&mut vcx, "plugins.discover.reset_score");
     let snap = ui_snapshot(&root, &mut vcx);
     let reset = component(&snap, "plugins.discover.reliability");
