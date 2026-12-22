@@ -647,4 +647,38 @@ across nav/pages (F2, F20).
   section, the Home empty state leads with local video copy and an
   `Open local video...` button, and Home keeps an `Open local video...` header
   action whenever content exists.
+- **F3 follow-up (compact Add Video label):** planned in
+  [`.scratch/compact-add-video-label/spec.md`](../.scratch/compact-add-video-label/spec.md)
+  and implemented: the compact top bar shows a labelled `+ Add` pill with an
+  `Add Video` tooltip instead of an unlabeled `+` icon.
 - **Prioritized audit items:** all implemented.
+
+## Re-audit (2026-12-22, after `ef48681`)
+
+Re-checked the current `master` against every finding F1–F27 using fresh
+offscreen renders of all 10 screenshot scenes (OCR and visual review for the
+compact scenes), source review of the shell, dialogs, Library, Downloads,
+Discover, Settings and player, and the local test gate (`cargo fmt --check`,
+`cargo clippy --tests`, full `cargo test --no-fail-fast`, screenshot gate).
+
+Result: the prioritized fixes hold in the rendered UI — History is in the main
+navigation, compact navigation has all seven destinations, notifications sit in
+a reserved band, Discover's summary/actions are plain, local file opening is
+first-class, resolving/downloads/plugins/player/settings copy is consistent,
+and all F1–F27 behaviours remain covered by automated UI tests.
+
+One residual F3 gap was found and fixed in the same pass: the compact top bar
+still rendered Add Video as an unlabeled `+` icon; it is now a labelled `+ Add`
+pill with a tooltip (`shell.add_video`), and the compact baselines were
+re-seeded.
+
+Non-blocking observations left unchanged:
+
+- Compact secondary top-bar actions (search, theme, profile, menu) stay
+  icon-only by design; each has an ARIA label and hover tooltip.
+- A single Discover result leaves open grid space because result cards keep a
+  fixed 16:9 width; the grid is content-first rather than stretched.
+- The Discover results hint (`Play now ... · Add to library ...`) stays
+  visible under the summary as intentional help text added for F8.
+- Fixture notifications in the screenshot scenes still appear, but inside the
+  reserved band above page headings/search instead of covering them.

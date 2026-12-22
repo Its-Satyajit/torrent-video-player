@@ -146,7 +146,8 @@ debug/accessibility IDs.
   Plugins, Settings with Lucide icons. Right: primary **Add Video**, search,
   theme toggle and local profile actions. The Local profile menu shows the
   local profile header and app version only; it duplicates no navigation
-  destination.
+  destination. At compact widths the primary action shortens to a labelled
+  `+ Add` pill with an `Add Video` tooltip instead of an unlabeled icon.
 - The search action is a shortcut, not a destination: its tooltip/aria label
   is `Open Discover search` and it opens Discover with the query field focused
   (the same behaviour as `Ctrl K`), so it never competes with the Discover nav

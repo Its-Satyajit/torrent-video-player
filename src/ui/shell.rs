@@ -3,7 +3,7 @@ use crate::core::state::Screen;
 use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
-use crate::ui::widgets::icon;
+use crate::ui::widgets::{icon, tooltip_text};
 use gpui::{
     AnyElement, Context, FontWeight, Role, Stateful, Toggled, Window, div, prelude::*, px, rgb,
     rgba,
@@ -132,7 +132,7 @@ impl AppView {
             .justify_center()
             .gap(px(6.0))
             .h(px(34.0))
-            .when(compact, |el| el.w(px(34.0)))
+            .when(compact, |el| el.px(px(10.0)))
             .when(!compact, |el| el.px(px(12.0)))
             .rounded(px(theme::RADIUS_MD))
             .bg(rgb(theme::accent()))
@@ -149,7 +149,9 @@ impl AppView {
                     .size(px(15.0))
                     .text_color(rgb(theme::ink())),
             )
+            .when(compact, |el| el.child("Add"))
             .when(!compact, |el| el.child("Add Video"))
+            .tooltip(tooltip_text("Add Video"))
             .on_click(cx.listener(|view, _, window, cx| {
                 view.profile_menu_open = false;
                 view.topnav_menu_open = false;

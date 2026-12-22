@@ -3244,6 +3244,18 @@ fn history_navigation_is_primary_and_consistent_across_layouts() {
             );
         }
         assert!(component(&snap, "topnav.menu").is_object());
+        // The primary Add Video action keeps a visible text cue when compact.
+        let add = component(&snap, "shell.add_video");
+        assert_eq!(add["label"], "Add Video");
+        let (ax, _, aw, _) = component_bounds(&snap, "shell.add_video");
+        assert!(
+            aw >= 50.0,
+            "compact Add Video needs its visible label, got width {aw} at {width}"
+        );
+        assert!(
+            ax >= 0.0 && ax + aw <= width as f64 + 0.5,
+            "compact Add Video clipped at {width}: {ax}+{aw}"
+        );
         click(&mut vcx, "topnav.menu");
         let snap = ui_snapshot(&root, &mut vcx);
         assert!(component(&snap, "topnav.menu_panel").is_object());

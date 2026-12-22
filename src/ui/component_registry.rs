@@ -118,7 +118,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "shell.add_video",
         component_type: "button",
         screen: "*",
-        description: "Primary Add Video action in the top navigation bar",
+        description: "Primary Add Video action in the top navigation bar (shows + Add on compact widths)",
         shortcut: None,
     },
     ComponentSpec {
