@@ -195,7 +195,7 @@ Keyboard accessibility uses actual GPUI-CE focus APIs:
 | Plugins | Marketplace-style header; trust warning preserved; install from URL/file with a scrolling trust confirmation list; search + All/Enabled/Disabled filters + sort (Name/Updated/Reliability); installed plugins as a compact single-column list (not cards) with name, engine, metadata, categories, status, source, updated/installed dates, reliability, enable/disable/update/reset/remove (remove and reset confirmed); honest state (no invented marketplace availability or configuration). |
 | Settings | "Settings" header/subtitle + Save changes/dirty indicator; search field; category tabs (All plus Playback, Downloads, Network, Search, Content & Subtitles, About); grouped rows with switches/inputs/chips; all existing settings and persistence preserved. |
 | History | Existing history list with progress, Continue/Remove/Clear and library link. |
-| Torrent details / media details | Existing real metadata, file selection, playback/download actions and media management dialogs, restyled with shared components. |
+| Torrent details / media details | Torrent details has a Back to Downloads action (Downloads stays active in navigation), plain selection summary, file/folder checkboxes, a marked Play target, and clear Play now / Download selected / Play this actions with explanatory hints and tooltips. Media details keeps existing metadata, playback/download actions and management dialogs. |
 | Player | Cinematic shell per `.scratch/player-redesign/spec.md`: video canvas, top/bottom overlays, Subtitles/Audio/Speed/Settings/More menus, Diagnostics, auto-hide, keyboard/focus. |
 
 ## Scroll containers and responsive layout

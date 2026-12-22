@@ -57,6 +57,12 @@ const PRIMARY_NAV: [(Screen, &str, &str, LucideIcon); 7] = [
     ),
 ];
 
+/// Details screens live under a primary navigation destination. Torrent
+/// details is reached from Downloads, so Downloads stays highlighted there.
+fn nav_screen_selected(current: Screen, screen: Screen) -> bool {
+    current == screen || (current == Screen::TorrentDetails && screen == Screen::Downloads)
+}
+
 impl AppView {
     pub(crate) fn render_top_nav(
         &self,
@@ -248,7 +254,7 @@ impl AppView {
         current: Screen,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let selected = current == screen;
+        let selected = nav_screen_selected(current, screen);
         let fg = if selected {
             theme::text()
         } else {
@@ -477,7 +483,7 @@ impl AppView {
                 PRIMARY_NAV
                     .into_iter()
                     .map(|(screen, label, id, icon_kind)| {
-                        let selected = current == screen;
+                        let selected = nav_screen_selected(current, screen);
                         let el = div()
                             .id(id)
                             .role(Role::Button)

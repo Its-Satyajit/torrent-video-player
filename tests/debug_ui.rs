@@ -519,6 +519,13 @@ fn debug_torrent_details_group_files_into_folders() {
     ));
 
     // Per-folder select all selects exactly that folder's files.
+    assert_eq!(
+        component(
+            &snap,
+            &format!("details.folder.video.{season_one_path}.select")
+        )["role"],
+        "CheckBox"
+    );
     click(
         &mut vcx,
         &format!("details.folder.video.{season_one_path}.select"),
@@ -530,6 +537,13 @@ fn debug_torrent_details_group_files_into_folders() {
             &format!("details.folder.video.{season_one_path}.select")
         )["label"],
         "Deselect"
+    );
+    assert_eq!(
+        component(
+            &snap,
+            &format!("details.folder.video.{season_one_path}.select")
+        )["toggled"],
+        "True"
     );
     root.read_with(&vcx, |view, _| {
         let torrent = view.coordinator().state().torrent(&torrent_id).unwrap();
@@ -6139,19 +6153,50 @@ fn multi_video_torrent_offers_guidance_and_download_all() {
         hint["label"]
             .as_str()
             .unwrap()
-            .contains("Choose the videos you want to download"),
+            .contains("Tick the videos you want to download"),
         "expected the awaiting-selection guidance: {hint:?}"
     );
     assert!(component(&snap, "details.download_all").is_object());
     assert!(!has_component(&snap, "details.deselect_all_videos"));
     assert!(!has_component(&snap, "details.start"));
     assert!(!has_component(&snap, "details.play"));
+    assert_eq!(
+        component(&snap, "details.summary")["label"],
+        "2 videos in this torrent · nothing selected yet · 80.0 KB total"
+    );
+    assert_eq!(
+        component(&snap, "details.back")["label"],
+        "Back to Downloads"
+    );
+    assert_eq!(component(&snap, "nav.downloads")["toggled"], "True");
+    assert_eq!(component(&snap, "nav.home")["toggled"], "False");
+    assert_eq!(
+        component(&snap, &format!("details.file.{video_index}.select"))["role"],
+        "CheckBox"
+    );
+    assert_eq!(
+        component(&snap, &format!("details.file.{video_index}.select"))["toggled"],
+        "False"
+    );
 
     // Manual selection keeps the awaiting state but explains the next step.
     click(&mut vcx, &format!("details.file.{video_index}.select"));
     refresh(&mut vcx);
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "details.start").is_object());
+    assert_eq!(
+        component(&snap, "details.start")["label"],
+        "Download selected"
+    );
+    assert_eq!(component(&snap, "details.play")["label"], "Play now");
+    assert_eq!(
+        component(&snap, &format!("details.file.{video_index}.play"))["label"],
+        "Play this video now"
+    );
+    assert_eq!(
+        component(&snap, &format!("details.file.{video_index}.primary"))["label"],
+        "The Play button uses this video"
+    );
     assert!(component(&snap, "details.deselect_all_videos").is_object());
     assert!(!has_component(&snap, "details.download_all"));
     let hint = component(&snap, "details.selection_hint");
@@ -6159,8 +6204,24 @@ fn multi_video_torrent_offers_guidance_and_download_all() {
         hint["label"]
             .as_str()
             .unwrap()
-            .contains("Selected videos download together"),
+            .contains("Download selected downloads the ticked videos"),
         "expected selected guidance: {hint:?}"
+    );
+    let summary = component(&snap, "details.summary")["label"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        summary.starts_with("1 of 2 videos selected") && summary.ends_with("total"),
+        "unexpected selection summary: {summary}"
+    );
+    assert_eq!(
+        component(&snap, &format!("details.file.{video_index}.select"))["role"],
+        "CheckBox"
+    );
+    assert_eq!(
+        component(&snap, &format!("details.file.{video_index}.select"))["toggled"],
+        "True"
     );
     root.read_with(&vcx, |view, _| {
         assert_eq!(
@@ -6179,6 +6240,10 @@ fn multi_video_torrent_offers_guidance_and_download_all() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "details.download_all").is_object());
     assert!(!has_component(&snap, "details.deselect_all_videos"));
+    assert_eq!(
+        component(&snap, "details.summary")["label"],
+        "2 videos in this torrent · nothing selected yet · 80.0 KB total"
+    );
 
     // Download all videos selects every video and starts the transfer.
     click(&mut vcx, "details.download_all");
@@ -6197,10 +6262,117 @@ fn multi_video_torrent_offers_guidance_and_download_all() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(!has_component(&snap, "details.download_all"));
     assert!(!has_component(&snap, "details.selection_hint"));
-    assert!(component(&snap, "details.play").is_object());
+    assert_eq!(component(&snap, "details.play")["label"], "Play now");
+    assert_eq!(
+        component(&snap, "details.summary")["label"],
+        "2 of 2 videos selected (80.0 KB) · 80.0 KB total"
+    );
     assert!(component(&snap, "details.deselect_all_videos").is_object());
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut().execute(Command::Shutdown);
+    });
+}
+
+#[test]
+fn torrent_details_wayfinding_has_back_and_downloads_nav_state() {
+    use torrent_video_player::core::state::{
+        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    let torrent_id = "details-wayfinding".to_string();
+    root.update(&mut vcx, |view, cx| {
+        let state = view.coordinator_mut().state_mut();
+        state.torrents.push(TorrentView {
+            id: torrent_id.clone(),
+            info_hash: "e".repeat(40),
+            name: "Wayfinding.Show.S01".to_string(),
+            source_reference: format!("magnet:?xt=urn:btih:{}", "e".repeat(40)),
+            source_engine: None,
+            download_dir: tmp.path().join("dl"),
+            status: TorrentStatus::AwaitingSelection,
+            priority: 0,
+            files: vec![TorrentFileEntry {
+                file_index: 0,
+                relative_path: "Wayfinding.Show.S01E01.mkv".to_string(),
+                size: 1024 * 1024,
+                selected: false,
+                is_video: true,
+            }],
+            selected_file: None,
+            stats: DownloadStats::default(),
+            error: None,
+            added_at: 1,
+            updated_at: 1,
+        });
+        view.coordinator_mut().select_torrent(torrent_id.clone());
+        cx.notify();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "torrent_details");
+    assert_eq!(
+        component(&snap, "details.back")["label"],
+        "Back to Downloads"
+    );
+    assert_eq!(component(&snap, "nav.downloads")["toggled"], "True");
+    for id in ["nav.home", "nav.library", "nav.history", "nav.plugins"] {
+        assert_eq!(
+            component(&snap, id)["toggled"],
+            "False",
+            "{id} should be inactive"
+        );
+    }
+    click(&mut vcx, "details.back");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "downloads");
+    assert_eq!(component(&snap, "nav.downloads")["toggled"], "True");
+    assert!(!has_component(&snap, "details.screen"));
+
+    // Compact layout keeps the back button inside the viewport and the
+    // Downloads entry highlighted in the hamburger menu.
+    resize_window(&mut vcx, 600.0, 900.0);
+    root.update(&mut vcx, |view, cx| {
+        for torrent in &mut view.coordinator_mut().state_mut().torrents {
+            if torrent.id == torrent_id {
+                torrent.files[0].selected = true;
+                torrent.selected_file = Some(0);
+            }
+        }
+        view.coordinator_mut().select_torrent(torrent_id.clone());
+        cx.notify();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "details.back").is_object());
+    for id in [
+        "details.back",
+        "details.summary",
+        "details.section.videos",
+        "details.file.0.row",
+        "details.file.0.select",
+        "details.start",
+        "details.play",
+        "details.file.0.play",
+    ] {
+        let (x, _y, width, _height) = component_bounds(&snap, id);
+        assert!(
+            x >= 0.0 && x + width <= 600.5,
+            "{id} clipped at 600px: {x}+{width}"
+        );
+    }
+    click(&mut vcx, "topnav.menu");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "nav.downloads")["toggled"], "True");
+    assert_eq!(component(&snap, "nav.home")["toggled"], "False");
+    click(&mut vcx, "topnav.menu");
+    click(&mut vcx, "details.back");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "downloads");
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
     });
 }
 

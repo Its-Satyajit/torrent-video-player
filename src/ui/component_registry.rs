@@ -332,10 +332,24 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "details.back",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Back to Downloads from torrent details",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.summary",
+        component_type: "label",
+        screen: "torrent_details",
+        description: "Plain-language torrent file and selection summary",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "details.start",
         component_type: "button",
         screen: "torrent_details",
-        description: "Start downloading selected files",
+        description: "Download only the ticked files",
         shortcut: None,
     },
     ComponentSpec {
@@ -356,7 +370,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "details.play",
         component_type: "button",
         screen: "torrent_details",
-        description: "Play primary selected video",
+        description: "Play now: stream the video marked as the header Play target",
         shortcut: None,
     },
     ComponentSpec {
@@ -385,6 +399,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "section",
         screen: "torrent_details",
         description: "Video file selection section",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.selection_hint",
+        component_type: "status",
+        screen: "torrent_details",
+        description: "Explains how to tick files and start downloading or playing",
         shortcut: None,
     },
     ComponentSpec {
@@ -2233,10 +2254,28 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "button", "home", "Play local file")
     } else if let Some(rest) = suffix_after(&id, "details.file.", ".select") {
         rest.parse::<usize>().ok()?;
-        dynamic(&id, "button", "torrent_details", "Toggle file selection")
+        dynamic(
+            &id,
+            "checkbox",
+            "torrent_details",
+            "Tick or untick this file for download",
+        )
     } else if let Some(rest) = suffix_after(&id, "details.file.", ".play") {
         rest.parse::<usize>().ok()?;
-        dynamic(&id, "button", "torrent_details", "Play selected file")
+        dynamic(
+            &id,
+            "button",
+            "torrent_details",
+            "Play this video immediately",
+        )
+    } else if let Some(rest) = suffix_after(&id, "details.file.", ".primary") {
+        rest.parse::<usize>().ok()?;
+        dynamic(
+            &id,
+            "status",
+            "torrent_details",
+            "Marks the video opened by the header Play now button",
+        )
     } else if let Some(rest) = suffix_after(&id, "details.file.", ".row") {
         rest.parse::<usize>().ok()?;
         dynamic(&id, "list_item", "torrent_details", "Torrent file row")
@@ -2250,9 +2289,9 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if suffix_after(&id, "details.folder.", ".select").is_some() {
         dynamic(
             &id,
-            "button",
+            "checkbox",
             "torrent_details",
-            "Select or deselect the files in a torrent folder",
+            "Tick or untick all files in this folder",
         )
     } else if suffix_after(&id, "details.folder.", ".row").is_some() {
         dynamic(&id, "list_item", "torrent_details", "Torrent folder row")
@@ -2649,14 +2688,20 @@ mod tests {
             lookup("details.file.3.select")
                 .expect("dynamic select")
                 .component_type,
-            "button"
+            "checkbox"
         );
         assert!(lookup("details.file.notanumber.select").is_none());
+        assert_eq!(
+            lookup("details.file.0.primary")
+                .expect("primary badge")
+                .component_type,
+            "status"
+        );
         assert_eq!(
             lookup("details.folder.video.Show/Season 1.select")
                 .expect("folder select")
                 .component_type,
-            "button"
+            "checkbox"
         );
         assert_eq!(
             lookup("plugins.minimal.folder")

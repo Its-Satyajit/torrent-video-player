@@ -575,5 +575,13 @@ across nav/pages (F2, F20).
   tooltip, poster icon buttons carry tooltips, Stream/Add are now `Play now` /
   `Add to library` with tooltips and a results hint, and Seeds/Leech are
   `Seeders`/`Leechers` with explanatory tooltips.
-- **Remaining P1 and P2 (F2, F9, F11–F15, F17, F20, F21, F24, F26, F27):**
+- **P1 item 11 (F11–F13):** planned in
+  [`.scratch/torrent-details-wayfinding/spec.md`](../.scratch/torrent-details-wayfinding/spec.md)
+  and implemented: torrent details has a `Back to Downloads` button and keeps
+  Downloads highlighted in the top/compact navigation; file and folder rows
+  use checkboxes; the header uses a plain selection summary; the header Play
+  target is labelled `Play button uses this`; `Download selected` is primary
+  while awaiting selection, header `Play now` streams immediately and the row
+  action is `Play this`, each with explanatory tooltips and updated hints.
+- **Remaining P1 and P2 (F2, F9, F14, F15, F17, F20, F21, F24, F26, F27):**
   open.

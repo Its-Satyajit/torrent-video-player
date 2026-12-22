@@ -4,10 +4,10 @@ use crate::core::state::{TorrentFileEntry, TorrentStatus, TorrentView, format_by
 use crate::torrent::files::{FileTreeRow, flatten_file_tree, folder_contains};
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button, button_with_icon, card, danger_button_with_icon, ghost_button, icon,
-    primary_button_with_icon, progress_bar, section_header,
+    button, button_with_icon, card, danger_button_with_icon, ghost_button, ghost_button_with_icon,
+    icon, primary_button_with_icon, progress_bar, section_header, tooltip_text,
 };
-use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, FontWeight, Toggled, Window, div, prelude::*, px, rgb};
 use gpui_icons::LucideIcon;
 
 /// Indentation step for each file-tree depth level.
@@ -84,21 +84,37 @@ impl AppView {
             .w_full()
             .flex_shrink_0();
 
+        // --- Back to Downloads -----------------------------------------------------
+        content = content.child(
+            div().flex().items_center().gap_2().child(
+                ghost_button_with_icon(
+                    "details.back",
+                    "Back to Downloads",
+                    LucideIcon::ChevronLeft,
+                )
+                .aria_label("Back to Downloads")
+                .tooltip(tooltip_text("Return to Downloads"))
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.navigate(crate::core::state::Screen::Downloads, cx);
+                })),
+            ),
+        );
+
         // --- Header -----------------------------------------------------------------
         let subtitle = if view.status == TorrentStatus::ResolvingMetadata {
             "Resolving metadata...".to_string()
         } else if has_videos {
-            format!(
-                "{} videos  •  {} selected ({})  •  {}",
+            selection_summary(
                 video_files.len(),
                 selected_indices.len(),
-                format_bytes(selected_total),
-                format_bytes(total_size)
+                selected_total,
+                total_size,
             )
         } else {
             format!(
-                "{} files  •  {}",
+                "{} file{} · {} total",
                 view.files.len(),
+                if view.files.len() == 1 { "" } else { "s" },
                 format_bytes(total_size)
             )
         };
@@ -124,6 +140,11 @@ impl AppView {
                         )
                         .child(
                             div()
+                                .id("details.summary")
+                                .role(gpui::Role::Label)
+                                .aria_label(subtitle.clone())
+                                .accessibility_id("details.summary")
+                                .debug_selector(|| "details.summary".to_string())
                                 .text_sm()
                                 .font_family(theme::FONT_MONO)
                                 .text_color(rgb(theme::text_muted()))
@@ -209,6 +230,7 @@ impl AppView {
         let can_download_all = has_videos
             && selected_indices.is_empty()
             && matches!(view.status, TorrentStatus::AwaitingSelection);
+        let awaiting_selection = view.status == TorrentStatus::AwaitingSelection;
         if can_play || can_start || can_pause || can_resume || can_retry || can_download_all {
             let mut actions = div().flex().flex_wrap().items_center().gap_2();
             if can_download_all {
@@ -220,6 +242,9 @@ impl AppView {
                         "Download all videos",
                         LucideIcon::Download,
                     )
+                    .tooltip(tooltip_text(
+                        "Select every video and start downloading them together",
+                    ))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.handle_command(
                             Command::SelectAllVideos {
@@ -236,10 +261,42 @@ impl AppView {
                     })),
                 );
             }
+            if can_start {
+                actions = actions.child(
+                    primary_button_with_icon(
+                        "details.start".to_string(),
+                        "Download selected",
+                        LucideIcon::Download,
+                    )
+                    .aria_label("Download selected")
+                    .tooltip(tooltip_text("Download only the ticked videos"))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.handle_command(
+                            Command::StartDownload {
+                                torrent_id: id_start.clone(),
+                            },
+                            cx,
+                        );
+                    })),
+                );
+            }
             if can_play {
                 let file_index = view.selected_file.unwrap_or(0);
+                let play_button = if awaiting_selection {
+                    button_with_icon("details.play".to_string(), "Play now", LucideIcon::Play)
+                } else {
+                    primary_button_with_icon(
+                        "details.play".to_string(),
+                        "Play now",
+                        LucideIcon::Play,
+                    )
+                };
                 actions = actions.child(
-                    primary_button_with_icon("details.play".to_string(), "Play", LucideIcon::Play)
+                    play_button
+                        .aria_label("Play now")
+                        .tooltip(tooltip_text(
+                            "Stream the video marked 'Play button uses this' right away",
+                        ))
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.handle_command(
                                 Command::PlayTorrent {
@@ -249,23 +306,6 @@ impl AppView {
                                 cx,
                             );
                         })),
-                );
-            }
-            if can_start {
-                actions = actions.child(
-                    button_with_icon(
-                        "details.start".to_string(),
-                        "Download selected",
-                        LucideIcon::Download,
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::StartDownload {
-                                torrent_id: id_start.clone(),
-                            },
-                            cx,
-                        );
-                    })),
                 );
             }
             if can_pause {
@@ -386,9 +426,9 @@ impl AppView {
             ));
             if view.status == TorrentStatus::AwaitingSelection {
                 let hint = if selected_indices.is_empty() {
-                    "Choose the videos you want to download, then press Download selected — or press Download all videos to get every video at once."
+                    "Tick the videos you want to download, then choose Download selected — or choose Download all videos to get every video at once."
                 } else {
-                    "Selected videos download together. Press Download selected to start, or Play to stream a video right away."
+                    "Download selected downloads the ticked videos. Play now streams the video marked 'Play button uses this' without waiting for the download."
                 };
                 videos_card = videos_card.child(
                     div()
@@ -633,7 +673,24 @@ impl AppView {
         } else {
             format!("Collapse folder {}", row.path)
         };
+        let select_label = if all_selected {
+            "Deselect"
+        } else {
+            "Select all"
+        };
         let count = folder_indices.len();
+        let checkbox = selection_checkbox(select_id, select_label, all_selected).on_click(
+            cx.listener(move |view, _, _, cx| {
+                view.handle_command(
+                    Command::SetFileSelection {
+                        torrent_id: torrent_id.clone(),
+                        file_indices: select_indices.clone(),
+                        selected: !all_selected,
+                    },
+                    cx,
+                );
+            }),
+        );
         div()
             .id(row_id.clone())
             .role(gpui::Role::ListItem)
@@ -656,6 +713,7 @@ impl AppView {
                     .items_center()
                     .gap_2()
                     .min_w_0()
+                    .child(checkbox)
                     .child(
                         div()
                             .id(toggle_id)
@@ -708,26 +766,6 @@ impl AppView {
                             )),
                     ),
             )
-            .child(
-                button(
-                    select_id,
-                    if all_selected {
-                        "Deselect"
-                    } else {
-                        "Select all"
-                    },
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.handle_command(
-                        Command::SetFileSelection {
-                            torrent_id: torrent_id.clone(),
-                            file_indices: select_indices.clone(),
-                            selected: !all_selected,
-                        },
-                        cx,
-                    );
-                })),
-            )
             .into_any_element()
     }
 
@@ -752,6 +790,23 @@ impl AppView {
         let torrent_id = view.id.clone();
         let torrent_id_play = view.id.clone();
         let row_id = format!("details.file.{file_index}.row");
+        let primary_id = format!("details.file.{file_index}.primary");
+        let primary_debug = primary_id.clone();
+        let select_label = if selected { "Deselect" } else { "Select" };
+        let checkbox = selection_checkbox(
+            format!("details.file.{file_index}.select"),
+            select_label,
+            selected,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.handle_command(
+                Command::ToggleFileSelection {
+                    torrent_id: torrent_id.clone(),
+                    file_index,
+                },
+                cx,
+            );
+        }));
         let mut item = div()
             .id(row_id.clone())
             .role(gpui::Role::ListItem)
@@ -774,91 +829,155 @@ impl AppView {
             .child(
                 div()
                     .flex()
-                    .flex_col()
+                    .items_center()
+                    .gap_2()
                     .min_w_0()
-                    .gap_0p5()
+                    .child(checkbox)
                     .child(
                         div()
                             .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(div().text_color(rgb(theme::text())).truncate().child(label))
-                            .when(file.is_video, |el| {
-                                el.child(
-                                    div()
-                                        .px_2()
-                                        .rounded(px(theme::RADIUS_SM))
-                                        .bg(rgb(theme::elevated()))
-                                        .text_color(rgb(theme::text_muted()))
-                                        .text_xs()
-                                        .child("VIDEO"),
-                                )
-                            })
-                            .when(is_primary, |el| {
-                                el.child(
-                                    div()
-                                        .px_2()
-                                        .rounded(px(theme::RADIUS_SM))
-                                        .bg(rgb(theme::accent()))
-                                        .text_color(rgb(theme::ink()))
-                                        .text_xs()
-                                        .child("UP NEXT"),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_family(theme::FONT_MONO)
-                            .text_color(rgb(theme::text_muted()))
-                            .child(format_bytes(file.size)),
+                            .flex_col()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_color(rgb(theme::text()))
+                                            .truncate()
+                                            .child(label),
+                                    )
+                                    .when(file.is_video, |el| {
+                                        el.child(
+                                            div()
+                                                .px_2()
+                                                .rounded(px(theme::RADIUS_SM))
+                                                .bg(rgb(theme::elevated()))
+                                                .text_color(rgb(theme::text_muted()))
+                                                .text_xs()
+                                                .child("VIDEO"),
+                                        )
+                                    })
+                                    .when(is_primary, |el| {
+                                        el.child(
+                                            div()
+                                                .id(primary_id.clone())
+                                                .role(gpui::Role::Status)
+                                                .aria_label("The Play button uses this video")
+                                                .accessibility_id(primary_id.clone())
+                                                .debug_selector(move || primary_debug.clone())
+                                                .flex_none()
+                                                .px_2()
+                                                .rounded(px(theme::RADIUS_SM))
+                                                .bg(rgb(theme::accent()))
+                                                .text_color(rgb(theme::ink()))
+                                                .text_xs()
+                                                .tooltip(tooltip_text(
+                                                    "The header Play now button opens this video",
+                                                ))
+                                                .child("Play button uses this"),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_family(theme::FONT_MONO)
+                                    .text_color(rgb(theme::text_muted()))
+                                    .child(format_bytes(file.size)),
+                            ),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .when(can_play_file, |el| {
-                        el.child(
-                            primary_button_with_icon(
-                                format!("details.file.{}.play", file_index),
-                                "Play",
-                                LucideIcon::Play,
-                            )
-                            .on_click(cx.listener(
-                                move |view, _, _, cx| {
-                                    view.handle_command(
-                                        Command::PlayTorrent {
-                                            torrent_id: torrent_id_play.clone(),
-                                            file_index,
-                                        },
-                                        cx,
-                                    );
-                                },
-                            )),
-                        )
-                    })
-                    .child(
-                        button(
-                            format!("details.file.{}.select", file_index),
-                            if selected { "Deselect" } else { "Select" },
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.handle_command(
-                                Command::ToggleFileSelection {
-                                    torrent_id: torrent_id.clone(),
-                                    file_index,
-                                },
-                                cx,
-                            );
-                        })),
-                    ),
-            );
+            .when(can_play_file, |el| {
+                el.child(
+                    button_with_icon(
+                        format!("details.file.{}.play", file_index),
+                        "Play this",
+                        LucideIcon::Play,
+                    )
+                    .aria_label("Play this video now")
+                    .tooltip(tooltip_text(
+                        "Start this video immediately. Tick the checkbox to download it.",
+                    ))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.handle_command(
+                            Command::PlayTorrent {
+                                torrent_id: torrent_id_play.clone(),
+                                file_index,
+                            },
+                            cx,
+                        );
+                    })),
+                )
+            });
         if selected {
             item = item.border_1().border_color(rgb(theme::accent()));
         }
         item.into_any_element()
+    }
+}
+
+/// Checkbox used by torrent details file and folder rows.
+fn selection_checkbox(id: String, label: &'static str, checked: bool) -> gpui::Stateful<gpui::Div> {
+    let debug_id = id.clone();
+    let box_el = div()
+        .id(id.clone())
+        .role(gpui::Role::CheckBox)
+        .aria_label(label)
+        .aria_toggled(Toggled::from(checked))
+        .accessibility_id(id)
+        .debug_selector(move || debug_id.clone())
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_none()
+        .size(px(18.0))
+        .rounded(px(theme::RADIUS_SM))
+        .border_1()
+        .border_color(rgb(if checked {
+            theme::accent()
+        } else {
+            theme::border()
+        }))
+        .bg(rgb(if checked {
+            theme::accent()
+        } else {
+            theme::surface()
+        }))
+        .cursor_pointer()
+        .when(checked, |el| {
+            el.child(
+                icon(LucideIcon::Check)
+                    .size(px(12.0))
+                    .text_color(rgb(theme::ink())),
+            )
+        });
+    crate::ui::components::focusable(box_el)
+}
+
+/// Plain-language count of selected videos for the Torrent details header.
+fn selection_summary(
+    video_count: usize,
+    selected_count: usize,
+    selected_total: u64,
+    total_size: u64,
+) -> String {
+    let videos = if video_count == 1 { "video" } else { "videos" };
+    if selected_count == 0 {
+        format!(
+            "{video_count} {videos} in this torrent · nothing selected yet · {} total",
+            format_bytes(total_size)
+        )
+    } else {
+        format!(
+            "{selected_count} of {video_count} {videos} selected ({}) · {} total",
+            format_bytes(selected_total),
+            format_bytes(total_size)
+        )
     }
 }
 
@@ -885,4 +1004,25 @@ fn dialogs_scroll_root(
         .restrict_scroll_to_axis()
         .child(content)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_summary_is_plain_and_includes_totals() {
+        assert_eq!(
+            selection_summary(3, 0, 0, 4 * 1024 * 1024),
+            "3 videos in this torrent · nothing selected yet · 4.0 MB total"
+        );
+        assert_eq!(
+            selection_summary(3, 2, 2 * 1024 * 1024, 4 * 1024 * 1024),
+            "2 of 3 videos selected (2.0 MB) · 4.0 MB total"
+        );
+        assert_eq!(
+            selection_summary(1, 1, 1024 * 1024, 1024 * 1024),
+            "1 of 1 video selected (1.0 MB) · 1.0 MB total"
+        );
+    }
 }
