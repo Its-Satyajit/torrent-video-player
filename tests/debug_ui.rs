@@ -1786,6 +1786,23 @@ fn add_video_paste_history_remove_and_clear() {
         .expect("history entry");
     click(&mut vcx, &format!("history.entry.{}.remove", target.id));
     let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "confirm.dialog").is_object());
+    assert_eq!(component(&snap, "confirm.accept")["label"], "Remove entry");
+    assert_eq!(
+        root.read_with(&vcx, |view, _| view.coordinator().state().history.len()),
+        2,
+        "nothing is removed before confirmation"
+    );
+    click(&mut vcx, "confirm.cancel");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "confirm.dialog"));
+    assert!(has_component(
+        &snap,
+        &format!("history.entry.{}.remove", target.id)
+    ));
+    click(&mut vcx, &format!("history.entry.{}.remove", target.id));
+    click(&mut vcx, "confirm.accept");
+    let snap = ui_snapshot(&root, &mut vcx);
     assert!(!has_component(
         &snap,
         &format!("history.entry.{}.remove", target.id)
@@ -1794,6 +1811,14 @@ fn add_video_paste_history_remove_and_clear() {
     assert_eq!(remaining, 1);
 
     click(&mut vcx, "history.clear");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "confirm.dialog").is_object());
+    assert_eq!(component(&snap, "confirm.accept")["label"], "Clear history");
+    assert_eq!(
+        snap["focused"]["element_id"], "confirm.cancel",
+        "standard destructive dialogs put initial focus on Cancel"
+    );
+    click(&mut vcx, "confirm.accept");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "history.browse_library").is_object());
     assert!(!has_component(&snap, "history.clear"));
@@ -2641,6 +2666,9 @@ fn plugins_page_shows_and_resets_reliability_scores() {
     }
     click(&mut vcx, "plugins.discover.reset_score");
     let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "confirm.accept")["label"], "Reset score");
+    click(&mut vcx, "confirm.accept");
+    let snap = ui_snapshot(&root, &mut vcx);
     let reset = component(&snap, "plugins.discover.reliability");
     assert!(
         reset["label"]
@@ -3404,8 +3432,19 @@ fn settings_services_manages_provider_keys_without_exposing_them() {
         "True"
     );
 
-    // Removing the key resets the row and clears the stored secret.
+    // Removing the key asks for confirmation, then resets the row and clears the secret.
     click(&mut vcx, "settings.provider.omdb.remove");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "confirm.accept")["label"],
+        "Remove API key"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.status")["label"],
+        "Configured",
+        "the key stays configured until confirmation"
+    );
+    click(&mut vcx, "confirm.accept");
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(
         component(&snap, "settings.provider.omdb.status")["label"],
@@ -3682,4 +3721,116 @@ fn discover_grid_render_never_auto_reveals_more_results() {
         view.coordinator().state().search.results_visible
     });
     assert_eq!(after, before, "rendering must not execute reveal-more");
+}
+
+#[test]
+fn destructive_actions_require_confirmation_and_typed_acknowledgement() {
+    use common::create_torrent_fixture;
+    use std::time::{Duration, Instant};
+    use torrent_video_player::core::commands::Command;
+    use torrent_video_player::core::state::TorrentStatus;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    std::fs::create_dir_all(&source_dir).unwrap();
+    std::fs::write(source_dir.join("movie.bin"), vec![0x5Au8; 64 * 1024]).unwrap();
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("movie.torrent"),
+        Some(16 * 1024),
+    );
+    let (root, mut vcx) = open_app(&tmp);
+    let torrent_ref = fixture.torrent_path.to_string_lossy().to_string();
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::AddTorrent {
+            reference: torrent_ref,
+            download_dir: Some(tmp.path().join("dl")),
+        });
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        root.update(&mut vcx, |view, cx| {
+            view.coordinator_mut().process_events();
+            cx.notify();
+        });
+        let ready = root.read_with(&vcx, |view, _| {
+            view.coordinator()
+                .state()
+                .torrents
+                .iter()
+                .any(|t| !t.files.is_empty() && t.status == TorrentStatus::AwaitingSelection)
+        });
+        if ready {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out resolving local .torrent metadata"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let torrent_id = root.read_with(&vcx, |view, _| {
+        view.coordinator().state().torrents[0].id.clone()
+    });
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().navigate(Screen::Downloads);
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "downloads");
+    click(
+        &mut vcx,
+        &format!("downloads.torrent.{torrent_id}.advanced"),
+    );
+    click(&mut vcx, &format!("downloads.torrent.{torrent_id}.delete"));
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "confirm.dialog").is_object());
+    assert_eq!(
+        component(&snap, "confirm.accept")["label"],
+        "Delete torrent and files"
+    );
+    assert!(component(&snap, "confirm.input").is_object());
+    assert_eq!(
+        snap["focused"]["element_id"], "confirm.input",
+        "permanent destructive dialogs focus the typed confirmation field"
+    );
+
+    // Escape cancels without deleting anything.
+    vcx.simulate_keystrokes("escape");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "confirm.dialog"));
+    assert_eq!(
+        root.read_with(&vcx, |view, _| view.coordinator().state().torrents.len()),
+        1
+    );
+
+    // The permanent action needs the typed word before the confirm button acts.
+    click(&mut vcx, &format!("downloads.torrent.{torrent_id}.delete"));
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "confirm.dialog").is_object());
+    assert_eq!(
+        component(&snap, "confirm.accept")["enabled"],
+        false,
+        "confirm is disabled until DELETE is typed"
+    );
+    assert_eq!(
+        root.read_with(&vcx, |view, _| view.coordinator().state().torrents.len()),
+        1,
+        "confirm must not fire before DELETE is typed"
+    );
+
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("confirm.input"), "DELETE").unwrap();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "confirm.accept")["enabled"], true);
+    click(&mut vcx, "confirm.accept");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "confirm.dialog"));
+    assert_eq!(
+        root.read_with(&vcx, |view, _| view.coordinator().state().torrents.len()),
+        0
+    );
 }

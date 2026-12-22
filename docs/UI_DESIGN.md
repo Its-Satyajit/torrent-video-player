@@ -110,9 +110,32 @@ focus rings and selected accents >= 3:1.
 
 `src/ui/widgets.rs::icon(LucideIcon)` renders embedded Lucide SVGs through
 `src/assets.rs`. Consistent sizes: 14-16 px inline/nav, 16-18 px buttons, 20-24
-px empty states/hero placeholders. Icon-only buttons always carry `aria_label`
-and a visible focus ring. The component registry (`src/ui/component_registry.rs`)
-is the source of truth for stable debug/accessibility IDs.
+px empty states/hero placeholders. Icon-only buttons always carry `aria_label`,
+a hover tooltip and a visible focus ring. The component registry
+(`src/ui/component_registry.rs`) is the source of truth for stable
+debug/accessibility IDs.
+
+- Text buttons use the shared `button`, `primary_button`, `danger_button` and
+  `ghost_button` families; the `*_with_icon` variants add a 15 px leading Lucide
+  icon with the same 6 px gap, alignment and colour tokens. Icons are reserved
+  for actions where they aid recognition (Add, Play, Pause, Download, Choose
+  file, Refresh, Reset, Trash/Delete, Back up/Restore); passive or ambiguous
+  controls keep text only rather than adding decoration.
+- `icon_only_button(id, label, icon)` is the square icon-only primitive for
+  familiar actions (dialog close, queue priority `−`/`+`). It sets
+  `aria_label`, `accessibility_id`, a debug selector and a hover tooltip;
+  `components::icon_button` provides the same tooltip for top-nav buttons and
+  `player_icon_button` for player chrome. Both use the same focus ring and
+  accessibility name contract.
+- Every destructive or hard-to-reverse action first opens the shared
+  `confirm.dialog` modal (`src/app.rs`, `DestructiveAction`): it names the item,
+  states exactly what will change, and offers Cancel plus an action-specific
+  confirm button. Cancel receives default focus; Escape closes the dialog.
+  Permanent high-impact actions (deleting downloaded files, restoring a backup
+  over the library) additionally require typing `DELETE` or `RESTORE` before
+  the confirm button is enabled. The confirmation overlay renders above media
+  details and other dialogs, and its stable IDs are
+  `confirm.{overlay,dialog,title,message,input,cancel,accept}`.
 
 ## Shell and navigation
 
@@ -168,7 +191,7 @@ Keyboard accessibility uses actual GPUI-CE focus APIs:
 | Discover | Header + subtitle, large search with `Ctrl K`, underline category tabs, collapsed advanced filter drawer, cinematic 16:9 result cards (poster or monogram placeholder, title/year/quality/size/seeds/source), skeleton/empty/error states. |
 | Library | "Your Library" header/subtitle, search field, category tabs (All + supported types + Torrents/Local), sort control and grid/list toggle; poster cards or rows with year/quality/type/status, visible Play/Details actions; preserved media, torrent and local sections. |
 | Downloads | Header + Add Video; status tabs All/Downloading/Queued/Completed/Paused/Failed; active transfers prioritized with title, progress, speeds, size, seeds/peers, ETA/state and primary pause/resume/play; cleaner completed rows; advanced actions in a disclosure (priority, remove, remove + delete); density toggle; per-filter empty states. |
-| Plugins | Marketplace-style header; trust warning preserved; install from URL/file with confirmation; search + All/Enabled/Disabled filters; plugin cards with name, engine, description/metadata, categories, status, source, enable/disable/remove; honest state (no invented marketplace availability or configuration). |
+| Plugins | Marketplace-style header; trust warning preserved; install from URL/file with confirmation; search + All/Enabled/Disabled filters; plugin cards with name, engine, description/metadata, categories, status, source, enable/disable/update/reset/remove (remove and reset confirmed); honest state (no invented marketplace availability or configuration). |
 | Settings | "Settings" header/subtitle + Save changes/dirty indicator; search field; category tabs (All plus Playback, Downloads, Network, Search, Content & Subtitles, About); grouped rows with switches/inputs/chips; all existing settings and persistence preserved. |
 | History | Existing history list with progress, Continue/Remove/Clear and library link. |
 | Torrent details / media details | Existing real metadata, file selection, playback/download actions and media management dialogs, restyled with shared components. |

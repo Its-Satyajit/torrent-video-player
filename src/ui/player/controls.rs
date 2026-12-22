@@ -4,7 +4,10 @@ use super::{PlayerAction, PlayerMenu, format_speed};
 use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{PlaybackStatus, PlayerState, format_time};
-use crate::ui::{theme, widgets::icon};
+use crate::ui::{
+    theme,
+    widgets::{icon, tooltip_text},
+};
 use gpui::{
     Bounds, Context, Div, DragMoveEvent, FontWeight, MouseButton, Stateful, Window, div,
     prelude::*, px, relative, rgb, rgba,
@@ -128,6 +131,7 @@ pub(crate) fn player_icon_button(
                 .border_color(rgb(theme::player_focus()))
                 .bg(rgba(theme::player_hover()))
         })
+        .tooltip(tooltip_text(label.to_string()))
         .child(
             icon(icon_kind)
                 .size(px(icon_pixels))

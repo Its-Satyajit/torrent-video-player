@@ -10,6 +10,7 @@ use gpui::{
     KeyBinding, PathPromptOptions, Render, SharedString, Subscription, Task, Window,
     WindowAppearance, actions, div, prelude::*, px, rgb,
 };
+use gpui_icons::LucideIcon;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -112,6 +113,242 @@ pub enum PluginInstallTarget {
     File(PathBuf),
 }
 
+/// A destructive or hard-to-reverse action awaiting explicit confirmation.
+/// The UI renders a modal with the specific consequences and an action-specific
+/// confirm button; permanent actions also require typing a confirmation word.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum DestructiveAction {
+    RemoveTorrent {
+        torrent_id: String,
+        name: String,
+        download_dir: PathBuf,
+        delete_files: bool,
+    },
+    RemoveHistoryEntry {
+        id: i64,
+        title: String,
+    },
+    ClearHistory {
+        count: usize,
+    },
+    DeleteMediaItem {
+        item_id: String,
+        title: String,
+    },
+    ResetPoster {
+        item_id: String,
+        title: String,
+    },
+    ClearProviderCache {
+        cached: usize,
+    },
+    RemoveProviderKey {
+        provider: crate::media::providers::ProviderId,
+    },
+    RestoreBackup {
+        path: String,
+    },
+    RemovePlugin {
+        engine: String,
+        name: String,
+    },
+    ResetPluginScore {
+        engine: String,
+        name: String,
+    },
+}
+
+impl DestructiveAction {
+    fn title(&self) -> String {
+        match self {
+            Self::RemoveTorrent {
+                name, delete_files, ..
+            } => {
+                if *delete_files {
+                    format!("Delete \"{name}\" and its downloaded files?")
+                } else {
+                    format!("Remove \"{name}\"?")
+                }
+            }
+            Self::RemoveHistoryEntry { .. } => "Remove history entry?".to_string(),
+            Self::ClearHistory { .. } => "Clear all playback history?".to_string(),
+            Self::DeleteMediaItem { title, .. } => {
+                format!("Remove \"{title}\" from your library?")
+            }
+            Self::ResetPoster { title, .. } => {
+                format!("Reset the poster for \"{title}\"?")
+            }
+            Self::ClearProviderCache { .. } => "Clear cached provider responses?".to_string(),
+            Self::RemoveProviderKey { provider } => {
+                format!("Remove the {} API key?", provider.display_name())
+            }
+            Self::RestoreBackup { .. } => "Restore your library from this backup?".to_string(),
+            Self::RemovePlugin { name, .. } => format!("Remove the \"{name}\" plugin?"),
+            Self::ResetPluginScore { name, .. } => {
+                format!("Reset the reliability score for \"{name}\"?")
+            }
+        }
+    }
+
+    fn body(&self) -> String {
+        match self {
+            Self::RemoveTorrent {
+                name, delete_files, ..
+            } => {
+                if *delete_files {
+                    format!(
+                        "This stops any active transfer for \"{name}\", removes it from your library, and permanently deletes its downloaded files. This cannot be undone."
+                    )
+                } else {
+                    format!(
+                        "This stops any active transfer for \"{name}\" and removes it from your library. Downloaded files stay on disk."
+                    )
+                }
+            }
+            Self::RemoveHistoryEntry { title, .. } => format!(
+                "\"{title}\" is removed from playback history and its saved playback position is forgotten. Your library and files are not changed."
+            ),
+            Self::ClearHistory { count } => format!(
+                "This removes all {count} history {} and their saved playback positions. Your library, downloads and files are not changed.",
+                if *count == 1 { "entry" } else { "entries" }
+            ),
+            Self::DeleteMediaItem { title, .. } => format!(
+                "\"{title}\" is removed from your library along with its saved metadata and artwork choices. The torrent and downloaded files are not deleted."
+            ),
+            Self::ResetPoster { title, .. } => format!(
+                "The poster you chose for \"{title}\" is cleared and the best automatically detected artwork is used instead."
+            ),
+            Self::ClearProviderCache { cached } => format!(
+                "This deletes {cached} cached lookup {}. The next search fetches fresh data and counts against provider quotas.",
+                if *cached == 1 { "response" } else { "responses" }
+            ),
+            Self::RemoveProviderKey { provider } => format!(
+                "The stored {} API key is deleted and cached {} responses are cleared. Lookups that need {} stop working until you add a key again.",
+                provider.display_name(),
+                provider.display_name(),
+                provider.display_name()
+            ),
+            Self::RestoreBackup { .. } => "This replaces your current library, playback history and installed plugins with the contents of this backup. Plugins are code and will run after you restart. A pre-restore snapshot is saved next to the backup.".to_string(),
+            Self::RemovePlugin { name, .. } => format!(
+                "The installed \"{name}\" plugin file and its reliability history are deleted. Discover searches stop using it until you install it again."
+            ),
+            Self::ResetPluginScore { name, .. } => format!(
+                "The recorded search reliability history for \"{name}\" is cleared and it returns to the neutral starting score."
+            ),
+        }
+    }
+
+    fn detail(&self) -> Option<String> {
+        match self {
+            Self::RemoveTorrent {
+                download_dir,
+                delete_files,
+                ..
+            } => Some(format!(
+                "{}: {}",
+                if *delete_files {
+                    "Files deleted from"
+                } else {
+                    "Files kept in"
+                },
+                download_dir.display()
+            )),
+            Self::RestoreBackup { path } => Some(format!("Backup: {path}")),
+            _ => None,
+        }
+    }
+
+    fn confirm_label(&self) -> String {
+        match self {
+            Self::RemoveTorrent {
+                delete_files: true, ..
+            } => "Delete torrent and files".to_string(),
+            Self::RemoveTorrent {
+                delete_files: false,
+                ..
+            } => "Remove torrent".to_string(),
+            Self::RemoveHistoryEntry { .. } => "Remove entry".to_string(),
+            Self::ClearHistory { .. } => "Clear history".to_string(),
+            Self::DeleteMediaItem { .. } => "Remove from library".to_string(),
+            Self::ResetPoster { .. } => "Reset poster".to_string(),
+            Self::ClearProviderCache { .. } => "Clear cache".to_string(),
+            Self::RemoveProviderKey { .. } => "Remove API key".to_string(),
+            Self::RestoreBackup { .. } => "Restore and replace data".to_string(),
+            Self::RemovePlugin { .. } => "Remove plugin".to_string(),
+            Self::ResetPluginScore { .. } => "Reset score".to_string(),
+        }
+    }
+
+    fn confirm_icon(&self) -> LucideIcon {
+        match self {
+            Self::RemoveTorrent { .. }
+            | Self::RemoveHistoryEntry { .. }
+            | Self::ClearHistory { .. }
+            | Self::DeleteMediaItem { .. }
+            | Self::RemovePlugin { .. } => LucideIcon::Trash,
+            Self::ResetPoster { .. } | Self::ResetPluginScore { .. } => LucideIcon::RotateCcw,
+            Self::ClearProviderCache { .. } | Self::RemoveProviderKey { .. } => LucideIcon::Eraser,
+            Self::RestoreBackup { .. } => LucideIcon::DatabaseBackup,
+        }
+    }
+
+    /// Permanent, high-impact actions require typing a word before the confirm
+    /// button becomes active.
+    fn typed_confirmation_word(&self) -> Option<&'static str> {
+        match self {
+            Self::RemoveTorrent {
+                delete_files: true, ..
+            } => Some("DELETE"),
+            Self::RestoreBackup { .. } => Some("RESTORE"),
+            _ => None,
+        }
+    }
+
+    fn execute(self, view: &mut AppView, cx: &mut Context<AppView>) {
+        match self {
+            Self::RemoveTorrent {
+                torrent_id,
+                delete_files,
+                ..
+            } => view.handle_command(
+                Command::RemoveTorrent {
+                    torrent_id,
+                    delete_files,
+                },
+                cx,
+            ),
+            Self::RemoveHistoryEntry { id, .. } => {
+                view.handle_command(Command::RemoveHistoryEntry { id }, cx);
+            }
+            Self::ClearHistory { .. } => {
+                view.handle_command(Command::ClearHistory, cx);
+            }
+            Self::DeleteMediaItem { item_id, .. } => {
+                view.coordinator
+                    .execute(Command::MediaDeleteItem { item_id });
+            }
+            Self::ResetPoster { item_id, .. } => {
+                view.coordinator
+                    .execute(Command::MediaResetPoster { item_id });
+            }
+            Self::ClearProviderCache { .. } => view.coordinator.clear_provider_cache(),
+            Self::RemoveProviderKey { provider } => view.remove_provider_key(provider, cx),
+            Self::RestoreBackup { path } => {
+                view.coordinator.execute(Command::BackupRestore { path });
+            }
+            Self::RemovePlugin { engine, .. } => {
+                view.coordinator
+                    .execute(Command::SearchRemovePlugin { engine });
+            }
+            Self::ResetPluginScore { engine, .. } => {
+                view.coordinator
+                    .execute(Command::SearchResetReliability { engine });
+            }
+        }
+        cx.notify();
+    }
+}
+
 /// Split a comma-or-newline separated list of plugin URLs, trimming blanks
 /// and removing duplicates while preserving order.
 pub(crate) fn parse_plugin_urls(input: &str) -> Vec<String> {
@@ -144,6 +381,10 @@ pub struct AppView {
     pub(crate) settings_search_input: Entity<TextInput>,
     pub(crate) plugin_url_input: Entity<TextInput>,
     pub(crate) pending_plugin_install: Option<PluginInstallTarget>,
+    pub(crate) pending_confirmation: Option<DestructiveAction>,
+    pub(crate) confirm_input: Entity<TextInput>,
+    pub(crate) confirm_cancel_focus: FocusHandle,
+    confirm_focus_pending: bool,
     pub(crate) settings_download_dir: Entity<TextInput>,
     pub(crate) settings_max_concurrent: Entity<TextInput>,
     pub(crate) settings_dl_limit: Entity<TextInput>,
@@ -294,6 +535,7 @@ impl AppView {
             }
         });
         let focus_handle = cx.focus_handle();
+        let confirm_cancel_focus = cx.focus_handle();
         window.focus(&focus_handle, cx);
         let settings = coordinator.state().settings.clone();
         let torrent_input = cx.new(|cx| {
@@ -325,6 +567,8 @@ impl AppView {
             TextInput::new(cx, "settings.search_input", "Search settings...")
                 .with_leading_icon(gpui_icons::LucideIcon::Search)
         });
+        let confirm_input =
+            cx.new(|cx| TextInput::new(cx, "confirm.input", "Type the confirmation word"));
         let library_search_sub = cx.observe(&library_search_input, |_, _, cx| cx.notify());
         let plugins_search_sub = cx.observe(&plugins_search_input, |_, _, cx| cx.notify());
         let settings_search_sub = cx.observe(&settings_search_input, |_, _, cx| cx.notify());
@@ -584,6 +828,10 @@ impl AppView {
             settings_search_input,
             plugin_url_input,
             pending_plugin_install: None,
+            pending_confirmation: None,
+            confirm_input,
+            confirm_cancel_focus,
+            confirm_focus_pending: false,
             settings_download_dir,
             settings_max_concurrent,
             settings_dl_limit,
@@ -994,6 +1242,181 @@ impl AppView {
         .detach();
     }
 
+    /// Open a destructive-action confirmation dialog. The dialog states the
+    /// exact consequences; nothing runs until the user confirms.
+    pub(crate) fn request_confirmation(
+        &mut self,
+        action: DestructiveAction,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending_confirmation = Some(action);
+        self.confirm_focus_pending = true;
+        self.confirm_input
+            .update(cx, |input, cx| input.set_text("", cx));
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_confirmation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_confirmation = None;
+        self.confirm_focus_pending = false;
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    fn confirm_pending_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(action) = self.pending_confirmation.clone() else {
+            return;
+        };
+        if let Some(word) = action.typed_confirmation_word() {
+            let typed = self.confirm_input.read(cx).text().trim().to_string();
+            if !typed.eq_ignore_ascii_case(word) {
+                return;
+            }
+        }
+        self.pending_confirmation = None;
+        self.confirm_focus_pending = false;
+        action.execute(self, cx);
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    fn render_confirmation_dialog(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::ui::theme;
+        let action = self.pending_confirmation.clone()?;
+        let title = action.title();
+        let body = action.body();
+        let detail = action.detail();
+        let confirm_label = action.confirm_label();
+        let confirm_icon = action.confirm_icon();
+        let typed_word = action.typed_confirmation_word();
+        let typed_ok = typed_word.is_none_or(|word| {
+            self.confirm_input
+                .read(cx)
+                .text()
+                .trim()
+                .eq_ignore_ascii_case(word)
+        });
+        let accept =
+            widgets::danger_button_with_icon("confirm.accept", confirm_label, confirm_icon)
+                .aria_disabled(!typed_ok)
+                .opacity(if typed_ok { 1.0 } else { 0.5 })
+                .on_click(cx.listener(|view, _, window, cx| {
+                    view.confirm_pending_action(window, cx);
+                }));
+        let cancel = widgets::button("confirm.cancel", "Cancel")
+            .track_focus(&self.confirm_cancel_focus)
+            .tab_stop(true)
+            .on_click(cx.listener(|view, _, window, cx| {
+                view.cancel_confirmation(window, cx);
+            }));
+        let mut dialog = div()
+            .id("confirm.dialog")
+            .key_context("Dialog")
+            .role(gpui::Role::Dialog)
+            .aria_label(title.clone())
+            .aria_modal(true)
+            .accessibility_id("confirm.dialog")
+            .debug_selector(|| "confirm.dialog".to_string())
+            .occlude()
+            .w_full()
+            .max_w(px(520.0))
+            .flex()
+            .flex_col()
+            .gap_4()
+            .p_6()
+            .rounded(px(theme::RADIUS_XL))
+            .bg(rgb(theme::surface()))
+            .border_1()
+            .border_color(rgb(theme::elevated()))
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_3()
+                    .child(
+                        widgets::icon(LucideIcon::CircleAlert)
+                            .size(px(20.0))
+                            .text_color(rgb(theme::danger_text())),
+                    )
+                    .child(
+                        div()
+                            .id("confirm.title")
+                            .role(gpui::Role::Heading)
+                            .aria_label(title.clone())
+                            .accessibility_id("confirm.title")
+                            .debug_selector(|| "confirm.title".to_string())
+                            .text_lg()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::text()))
+                            .child(title),
+                    ),
+            )
+            .child(
+                div()
+                    .id("confirm.message")
+                    .role(gpui::Role::Group)
+                    .aria_label(body.clone())
+                    .accessibility_id("confirm.message")
+                    .debug_selector(|| "confirm.message".to_string())
+                    .text_sm()
+                    .text_color(rgb(theme::text()))
+                    .child(body),
+            );
+        if let Some(detail) = detail {
+            dialog = dialog.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(theme::RADIUS_MD))
+                    .bg(rgb(theme::bg()))
+                    .text_xs()
+                    .font_family(theme::FONT_MONO)
+                    .text_color(rgb(theme::text_muted()))
+                    .child(detail),
+            );
+        }
+        if let Some(word) = typed_word {
+            dialog = dialog.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::text_muted()))
+                            .child(format!("Type {word} to confirm this permanent action.")),
+                    )
+                    .child(self.confirm_input.clone()),
+            );
+        }
+        dialog = dialog.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap_2()
+                .child(cancel)
+                .child(accept),
+        );
+        Some(
+            div()
+                .id("confirm.overlay")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_6()
+                .bg(gpui::rgba(theme::with_alpha(theme::overlay(), 0xE6)))
+                .occlude()
+                .child(dialog)
+                .into_any_element(),
+        )
+    }
+
     fn render_add_video_dialog(&mut self, cx: &mut Context<Self>) -> AnyElement {
         use crate::ui::theme;
         div()
@@ -1041,10 +1464,14 @@ impl AppView {
                                     .child("Add Video"),
                             )
                             .child(
-                                widgets::button("add_video.close", "Close")
-                                    .on_click(cx.listener(|view, _, _, cx| {
-                                        view.close_add_video(cx);
-                                    })),
+                                widgets::icon_only_button(
+                                    "add_video.close",
+                                    "Close Add Video dialog",
+                                    LucideIcon::X,
+                                )
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.close_add_video(cx);
+                                })),
                             ),
                     )
                     .child(
@@ -1060,12 +1487,22 @@ impl AppView {
                             .items_center()
                             .child(div().flex_1().min_w_0().child(self.torrent_input.clone()))
                             .child(
-                                widgets::button("add_video.paste", "Paste").on_click(
+                                widgets::button_with_icon(
+                                    "add_video.paste",
+                                    "Paste",
+                                    LucideIcon::ClipboardPaste,
+                                )
+                                .on_click(
                                     cx.listener(|view, _, _, cx| view.paste_add_video_input(cx)),
                                 ),
                             )
                             .child(
-                                widgets::primary_button("add_video.submit", "Add").on_click(
+                                widgets::primary_button_with_icon(
+                                    "add_video.submit",
+                                    "Add",
+                                    LucideIcon::Plus,
+                                )
+                                .on_click(
                                     cx.listener(|view, _, _, cx| view.submit_torrent_input(cx)),
                                 ),
                             ),
@@ -1076,15 +1513,20 @@ impl AppView {
                             .flex_wrap()
                             .gap_2()
                             .child(
-                                widgets::button("add_video.open_video_file", "Open video file...")
-                                    .on_click(cx.listener(|view, _, _, cx| {
-                                        view.prompt_open_file(cx);
-                                    })),
+                                widgets::button_with_icon(
+                                    "add_video.open_video_file",
+                                    "Open video file...",
+                                    LucideIcon::FolderOpen,
+                                )
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.prompt_open_file(cx);
+                                })),
                             )
                             .child(
-                                widgets::button(
+                                widgets::button_with_icon(
                                     "add_video.open_torrent_file",
                                     "Open .torrent file...",
+                                    LucideIcon::FileText,
                                 )
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.prompt_open_torrent_file(cx);
@@ -1263,7 +1705,12 @@ impl AppView {
                             .justify_end()
                             .gap_2()
                             .child(
-                                widgets::button("plugin_trust.cancel", "Cancel").on_click(
+                                widgets::button_with_icon(
+                                    "plugin_trust.cancel",
+                                    "Cancel",
+                                    LucideIcon::X,
+                                )
+                                .on_click(
                                     cx.listener(|view, _, _, cx| {
                                         view.pending_plugin_install = None;
                                         cx.notify();
@@ -1271,7 +1718,11 @@ impl AppView {
                                 ),
                             )
                             .child(
-                                widgets::primary_button("plugin_trust.confirm", confirm_label)
+                                widgets::primary_button_with_icon(
+                                    "plugin_trust.confirm",
+                                    confirm_label,
+                                    LucideIcon::ShieldCheck,
+                                )
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.confirm_plugin_install(cx);
                                 })),
@@ -1631,13 +2082,16 @@ impl AppView {
                         .child(notification.message),
                 )
                 .child(
-                    widgets::ghost_button("notification.dismiss", "Dismiss").on_click(cx.listener(
-                        |view, _, _, cx| {
-                            view.coordinator.clear_notification();
-                            view.notification_seen = None;
-                            cx.notify();
-                        },
-                    )),
+                    widgets::ghost_button_with_icon(
+                        "notification.dismiss",
+                        "Dismiss",
+                        LucideIcon::X,
+                    )
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.coordinator.clear_notification();
+                        view.notification_seen = None;
+                        cx.notify();
+                    })),
                 )
                 .into_any_element(),
         )
@@ -1649,6 +2103,20 @@ impl Render for AppView {
         let render_started = Instant::now();
         if self.theme_override.is_none() {
             crate::ui::theme::follow_appearance(window.appearance());
+        }
+        if self.pending_confirmation.is_some() && self.confirm_focus_pending {
+            self.confirm_focus_pending = false;
+            if self
+                .pending_confirmation
+                .as_ref()
+                .and_then(DestructiveAction::typed_confirmation_word)
+                .is_some()
+            {
+                self.confirm_input
+                    .update(cx, |input, cx| input.focus(window, cx));
+            } else {
+                window.focus(&self.confirm_cancel_focus, cx);
+            }
         }
         self.ensure_backend(window);
         let current = self.coordinator.state().screen;
@@ -1803,6 +2271,10 @@ impl Render for AppView {
                 {
                     return;
                 }
+                if view.pending_confirmation.is_some() {
+                    view.cancel_confirmation(window, cx);
+                    return;
+                }
                 if view.pending_plugin_install.take().is_some() {
                     cx.notify();
                     return;
@@ -1834,7 +2306,7 @@ impl Render for AppView {
                 }
             }))
             .on_action(cx.listener(|view, _: &ConfirmAddVideo, _window, cx| {
-                if view.add_video_open {
+                if view.add_video_open && view.pending_confirmation.is_none() {
                     view.submit_torrent_input(cx);
                 }
             }))
@@ -1902,6 +2374,9 @@ impl Render for AppView {
             root = root.child(self.render_plugin_trust_dialog(cx));
         }
         if let Some(dialog) = self.render_media_details_overlay(cx) {
+            root = root.child(dialog);
+        }
+        if let Some(dialog) = self.render_confirmation_dialog(cx) {
             root = root.child(dialog);
         }
         if self.drag_overlay {

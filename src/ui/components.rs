@@ -6,7 +6,7 @@
 //! and uses GPUI's built-in Enter/Space keyboard click activation.
 
 use crate::ui::theme;
-use crate::ui::widgets::icon;
+use crate::ui::widgets::{icon, tooltip_text};
 use gpui::{
     AnyElement, FontWeight, ObjectFit, Role, SharedString, Stateful, Toggled, div,
     linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba,
@@ -537,6 +537,7 @@ pub fn icon_button(
                 .bg(rgb(theme::surface_elevated()))
                 .text_color(rgb(theme::text()))
         })
+        .tooltip(tooltip_text(label.to_string()))
         .child(icon(icon_kind).size(px(17.0)).text_color(rgb(fg)));
     if selected {
         el = el

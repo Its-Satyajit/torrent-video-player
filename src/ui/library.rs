@@ -1,4 +1,4 @@
-use crate::app::AppView;
+use crate::app::{AppView, DestructiveAction};
 use crate::core::commands::Command;
 use crate::core::state::{TorrentStatus, format_bytes};
 use crate::library::models::LibraryEntry;
@@ -7,7 +7,7 @@ use crate::media::model::{MediaItem, MediaLibraryView, SeriesGroup};
 use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
-use crate::ui::widgets::{button, icon, primary_button, progress_bar};
+use crate::ui::widgets::{button_with_icon, icon, primary_button_with_icon, progress_bar};
 use gpui::{
     AnyElement, Context, FontWeight, ObjectFit, Window, div, img, list, prelude::*, px, rgb, rgba,
 };
@@ -522,18 +522,24 @@ impl AppView {
                 .items_center()
                 .gap_2()
                 .child(
-                    primary_button("library.empty_add_video", "Add Video").on_click(
-                        cx.listener(|view, _, window, cx| view.open_add_video(window, cx)),
-                    ),
+                    primary_button_with_icon(
+                        "library.empty_add_video",
+                        "Add Video",
+                        LucideIcon::Plus,
+                    )
+                    .on_click(cx.listener(|view, _, window, cx| view.open_add_video(window, cx))),
                 )
                 .child(
-                    button("library.empty_discover", "Browse Discover").on_click(cx.listener(
-                        |view, _, _, cx| {
-                            view.coordinator
-                                .navigate(crate::core::state::Screen::Search);
-                            cx.notify();
-                        },
-                    )),
+                    button_with_icon(
+                        "library.empty_discover",
+                        "Browse Discover",
+                        LucideIcon::Compass,
+                    )
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.coordinator
+                            .navigate(crate::core::state::Screen::Search);
+                        cx.notify();
+                    })),
                 )
                 .into_any_element();
             div()
@@ -660,26 +666,32 @@ impl AppView {
             .gap_2()
             .when(playable, |el| {
                 el.child(
-                    primary_button(format!("library.item.{index}.play"), "Play").on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            view.handle_command(
-                                Command::PlayTorrent {
-                                    torrent_id: torrent_id.clone(),
-                                    file_index,
-                                },
-                                cx,
-                            );
-                        }),
-                    ),
+                    primary_button_with_icon(
+                        format!("library.item.{index}.play"),
+                        "Play",
+                        LucideIcon::Play,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.handle_command(
+                            Command::PlayTorrent {
+                                torrent_id: torrent_id.clone(),
+                                file_index,
+                            },
+                            cx,
+                        );
+                    })),
                 )
             })
             .child(
-                button(format!("library.item.{index}.details"), "Details").on_click(cx.listener(
-                    move |view, _, _, cx| {
-                        view.coordinator.open_media_details(&id_details);
-                        cx.notify();
-                    },
-                )),
+                button_with_icon(
+                    format!("library.item.{index}.details"),
+                    "Details",
+                    LucideIcon::Info,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.coordinator.open_media_details(&id_details);
+                    cx.notify();
+                })),
             )
             .into_any_element();
         let poster = item.poster().map(std::path::PathBuf::from);
@@ -735,12 +747,15 @@ impl AppView {
             .items_center()
             .gap_2()
             .child(
-                button(format!("library.series.{index}.details"), "Episodes").on_click(
-                    cx.listener(move |view, _, _, cx| {
-                        view.coordinator.state_mut().search.details_series_key = Some(key.clone());
-                        cx.notify();
-                    }),
-                ),
+                button_with_icon(
+                    format!("library.series.{index}.details"),
+                    "Episodes",
+                    LucideIcon::ListVideo,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.coordinator.state_mut().search.details_series_key = Some(key.clone());
+                    cx.notify();
+                })),
             )
             .into_any_element();
         let poster = series.poster_path.clone().map(std::path::PathBuf::from);
@@ -784,6 +799,8 @@ impl AppView {
         let id_pause = entry.id.clone();
         let id_resume = entry.id.clone();
         let id_remove = entry.id.clone();
+        let name_remove = entry.name.clone();
+        let dir_remove = entry.download_dir.clone();
         let file_index = entry.file_index;
         let playable = entry.can_play && file_index.is_some();
         let can_pause = matches!(
@@ -822,69 +839,86 @@ impl AppView {
             .gap_2()
             .when(playable, |el| {
                 el.child(
-                    primary_button(format!("library.torrent.{}.play", entry.id), "Play").on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            if let Some(fi) = file_index {
-                                view.handle_command(
-                                    Command::PlayTorrent {
-                                        torrent_id: id_play.clone(),
-                                        file_index: fi,
-                                    },
-                                    cx,
-                                );
-                            }
-                        }),
-                    ),
+                    primary_button_with_icon(
+                        format!("library.torrent.{}.play", entry.id),
+                        "Play",
+                        LucideIcon::Play,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if let Some(fi) = file_index {
+                            view.handle_command(
+                                Command::PlayTorrent {
+                                    torrent_id: id_play.clone(),
+                                    file_index: fi,
+                                },
+                                cx,
+                            );
+                        }
+                    })),
                 )
             })
             .when(can_pause, |el| {
                 el.child(
-                    button(format!("library.torrent.{}.pause", entry.id), "Pause").on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            view.handle_command(
-                                Command::PauseDownload {
-                                    torrent_id: id_pause.clone(),
-                                },
-                                cx,
-                            );
-                        }),
-                    ),
+                    button_with_icon(
+                        format!("library.torrent.{}.pause", entry.id),
+                        "Pause",
+                        LucideIcon::Pause,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.handle_command(
+                            Command::PauseDownload {
+                                torrent_id: id_pause.clone(),
+                            },
+                            cx,
+                        );
+                    })),
                 )
             })
             .when(can_resume, |el| {
                 el.child(
-                    button(format!("library.torrent.{}.resume", entry.id), "Resume").on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            view.handle_command(
-                                Command::ResumeDownload {
-                                    torrent_id: id_resume.clone(),
-                                },
-                                cx,
-                            );
-                        }),
-                    ),
-                )
-            })
-            .child(
-                button(format!("library.torrent.{}.details", entry.id), "Details").on_click(
-                    cx.listener(move |view, _, _, cx| {
-                        view.coordinator.select_torrent(id_details.clone());
-                        cx.notify();
-                    }),
-                ),
-            )
-            .child(
-                button(format!("library.torrent.{}.remove", entry.id), "Remove").on_click(
-                    cx.listener(move |view, _, _, cx| {
+                    button_with_icon(
+                        format!("library.torrent.{}.resume", entry.id),
+                        "Resume",
+                        LucideIcon::Play,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
                         view.handle_command(
-                            Command::RemoveTorrent {
-                                torrent_id: id_remove.clone(),
-                                delete_files: false,
+                            Command::ResumeDownload {
+                                torrent_id: id_resume.clone(),
                             },
                             cx,
                         );
-                    }),
-                ),
+                    })),
+                )
+            })
+            .child(
+                button_with_icon(
+                    format!("library.torrent.{}.details", entry.id),
+                    "Details",
+                    LucideIcon::Info,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.coordinator.select_torrent(id_details.clone());
+                    cx.notify();
+                })),
+            )
+            .child(
+                button_with_icon(
+                    format!("library.torrent.{}.remove", entry.id),
+                    "Remove",
+                    LucideIcon::Trash,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.request_confirmation(
+                        DestructiveAction::RemoveTorrent {
+                            torrent_id: id_remove.clone(),
+                            name: name_remove.clone(),
+                            download_dir: dir_remove.clone(),
+                            delete_files: false,
+                        },
+                        cx,
+                    );
+                })),
             )
             .into_any_element();
         if view_mode == LibraryView::List {
@@ -937,13 +971,16 @@ impl AppView {
             .items_center()
             .gap_2()
             .child(
-                primary_button(format!("library.local.{}.play", entry.id), "Play").on_click(
-                    cx.listener(move |view, _, _, cx| {
-                        if let Some(path) = path.clone() {
-                            view.handle_command(Command::OpenLocalFile { path }, cx);
-                        }
-                    }),
-                ),
+                primary_button_with_icon(
+                    format!("library.local.{}.play", entry.id),
+                    "Play",
+                    LucideIcon::Play,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if let Some(path) = path.clone() {
+                        view.handle_command(Command::OpenLocalFile { path }, cx);
+                    }
+                })),
             )
             .into_any_element();
         if view_mode == LibraryView::List {

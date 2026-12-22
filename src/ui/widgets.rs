@@ -61,6 +61,38 @@ pub fn icon(icon: LucideIcon) -> gpui::Svg {
     svg().path(icon.asset_path())
 }
 
+struct TooltipBubble {
+    label: SharedString,
+}
+
+impl Render for TooltipBubble {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.0))
+            .py(px(4.0))
+            .rounded(px(theme::RADIUS_SM))
+            .bg(rgb(theme::surface_elevated()))
+            .border_1()
+            .border_color(rgb(theme::border()))
+            .text_xs()
+            .text_color(rgb(theme::text()))
+            .child(self.label.clone())
+    }
+}
+
+/// Hover tooltip builder for icon-only controls and compact buttons.
+pub fn tooltip_text(
+    label: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    let label = label.into();
+    move |_window, cx| {
+        cx.new(|_| TooltipBubble {
+            label: label.clone(),
+        })
+        .into()
+    }
+}
+
 fn sanitize_single_line(text: &str, newline_separator: Option<char>) -> String {
     let mut out = String::new();
     let mut chars = text.chars().peekable();
@@ -681,16 +713,30 @@ impl Render for TextInput {
     }
 }
 
-/// Small styled button element.
-pub fn button(
+#[derive(Clone, Copy)]
+enum ButtonVariant {
+    Default,
+    Primary,
+    Danger,
+    Ghost,
+}
+
+fn build_button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,
+    icon_kind: Option<LucideIcon>,
+    variant: ButtonVariant,
 ) -> Stateful<Div> {
     let id = id.into();
     let id_string = id.to_string();
     let label = label.into();
     let debug_id = id_string.clone();
-    let el = div()
+    let fg = match variant {
+        ButtonVariant::Primary => theme::ink(),
+        ButtonVariant::Ghost => theme::text_muted(),
+        ButtonVariant::Default | ButtonVariant::Danger => theme::text(),
+    };
+    let mut el = div()
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
@@ -700,69 +746,140 @@ pub fn button(
         .items_center()
         .justify_center()
         .gap(px(6.0))
-        .h(px(34.0))
-        .px(px(13.0))
-        .rounded(px(theme::RADIUS_MD))
-        .bg(rgb(theme::surface_elevated()))
-        .text_color(rgb(theme::text()))
-        .border_1()
-        .border_color(rgb(theme::border()))
-        .text_sm()
-        .font_weight(FontWeight::MEDIUM)
-        .cursor_pointer()
-        .hover(|s| {
-            s.bg(rgb(theme::surface_hover()))
-                .border_color(rgba(theme::text_alpha(0x24)))
-        })
-        .active(|s| s.bg(rgb(theme::surface_hover())))
-        .child(label);
+        .h(px(34.0));
+    el = match variant {
+        ButtonVariant::Default => el
+            .px(px(13.0))
+            .rounded(px(theme::RADIUS_MD))
+            .bg(rgb(theme::surface_elevated()))
+            .text_color(rgb(theme::text()))
+            .border_1()
+            .border_color(rgb(theme::border()))
+            .text_sm()
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_pointer()
+            .hover(|s| {
+                s.bg(rgb(theme::surface_hover()))
+                    .border_color(rgba(theme::text_alpha(0x24)))
+            })
+            .active(|s| s.bg(rgb(theme::surface_hover()))),
+        ButtonVariant::Primary => el
+            .px(px(14.0))
+            .rounded(px(theme::RADIUS_MD))
+            .bg(rgb(theme::accent()))
+            .text_color(rgb(theme::ink()))
+            .border_1()
+            .border_color(rgb(theme::accent()))
+            .text_sm()
+            .font_weight(FontWeight::SEMIBOLD)
+            .cursor_pointer()
+            .hover(|s| {
+                s.bg(rgb(theme::accent_hover()))
+                    .border_color(rgb(theme::accent_hover()))
+            })
+            .active(|s| s.bg(rgb(theme::accent_active()))),
+        ButtonVariant::Danger => el
+            .px(px(13.0))
+            .rounded(px(theme::RADIUS_MD))
+            .bg(rgb(theme::danger_bg()))
+            .text_color(rgb(theme::text()))
+            .border_1()
+            .border_color(rgba(theme::danger_alpha(0x33)))
+            .text_sm()
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(theme::danger_hover()))),
+        ButtonVariant::Ghost => el
+            .px(px(10.0))
+            .rounded(px(theme::RADIUS_MD))
+            .border_1()
+            .border_color(rgba(0x00000000))
+            .text_sm()
+            .text_color(rgb(theme::text_muted()))
+            .cursor_pointer()
+            .hover(|s| {
+                s.bg(rgb(theme::surface_elevated()))
+                    .text_color(rgb(theme::text()))
+            }),
+    };
+    if let Some(icon_kind) = icon_kind {
+        el = el
+            .child(icon(icon_kind).size(px(15.0)).text_color(rgb(fg)))
+            .child(label);
+    } else {
+        el = el.child(label);
+    }
     crate::ui::components::focusable(el)
+}
+
+/// Small styled button element.
+pub fn button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+) -> Stateful<Div> {
+    build_button(id, label, None, ButtonVariant::Default)
+}
+
+/// Default button with a leading icon.
+pub fn button_with_icon(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    icon_kind: LucideIcon,
+) -> Stateful<Div> {
+    build_button(id, label, Some(icon_kind), ButtonVariant::Default)
 }
 
 pub fn primary_button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,
 ) -> Stateful<Div> {
-    let id = id.into();
-    let id_string = id.to_string();
-    let label = label.into();
-    let debug_id = id_string.clone();
-    let el = div()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label.clone())
-        .accessibility_id(id_string)
-        .debug_selector(move || debug_id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(6.0))
-        .h(px(34.0))
-        .px(px(14.0))
-        .rounded(px(theme::RADIUS_MD))
-        .bg(rgb(theme::accent()))
-        .text_color(rgb(theme::ink()))
-        .border_1()
-        .border_color(rgb(theme::accent()))
-        .text_sm()
-        .font_weight(FontWeight::SEMIBOLD)
-        .cursor_pointer()
-        .hover(|s| {
-            s.bg(rgb(theme::accent_hover()))
-                .border_color(rgb(theme::accent_hover()))
-        })
-        .active(|s| s.bg(rgb(theme::accent_active())))
-        .child(label);
-    crate::ui::components::focusable(el)
+    build_button(id, label, None, ButtonVariant::Primary)
+}
+
+/// Primary button with a leading icon.
+pub fn primary_button_with_icon(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    icon_kind: LucideIcon,
+) -> Stateful<Div> {
+    build_button(id, label, Some(icon_kind), ButtonVariant::Primary)
 }
 
 pub fn danger_button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,
 ) -> Stateful<Div> {
+    build_button(id, label, None, ButtonVariant::Danger)
+}
+
+/// Destructive button with a leading icon.
+pub fn danger_button_with_icon(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    icon_kind: LucideIcon,
+) -> Stateful<Div> {
+    build_button(id, label, Some(icon_kind), ButtonVariant::Danger)
+}
+
+/// Ghost button with a leading icon.
+pub fn ghost_button_with_icon(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    icon_kind: LucideIcon,
+) -> Stateful<Div> {
+    build_button(id, label, Some(icon_kind), ButtonVariant::Ghost)
+}
+
+/// Square icon-only button for familiar actions. Always carries an accessible
+/// name and hover tooltip; use a text button when the action could be unclear.
+pub fn icon_only_button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    icon_kind: LucideIcon,
+) -> Stateful<Div> {
     let id = id.into();
     let id_string = id.to_string();
-    let label = label.into();
+    let label: SharedString = label.into();
     let debug_id = id_string.clone();
     let el = div()
         .id(id)
@@ -773,18 +890,23 @@ pub fn danger_button(
         .flex()
         .items_center()
         .justify_center()
-        .h(px(34.0))
-        .px(px(13.0))
+        .size(px(34.0))
         .rounded(px(theme::RADIUS_MD))
-        .bg(rgb(theme::danger_bg()))
-        .text_color(rgb(theme::text()))
+        .bg(rgb(theme::surface_elevated()))
         .border_1()
-        .border_color(rgba(theme::danger_alpha(0x33)))
-        .text_sm()
-        .font_weight(FontWeight::MEDIUM)
+        .border_color(rgb(theme::border()))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(theme::danger_hover())))
-        .child(label);
+        .hover(|s| {
+            s.bg(rgb(theme::surface_hover()))
+                .border_color(rgba(theme::text_alpha(0x24)))
+        })
+        .active(|s| s.bg(rgb(theme::surface_hover())))
+        .tooltip(tooltip_text(label))
+        .child(
+            icon(icon_kind)
+                .size(px(16.0))
+                .text_color(rgb(theme::text())),
+        );
     crate::ui::components::focusable(el)
 }
 
@@ -1091,34 +1213,7 @@ pub fn ghost_button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,
 ) -> Stateful<Div> {
-    let id = id.into();
-    let id_string = id.to_string();
-    let label = label.into();
-    let debug_id = id_string.clone();
-    let el = div()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label.clone())
-        .accessibility_id(id_string)
-        .debug_selector(move || debug_id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(6.0))
-        .h(px(34.0))
-        .px(px(10.0))
-        .rounded(px(theme::RADIUS_MD))
-        .border_1()
-        .border_color(rgba(0x00000000))
-        .text_sm()
-        .text_color(rgb(theme::text_muted()))
-        .cursor_pointer()
-        .hover(|s| {
-            s.bg(rgb(theme::surface_elevated()))
-                .text_color(rgb(theme::text()))
-        })
-        .child(label);
-    crate::ui::components::focusable(el)
+    build_button(id, label, None, ButtonVariant::Ghost)
 }
 
 /// Section heading row used on Home, Library and Downloads.

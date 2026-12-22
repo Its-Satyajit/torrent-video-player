@@ -1,10 +1,11 @@
-use crate::app::AppView;
+use crate::app::{AppView, DestructiveAction};
 use crate::core::commands::Command;
 use crate::core::state::{TorrentFileEntry, TorrentStatus, TorrentView, format_bytes};
 use crate::torrent::files::{FileTreeRow, flatten_file_tree, folder_contains};
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button, card, danger_button, ghost_button, icon, primary_button, progress_bar, section_header,
+    button, button_with_icon, card, danger_button_with_icon, ghost_button, icon,
+    primary_button_with_icon, progress_bar, section_header,
 };
 use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
 use gpui_icons::LucideIcon;
@@ -38,12 +39,14 @@ impl AppView {
                         .text_color(rgb(theme::text()))
                         .child("Nothing selected"),
                 )
-                .child(button("details.home", "Go to Home").on_click(cx.listener(
-                    |view, _, _, cx| {
-                        view.coordinator.navigate(crate::core::state::Screen::Home);
-                        cx.notify();
-                    },
-                )))
+                .child(
+                    button_with_icon("details.home", "Go to Home", LucideIcon::House).on_click(
+                        cx.listener(|view, _, _, cx| {
+                            view.coordinator.navigate(crate::core::state::Screen::Home);
+                            cx.notify();
+                        }),
+                    ),
+                )
                 .into_any_element();
         };
 
@@ -206,9 +209,9 @@ impl AppView {
             let mut actions = div().flex().flex_wrap().items_center().gap_2();
             if can_play {
                 let file_index = view.selected_file.unwrap_or(0);
-                actions =
-                    actions.child(primary_button("details.play".to_string(), "Play").on_click(
-                        cx.listener(move |view, _, _, cx| {
+                actions = actions.child(
+                    primary_button_with_icon("details.play".to_string(), "Play", LucideIcon::Play)
+                        .on_click(cx.listener(move |view, _, _, cx| {
                             view.handle_command(
                                 Command::PlayTorrent {
                                     torrent_id: id_play.clone(),
@@ -216,60 +219,68 @@ impl AppView {
                                 },
                                 cx,
                             );
-                        }),
-                    ));
+                        })),
+                );
             }
             if can_start {
                 actions = actions.child(
-                    button("details.start".to_string(), "Download selected").on_click(cx.listener(
-                        move |view, _, _, cx| {
-                            view.handle_command(
-                                Command::StartDownload {
-                                    torrent_id: id_start.clone(),
-                                },
-                                cx,
-                            );
-                        },
-                    )),
+                    button_with_icon(
+                        "details.start".to_string(),
+                        "Download selected",
+                        LucideIcon::Download,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.handle_command(
+                            Command::StartDownload {
+                                torrent_id: id_start.clone(),
+                            },
+                            cx,
+                        );
+                    })),
                 );
             }
             if can_pause {
-                actions = actions.child(button("details.pause".to_string(), "Pause").on_click(
-                    cx.listener(move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::PauseDownload {
-                                torrent_id: id_pause.clone(),
-                            },
-                            cx,
-                        );
-                    }),
-                ));
-            }
-            if can_resume {
                 actions = actions.child(
-                    button("details.resume".to_string(), "Resume download").on_click(cx.listener(
-                        move |view, _, _, cx| {
+                    button_with_icon("details.pause".to_string(), "Pause", LucideIcon::Pause)
+                        .on_click(cx.listener(move |view, _, _, cx| {
                             view.handle_command(
-                                Command::ResumeDownload {
-                                    torrent_id: id_resume.clone(),
+                                Command::PauseDownload {
+                                    torrent_id: id_pause.clone(),
                                 },
                                 cx,
                             );
-                        },
-                    )),
+                        })),
                 );
             }
-            if can_retry {
-                actions = actions.child(button("details.retry".to_string(), "Retry").on_click(
-                    cx.listener(move |view, _, _, cx| {
+            if can_resume {
+                actions = actions.child(
+                    button_with_icon(
+                        "details.resume".to_string(),
+                        "Resume download",
+                        LucideIcon::Play,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
                         view.handle_command(
-                            Command::RetryTorrent {
-                                torrent_id: id_retry.clone(),
+                            Command::ResumeDownload {
+                                torrent_id: id_resume.clone(),
                             },
                             cx,
                         );
-                    }),
-                ));
+                    })),
+                );
+            }
+            if can_retry {
+                actions = actions.child(
+                    button_with_icon("details.retry".to_string(), "Retry", LucideIcon::RefreshCw)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.handle_command(
+                                Command::RetryTorrent {
+                                    torrent_id: id_retry.clone(),
+                                },
+                                cx,
+                            );
+                        })),
+                );
             }
             content = content.child(actions);
         }
@@ -392,6 +403,10 @@ impl AppView {
         };
         let id_rm_keep = id.clone();
         let id_rm_delete = id.clone();
+        let name_rm_keep = view.name.clone();
+        let name_rm_delete = view.name.clone();
+        let dir_rm_keep = view.download_dir.clone();
+        let dir_rm_delete = view.download_dir.clone();
         let mut technical = card().child(ghost_button("details.toggle_technical", label).on_click(
             cx.listener(|view, _, _, cx| {
                 view.details_show_technical = !view.details_show_technical;
@@ -448,26 +463,35 @@ impl AppView {
                         .flex_wrap()
                         .gap_2()
                         .child(
-                            button("details.remove_keep".to_string(), "Remove (keep files)")
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.handle_command(
-                                        Command::RemoveTorrent {
-                                            torrent_id: id_rm_keep.clone(),
-                                            delete_files: false,
-                                        },
-                                        cx,
-                                    );
-                                })),
-                        )
-                        .child(
-                            danger_button(
-                                "details.remove_delete".to_string(),
-                                "Remove + Delete files",
+                            button_with_icon(
+                                "details.remove_keep".to_string(),
+                                "Remove (keep files)",
+                                LucideIcon::Trash,
                             )
                             .on_click(cx.listener(move |view, _, _, cx| {
-                                view.handle_command(
-                                    Command::RemoveTorrent {
+                                view.request_confirmation(
+                                    DestructiveAction::RemoveTorrent {
+                                        torrent_id: id_rm_keep.clone(),
+                                        name: name_rm_keep.clone(),
+                                        download_dir: dir_rm_keep.clone(),
+                                        delete_files: false,
+                                    },
+                                    cx,
+                                );
+                            })),
+                        )
+                        .child(
+                            danger_button_with_icon(
+                                "details.remove_delete".to_string(),
+                                "Remove + Delete files",
+                                LucideIcon::Trash,
+                            )
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.request_confirmation(
+                                    DestructiveAction::RemoveTorrent {
                                         torrent_id: id_rm_delete.clone(),
+                                        name: name_rm_delete.clone(),
+                                        download_dir: dir_rm_delete.clone(),
                                         delete_files: true,
                                     },
                                     cx,
@@ -751,8 +775,13 @@ impl AppView {
                     .gap_2()
                     .when(can_play_file, |el| {
                         el.child(
-                            primary_button(format!("details.file.{}.play", file_index), "Play")
-                                .on_click(cx.listener(move |view, _, _, cx| {
+                            primary_button_with_icon(
+                                format!("details.file.{}.play", file_index),
+                                "Play",
+                                LucideIcon::Play,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
                                     view.handle_command(
                                         Command::PlayTorrent {
                                             torrent_id: torrent_id_play.clone(),
@@ -760,7 +789,8 @@ impl AppView {
                                         },
                                         cx,
                                     );
-                                })),
+                                },
+                            )),
                         )
                     })
                     .child(

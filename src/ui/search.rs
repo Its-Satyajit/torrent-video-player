@@ -8,7 +8,7 @@ use crate::ui::components;
 use crate::ui::discover_card::render_discover_skeleton_card;
 use crate::ui::layout;
 use crate::ui::theme;
-use crate::ui::widgets::{button, icon};
+use crate::ui::widgets::{button_with_icon, icon};
 use gpui::{
     AnyElement, Context, FontWeight, Role, ScrollHandle, ScrollWheelEvent, Stateful, Window, div,
     linear_color_stop, linear_gradient, prelude::*, px, rgb, rgba, uniform_list,
@@ -1376,12 +1376,15 @@ impl AppView {
                 )
                 .when(summary.deferred > 0, |el| {
                     el.child(
-                        button("search.inspect_more", "Check next results").on_click(cx.listener(
-                            |view, _, _, cx| {
-                                view.coordinator.execute(Command::SearchInspectMore);
-                                cx.notify();
-                            },
-                        )),
+                        button_with_icon(
+                            "search.inspect_more",
+                            "Check next results",
+                            LucideIcon::Search,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.coordinator.execute(Command::SearchInspectMore);
+                            cx.notify();
+                        })),
                     )
                 });
             content = content.child(summary_row);
@@ -1478,9 +1481,10 @@ impl AppView {
                                 .id("search.show_more_row")
                                 .debug_selector(|| "search.show_more_row".to_string())
                                 .child(
-                                    button(
+                                    button_with_icon(
                                         "search.show_more",
                                         format!("Show more results ({remaining} {noun} left)"),
+                                        LucideIcon::ChevronDown,
                                     )
                                     .on_click(cx.listener(
                                         |view, _, _, cx| {

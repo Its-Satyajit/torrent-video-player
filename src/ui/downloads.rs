@@ -1,11 +1,12 @@
-use crate::app::AppView;
+use crate::app::{AppView, DestructiveAction};
 use crate::core::commands::Command;
 use crate::core::state::{TorrentStatus, TorrentView, format_bytes};
 use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button, chip, danger_button, empty_state, ghost_button, icon, primary_button, progress_bar,
+    button_with_icon, chip, danger_button_with_icon, empty_state, ghost_button,
+    ghost_button_with_icon, icon, icon_only_button, primary_button_with_icon, progress_bar,
 };
 use gpui::{
     AnyElement, Context, FontWeight, ObjectFit, Window, div, img, list, prelude::*, px, rgb, rgba,
@@ -336,7 +337,7 @@ impl AppView {
             .items_center()
             .gap_2()
             .child(
-                primary_button("downloads.add_video", "Add Video")
+                primary_button_with_icon("downloads.add_video", "Add Video", LucideIcon::Plus)
                     .on_click(cx.listener(|view, _, window, cx| view.open_add_video(window, cx))),
             )
             .into_any_element();
@@ -377,7 +378,11 @@ impl AppView {
                         "Nothing downloading",
                         "Add a video and it will appear here while it downloads or prepares for playback.",
                         Some(
-                            primary_button("downloads.empty_add_video", "Add Video")
+                            primary_button_with_icon(
+                                "downloads.empty_add_video",
+                                "Add Video",
+                                LucideIcon::Plus,
+                            )
                                 .on_click(cx.listener(|view, _, window, cx| {
                                     view.open_add_video(window, cx);
                                 }))
@@ -522,12 +527,15 @@ impl AppView {
                             .child("No transfers match this status right now."),
                     )
                     .child(
-                        ghost_button("downloads.filter_reset", "Show all downloads").on_click(
-                            cx.listener(|view, _, _, cx| {
-                                view.downloads_filter = DownloadsFilter::All;
-                                cx.notify();
-                            }),
-                        ),
+                        ghost_button_with_icon(
+                            "downloads.filter_reset",
+                            "Show all downloads",
+                            LucideIcon::RotateCcw,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.downloads_filter = DownloadsFilter::All;
+                            cx.notify();
+                        })),
                     )
                     .into_any_element(),
             );
@@ -633,17 +641,20 @@ impl AppView {
                     .child("Priority"),
             )
             .child(
-                button(format!("downloads.torrent.{id}.priority_down"), "−").on_click(cx.listener(
-                    move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::SetTorrentPriority {
-                                torrent_id: down_id.clone(),
-                                priority: priority.saturating_sub(1).clamp(0, 9),
-                            },
-                            cx,
-                        );
-                    },
-                )),
+                icon_only_button(
+                    format!("downloads.torrent.{id}.priority_down"),
+                    format!("Lower queue priority (currently {priority} of 9)"),
+                    LucideIcon::Minus,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.handle_command(
+                        Command::SetTorrentPriority {
+                            torrent_id: down_id.clone(),
+                            priority: priority.saturating_sub(1).clamp(0, 9),
+                        },
+                        cx,
+                    );
+                })),
             )
             .child(
                 div()
@@ -665,17 +676,20 @@ impl AppView {
                     .child(priority.to_string()),
             )
             .child(
-                button(format!("downloads.torrent.{id}.priority"), "+").on_click(cx.listener(
-                    move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::SetTorrentPriority {
-                                torrent_id: up_id.clone(),
-                                priority: (priority + 1).min(9),
-                            },
-                            cx,
-                        );
-                    },
-                )),
+                icon_only_button(
+                    format!("downloads.torrent.{id}.priority"),
+                    format!("Raise queue priority (currently {priority} of 9)"),
+                    LucideIcon::Plus,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.handle_command(
+                        Command::SetTorrentPriority {
+                            torrent_id: up_id.clone(),
+                            priority: (priority + 1).min(9),
+                        },
+                        cx,
+                    );
+                })),
             );
         if automatic {
             group = group.child(
@@ -698,6 +712,10 @@ impl AppView {
         let id_resume = t.id.clone();
         let id_remove = t.id.clone();
         let id_delete = t.id.clone();
+        let name_remove = t.name.clone();
+        let name_delete = t.name.clone();
+        let dir_remove = t.download_dir.clone();
+        let dir_delete = t.download_dir.clone();
         let id_play = t.id.clone();
         let id_advanced = t.id.clone();
         let priority = t.priority;
@@ -980,9 +998,10 @@ impl AppView {
                     .gap_2()
                     .when(can_play, |el| {
                         el.child(
-                            primary_button(
+                            primary_button_with_icon(
                                 format!("downloads.torrent.{}.play", t.id),
                                 if completed { "Play" } else { "Stream" },
+                                LucideIcon::Play,
                             )
                             .on_click(cx.listener(
                                 move |view, _, _, cx| {
@@ -1001,37 +1020,52 @@ impl AppView {
                     })
                     .when(can_pause, |el| {
                         el.child(
-                            button(format!("downloads.torrent.{}.pause", t.id), "Pause").on_click(
-                                cx.listener(move |view, _, _, cx| {
+                            button_with_icon(
+                                format!("downloads.torrent.{}.pause", t.id),
+                                "Pause",
+                                LucideIcon::Pause,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
                                     view.handle_command(
                                         Command::PauseDownload {
                                             torrent_id: id_pause.clone(),
                                         },
                                         cx,
                                     );
-                                }),
-                            ),
+                                },
+                            )),
                         )
                     })
                     .when(can_resume, |el| {
                         el.child(
-                            button(format!("downloads.torrent.{}.resume", t.id), "Resume")
-                                .on_click(cx.listener(move |view, _, _, cx| {
+                            button_with_icon(
+                                format!("downloads.torrent.{}.resume", t.id),
+                                "Resume",
+                                LucideIcon::Play,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
                                     view.handle_command(
                                         Command::ResumeDownload {
                                             torrent_id: id_resume.clone(),
                                         },
                                         cx,
                                     );
-                                })),
+                                },
+                            )),
                         )
                     })
                     .child(
-                        ghost_button(format!("downloads.torrent.{}.details", t.id), "Details")
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.coordinator.select_torrent(id_details.clone());
-                                cx.notify();
-                            })),
+                        ghost_button_with_icon(
+                            format!("downloads.torrent.{}.details", t.id),
+                            "Details",
+                            LucideIcon::Info,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.coordinator.select_torrent(id_details.clone());
+                            cx.notify();
+                        })),
                     ),
             )
             .child(
@@ -1089,27 +1123,38 @@ impl AppView {
                         .gap_2()
                         .child(Self::priority_stepper(&t.id, priority, automatic, cx))
                         .child(
-                            button(format!("downloads.torrent.{}.remove", t.id), "Remove")
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.handle_command(
-                                        Command::RemoveTorrent {
+                            button_with_icon(
+                                format!("downloads.torrent.{}.remove", t.id),
+                                "Remove",
+                                LucideIcon::Trash,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.request_confirmation(
+                                        DestructiveAction::RemoveTorrent {
                                             torrent_id: id_remove.clone(),
+                                            name: name_remove.clone(),
+                                            download_dir: dir_remove.clone(),
                                             delete_files: false,
                                         },
                                         cx,
                                     );
-                                })),
+                                },
+                            )),
                         )
                         .child(
-                            danger_button(
+                            danger_button_with_icon(
                                 format!("downloads.torrent.{}.delete", t.id),
                                 "Remove + delete files",
+                                LucideIcon::Trash,
                             )
                             .on_click(cx.listener(
                                 move |view, _, _, cx| {
-                                    view.handle_command(
-                                        Command::RemoveTorrent {
+                                    view.request_confirmation(
+                                        DestructiveAction::RemoveTorrent {
                                             torrent_id: id_delete.clone(),
+                                            name: name_delete.clone(),
+                                            download_dir: dir_delete.clone(),
                                             delete_files: true,
                                         },
                                         cx,

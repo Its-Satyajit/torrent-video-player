@@ -1,12 +1,13 @@
-use crate::app::AppView;
+use crate::app::{AppView, DestructiveAction};
 use crate::core::commands::Command;
 use crate::media::providers::{KeyState, ProviderId, ProviderStatus};
 use crate::ui::components;
 use crate::ui::theme;
-use crate::ui::widgets::{TextInput, button, chip, primary_button};
+use crate::ui::widgets::{TextInput, button, button_with_icon, chip, primary_button_with_icon};
 use gpui::{
     AnyElement, Context, FontWeight, PathPromptOptions, Window, div, prelude::*, px, rgb, rgba,
 };
+use gpui_icons::LucideIcon;
 
 /// Settings category navigation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -276,30 +277,41 @@ fn provider_row(
         if let Some(input) = input {
             controls = controls.child(div().w(px(180.0)).child(input));
         }
-        controls =
-            controls
-                .child(button(save_id, "Save").on_click(
+        controls = controls
+            .child(
+                button_with_icon(save_id, "Save", LucideIcon::Save).on_click(
                     cx.listener(move |view, _, _, cx| view.save_provider_key(provider, cx)),
-                ))
-                .child(button(test_id, test_label).on_click(
+                ),
+            )
+            .child(
+                button_with_icon(test_id, test_label, LucideIcon::Activity).on_click(
                     cx.listener(move |view, _, _, cx| view.test_provider_key(provider, cx)),
-                ));
+                ),
+            );
         if status.key_state.is_configured() {
-            controls = controls.child(button(remove_id, "Remove").on_click(
-                cx.listener(move |view, _, _, cx| view.remove_provider_key(provider, cx)),
-            ));
+            controls = controls.child(
+                button_with_icon(remove_id, "Remove", LucideIcon::Trash).on_click(cx.listener(
+                    move |view, _, _, cx| {
+                        view.request_confirmation(
+                            DestructiveAction::RemoveProviderKey { provider },
+                            cx,
+                        );
+                    },
+                )),
+            );
         }
     } else {
-        controls =
-            controls
-                .child(
-                    button(toggle_id, if status.enabled { "Disable" } else { "Enable" }).on_click(
-                        cx.listener(move |view, _, _, cx| view.toggle_provider(provider, cx)),
-                    ),
-                )
-                .child(button(test_id, test_label).on_click(
+        controls = controls
+            .child(
+                button(toggle_id, if status.enabled { "Disable" } else { "Enable" }).on_click(
+                    cx.listener(move |view, _, _, cx| view.toggle_provider(provider, cx)),
+                ),
+            )
+            .child(
+                button_with_icon(test_id, test_label, LucideIcon::Activity).on_click(
                     cx.listener(move |view, _, _, cx| view.test_provider_key(provider, cx)),
-                ));
+                ),
+            );
     }
     let capabilities = status
         .capabilities
@@ -485,9 +497,12 @@ impl AppView {
                                 .child(self.settings_download_dir.clone()),
                         )
                         .child(
-                            button("settings.choose_dir", "Choose...").on_click(
-                                cx.listener(|view, _, _, cx| view.prompt_download_dir(cx)),
-                            ),
+                            button_with_icon(
+                                "settings.choose_dir",
+                                "Choose...",
+                                LucideIcon::FolderOpen,
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| view.prompt_download_dir(cx))),
                         )
                         .into_any_element(),
                 ));
@@ -636,13 +651,16 @@ impl AppView {
                     desc,
                     div()
                         .child(
-                            button("settings.manage_plugins", "Manage plugins").on_click(
-                                cx.listener(|view, _, _, cx| {
-                                    view.coordinator
-                                        .navigate(crate::core::state::Screen::SearchPlugins);
-                                    cx.notify();
-                                }),
-                            ),
+                            button_with_icon(
+                                "settings.manage_plugins",
+                                "Manage plugins",
+                                LucideIcon::Plug,
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.coordinator
+                                    .navigate(crate::core::state::Screen::SearchPlugins);
+                                cx.notify();
+                            })),
                         )
                         .into_any_element(),
                 ));
@@ -868,11 +886,19 @@ impl AppView {
                                     theme::text_muted(),
                                 ))
                                 .child(
-                                    button("settings.provider_cache.clear", "Clear cache")
-                                        .on_click(cx.listener(|view, _, _, cx| {
-                                            view.coordinator.clear_provider_cache();
-                                            cx.notify();
-                                        })),
+                                    button_with_icon(
+                                        "settings.provider_cache.clear",
+                                        "Clear cache",
+                                        LucideIcon::Eraser,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            view.request_confirmation(
+                                                DestructiveAction::ClearProviderCache { cached },
+                                                cx,
+                                            );
+                                        },
+                                    )),
                                 )
                                 .into_any_element(),
                         ))
@@ -895,7 +921,12 @@ impl AppView {
                     desc,
                     div()
                         .child(
-                            button("settings.backup.create", "Back up…").on_click(cx.listener(
+                            button_with_icon(
+                                "settings.backup.create",
+                                "Back up…",
+                                LucideIcon::DatabaseBackup,
+                            )
+                            .on_click(cx.listener(
                                 |_view, _, _, cx| {
                                     let directory = dirs::home_dir()
                                         .unwrap_or_else(|| std::path::PathBuf::from("."));
@@ -938,7 +969,12 @@ impl AppView {
                     desc,
                     div()
                         .child(
-                            button("settings.backup.restore", "Restore…").on_click(cx.listener(
+                            button_with_icon(
+                                "settings.backup.restore",
+                                "Restore…",
+                                LucideIcon::Undo2,
+                            )
+                            .on_click(cx.listener(
                                 |_view, _, _, cx| {
                                     let receiver = cx.prompt_for_paths(PathPromptOptions {
                                         files: true,
@@ -952,14 +988,14 @@ impl AppView {
                                         Ok(Ok(Some(paths))) => {
                                             if let Some(path) = paths.into_iter().next() {
                                                 let _ = view.update(cx, |view, cx| {
-                                                    view.coordinator.execute(
-                                                        Command::BackupRestore {
+                                                    view.request_confirmation(
+                                                        DestructiveAction::RestoreBackup {
                                                             path: path
                                                                 .to_string_lossy()
                                                                 .to_string(),
                                                         },
+                                                        cx,
                                                     );
-                                                    cx.notify();
                                                 });
                                             }
                                         }
@@ -998,33 +1034,38 @@ impl AppView {
 
         // --- Build page -------------------------------------------------------------
         let dirty = draft != self.coordinator.state().settings;
-        let save_area =
-            if dirty {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme::warning()))
-                            .child("Unsaved changes"),
-                    )
-                    .child(primary_button("settings.save", "Save changes").on_click(
-                        cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)),
-                    ))
-                    .into_any_element()
-            } else {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(primary_button("settings.save", "Save changes").on_click(
-                        cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)),
-                    ))
-                    .into_any_element()
-            };
+        let save_area = if dirty {
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::warning()))
+                        .child("Unsaved changes"),
+                )
+                .child(
+                    primary_button_with_icon("settings.save", "Save changes", LucideIcon::Save)
+                        .on_click(
+                            cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)),
+                        ),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    primary_button_with_icon("settings.save", "Save changes", LucideIcon::Save)
+                        .on_click(
+                            cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)),
+                        ),
+                )
+                .into_any_element()
+        };
 
         let mut body = div()
             .flex()

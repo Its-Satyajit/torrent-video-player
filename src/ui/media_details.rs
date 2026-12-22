@@ -1,14 +1,17 @@
 //! Details dialogs: media item details (classification, subtitle association,
 //! artwork selection), series episodes, and Discover result inspection details.
 
-use crate::app::AppView;
+use crate::app::{AppView, DestructiveAction};
 use crate::core::commands::Command;
 use crate::core::state::ResultInspection;
 use crate::media::classify::VideoCategory;
 use crate::media::model::{MediaItem, SeasonGroup, SeriesGroup};
 use crate::ui::theme;
-use crate::ui::widgets::{button, chip, danger_button, primary_button};
+use crate::ui::widgets::{
+    button, button_with_icon, chip, danger_button_with_icon, primary_button_with_icon,
+};
 use gpui::{AnyElement, Context, FontWeight, div, img, prelude::*, px, relative, rgb};
+use gpui_icons::LucideIcon;
 
 /// Shared overlay + dialog frame for every media dialog.
 fn dialog_frame(id: &'static str, title: String, body: AnyElement) -> AnyElement {
@@ -210,14 +213,17 @@ impl AppView {
                 && let Some(link) = info.link.clone()
             {
                 section = section.child(
-                    button("media_details.availability.link", "Open watch page on TMDB").on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            if let Err(error) = crate::ui::search::open_in_browser(&link) {
-                                view.coordinator.report_error(error);
-                            }
-                            cx.notify();
-                        }),
-                    ),
+                    button_with_icon(
+                        "media_details.availability.link",
+                        "Open watch page on TMDB",
+                        LucideIcon::ExternalLink,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if let Err(error) = crate::ui::search::open_in_browser(&link) {
+                            view.coordinator.report_error(error);
+                        }
+                        cx.notify();
+                    })),
                 );
             }
         }
@@ -667,30 +673,39 @@ impl AppView {
                         .items_center()
                         .gap_2()
                         .child(
-                            button("media_details.art.refresh", "Refresh artwork").on_click(
-                                cx.listener(move |view, _, _, cx| {
+                            button_with_icon(
+                                "media_details.art.refresh",
+                                "Refresh artwork",
+                                LucideIcon::RefreshCw,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
                                     view.coordinator.execute(Command::MediaRefreshArtwork {
                                         item_id: item_id_art.clone(),
                                     });
                                     cx.notify();
-                                }),
-                            ),
+                                },
+                            )),
                         )
                         .child(
-                            button("media_details.poster.reset", "Reset to automatic").on_click(
-                                cx.listener(|view, _, _, cx| {
-                                    let item_id = view
-                                        .coordinator
-                                        .state()
-                                        .search
-                                        .details_item
-                                        .clone()
-                                        .unwrap_or_default();
-                                    view.coordinator
-                                        .execute(Command::MediaResetPoster { item_id });
-                                    cx.notify();
-                                }),
-                            ),
+                            button_with_icon(
+                                "media_details.poster.reset",
+                                "Reset to automatic",
+                                LucideIcon::RotateCcw,
+                            )
+                            .on_click(cx.listener({
+                                let item_id = item.id.clone();
+                                let title = item.title.clone();
+                                move |view, _, _, cx| {
+                                    view.request_confirmation(
+                                        DestructiveAction::ResetPoster {
+                                            item_id: item_id.clone(),
+                                            title: title.clone(),
+                                        },
+                                        cx,
+                                    );
+                                }
+                            })),
                         ),
                 ),
         );
@@ -712,6 +727,7 @@ impl AppView {
         let torrent_id = item.torrent_id.clone();
         let file_index = item.video.torrent_file_index;
         let item_id_delete = item.id.clone();
+        let item_title_delete = item.title.clone();
         body = body.child(
             div()
                 .flex()
@@ -724,34 +740,51 @@ impl AppView {
                         .items_center()
                         .gap_2()
                         .when(playable, |el| {
-                            el.child(primary_button("media_details.play", "Play").on_click(
-                                cx.listener(move |view, _, _, cx| {
-                                    view.coordinator.execute(Command::PlayTorrent {
-                                        torrent_id: torrent_id.clone(),
-                                        file_index,
-                                    });
-                                    view.coordinator.state_mut().search.details_item = None;
-                                    cx.notify();
-                                }),
-                            ))
+                            el.child(
+                                primary_button_with_icon(
+                                    "media_details.play",
+                                    "Play",
+                                    LucideIcon::Play,
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.coordinator.execute(Command::PlayTorrent {
+                                            torrent_id: torrent_id.clone(),
+                                            file_index,
+                                        });
+                                        view.coordinator.state_mut().search.details_item = None;
+                                        cx.notify();
+                                    },
+                                )),
+                            )
                         })
                         .child(
-                            danger_button("media_details.delete", "Remove from library").on_click(
-                                cx.listener(move |view, _, _, cx| {
-                                    view.coordinator.execute(Command::MediaDeleteItem {
-                                        item_id: item_id_delete.clone(),
-                                    });
-                                    cx.notify();
-                                }),
-                            ),
+                            danger_button_with_icon(
+                                "media_details.delete",
+                                "Remove from library",
+                                LucideIcon::Trash,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.request_confirmation(
+                                        DestructiveAction::DeleteMediaItem {
+                                            item_id: item_id_delete.clone(),
+                                            title: item_title_delete.clone(),
+                                        },
+                                        cx,
+                                    );
+                                },
+                            )),
                         ),
                 )
-                .child(button("media_details.close", "Close").on_click(cx.listener(
-                    |view, _, _, cx| {
-                        view.coordinator.state_mut().search.details_item = None;
-                        cx.notify();
-                    },
-                ))),
+                .child(
+                    button_with_icon("media_details.close", "Close", LucideIcon::X).on_click(
+                        cx.listener(|view, _, _, cx| {
+                            view.coordinator.state_mut().search.details_item = None;
+                            cx.notify();
+                        }),
+                    ),
+                ),
         );
 
         Some(dialog_frame(
@@ -810,10 +843,12 @@ impl AppView {
             body = body.child(self.render_season_section(season, cx));
         }
         body = body.child(div().flex().items_center().justify_end().gap_2().child(
-            button("media_details.close", "Close").on_click(cx.listener(|view, _, _, cx| {
-                view.coordinator.state_mut().search.details_series_key = None;
-                cx.notify();
-            })),
+            button_with_icon("media_details.close", "Close", LucideIcon::X).on_click(cx.listener(
+                |view, _, _, cx| {
+                    view.coordinator.state_mut().search.details_series_key = None;
+                    cx.notify();
+                },
+            )),
         ));
         Some(dialog_frame(
             "series_details.dialog",
@@ -937,9 +972,10 @@ impl AppView {
                             .gap_2()
                             .when(playable, |el| {
                                 el.child(
-                                    primary_button(
+                                    primary_button_with_icon(
                                         format!("series_details.episode.{index}.play"),
                                         "Play",
+                                        LucideIcon::Play,
                                     )
                                     .on_click(cx.listener(
                                         move |view, _, _, cx| {
@@ -957,9 +993,10 @@ impl AppView {
                                 )
                             })
                             .child(
-                                button(
+                                button_with_icon(
                                     format!("series_details.episode.{index}.details"),
                                     "Details",
+                                    LucideIcon::Info,
                                 )
                                 .on_click(cx.listener(
                                     move |view, _, _, cx| {
@@ -1244,8 +1281,13 @@ impl AppView {
                         .gap_2()
                         .when(confirmed, |el| {
                             el.child(
-                                primary_button("search_details.play", "Play / Stream").on_click(
-                                    cx.listener(move |view, _, _, cx| {
+                                primary_button_with_icon(
+                                    "search_details.play",
+                                    "Play / Stream",
+                                    LucideIcon::Play,
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
                                         view.coordinator.state_mut().search.details_key = None;
                                         view.coordinator.execute(Command::SearchOpenResult {
                                             link: link_play.clone(),
@@ -1253,12 +1295,17 @@ impl AppView {
                                             autoplay: true,
                                         });
                                         cx.notify();
-                                    }),
-                                ),
+                                    },
+                                )),
                             )
                             .child(
-                                button("search_details.library", "Add to Library").on_click(
-                                    cx.listener(move |view, _, _, cx| {
+                                button_with_icon(
+                                    "search_details.library",
+                                    "Add to Library",
+                                    LucideIcon::Plus,
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
                                         view.coordinator.state_mut().search.details_key = None;
                                         view.coordinator.execute(Command::SearchOpenResult {
                                             link: link_library.clone(),
@@ -1266,30 +1313,37 @@ impl AppView {
                                             autoplay: false,
                                         });
                                         cx.notify();
-                                    }),
-                                ),
+                                    },
+                                )),
                             )
                         })
                         .when(deferred, |el| {
-                            el.child(button("search_details.check", "Check contents").on_click(
-                                cx.listener(move |view, _, _, cx| {
-                                    let _ = &key_check;
-                                    view.coordinator.execute(Command::SearchInspectResult {
-                                        link: link_check.clone(),
-                                        engine: engine_check.clone(),
-                                    });
-                                    cx.notify();
-                                }),
-                            ))
+                            el.child(
+                                button_with_icon(
+                                    "search_details.check",
+                                    "Check contents",
+                                    LucideIcon::Search,
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        let _ = &key_check;
+                                        view.coordinator.execute(Command::SearchInspectResult {
+                                            link: link_check.clone(),
+                                            engine: engine_check.clone(),
+                                        });
+                                        cx.notify();
+                                    },
+                                )),
+                            )
                         }),
                 )
                 .child(
-                    button("search_details.close", "Close").on_click(cx.listener(
-                        |view, _, _, cx| {
+                    button_with_icon("search_details.close", "Close", LucideIcon::X).on_click(
+                        cx.listener(|view, _, _, cx| {
                             view.coordinator.state_mut().search.details_key = None;
                             cx.notify();
-                        },
-                    )),
+                        }),
+                    ),
                 ),
         );
 

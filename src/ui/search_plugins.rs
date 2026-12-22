@@ -1,4 +1,4 @@
-use crate::app::AppView;
+use crate::app::{AppView, DestructiveAction};
 use crate::core::commands::Command;
 use crate::core::state::{Screen, format_date};
 use crate::search::Reliability;
@@ -6,7 +6,10 @@ use crate::search::reliability::MIN_TRUSTED_SAMPLES;
 use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
-use crate::ui::widgets::{button, danger_button, empty_state, ghost_button, icon, primary_button};
+use crate::ui::widgets::{
+    button, button_with_icon, danger_button_with_icon, empty_state, ghost_button_with_icon, icon,
+    primary_button_with_icon,
+};
 use gpui::{
     AnyElement, Context, FontWeight, Role, Toggled, Window, div, prelude::*, px, relative, rgb,
     rgba,
@@ -376,28 +379,33 @@ impl AppView {
             .items_center()
             .gap_2()
             .child(
-                ghost_button("plugins.open_search", "Browse Discover").on_click(cx.listener(
-                    |view, _, _, cx| {
-                        view.coordinator.navigate(Screen::Search);
-                        cx.notify();
-                    },
-                )),
+                ghost_button_with_icon(
+                    "plugins.open_search",
+                    "Browse Discover",
+                    LucideIcon::Compass,
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.coordinator.navigate(Screen::Search);
+                    cx.notify();
+                })),
             )
             .child(
-                button("plugins.refresh", "Check plugins").on_click(cx.listener(
-                    |view, _, _, cx| {
+                button_with_icon("plugins.refresh", "Check plugins", LucideIcon::RotateCw)
+                    .on_click(cx.listener(|view, _, _, cx| {
                         view.coordinator.execute(Command::SearchRefreshPlugins);
                         cx.notify();
-                    },
-                )),
+                    })),
             )
             .child(
-                button("plugins.check_updates", "Check for updates").on_click(cx.listener(
-                    |view, _, _, cx| {
-                        view.coordinator.execute(Command::SearchCheckPluginUpdates);
-                        cx.notify();
-                    },
-                )),
+                button_with_icon(
+                    "plugins.check_updates",
+                    "Check for updates",
+                    LucideIcon::RefreshCw,
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.coordinator.execute(Command::SearchCheckPluginUpdates);
+                    cx.notify();
+                })),
             )
             .into_any_element();
 
@@ -578,7 +586,7 @@ impl AppView {
                                 .items_center()
                                 .gap_2()
                                 .child(
-                                    primary_button("plugins.install_url", "Install URLs")
+                                    primary_button_with_icon("plugins.install_url", "Install URLs", LucideIcon::Download)
                                         .on_click(cx.listener(|view, _, _, cx| {
                                             let input =
                                                 view.plugin_url_input.read(cx).text().to_string();
@@ -586,7 +594,11 @@ impl AppView {
                                         })),
                                 )
                                 .child(
-                                    button("plugins.install_file", "Choose .py file...")
+                                    button_with_icon(
+                                            "plugins.install_file",
+                                            "Choose .py file...",
+                                            LucideIcon::FolderOpen,
+                                        )
                                         .on_click(cx.listener(|view, _, _, cx| {
                                             view.prompt_install_plugin_file(cx);
                                         })),
@@ -620,7 +632,11 @@ impl AppView {
                 "No plugins installed",
                 "Install a qBittorrent-compatible search plugin (.py) from a URL or from a file to start discovering results from more sources.",
                 Some(
-                    ghost_button("plugins.empty_discover", "Browse Discover")
+                    ghost_button_with_icon(
+                        "plugins.empty_discover",
+                        "Browse Discover",
+                        LucideIcon::Compass,
+                    )
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.coordinator.navigate(Screen::Search);
                             cx.notify();
@@ -691,15 +707,20 @@ impl AppView {
                         )
                         .when(!query.is_empty() || filter != PluginsFilter::All, |el| {
                             el.child(
-                                ghost_button("plugins.filter_reset", "Clear filters").on_click(
-                                    cx.listener(|view, _, _, cx| {
+                                ghost_button_with_icon(
+                                    "plugins.filter_reset",
+                                    "Clear filters",
+                                    LucideIcon::Eraser,
+                                )
+                                .on_click(cx.listener(
+                                    |view, _, _, cx| {
                                         view.plugins_filter = PluginsFilter::All;
                                         view.plugins_search_input.update(cx, |input, cx| {
                                             input.set_text("", cx);
                                         });
                                         cx.notify();
-                                    }),
-                                ),
+                                    },
+                                )),
                             )
                         }),
                 )
@@ -788,6 +809,8 @@ impl AppView {
         let engine = plugin.engine.clone();
         let engine_toggle = plugin.engine.clone();
         let engine_update = plugin.engine.clone();
+        let plugin_name_reset = plugin.name.clone();
+        let plugin_name_remove = plugin.name.clone();
         let has_source = plugin.source_url.is_some();
         let healthy = plugin.last_error.is_none();
         let card_id = format!("plugins.{}.card", plugin.engine);
@@ -1090,14 +1113,20 @@ impl AppView {
                     .w_full()
                     .when(has_source, |el| {
                         el.child(
-                            button(format!("plugins.{}.update", plugin.engine), "Update")
-                                .aria_label(format!("Update {} from its source URL", plugin.name))
-                                .on_click(cx.listener(move |view, _, _, cx| {
+                            button_with_icon(
+                                format!("plugins.{}.update", plugin.engine),
+                                "Update",
+                                LucideIcon::RefreshCw,
+                            )
+                            .aria_label(format!("Update {} from its source URL", plugin.name))
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
                                     view.coordinator.execute(Command::SearchUpdatePlugin {
                                         engine: engine_update.clone(),
                                     });
                                     cx.notify();
-                                })),
+                                },
+                            )),
                         )
                     })
                     .child(
@@ -1129,28 +1158,39 @@ impl AppView {
                     .when(reliability.is_some(), |el| {
                         let engine = plugin.engine.clone();
                         el.child(
-                            ghost_button(
+                            ghost_button_with_icon(
                                 format!("plugins.{}.reset_score", plugin.engine),
                                 "Reset score",
+                                LucideIcon::RotateCcw,
                             )
                             .on_click(cx.listener(
                                 move |view, _, _, cx| {
-                                    view.coordinator.execute(Command::SearchResetReliability {
-                                        engine: engine.clone(),
-                                    });
-                                    cx.notify();
+                                    view.request_confirmation(
+                                        DestructiveAction::ResetPluginScore {
+                                            engine: engine.clone(),
+                                            name: plugin_name_reset.clone(),
+                                        },
+                                        cx,
+                                    );
                                 },
                             )),
                         )
                     })
                     .child(
-                        danger_button(format!("plugins.{}.remove", plugin.engine), "Remove")
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.coordinator.execute(Command::SearchRemovePlugin {
+                        danger_button_with_icon(
+                            format!("plugins.{}.remove", plugin.engine),
+                            "Remove",
+                            LucideIcon::Trash,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.request_confirmation(
+                                DestructiveAction::RemovePlugin {
                                     engine: engine.clone(),
-                                });
-                                cx.notify();
-                            })),
+                                    name: plugin_name_remove.clone(),
+                                },
+                                cx,
+                            );
+                        })),
                     ),
             );
 

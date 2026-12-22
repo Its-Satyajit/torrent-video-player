@@ -1,10 +1,12 @@
-use crate::app::AppView;
-use crate::core::commands::Command;
+use crate::app::{AppView, DestructiveAction};
 use crate::core::state::{Screen, format_date, format_time};
 use crate::ui::layout;
 use crate::ui::theme;
-use crate::ui::widgets::{button, card, danger_button, primary_button, progress_bar};
+use crate::ui::widgets::{
+    button_with_icon, card, danger_button_with_icon, primary_button_with_icon, progress_bar,
+};
 use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
+use gpui_icons::LucideIcon;
 
 impl AppView {
     pub(crate) fn render_history(
@@ -15,6 +17,7 @@ impl AppView {
         let history = self.coordinator.state().history.clone();
 
         let has_history = !history.is_empty();
+        let history_count = history.len();
         let content = div()
             .px(px(layout::CONTENT_PADDING_X))
             .py(px(layout::CONTENT_PADDING_Y))
@@ -50,11 +53,19 @@ impl AppView {
                     )
                     .when(has_history, |el| {
                         el.child(
-                            danger_button("history.clear", "Clear history").on_click(
-                                cx.listener(|view, _, _, cx| {
-                                    view.handle_command(Command::ClearHistory, cx);
-                                }),
-                            ),
+                            danger_button_with_icon(
+                                "history.clear",
+                                "Clear history",
+                                LucideIcon::Trash,
+                            )
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.request_confirmation(
+                                    DestructiveAction::ClearHistory {
+                                        count: history_count,
+                                    },
+                                    cx,
+                                );
+                            })),
                         )
                     }),
             );
@@ -75,7 +86,12 @@ impl AppView {
                             .child("Open a local video or play a torrent, and it will appear here with its saved position."),
                     )
                     .child(
-                        primary_button("history.browse_library", "Browse Library").on_click(
+                        primary_button_with_icon(
+                            "history.browse_library",
+                            "Browse Library",
+                            LucideIcon::Library,
+                        )
+                        .on_click(
                             cx.listener(|view, _, _, cx| {
                                 view.coordinator.navigate(Screen::Library);
                                 cx.notify();
@@ -116,6 +132,7 @@ impl AppView {
         for entry in history {
             let entry_click = entry.clone();
             let entry_id = entry.id;
+            let entry_title = entry.title.clone();
             let progress = if entry.duration > 0.0 {
                 (entry.position / entry.duration).clamp(0.0, 1.0) as f32
             } else {
@@ -165,18 +182,28 @@ impl AppView {
                             .items_center()
                             .gap_2()
                             .child(
-                                button(format!("history.entry.{}.remove", entry.id), "Remove")
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.handle_command(
-                                            Command::RemoveHistoryEntry { id: entry_id },
+                                button_with_icon(
+                                    format!("history.entry.{}.remove", entry.id),
+                                    "Remove",
+                                    LucideIcon::Trash,
+                                )
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.request_confirmation(
+                                            DestructiveAction::RemoveHistoryEntry {
+                                                id: entry_id,
+                                                title: entry_title.clone(),
+                                            },
                                             cx,
                                         );
-                                    })),
+                                    },
+                                )),
                             )
                             .child(
-                                primary_button(
+                                primary_button_with_icon(
                                     format!("history.entry.{}.continue", entry.id),
                                     "Continue",
+                                    LucideIcon::Play,
                                 )
                                 .on_click(cx.listener(
                                     move |view, _, _, cx| {
@@ -190,12 +217,12 @@ impl AppView {
         }
 
         history_scroll(content.child(list).child(div().flex().gap_2().child(
-            button("history.open_library", "Open Library").on_click(cx.listener(
-                |view, _, _, cx| {
+            button_with_icon("history.open_library", "Open Library", LucideIcon::Library).on_click(
+                cx.listener(|view, _, _, cx| {
                     view.coordinator.navigate(Screen::Library);
                     cx.notify();
-                },
-            )),
+                }),
+            ),
         )))
     }
 }
