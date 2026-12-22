@@ -629,4 +629,15 @@ across nav/pages (F2, F20).
   (no immediate-playback promise), and a visible `Cancel` action stops the
   pending resolution, removes the provisional torrent and returns to
   Downloads without opening Technical details.
-- **Remaining P2 (F9, F17):** open.
+- **P2 item 18 (F9):** planned in
+  [`.scratch/discover-reveal-model/spec.md`](../.scratch/discover-reveal-model/spec.md)
+  and implemented: the separate `Check next results` button and
+  `SearchInspectMore` command are gone; the single footer `Show more results
+  (N results left)` action reveals the next page and checks its results even
+  after the streaming auto-inspection budget, and `Video torrents only` hides
+  results without video, unavailable metadata and results not checked yet with
+  wording that says so. The summary reports
+  `N more results not checked yet`, starts `No video torrents yet` while checks
+  are pending, and keeps its status row, `Results not checked yet` empty state
+  and reveal footer visible instead of claiming all results were checked.
+- **Remaining P2 (F17):** open.

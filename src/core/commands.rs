@@ -163,8 +163,6 @@ pub enum Command {
         link: String,
         engine: String,
     },
-    /// Queue the next batch of deferred results.
-    SearchInspectMore,
     /// Forget an engine's reliability score (all categories).
     SearchResetReliability {
         engine: String,

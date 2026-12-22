@@ -3656,6 +3656,115 @@ fn discover_pages_results_and_reveals_more() {
 }
 
 #[test]
+fn discover_filters_and_one_reveal_action_stay_truthful_while_unchecked() {
+    use torrent_video_player::core::commands::Command;
+    use torrent_video_player::core::state::{RESULT_PAGE_SIZE, ResultInspection, Screen};
+    use torrent_video_player::media::MediaFile;
+    use torrent_video_player::media::inspect::Inspection;
+    use torrent_video_player::media::kinds::MediaRules;
+    use torrent_video_player::search::organize::result_key;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+    click(&mut vcx, "nav.search");
+
+    let total = RESULT_PAGE_SIZE + 5;
+    root.update(&mut vcx, |view, cx| {
+        let state = view.coordinator_mut().state_mut();
+        state.search.running = false;
+        state.search.cancelled = false;
+        state.search.last_query = Some("unchecked test".to_string());
+        state.search.show_all = false;
+        state.search.reports.clear();
+        state.search.results = (0..total)
+            .map(|index| torrent_video_player::search::SearchResult {
+                link: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
+                name: format!("Unchecked Result {index}"),
+                size_bytes: 1024,
+                seeds: (total - index) as i64,
+                leech: 1,
+                engine_url: "https://unchecked.example/".to_string(),
+                desc_link: None,
+                pub_date: None,
+                engine: "discover".to_string(),
+                engine_name: "Discover Test Engine".to_string(),
+                extra_sources: Vec::new(),
+            })
+            .collect();
+        state.search.inspections = state
+            .search
+            .results
+            .iter()
+            .enumerate()
+            .map(|(index, result)| {
+                let inspection = if index < RESULT_PAGE_SIZE {
+                    let hash = format!("{:040x}", index + 1);
+                    ResultInspection::NoVideo(std::sync::Arc::new(Inspection::from_files(
+                        &hash,
+                        &result.name,
+                        &[MediaFile::new(0, "readme.txt", 10)],
+                        &MediaRules::default(),
+                    )))
+                } else {
+                    ResultInspection::Deferred
+                };
+                (result_key(result), inspection)
+            })
+            .collect();
+        // Simulate a search that already used its automatic inspection budget.
+        state.search.inspect_total = 120;
+        state.search.inspect_done = 0;
+        state.search.results_visible = RESULT_PAGE_SIZE;
+        view.coordinator_mut().navigate(Screen::Search);
+        cx.notify();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+
+    let summary = component(&snap, "search.inspect_progress");
+    assert_eq!(
+        summary["label"],
+        "No video torrents yet · 20 without video · 5 more results not checked yet"
+    );
+    let not_checked = component(&snap, "search.not_checked");
+    assert_eq!(not_checked["label"], "Results not checked yet");
+    assert!(!has_component(&snap, "search.no_results"));
+    assert_eq!(
+        component(&snap, "search.show_more")["label"],
+        "Show more results (5 results left)"
+    );
+    assert!(!has_component(&snap, "search.inspect_more"));
+
+    click(&mut vcx, "search.filters_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "search.video_only_note")["label"],
+        "Hide results without video, unavailable metadata and results not checked yet."
+    );
+    click(&mut vcx, "search.filters_close");
+
+    // The single footer action reveals the next page and queues its checks
+    // even though the streaming auto-inspection budget is already used up.
+    click(&mut vcx, "search.show_more");
+    vcx.read_entity(&root, |view, _| {
+        let search = &view.coordinator().state().search;
+        assert_eq!(search.results_visible, RESULT_PAGE_SIZE * 2);
+        assert!(search.inspect_total > 120);
+        assert!(
+            search.results.iter().all(|result| !matches!(
+                search.inspections.get(&result_key(result)),
+                Some(ResultInspection::Deferred)
+            )),
+            "revealing the next page must queue every newly visible result"
+        );
+    });
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::SearchCancel);
+        view.coordinator_mut().execute(Command::Shutdown);
+    });
+}
+
+#[test]
 fn discover_stacks_its_chrome_on_a_narrow_window() {
     use gpui::{px, size};
     use torrent_video_player::core::state::ResultInspection;

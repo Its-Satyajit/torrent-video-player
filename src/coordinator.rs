@@ -1372,7 +1372,6 @@ impl AppCoordinator {
                 Command::SearchInspectResult { link, engine } => {
                     self.inspect_result_now(link, engine);
                 }
-                Command::SearchInspectMore => self.inspect_more(),
                 Command::SearchShowMoreResults => self.reveal_more_results(),
                 Command::SearchCloseDetails => {
                     self.state.search.details_key = None;

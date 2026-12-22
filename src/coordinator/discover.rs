@@ -29,11 +29,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// Maximum number of results inspected automatically after one search; the
-/// rest stay "Not checked yet" and can be checked on demand.
+/// Maximum number of results inspected automatically while a search streams;
+/// results past the revealed page stay "Not checked yet" until the user
+/// reveals the next page.
 pub const MAX_AUTO_INSPECTIONS: usize = 120;
-/// How many deferred results "Check more" queues at once.
-pub const INSPECT_MORE_BATCH: usize = 60;
 /// Concurrent inspection workers (never blocks the UI thread).
 pub const MAX_INSPECTION_WORKERS: usize = 8;
 /// Cached inspections kept in SQLite.
@@ -784,8 +783,14 @@ impl AppCoordinator {
     /// Queue inspection jobs for any newly arrived streamed results. Cached
     /// inspections and torrents already in downloads are reused immediately;
     /// only results inside the revealed window ([`SearchState::results_visible`])
-    /// are inspected, up to [`MAX_AUTO_INSPECTIONS`] per search.
+    /// are inspected, up to [`MAX_AUTO_INSPECTIONS`] per search while streaming.
     pub(crate) fn queue_inspections_for_results(&mut self, request_id: u64) {
+        self.queue_inspections_for_results_within(request_id, false);
+    }
+
+    /// Queue checks for one user-revealed page. The user asked for these
+    /// results, so the streaming auto-inspection budget does not defer them.
+    fn queue_inspections_for_results_within(&mut self, request_id: u64, user_revealed: bool) {
         if request_id != self.state.search.request_id {
             return;
         }
@@ -847,7 +852,8 @@ impl AppCoordinator {
                     continue;
                 }
             }
-            if self.state.search.inspect_total + jobs.len() < MAX_AUTO_INSPECTIONS {
+            if user_revealed || self.state.search.inspect_total + jobs.len() < MAX_AUTO_INSPECTIONS
+            {
                 self.state
                     .search
                     .inspections
@@ -898,7 +904,7 @@ impl AppCoordinator {
                 total
             ),
         );
-        self.queue_inspections_for_results(request_id);
+        self.queue_inspections_for_results_within(request_id, true);
     }
 
     fn ensure_inspection_pool(&mut self, request_id: u64) -> Arc<InspectionPool> {
@@ -996,41 +1002,6 @@ impl AppCoordinator {
             priority: InspectJob::USER_PRIORITY,
         }]);
         self.spawn_inspection_workers(pool, 1);
-    }
-
-    /// Queue the next batch of deferred results.
-    pub(crate) fn inspect_more(&mut self) {
-        let mut jobs = Vec::new();
-        for result in self.state.search.results.clone() {
-            if jobs.len() >= INSPECT_MORE_BATCH {
-                break;
-            }
-            let key = organize::result_key(&result);
-            if matches!(
-                self.state.search.inspections.get(&key),
-                Some(ResultInspection::Deferred) | None
-            ) {
-                self.state
-                    .search
-                    .inspections
-                    .insert(key.clone(), ResultInspection::Resolving);
-                jobs.push(InspectJob {
-                    key,
-                    link: result.link,
-                    engine: result.engine,
-                    priority: result.seeds,
-                });
-            }
-        }
-        if jobs.is_empty() {
-            return;
-        }
-        let job_count = jobs.len();
-        self.state.search.inspect_total += job_count;
-        let request_id = self.state.search.request_id;
-        let pool = self.ensure_inspection_pool(request_id);
-        pool.push_jobs(jobs);
-        self.spawn_inspection_workers(pool, job_count);
     }
 
     /// Stop running inspection workers; queued results become unavailable.

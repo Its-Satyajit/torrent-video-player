@@ -1165,6 +1165,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "search.video_only_note",
+        component_type: "label",
+        screen: "search",
+        description: "Explains what the Video torrents only toggle hides",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "search.empty_initial",
         component_type: "empty_state",
         screen: "search",
@@ -1445,10 +1452,17 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
-        id: "search.inspect_more",
+        id: "search.show_more",
         component_type: "button",
         screen: "search",
-        description: "Check the next batch of not-yet-checked results",
+        description: "Reveal and check the next page of Discover results",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.not_checked",
+        component_type: "empty_state",
+        screen: "search",
+        description: "Discover results still waiting to be checked",
         shortcut: None,
     },
     ComponentSpec {

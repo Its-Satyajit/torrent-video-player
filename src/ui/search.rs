@@ -85,7 +85,7 @@ fn discover_summary_line(search: &SearchChrome, summary: &DiscoverSummary) -> St
         }
     } else if summary.confirmed > 0 {
         format!("{} video {} found", summary.confirmed, torrent_word)
-    } else if summary.checking > 0 {
+    } else if summary.checking > 0 || summary.deferred > 0 {
         "No video torrents yet".to_string()
     } else {
         "No video torrents found".to_string()
@@ -107,7 +107,7 @@ fn discover_summary_line(search: &SearchChrome, summary: &DiscoverSummary) -> St
         clauses.push(format!("{} adult results hidden", summary.hidden_adult));
     }
     if summary.deferred > 0 {
-        clauses.push(format!("{} not checked yet", summary.deferred));
+        clauses.push(format!("{} more results not checked yet", summary.deferred));
     }
     if !clauses.is_empty() {
         line.push_str(" · ");
@@ -837,9 +837,18 @@ impl AppView {
                     )
                     .child(
                         div()
+                            .id("search.video_only_note")
+                            .role(Role::Status)
+                            .aria_label(
+                                "Hide results without video, unavailable metadata and results not checked yet.",
+                            )
+                            .accessibility_id("search.video_only_note")
+                            .debug_selector(|| "search.video_only_note".to_string())
                             .text_xs()
                             .text_color(rgb(theme::text_muted()))
-                            .child("Hide non-video, unavailable and not-yet-checked results."),
+                            .child(
+                                "Hide results without video, unavailable metadata and results not checked yet.",
+                            ),
                     ),
             )
             .child(
@@ -1402,7 +1411,7 @@ impl AppView {
             );
         }
 
-        if entry_count > 0 {
+        if search.results_len > 0 || summary.checking > 0 || summary.deferred > 0 {
             let line = discover_summary_line(&search, &summary);
             let summary_row = div()
                 .flex()
@@ -1423,21 +1432,11 @@ impl AppView {
                         .text_xs()
                         .text_color(rgb(theme::text_muted()))
                         .child(line),
-                )
-                .when(summary.deferred > 0, |el| {
-                    el.child(
-                        button_with_icon(
-                            "search.inspect_more",
-                            "Check next results",
-                            LucideIcon::Search,
-                        )
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.coordinator.execute(Command::SearchInspectMore);
-                            cx.notify();
-                        })),
-                    )
-                });
+                );
             content = content.child(summary_row);
+        }
+
+        if entry_count > 0 {
             content = content.child(
                 div()
                     .id("search.results_hint")
@@ -1533,37 +1532,6 @@ impl AppView {
                     .child(results_rows)
                     .into_any_element(),
             );
-            if remaining > 0 {
-                let noun = if remaining == 1 { "result" } else { "results" };
-                results_footer = Some(
-                    div()
-                        .w_full()
-                        .py(px(8.0))
-                        .flex()
-                        .justify_center()
-                        .flex_shrink_0()
-                        .child(
-                            div()
-                                .id("search.show_more_row")
-                                .debug_selector(|| "search.show_more_row".to_string())
-                                .child(
-                                    button_with_icon(
-                                        "search.show_more",
-                                        format!("Show more results ({remaining} {noun} left)"),
-                                        LucideIcon::ChevronDown,
-                                    )
-                                    .on_click(cx.listener(
-                                        |view, _, _, cx| {
-                                            view.coordinator
-                                                .execute(Command::SearchShowMoreResults);
-                                            cx.notify();
-                                        },
-                                    )),
-                                ),
-                        )
-                        .into_any_element(),
-                );
-            }
         } else if running {
             content = content.child(
                 div()
@@ -1620,6 +1588,17 @@ impl AppView {
                     None,
                     LucideIcon::Search,
                 ));
+            } else if summary.deferred > 0 {
+                content = content.child(discover_empty_state(
+                    "search.not_checked",
+                    "Results not checked yet",
+                    format!(
+                        "{} result(s) for “{query}” have not been checked yet. Show more results to check the next page.",
+                        summary.deferred
+                    ),
+                    None,
+                    LucideIcon::Search,
+                ));
             } else {
                 let body = if search.results_len > 0 {
                     format!(
@@ -1654,6 +1633,37 @@ impl AppView {
             ));
         }
 
+        if remaining > 0 {
+            let noun = if remaining == 1 { "result" } else { "results" };
+            results_footer = Some(
+                div()
+                    .w_full()
+                    .py(px(8.0))
+                    .flex()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .id("search.show_more_row")
+                            .debug_selector(|| "search.show_more_row".to_string())
+                            .child(
+                                button_with_icon(
+                                    "search.show_more",
+                                    format!("Show more results ({remaining} {noun} left)"),
+                                    LucideIcon::ChevronDown,
+                                )
+                                .on_click(cx.listener(
+                                    |view, _, _, cx| {
+                                        view.coordinator.execute(Command::SearchShowMoreResults);
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
+                    )
+                    .into_any_element(),
+            );
+        }
+
         if let Some(pane) = results_pane {
             let results = div()
                 .flex()
@@ -1679,6 +1689,9 @@ impl AppView {
                 .child(content)
                 .child(results);
             return search_page(page);
+        }
+        if let Some(footer) = results_footer {
+            content = content.child(footer);
         }
         search_scroll(content, &scroll_handle, on_wheel)
     }
@@ -1835,7 +1848,7 @@ mod tests {
         let line = discover_summary_line(&state.chrome(), &summary);
         assert_eq!(
             line,
-            "2 video torrents found · checking video contents (2/5) · 1 without video · 2 metadata unavailable · 4 adult results hidden · 6 not checked yet"
+            "2 video torrents found · checking video contents (2/5) · 1 without video · 2 metadata unavailable · 4 adult results hidden · 6 more results not checked yet"
         );
         assert!(!line.contains("source"));
         assert!(!line.contains(" ms"));
@@ -1847,6 +1860,14 @@ mod tests {
         summary.confirmed = 0;
         assert!(
             discover_summary_line(&state.chrome(), &summary).starts_with("No video torrents yet")
+        );
+        let deferred_only = DiscoverSummary {
+            deferred: 4,
+            ..Default::default()
+        };
+        assert_eq!(
+            discover_summary_line(&state.chrome(), &deferred_only),
+            "No video torrents yet · 4 more results not checked yet"
         );
         state.cancelled = true;
         summary.confirmed = 1;
