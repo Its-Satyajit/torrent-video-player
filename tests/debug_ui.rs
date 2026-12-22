@@ -1356,35 +1356,352 @@ fn downloads_list_renders_only_visible_rows_of_a_large_collection() {
     );
 }
 
+fn seed_library_ia_fixture(root: &Entity<AppView>, vcx: &mut VisualTestContext) {
+    use torrent_video_player::core::state::{
+        DownloadStats, HistoryEntry, TorrentFileEntry, TorrentStatus, TorrentView,
+    };
+    use torrent_video_player::media::MediaFile;
+    use torrent_video_player::media::inspect::Inspection;
+    use torrent_video_player::media::kinds::MediaRules;
+    use torrent_video_player::media::model::MediaItem;
+
+    let movie_hash = "a".repeat(40);
+    let show_hash = "b".repeat(40);
+    let other_hash = "c".repeat(40);
+    let movie_inspection = Inspection::from_files(
+        &movie_hash,
+        "Another.Movie.2021.1080p",
+        &[MediaFile::new(0, "Another.Movie.2021.1080p.mkv", 2_000)],
+        &MediaRules::default(),
+    );
+    let show_inspection = Inspection::from_files(
+        &show_hash,
+        "My.Show.S01.1080p",
+        &[
+            MediaFile::new(0, "My.Show.S01E01.1080p.mkv", 1_000),
+            MediaFile::new(1, "My.Show.S01E02.1080p.mkv", 1_000),
+        ],
+        &MediaRules::default(),
+    );
+    let movie_items = MediaItem::from_inspection(&movie_inspection, &movie_hash);
+    let show_items = MediaItem::from_inspection(&show_inspection, &show_hash);
+
+    root.update(vcx, |view, cx| {
+        let state = view.coordinator_mut().state_mut();
+        let make_torrent = |id: &str, name: &str, file: &str, added_at: i64| TorrentView {
+            id: id.to_string(),
+            info_hash: id.to_string(),
+            name: name.to_string(),
+            source_reference: format!("magnet:?xt=urn:btih:{id}"),
+            source_engine: None,
+            download_dir: std::path::PathBuf::from("/tmp"),
+            status: TorrentStatus::Completed,
+            priority: 0,
+            files: vec![TorrentFileEntry {
+                file_index: 0,
+                relative_path: file.to_string(),
+                size: 1_000,
+                selected: true,
+                is_video: true,
+            }],
+            selected_file: Some(0),
+            stats: DownloadStats {
+                progress_bytes: 1_000,
+                total_bytes: 1_000,
+                ..Default::default()
+            },
+            error: None,
+            added_at,
+            updated_at: added_at,
+        };
+        state.torrents = vec![
+            make_torrent(
+                &movie_hash,
+                "Another.Movie.2021.1080p",
+                "Another.Movie.2021.1080p.mkv",
+                300,
+            ),
+            make_torrent(
+                &show_hash,
+                "My.Show.S01.1080p",
+                "My.Show.S01E01.1080p.mkv",
+                200,
+            ),
+            make_torrent(&other_hash, "Loose.Clip.mp4", "Loose.Clip.mp4", 100),
+        ];
+        let mut media = movie_items.clone();
+        media.extend(show_items.clone());
+        state.media_items = media;
+        state.history = vec![HistoryEntry {
+            id: 1,
+            torrent_id: None,
+            file_index: None,
+            title: "Local Clip".to_string(),
+            source_path: Some("/tmp/local-clip.mp4".to_string()),
+            fallback_path: None,
+            position: 5.0,
+            duration: 30.0,
+            last_played_at: 1_000,
+        }];
+        cx.notify();
+    });
+    refresh(vcx);
+}
+
+fn component_ids_with_prefix(snap: &Value, prefix: &str, suffix: &str) -> Vec<String> {
+    snap["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|component| component["id"].as_str())
+        .filter(|id| id.starts_with(prefix) && id.ends_with(suffix))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn library_separates_media_tabs_from_source_filter_and_shows_each_item_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    // A tall desktop viewport keeps Media, Torrents and Local rows on screen
+    // at once; the list is virtualized.
+    resize_window(&mut vcx, 1280.0, 2400.0);
+    seed_library_ia_fixture(&root, &mut vcx);
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+
+    let movie_hash = "a".repeat(40);
+    let show_hash = "b".repeat(40);
+    let other_hash = "c".repeat(40);
+    let media_cards = component_ids_with_prefix(&snap, "library.item.", ".card");
+    let series_cards = component_ids_with_prefix(&snap, "library.series.", ".card");
+    assert_eq!(media_cards.len(), 1, "one movie media card");
+    assert_eq!(series_cards.len(), 1, "one grouped series card");
+    assert!(component(&snap, "library.section.media").is_object());
+    assert!(component(&snap, "library.section.torrents").is_object());
+    assert!(component(&snap, "library.section.local").is_object());
+    assert!(
+        component(&snap, &format!("library.torrent.{other_hash}.card")).is_object(),
+        "a torrent without media is shown once in the torrent section"
+    );
+    assert!(
+        !has_component(&snap, &format!("library.torrent.{movie_hash}.card")),
+        "represented torrents stay out of the default view"
+    );
+    assert!(
+        !has_component(&snap, &format!("library.torrent.{show_hash}.card")),
+        "represented series torrents stay out of the default view"
+    );
+    let toggle = component(&snap, "library.raw_torrents.toggle");
+    assert_eq!(toggle["label"], "Raw torrents (2), collapsed");
+    // Local files are shown once in the Local files section.
+    let local_cards = component_ids_with_prefix(&snap, "library.local.", ".card");
+    assert_eq!(local_cards.len(), 1);
+
+    // Raw torrent rows appear only behind the disclosure and collapse again.
+    click(&mut vcx, "library.raw_torrents.toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "library.raw_torrents.toggle")["label"],
+        "Raw torrents (2), expanded"
+    );
+    assert!(component(&snap, &format!("library.torrent.{movie_hash}.card")).is_object());
+    assert!(component(&snap, &format!("library.torrent.{show_hash}.card")).is_object());
+    assert!(component(&snap, &format!("library.torrent.{other_hash}.card")).is_object());
+    click(&mut vcx, "library.raw_torrents.toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(
+        &snap,
+        &format!("library.torrent.{movie_hash}.card")
+    ));
+    assert!(!has_component(
+        &snap,
+        &format!("library.torrent.{show_hash}.card")
+    ));
+
+    // The media category narrows only Media; Torrents and Local stay visible.
+    click(&mut vcx, "library.filter.movies");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "library.filter.movies")["toggled"], "True");
+    assert_eq!(component(&snap, "library.source.all")["toggled"], "True");
+    assert_eq!(
+        component_ids_with_prefix(&snap, "library.item.", ".card").len(),
+        1
+    );
+    assert!(component_ids_with_prefix(&snap, "library.series.", ".card").is_empty());
+    assert!(component(&snap, "library.section.torrents").is_object());
+    assert!(component(&snap, "library.section.local").is_object());
+    click(&mut vcx, "library.source.local");
+    let snap = ui_snapshot(&root, &mut vcx);
+    // Local source hides media and torrents but preserves the category choice.
+    assert!(!has_component(&snap, "library.section.media"));
+    assert!(!has_component(&snap, "library.section.torrents"));
+    assert!(!has_component(&snap, "library.raw_torrents.toggle"));
+    assert!(component(&snap, "library.section.local").is_object());
+    assert!(!has_component(&snap, "library.filter.movies"));
+    click(&mut vcx, "library.source.torrents");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "library.section.local"));
+    assert!(component(&snap, "library.section.media").is_object());
+    assert!(component(&snap, "library.section.torrents").is_object());
+    assert_eq!(component(&snap, "library.filter.movies")["toggled"], "True");
+    click(&mut vcx, "library.source.all");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "library.section.local").is_object());
+    click(&mut vcx, "library.filter.all");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "library.filter.all")["toggled"], "True");
+
+    // At 600x900 the separate axes wrap without clipping and the disclosure
+    // remains reachable and usable. List view plus a narrow search keeps every
+    // matching media/torrent row on screen.
+    click(&mut vcx, "library.view.list");
+    replace_text(&mut vcx, "library.search_input", "Another.Movie");
+    resize_window(&mut vcx, 600.0, 900.0);
+    let snap = ui_snapshot(&root, &mut vcx);
+    for id in [
+        "library.filter.all",
+        "library.filter.other",
+        "library.source.all",
+        "library.source.local",
+        "library.sort.recent",
+        "library.raw_torrents.toggle",
+    ] {
+        let (x, _y, width, _height) = component_bounds(&snap, id);
+        assert!(x >= 0.0, "{id} starts off-screen at x={x}");
+        assert!(
+            x + width <= 600.5,
+            "{id} is clipped at narrow width: {x}+{width}"
+        );
+    }
+    click(&mut vcx, "library.raw_torrents.toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "library.raw_torrents.toggle")["label"],
+        "Raw torrents (1), expanded"
+    );
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+#[test]
+fn library_first_run_has_single_empty_state_without_stacked_source_panels() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    for id in [
+        "library.filter.all",
+        "library.filter.movies",
+        "library.filter.tvshows",
+        "library.filter.anime",
+        "library.filter.other",
+    ] {
+        assert!(component(&snap, id).is_object(), "missing media tab {id}");
+    }
+    assert!(!has_component(&snap, "library.filter.torrents"));
+    assert!(!has_component(&snap, "library.filter.local"));
+    assert_eq!(component(&snap, "library.filter.all")["toggled"], "True");
+    assert_eq!(component(&snap, "library.source.all")["toggled"], "True");
+    assert!(component(&snap, "library.section.media").is_object());
+    assert!(component(&snap, "library.empty_add_video").is_object());
+    assert!(component(&snap, "library.empty_discover").is_object());
+    assert!(!has_component(&snap, "library.section.torrents"));
+    assert!(!has_component(&snap, "library.section.local"));
+    assert!(!has_component(&snap, "library.section.torrents.empty"));
+    assert!(!has_component(&snap, "library.section.local.empty"));
+
+    // Explicitly selecting a source shows one source-specific empty panel.
+    click(&mut vcx, "library.source.torrents");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "library.section.torrents.empty").is_object());
+    assert!(!has_component(&snap, "library.section.media"));
+    assert!(!has_component(&snap, "library.section.local"));
+    click(&mut vcx, "library.source.local");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "library.section.local.empty").is_object());
+    assert!(!has_component(&snap, "library.section.media"));
+    assert!(!has_component(&snap, "library.section.torrents"));
+    assert!(!has_component(&snap, "library.filter.all"));
+
+    // Back on All sources, a category/search with no matches shows one compact
+    // panel without the first-run CTAs.
+    click(&mut vcx, "library.source.all");
+    click(&mut vcx, "library.filter.movies");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "library.section.media").is_object());
+    assert!(!has_component(&snap, "library.empty_add_video"));
+    assert!(!has_component(&snap, "library.section.torrents"));
+    assert!(!has_component(&snap, "library.section.local"));
+    click(&mut vcx, "library.filter.all");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "library.empty_add_video").is_object());
+
+    // Compact layout keeps the controls and one empty state on screen.
+    resize_window(&mut vcx, 600.0, 900.0);
+    let snap = ui_snapshot(&root, &mut vcx);
+    for id in [
+        "library.filter.all",
+        "library.filter.other",
+        "library.source.all",
+        "library.source.local",
+        "library.sort.recent",
+        "library.empty_add_video",
+        "library.empty_discover",
+    ] {
+        let (x, _y, width, _height) = component_bounds(&snap, id);
+        assert!(x >= 0.0, "{id} starts off-screen at x={x}");
+        assert!(
+            x + width <= 600.5,
+            "{id} is clipped at narrow width: {x}+{width}"
+        );
+    }
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
 #[test]
 fn library_filter_chips_and_grouped_settings_sections() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
     click(&mut vcx, "nav.library");
     let snap = ui_snapshot(&root, &mut vcx);
-    assert!(component(&snap, "library.section.torrents").is_object());
-    assert!(component(&snap, "library.section.local").is_object());
+    // A new library shows one empty state, not empty source sections.
+    assert!(component(&snap, "library.section.media").is_object());
+    assert!(component(&snap, "library.empty_add_video").is_object());
+    assert!(component(&snap, "library.empty_discover").is_object());
+    assert!(!has_component(&snap, "library.section.torrents"));
+    assert!(!has_component(&snap, "library.section.local"));
     assert_eq!(component(&snap, "library.filter.all")["toggled"], "True");
+    assert_eq!(component(&snap, "library.source.all")["toggled"], "True");
     assert_eq!(
-        component(&snap, "library.filter.torrents")["toggled"],
+        component(&snap, "library.source.torrents")["toggled"],
         "False"
     );
     assert_eq!(component(&snap, "library.sort.recent")["toggled"], "True");
 
-    click(&mut vcx, "library.filter.torrents");
+    click(&mut vcx, "library.source.torrents");
     let snap = ui_snapshot(&root, &mut vcx);
-    assert!(has_component(&snap, "library.section.torrents"));
+    assert!(has_component(&snap, "library.section.torrents.empty"));
     assert!(!has_component(&snap, "library.section.local"));
+    assert!(!has_component(&snap, "library.section.media"));
     assert_eq!(
-        component(&snap, "library.filter.torrents")["toggled"],
+        component(&snap, "library.source.torrents")["toggled"],
         "True"
     );
-    assert_eq!(component(&snap, "library.filter.all")["toggled"], "False");
+    assert_eq!(component(&snap, "library.source.all")["toggled"], "False");
 
-    click(&mut vcx, "library.filter.local");
+    click(&mut vcx, "library.source.local");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(!has_component(&snap, "library.section.torrents"));
-    assert!(has_component(&snap, "library.section.local"));
+    assert!(has_component(&snap, "library.section.local.empty"));
+    assert!(!has_component(&snap, "library.section.media"));
+    // Category tabs do not apply to local-only content.
+    assert!(!has_component(&snap, "library.filter.all"));
 
     click(&mut vcx, "library.sort.name");
     let snap = ui_snapshot(&root, &mut vcx);
@@ -1681,13 +1998,13 @@ fn discover_filters_media_library_and_content_settings_ui() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(!has_component(&snap, "search.filters_panel"));
 
-    // Library starts with the media section (empty state) above the raw
-    // torrent/local file sections.
+    // Library starts with the single first-run empty state and its CTAs.
     click(&mut vcx, "nav.library");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "library.section.media").is_object());
-    assert!(component(&snap, "library.section.torrents").is_object());
-    assert!(component(&snap, "library.section.local").is_object());
+    assert!(component(&snap, "library.empty_add_video").is_object());
+    assert!(!has_component(&snap, "library.section.torrents"));
+    assert!(!has_component(&snap, "library.section.local"));
 
     // Settings: Content & Subtitles section with adult toggle, subtitle
     // preference, auto-subtitles, extension list and external metadata.
@@ -2599,12 +2916,11 @@ fn redesign_pages_have_search_filters_and_keyboard_tab_activation() {
     click(&mut vcx, "library.filter.movies");
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "library.filter.movies")["toggled"], "True");
-    assert!(!has_component(&snap, "library.section.torrents"));
-    assert!(!has_component(&snap, "library.section.local"));
+    assert_eq!(component(&snap, "library.source.all")["toggled"], "True");
+    assert!(component(&snap, "library.section.media").is_object());
     click(&mut vcx, "library.filter.all");
     let snap = ui_snapshot(&root, &mut vcx);
-    assert!(component(&snap, "library.section.torrents").is_object());
-    assert!(component(&snap, "library.section.local").is_object());
+    assert!(component(&snap, "library.empty_add_video").is_object());
 
     // Plugins marketplace: heading, trust warning, install panel, filters and
     // real installed-plugin card with actions.

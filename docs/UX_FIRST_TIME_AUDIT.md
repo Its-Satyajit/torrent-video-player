@@ -558,5 +558,14 @@ across nav/pages (F2, F20).
   enabled/disabled Save button; invalid fields show inline errors beneath
   them and Save focuses/scrolls to the first invalid field; leaving Settings
   with unsaved changes asks to discard; saved values persist across restart.
-- **Remaining P1 and P2 (F2, F7–F9, F11–F15, F17–F21, F24, F26, F27):**
+- **P1 item 9 (F18, F19):** planned in
+  [`.scratch/library-ia/spec.md`](../.scratch/library-ia/spec.md) and
+  implemented: media category tabs (All, Movies, TV Shows, Anime, Other) are
+  separate from the source filter (All sources, Torrents, Local files);
+  represented torrents render once as Media cards with their raw rows behind a
+  collapsed `Raw torrents (N)` disclosure while torrents without media stay in
+  their own section; the first-run Library shows one empty state with Add
+  Video and Browse Discover, and source empty panels appear only when that
+  source is selected.
+- **Remaining P1 and P2 (F2, F7–F9, F11–F15, F17, F20, F21, F24, F26, F27):**
   open.

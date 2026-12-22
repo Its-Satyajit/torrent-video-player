@@ -469,6 +469,8 @@ pub struct AppView {
     pub(crate) backend_error: Option<String>,
     pub(crate) player_controls: PlayerControlsState,
     pub(crate) library_filter: crate::ui::library::LibraryFilter,
+    pub(crate) library_source: crate::ui::library::LibrarySource,
+    pub(crate) library_raw_torrents_open: bool,
     pub(crate) library_sort: crate::ui::library::LibrarySort,
     pub(crate) library_view: crate::ui::library::LibraryView,
     pub(crate) downloads_filter: crate::ui::downloads::DownloadsFilter,
@@ -516,6 +518,7 @@ pub struct AppView {
     pub(crate) library_view_cache: Option<(
         u64,
         crate::ui::library::LibraryFilter,
+        crate::ui::library::LibrarySource,
         crate::ui::library::LibrarySort,
         String,
         std::rc::Rc<crate::ui::library::LibraryData>,
@@ -524,12 +527,15 @@ pub struct AppView {
     /// or remeasured when they actually change.
     pub(crate) library_rows_shape: (
         crate::ui::library::LibraryFilter,
+        crate::ui::library::LibrarySource,
         crate::ui::library::LibrarySort,
         crate::ui::library::LibraryView,
         String,
         usize,
         usize,
         usize,
+        usize,
+        bool,
     ),
     /// Last organised Discover view, keyed by
     /// [`AppCoordinator::discover_summary_fingerprint`]. The Discover screen is
@@ -949,6 +955,8 @@ impl AppView {
             backend_error: None,
             player_controls: PlayerControlsState::default(),
             library_filter: crate::ui::library::LibraryFilter::All,
+            library_source: crate::ui::library::LibrarySource::All,
+            library_raw_torrents_open: false,
             library_sort: crate::ui::library::LibrarySort::Recent,
             library_view: crate::ui::library::LibraryView::Grid,
             downloads_filter: crate::ui::downloads::DownloadsFilter::All,
@@ -979,12 +987,15 @@ impl AppView {
             library_view_cache: None,
             library_rows_shape: (
                 crate::ui::library::LibraryFilter::All,
+                crate::ui::library::LibrarySource::All,
                 crate::ui::library::LibrarySort::Recent,
                 crate::ui::library::LibraryView::Grid,
                 String::new(),
                 0,
                 0,
                 0,
+                0,
+                false,
             ),
             discover_cache: None,
             episode_cache: None,

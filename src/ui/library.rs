@@ -14,7 +14,7 @@ use gpui::{
 use gpui_icons::LucideIcon;
 use std::rc::Rc;
 
-/// Which Library sections to show.
+/// Which media categories the Library shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum LibraryFilter {
     #[default]
@@ -23,6 +23,13 @@ pub enum LibraryFilter {
     TvShows,
     Anime,
     Other,
+}
+
+/// Which library sources are shown, independent of the media category.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum LibrarySource {
+    #[default]
+    All,
     Torrents,
     Local,
 }
@@ -44,21 +51,6 @@ pub enum LibrarySort {
 }
 
 impl LibraryFilter {
-    pub fn shows_torrents(self) -> bool {
-        matches!(self, Self::All | Self::Torrents)
-    }
-
-    pub fn shows_local(self) -> bool {
-        matches!(self, Self::All | Self::Local)
-    }
-
-    pub fn shows_media(self) -> bool {
-        matches!(
-            self,
-            Self::All | Self::Movies | Self::TvShows | Self::Anime | Self::Other
-        )
-    }
-
     pub fn matches_category(self, category: VideoCategory) -> bool {
         match self {
             Self::All => true,
@@ -69,7 +61,6 @@ impl LibraryFilter {
                 category,
                 VideoCategory::Movie | VideoCategory::TvShow | VideoCategory::Anime
             ),
-            Self::Torrents | Self::Local => false,
         }
     }
 
@@ -80,28 +71,45 @@ impl LibraryFilter {
             (Self::TvShows, "library.filter.tvshows", "TV Shows"),
             (Self::Anime, "library.filter.anime", "Anime"),
             (Self::Other, "library.filter.other", "Other"),
-            (Self::Torrents, "library.filter.torrents", "Torrents"),
-            (Self::Local, "library.filter.local", "Local"),
         ]
     }
 }
 
-/// Filter and sort library entries. Filtering decides section visibility via
-/// [`LibraryFilter`]; sorting orders entries within a section (recent first,
-/// name A-Z, or largest first) with name as the deterministic tie-break.
+impl LibrarySource {
+    pub fn shows_media(self) -> bool {
+        matches!(self, Self::All | Self::Torrents)
+    }
+
+    pub fn shows_torrents(self) -> bool {
+        matches!(self, Self::All | Self::Torrents)
+    }
+
+    pub fn shows_local(self) -> bool {
+        matches!(self, Self::All | Self::Local)
+    }
+
+    pub fn options() -> &'static [(Self, &'static str, &'static str)] {
+        &[
+            (Self::All, "library.source.all", "All sources"),
+            (Self::Torrents, "library.source.torrents", "Torrents"),
+            (Self::Local, "library.source.local", "Local files"),
+        ]
+    }
+}
+
+/// Filter and sort library entries by source. Filtering decides section
+/// visibility via [`LibrarySource`]; sorting orders entries within a section
+/// (recent first, name A-Z, or largest first) with name as the deterministic
+/// tie-break.
 pub fn filter_and_sort(
     mut entries: Vec<LibraryEntry>,
-    filter: LibraryFilter,
+    source: LibrarySource,
     sort: LibrarySort,
 ) -> Vec<LibraryEntry> {
-    entries.retain(|e| match filter {
-        LibraryFilter::All
-        | LibraryFilter::Movies
-        | LibraryFilter::TvShows
-        | LibraryFilter::Anime
-        | LibraryFilter::Other => true,
-        LibraryFilter::Torrents => !e.is_local,
-        LibraryFilter::Local => e.is_local,
+    entries.retain(|e| match source {
+        LibrarySource::All => true,
+        LibrarySource::Torrents => !e.is_local,
+        LibrarySource::Local => e.is_local,
     });
     // Build each comparison key once instead of lowercasing both names on
     // every comparison: the library is re-sorted on every frame it is shown.
@@ -179,9 +187,6 @@ fn filtered_media_view(
     filter: LibraryFilter,
     query: &str,
 ) -> MediaLibraryView {
-    if !filter.shows_media() {
-        return MediaLibraryView::default();
-    }
     let keep =
         |item: &MediaItem| filter.matches_category(item.category) && item_matches(item, query);
     let movies = view
@@ -236,6 +241,8 @@ impl AppView {
         let viewport_width = window.viewport_size().width.as_f32();
         let compact = viewport_width < 720.0;
         let filter = self.library_filter;
+        let source = self.library_source;
+        let raw_open = self.library_raw_torrents_open;
         let sort = self.library_sort;
         let view_mode = self.library_view;
         let query = self
@@ -245,7 +252,7 @@ impl AppView {
             .trim()
             .to_lowercase();
 
-        let data = self.library_data_cached(filter, sort, &query);
+        let data = self.library_data_cached(filter, source, sort, &query);
 
         let content_width = viewport_width;
         let horizontal_padding = if compact {
@@ -255,12 +262,7 @@ impl AppView {
         };
         let available = (content_width - horizontal_padding).max(180.0);
         let grid_gap = 16.0;
-        let grid_cols = layout::responsive_columns(viewport_width, 180.0, grid_gap, 24);
-        let grid_cols = if filter.shows_torrents() || filter.shows_local() {
-            grid_cols.max(1)
-        } else {
-            grid_cols
-        };
+        let grid_cols = layout::responsive_columns(viewport_width, 180.0, grid_gap, 24).max(1);
         let card_width = ((available - grid_gap * (grid_cols.saturating_sub(1) as f32))
             / grid_cols as f32)
             .clamp(148.0, 230.0);
@@ -329,15 +331,16 @@ impl AppView {
             content = content.child(div().w_full().child(self.library_search_input.clone()));
         }
 
-        // Category tabs and sorting controls
-        content = content.child(
-            div()
-                .flex()
-                .when(compact, |el| el.flex_col().items_start().gap_3())
-                .when(!compact, |el| el.items_center().justify_between())
-                .gap_4()
-                .w_full()
-                .child(div().flex().flex_wrap().items_center().gap_3().children(
+        // Media category tabs, sort and the independent source filter.
+        let mut category_row = div()
+            .flex()
+            .when(compact, |el| el.flex_col().items_start().gap_3())
+            .when(!compact, |el| el.items_center().justify_between())
+            .gap_4()
+            .w_full();
+        if source.shows_media() {
+            category_row =
+                category_row.child(div().flex().flex_wrap().items_center().gap_3().children(
                     LibraryFilter::tabs().iter().map(|(option, id, label)| {
                         components::underline_tab(*id, *label, filter == *option, None).on_click(
                             cx.listener(move |view, _, _, cx| {
@@ -346,68 +349,96 @@ impl AppView {
                             }),
                         )
                     }),
-                ))
+                ));
+        }
+        category_row = category_row.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::text_muted()))
+                        .child("Sort"),
+                )
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap_1()
+                        .p(px(2.0))
+                        .rounded(px(theme::RADIUS_MD))
+                        .bg(rgb(theme::surface()))
+                        .border_1()
+                        .border_color(rgba(theme::subtle_border()))
                         .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(theme::text_muted()))
-                                .child("Sort"),
+                            components::segmented_option(
+                                "library.sort.recent",
+                                "Recent",
+                                sort == LibrarySort::Recent,
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.library_sort = LibrarySort::Recent;
+                                cx.notify();
+                            })),
                         )
                         .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .p(px(2.0))
-                                .rounded(px(theme::RADIUS_MD))
-                                .bg(rgb(theme::surface()))
-                                .border_1()
-                                .border_color(rgba(theme::subtle_border()))
-                                .child(
-                                    components::segmented_option(
-                                        "library.sort.recent",
-                                        "Recent",
-                                        sort == LibrarySort::Recent,
-                                    )
-                                    .on_click(cx.listener(
-                                        |view, _, _, cx| {
-                                            view.library_sort = LibrarySort::Recent;
-                                            cx.notify();
-                                        },
-                                    )),
-                                )
-                                .child(
-                                    components::segmented_option(
-                                        "library.sort.name",
-                                        "Name",
-                                        sort == LibrarySort::Name,
-                                    )
-                                    .on_click(cx.listener(
-                                        |view, _, _, cx| {
-                                            view.library_sort = LibrarySort::Name;
-                                            cx.notify();
-                                        },
-                                    )),
-                                )
-                                .child(
-                                    components::segmented_option(
-                                        "library.sort.size",
-                                        "Size",
-                                        sort == LibrarySort::Size,
-                                    )
-                                    .on_click(cx.listener(
-                                        |view, _, _, cx| {
-                                            view.library_sort = LibrarySort::Size;
-                                            cx.notify();
-                                        },
-                                    )),
-                                ),
+                            components::segmented_option(
+                                "library.sort.name",
+                                "Name",
+                                sort == LibrarySort::Name,
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.library_sort = LibrarySort::Name;
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            components::segmented_option(
+                                "library.sort.size",
+                                "Size",
+                                sort == LibrarySort::Size,
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.library_sort = LibrarySort::Size;
+                                cx.notify();
+                            })),
                         ),
+                ),
+        );
+        content = content.child(category_row);
+        content = content.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::text_muted()))
+                        .child("Source"),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .p(px(2.0))
+                        .rounded(px(theme::RADIUS_MD))
+                        .bg(rgb(theme::surface()))
+                        .border_1()
+                        .border_color(rgba(theme::subtle_border()))
+                        .children(LibrarySource::options().iter().map(|(option, id, label)| {
+                            components::segmented_option(*id, *label, source == *option).on_click(
+                                cx.listener(move |view, _, _, cx| {
+                                    view.library_source = *option;
+                                    cx.notify();
+                                }),
+                            )
+                        })),
                 ),
         );
 
@@ -416,7 +447,11 @@ impl AppView {
             data.media.series.len(),
             data.media.other.len(),
             data.torrents.len(),
+            data.raw_torrents.len(),
             data.local.len(),
+            data.has_media,
+            data.has_torrents,
+            data.has_local,
         );
         let data = LibraryRowData {
             data: data.clone(),
@@ -435,23 +470,32 @@ impl AppView {
             counts.1,
             counts.2,
             &data.data.torrents,
+            &data.data.raw_torrents,
             &data.data.local,
             filter,
+            source,
             view_mode,
             data.columns,
             query.is_empty(),
+            raw_open,
+            counts.6,
+            counts.7,
+            counts.8,
         ));
         // Resetting the list every frame throws away its scroll position, so
         // only reset when the rows themselves change and remeasure in place
         // when the same rows are laid out differently (view mode, filter).
         let shape = (
             filter,
+            source,
             sort,
             view_mode,
             query.clone(),
             rows.len(),
             counts.3,
             counts.4,
+            counts.5,
+            raw_open,
         );
         if shape != self.library_rows_shape {
             if self.library_list_state.item_count() != rows.len() {
@@ -509,13 +553,10 @@ impl AppView {
         library_page(page)
     }
 
-    /// The "no media yet" panel: a call to action rather than an empty grid.
-    fn render_media_empty_panel(
-        &mut self,
-        query_empty: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let body = if query_empty {
+    /// The first-run library panel with its call to action, or the compact
+    /// "no matching media" panel when a category/search filters everything out.
+    fn render_media_empty_panel(&mut self, first_run: bool, cx: &mut Context<Self>) -> AnyElement {
+        let body = if first_run {
             let actions = div()
                 .flex()
                 .flex_wrap()
@@ -606,6 +647,84 @@ impl AppView {
             )
             .child(body)
             .into_any_element()
+    }
+
+    fn render_raw_torrents_toggle(
+        &self,
+        count: usize,
+        open: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let label = format!("Raw torrents ({count})");
+        let aria = format!("{label}, {}", if open { "expanded" } else { "collapsed" });
+        components::focusable(
+            div()
+                .id("library.raw_torrents.toggle")
+                .role(gpui::Role::Button)
+                .aria_label(aria)
+                .aria_expanded(open)
+                .accessibility_id("library.raw_torrents.toggle")
+                .debug_selector(|| "library.raw_torrents.toggle".to_string())
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .w_full()
+                .p_3()
+                .rounded(px(theme::RADIUS_MD))
+                .bg(rgb(theme::surface()))
+                .border_1()
+                .border_color(rgba(theme::subtle_border()))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(theme::surface_elevated())))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .min_w_0()
+                        .child(
+                            icon(if open {
+                                LucideIcon::ChevronDown
+                            } else {
+                                LucideIcon::ChevronRight
+                            })
+                            .size(px(16.0))
+                            .text_color(rgb(theme::text_muted())),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(rgb(theme::text()))
+                                        .child(label),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(theme::text_muted()))
+                                        .child("Manage torrents already shown as media cards."),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::text_muted()))
+                        .child(if open { "Hide" } else { "Show" }),
+                ),
+        )
+        .on_click(cx.listener(|view, _, _, cx| {
+            view.library_raw_torrents_open = !view.library_raw_torrents_open;
+            cx.notify();
+        }))
+        .into_any_element()
     }
 
     fn media_item_index(&self, item_id: &str) -> usize {
@@ -1018,34 +1137,73 @@ impl AppView {
     pub(crate) fn library_data_cached(
         &mut self,
         filter: LibraryFilter,
+        source: LibrarySource,
         sort: LibrarySort,
         query: &str,
     ) -> Rc<LibraryData> {
         let fingerprint = self.coordinator.library_view_fingerprint();
-        if let Some((cached_fingerprint, cached_filter, cached_sort, cached_query, data)) =
-            &self.library_view_cache
+        if let Some((
+            cached_fingerprint,
+            cached_filter,
+            cached_source,
+            cached_sort,
+            cached_query,
+            data,
+        )) = &self.library_view_cache
             && *cached_fingerprint == fingerprint
             && *cached_filter == filter
+            && *cached_source == source
             && *cached_sort == sort
             && cached_query == query
         {
             return data.clone();
         }
-        let mut torrents = filter_and_sort(self.coordinator.library_entries(), filter, sort);
+        let grouped = self.media_library_cached();
+        let has_media =
+            !(grouped.movies.is_empty() && grouped.series.is_empty() && grouped.other.is_empty());
+        let torrent_entries = self.coordinator.library_entries();
+        let local_entries = self.coordinator.local_entries();
+        let has_torrents = !torrent_entries.is_empty();
+        let has_local = !local_entries.is_empty();
+
+        let mut torrents = filter_and_sort(torrent_entries, source, sort);
         torrents.retain(|entry| entry_matches(entry, query));
-        let mut local = filter_and_sort(self.coordinator.local_entries(), filter, sort);
+        let mut local = filter_and_sort(local_entries, source, sort);
         local.retain(|entry| entry_matches(entry, query));
-        let media = {
-            let grouped = self.media_library_cached();
+        let media = if source.shows_media() {
             filtered_media_view(&grouped, filter, query)
+        } else {
+            MediaLibraryView::default()
         };
+        // Torrents already represented by a Media card stay out of the main
+        // torrent section; their raw rows live behind the disclosure so each
+        // item appears once in the default view.
+        let represented: std::collections::HashSet<String> = self
+            .coordinator
+            .media_items()
+            .iter()
+            .flat_map(|item| [item.torrent_id.clone(), item.info_hash.clone()])
+            .collect();
+        let (raw_torrents, torrents): (Vec<LibraryEntry>, Vec<LibraryEntry>) = torrents
+            .into_iter()
+            .partition(|entry| represented.contains(&entry.id));
         let data = Rc::new(LibraryData {
             media,
             torrents,
+            raw_torrents,
             local,
+            has_media,
+            has_torrents,
+            has_local,
         });
-        self.library_view_cache =
-            Some((fingerprint, filter, sort, query.to_string(), data.clone()));
+        self.library_view_cache = Some((
+            fingerprint,
+            filter,
+            source,
+            sort,
+            query.to_string(),
+            data.clone(),
+        ));
         data
     }
 }
@@ -1234,7 +1392,7 @@ mod tests {
         assert_eq!(
             ids(&filter_and_sort(
                 entries.clone(),
-                LibraryFilter::All,
+                LibrarySource::All,
                 LibrarySort::Recent
             )),
             vec!["l1", "t1"]
@@ -1242,7 +1400,7 @@ mod tests {
         assert_eq!(
             ids(&filter_and_sort(
                 entries.clone(),
-                LibraryFilter::Torrents,
+                LibrarySource::Torrents,
                 LibrarySort::Recent
             )),
             vec!["t1"]
@@ -1250,7 +1408,7 @@ mod tests {
         assert_eq!(
             ids(&filter_and_sort(
                 entries,
-                LibraryFilter::Local,
+                LibrarySource::Local,
                 LibrarySort::Recent
             )),
             vec!["l1"]
@@ -1267,7 +1425,7 @@ mod tests {
         assert_eq!(
             ids(&filter_and_sort(
                 entries.clone(),
-                LibraryFilter::All,
+                LibrarySource::All,
                 LibrarySort::Name
             )),
             vec!["a", "b", "c"]
@@ -1275,7 +1433,7 @@ mod tests {
         assert_eq!(
             ids(&filter_and_sort(
                 entries,
-                LibraryFilter::All,
+                LibrarySource::All,
                 LibrarySort::Size
             )),
             vec!["a", "c", "b"]
@@ -1292,7 +1450,7 @@ mod tests {
         assert_eq!(
             ids(&filter_and_sort(
                 entries,
-                LibraryFilter::All,
+                LibrarySource::All,
                 LibrarySort::Recent
             )),
             vec!["c", "a", "b"]
@@ -1312,7 +1470,7 @@ mod tests {
 /// One lazily rendered row of the library page.
 #[derive(Clone)]
 pub(crate) enum LibraryRow {
-    /// A section or group heading ("Movies", "Torrent library", ...).
+    /// A section or group heading ("Movies", "Torrents", ...).
     Heading {
         id: &'static str,
         title: &'static str,
@@ -1332,8 +1490,9 @@ pub(crate) enum LibraryRow {
         first: bool,
         last: bool,
     },
-    /// The "no media yet" panel with its add/browse actions.
-    MediaEmpty { query_empty: bool },
+    /// The first-run panel with add/browse actions, or the compact no-match
+    /// panel when a category/search filters everything out.
+    MediaEmpty { first_run: bool },
     /// The short "nothing here" panel for an empty section.
     SectionEmpty {
         id: &'static str,
@@ -1341,6 +1500,9 @@ pub(crate) enum LibraryRow {
         body: &'static str,
         query_empty: bool,
     },
+    /// Collapsed-by-default entry point for raw torrent rows already
+    /// represented by media cards.
+    RawTorrentsToggle { count: usize, open: bool },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1349,16 +1511,24 @@ pub(crate) enum LibraryCardKind {
     Series,
     Other,
     Torrents,
+    RawTorrents,
     Local,
 }
 
 /// Everything the library page shows, filtered and sorted once per change of
-/// the underlying data, the filter or the search text. Kept in an `Rc` so the
-/// lazy rows share it instead of rebuilding it each frame.
+/// the underlying data, the source, the media category or the search text.
+/// Kept in an `Rc` so the lazy rows share it instead of rebuilding it each
+/// frame.
 pub(crate) struct LibraryData {
     pub media: MediaLibraryView,
+    /// Torrents without a media item, shown directly in the Torrents section.
     pub torrents: Vec<LibraryEntry>,
+    /// Torrents represented by media cards, listed under the raw disclosure.
+    pub raw_torrents: Vec<LibraryEntry>,
     pub local: Vec<LibraryEntry>,
+    pub has_media: bool,
+    pub has_torrents: bool,
+    pub has_local: bool,
 }
 
 /// The data every row renderer reads, held in shared handles so the lazy list
@@ -1379,6 +1549,7 @@ impl LibraryRowData {
             LibraryCardKind::Series => self.data.media.series.len(),
             LibraryCardKind::Other => self.data.media.other.len(),
             LibraryCardKind::Torrents => self.data.torrents.len(),
+            LibraryCardKind::RawTorrents => self.data.raw_torrents.len(),
             LibraryCardKind::Local => self.data.local.len(),
         }
     }
@@ -1398,6 +1569,7 @@ impl LibraryRowData {
             LibraryRow::MediaEmpty { .. } => (0.0, 16.0),
             LibraryRow::Cards { .. } => (0.0, 16.0),
             LibraryRow::SectionEmpty { .. } => (0.0, 16.0),
+            LibraryRow::RawTorrentsToggle { .. } => (0.0, 16.0),
             LibraryRow::Marker { .. } => (0.0, 0.0),
         };
         div()
@@ -1459,7 +1631,7 @@ impl LibraryRowData {
                 .debug_selector(move || id.to_string())
                 .w_full()
                 .into_any_element(),
-            LibraryRow::MediaEmpty { query_empty } => div()
+            LibraryRow::MediaEmpty { first_run } => div()
                 .id("library.section.media")
                 .role(gpui::Role::Group)
                 .aria_label("Media library")
@@ -1467,7 +1639,7 @@ impl LibraryRowData {
                 .debug_selector(|| "library.section.media".to_string())
                 .w_full()
                 .flex_shrink_0()
-                .child(view.render_media_empty_panel(*query_empty, cx))
+                .child(view.render_media_empty_panel(*first_run, cx))
                 .into_any_element(),
             LibraryRow::SectionEmpty {
                 id,
@@ -1494,6 +1666,16 @@ impl LibraryRowData {
                         "Try a different search or clear the search field."
                     },
                 ))
+                .into_any_element(),
+            LibraryRow::RawTorrentsToggle { count, open } => div()
+                .id("library.section.raw_torrents")
+                .role(gpui::Role::Group)
+                .aria_label("Raw torrents")
+                .accessibility_id("library.section.raw_torrents")
+                .debug_selector(|| "library.section.raw_torrents".to_string())
+                .w_full()
+                .flex_shrink_0()
+                .child(view.render_raw_torrents_toggle(*count, *open, cx))
                 .into_any_element(),
             LibraryRow::Cards {
                 kind,
@@ -1552,6 +1734,13 @@ impl LibraryRowData {
                     self.poster_height,
                     cx,
                 ),
+                LibraryCardKind::RawTorrents => view.render_torrent_card(
+                    &self.data.raw_torrents[index],
+                    self.view_mode,
+                    self.card_width,
+                    self.poster_height,
+                    cx,
+                ),
                 LibraryCardKind::Local => view.render_local_card(
                     &self.data.local[index],
                     self.view_mode,
@@ -1595,18 +1784,25 @@ impl LibraryRowData {
     }
 }
 
-/// Builds the visible row model for the current filter, sort and search.
+/// Builds the visible row model for the current media category, source, sort
+/// and search.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn library_rows(
     movie_count: usize,
     series_count: usize,
     other_count: usize,
     torrents: &[LibraryEntry],
+    raw_torrents: &[LibraryEntry],
     local: &[LibraryEntry],
     filter: LibraryFilter,
+    source: LibrarySource,
     view_mode: LibraryView,
     columns: usize,
     query_empty: bool,
+    raw_open: bool,
+    has_media_content: bool,
+    has_torrents: bool,
+    has_local: bool,
 ) -> Vec<LibraryRow> {
     let columns = columns.max(1);
     let mut rows: Vec<LibraryRow> = Vec::new();
@@ -1633,10 +1829,49 @@ pub(crate) fn library_rows(
         }
     };
 
-    if filter.shows_media() {
-        if movie_count == 0 && series_count == 0 && other_count == 0 {
-            rows.push(LibraryRow::MediaEmpty { query_empty });
-        } else {
+    let has_any_content = has_media_content || has_torrents || has_local;
+    if !has_any_content {
+        // One empty state for a new library; source-specific empty panels only
+        // when the user explicitly selects that source.
+        match source {
+            LibrarySource::All => {
+                rows.push(LibraryRow::MediaEmpty {
+                    first_run: filter == LibraryFilter::All && query_empty,
+                });
+            }
+            LibrarySource::Torrents => {
+                rows.push(LibraryRow::Heading {
+                    id: "library.section.torrents",
+                    title: "Torrents",
+                    subtitle: Some("0 torrents".to_string()),
+                });
+                rows.push(LibraryRow::SectionEmpty {
+                    id: "library.section.torrents.empty",
+                    title: "No torrents in your library.",
+                    body: "Add a magnet link or .torrent from Add Video to see it here.",
+                    query_empty,
+                });
+            }
+            LibrarySource::Local => {
+                rows.push(LibraryRow::Heading {
+                    id: "library.section.local",
+                    title: "Local files",
+                    subtitle: Some("0 local files".to_string()),
+                });
+                rows.push(LibraryRow::SectionEmpty {
+                    id: "library.section.local.empty",
+                    title: "No local files opened yet.",
+                    body: "Open a local video from Home to build your library.",
+                    query_empty,
+                });
+            }
+        }
+        return rows;
+    }
+
+    let media_total = movie_count + series_count + other_count;
+    if source.shows_media() {
+        if media_total > 0 {
             rows.push(LibraryRow::Marker {
                 id: "library.section.media",
                 label: "Media library",
@@ -1665,60 +1900,93 @@ pub(crate) fn library_rows(
                 });
                 push_group(&mut rows, LibraryCardKind::Other, other_count);
             }
+        } else if has_media_content || filter != LibraryFilter::All || !query_empty {
+            rows.push(LibraryRow::MediaEmpty { first_run: false });
         }
     }
 
-    if filter.shows_torrents() {
-        rows.push(LibraryRow::Heading {
-            id: "library.section.torrents",
-            title: "Torrent library",
-            subtitle: Some(if query_empty {
-                format!(
-                    "{} torrent{}",
-                    torrents.len(),
-                    if torrents.len() == 1 { "" } else { "s" }
-                )
+    if source.shows_torrents() {
+        let has_visible_torrents = !torrents.is_empty() || !raw_torrents.is_empty();
+        if has_visible_torrents || source == LibrarySource::Torrents {
+            let subtitle = if !query_empty && has_visible_torrents {
+                Some("Filtered by search".to_string())
+            } else if has_visible_torrents {
+                match (!torrents.is_empty(), !raw_torrents.is_empty()) {
+                    (true, true) => {
+                        Some(format!("{} without media · raw rows below", torrents.len()))
+                    }
+                    (true, false) => Some(format!("{} without media", torrents.len())),
+                    (false, true) => Some("Shown as media cards; raw rows below".to_string()),
+                    (false, false) => None,
+                }
+            } else if has_torrents {
+                Some("Filtered by search".to_string())
             } else {
-                "Filtered by search".to_string()
-            }),
-        });
-        if torrents.is_empty() {
-            rows.push(LibraryRow::SectionEmpty {
-                id: "library.section.torrents.empty",
-                title: "No torrents in the library.",
-                body: "Add a magnet link or .torrent from Home to see it here.",
-                query_empty,
+                Some("0 torrents".to_string())
+            };
+            rows.push(LibraryRow::Heading {
+                id: "library.section.torrents",
+                title: "Torrents",
+                subtitle,
             });
-        } else {
-            push_group(&mut rows, LibraryCardKind::Torrents, torrents.len());
-        }
-    }
-
-    if filter.shows_local() {
-        rows.push(LibraryRow::Heading {
-            id: "library.section.local",
-            title: "Local files",
-            subtitle: Some(if query_empty {
-                format!(
-                    "{} local file{}",
-                    local.len(),
-                    if local.len() == 1 { "" } else { "s" }
-                )
+            if has_visible_torrents {
+                push_group(&mut rows, LibraryCardKind::Torrents, torrents.len());
+                if !raw_torrents.is_empty() {
+                    rows.push(LibraryRow::RawTorrentsToggle {
+                        count: raw_torrents.len(),
+                        open: raw_open,
+                    });
+                    if raw_open {
+                        push_group(&mut rows, LibraryCardKind::RawTorrents, raw_torrents.len());
+                    }
+                }
             } else {
-                "Filtered by search".to_string()
-            }),
-        });
-        if local.is_empty() {
-            rows.push(LibraryRow::SectionEmpty {
-                id: "library.section.local.empty",
-                title: "No local files opened yet.",
-                body: "Open a local video from Home to build your library.",
-                query_empty,
-            });
-        } else {
-            push_group(&mut rows, LibraryCardKind::Local, local.len());
+                rows.push(LibraryRow::SectionEmpty {
+                    id: "library.section.torrents.empty",
+                    title: "No torrents in your library.",
+                    body: "Add a magnet link or .torrent from Add Video to see it here.",
+                    query_empty: query_empty && !has_torrents,
+                });
+            }
         }
     }
 
+    if source.shows_local() {
+        let local_visible = !local.is_empty();
+        if local_visible || source == LibrarySource::Local {
+            let subtitle = if local_visible {
+                Some(if query_empty {
+                    format!(
+                        "{} local file{}",
+                        local.len(),
+                        if local.len() == 1 { "" } else { "s" }
+                    )
+                } else {
+                    "Filtered by search".to_string()
+                })
+            } else {
+                Some("0 local files".to_string())
+            };
+            rows.push(LibraryRow::Heading {
+                id: "library.section.local",
+                title: "Local files",
+                subtitle,
+            });
+            if local_visible {
+                push_group(&mut rows, LibraryCardKind::Local, local.len());
+            } else {
+                rows.push(LibraryRow::SectionEmpty {
+                    id: "library.section.local.empty",
+                    title: "No local files opened yet.",
+                    body: "Open a local video from Home to build your library.",
+                    query_empty: query_empty && !has_local,
+                });
+            }
+        }
+    }
+
+    if rows.is_empty() {
+        rows.push(LibraryRow::MediaEmpty { first_run: false });
+    }
     rows
 }
