@@ -5,8 +5,8 @@ use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button_with_icon, chip, danger_button_with_icon, empty_state, ghost_button,
-    ghost_button_with_icon, icon, icon_only_button, primary_button_with_icon, progress_bar,
+    button_with_icon, chip, danger_button_with_icon, empty_state, ghost_button_with_icon, icon,
+    icon_only_button, primary_button_with_icon, progress_bar, tooltip_text,
 };
 use gpui::{
     AnyElement, Context, FontWeight, ObjectFit, Window, div, img, list, prelude::*, px, rgb, rgba,
@@ -33,12 +33,7 @@ impl DownloadsFilter {
         match self {
             Self::All => true,
             Self::Downloading => status == TorrentStatus::Downloading,
-            Self::Queued => matches!(
-                status,
-                TorrentStatus::Queued
-                    | TorrentStatus::ResolvingMetadata
-                    | TorrentStatus::AwaitingSelection
-            ),
+            Self::Queued => status == TorrentStatus::Queued,
             Self::Completed => status == TorrentStatus::Completed,
             Self::Paused => status == TorrentStatus::Paused,
             Self::Failed => status == TorrentStatus::Failed,
@@ -81,6 +76,16 @@ fn status_priority(status: TorrentStatus) -> u8 {
         TorrentStatus::Paused => 4,
         TorrentStatus::Failed => 5,
         TorrentStatus::Completed => 6,
+    }
+}
+
+/// Download slot status shown above the list. Only torrents that are actually
+/// downloading use a slot; queued torrents are waiting for one.
+fn slots_label(active_downloads: usize, max_concurrent: u32) -> String {
+    if active_downloads == 0 {
+        format!("Max {max_concurrent} at once")
+    } else {
+        format!("{active_downloads} of {max_concurrent} slots used")
     }
 }
 
@@ -176,11 +181,15 @@ fn downloads_rows_height_hash(
     active: &[TorrentView],
     completed: &[TorrentView],
     expanded: &HashSet<String>,
+    technical: &HashSet<String>,
 ) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let mut expanded_ids: Vec<&String> = expanded.iter().collect();
     expanded_ids.sort_unstable();
     expanded_ids.hash(&mut hasher);
+    let mut technical_ids: Vec<&String> = technical.iter().collect();
+    technical_ids.sort_unstable();
+    technical_ids.hash(&mut hasher);
     for torrent in active.iter().chain(completed.iter()) {
         torrent.id.hash(&mut hasher);
         torrent.error.hash(&mut hasher);
@@ -394,22 +403,24 @@ impl AppView {
         }
 
         // Status tabs + density view control
+        let slots_text = slots_label(
+            status_count(&|status| status == TorrentStatus::Downloading),
+            max_concurrent,
+        );
         let toolbar_right = div()
             .flex()
             .items_center()
             .gap_2()
             .child(
                 div()
+                    .id("downloads.slots")
+                    .role(gpui::Role::Status)
+                    .aria_label(slots_text.clone())
+                    .accessibility_id("downloads.slots")
+                    .debug_selector(|| "downloads.slots".to_string())
                     .text_xs()
                     .text_color(rgb(theme::text_muted()))
-                    .child(format!(
-                        "{} / {} downloading at once",
-                        status_count(&|status| matches!(
-                            status,
-                            TorrentStatus::Downloading | TorrentStatus::Queued
-                        )),
-                        max_concurrent
-                    )),
+                    .child(slots_text),
             )
             .child(
                 div()
@@ -549,7 +560,12 @@ impl AppView {
             compact,
             compact_mode,
             rows.len(),
-            downloads_rows_height_hash(&data.active, &data.completed, &self.downloads_advanced),
+            downloads_rows_height_hash(
+                &data.active,
+                &data.completed,
+                &self.downloads_advanced,
+                &self.downloads_technical,
+            ),
         );
         if shape != self.downloads_rows_shape {
             if self.downloads_list_state.item_count() != rows.len() {
@@ -718,6 +734,7 @@ impl AppView {
         let dir_delete = t.download_dir.clone();
         let id_play = t.id.clone();
         let id_advanced = t.id.clone();
+        let id_technical = t.id.clone();
         let priority = t.priority;
         let automatic = self.coordinator.playback_downloads_active()
             && self
@@ -753,6 +770,7 @@ impl AppView {
                     .and_then(|fi| self.coordinator.thumbnail_for_torrent(&t.info_hash, fi))
             });
         let advanced = self.downloads_advanced.contains(&t.id);
+        let technical = self.downloads_technical.contains(&t.id);
         let compact_mode = self.downloads_compact;
         let total = t.stats.total_bytes.max(t.stats.progress_bytes);
         let remaining = total.saturating_sub(t.stats.progress_bytes);
@@ -877,6 +895,8 @@ impl AppView {
                                     .when_some(t.source_engine.clone(), |el, engine| {
                                         let source_id =
                                             format!("downloads.torrent.{}.source", t.id);
+                                        let tooltip =
+                                            format!("Added from the {engine} search plugin");
                                         el.child(
                                             div()
                                                 .id(source_id.clone())
@@ -892,6 +912,7 @@ impl AppView {
                                                 .text_xs()
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_color(rgb(theme::text_muted()))
+                                                .tooltip(tooltip_text(tooltip))
                                                 .child(engine),
                                         )
                                     }),
@@ -1069,9 +1090,14 @@ impl AppView {
                     ),
             )
             .child(
-                ghost_button(
+                ghost_button_with_icon(
                     format!("downloads.torrent.{}.advanced", t.id),
                     if advanced { "Hide options" } else { "More" },
+                    if advanced {
+                        LucideIcon::ChevronUp
+                    } else {
+                        LucideIcon::ChevronDown
+                    },
                 )
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if !view.downloads_advanced.remove(&id_advanced) {
@@ -1098,24 +1124,28 @@ impl AppView {
             );
 
         if advanced {
+            let technical_toggle_id = format!("downloads.torrent.{}.technical", t.id);
+            let technical_panel_id = format!("downloads.torrent.{}.technical_stats", t.id);
+            let stats_text = format!(
+                "state {} · downloaded {} · peers {} · priority {priority}/9",
+                t.stats.engine_state,
+                format_bytes(t.stats.progress_bytes),
+                t.stats.peers
+            );
+            let technical_panel = div()
+                .id(technical_panel_id.clone())
+                .role(gpui::Role::Group)
+                .aria_label(stats_text.clone())
+                .accessibility_id(technical_panel_id.clone())
+                .debug_selector(move || technical_panel_id.clone())
+                .p_3()
+                .rounded(px(theme::RADIUS_MD))
+                .bg(rgb(theme::elevated()))
+                .text_xs()
+                .font_family(theme::FONT_MONO)
+                .text_color(rgb(theme::text_muted()))
+                .child(stats_text);
             row = row
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_4()
-                        .p_3()
-                        .rounded(px(theme::RADIUS_MD))
-                        .bg(rgb(theme::elevated()))
-                        .text_xs()
-                        .font_family(theme::FONT_MONO)
-                        .text_color(rgb(theme::text_muted()))
-                        .child(format!("state {}", t.stats.engine_state))
-                        .child(format!("uploaded {}", format_bytes(t.stats.progress_bytes)))
-                        .child(format!("peers {}", t.stats.peers))
-                        .child(format!("priority {priority}/9")),
-                )
                 .child(
                     div()
                         .flex()
@@ -1162,6 +1192,43 @@ impl AppView {
                                 },
                             )),
                         ),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::text_muted()))
+                        .child(
+                            "Queue priority decides which waiting download starts first; it does not change bandwidth.",
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap_2()
+                        .child(
+                            ghost_button_with_icon(
+                                technical_toggle_id,
+                                if technical {
+                                    "Hide technical details"
+                                } else {
+                                    "Technical details"
+                                },
+                                if technical {
+                                    LucideIcon::ChevronUp
+                                } else {
+                                    LucideIcon::ChevronDown
+                                },
+                            )
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                if !view.downloads_technical.remove(&id_technical) {
+                                    view.downloads_technical.insert(id_technical.clone());
+                                }
+                                cx.notify();
+                            })),
+                        )
+                        .when(technical, |el| el.child(technical_panel)),
                 );
         }
         if let Some(err) = &t.error {
@@ -1227,5 +1294,16 @@ mod tests {
         );
         assert!(downloads_rows(0, 0).is_empty());
         assert_eq!(downloads_rows(0, 1).len(), 2);
+    }
+
+    #[test]
+    fn queued_filter_matches_only_queued_rows_and_slots_count_downloads() {
+        assert!(DownloadsFilter::Queued.matches(TorrentStatus::Queued));
+        assert!(!DownloadsFilter::Queued.matches(TorrentStatus::ResolvingMetadata));
+        assert!(!DownloadsFilter::Queued.matches(TorrentStatus::AwaitingSelection));
+        assert!(!DownloadsFilter::Queued.matches(TorrentStatus::Downloading));
+        assert_eq!(slots_label(0, 3), "Max 3 at once");
+        assert_eq!(slots_label(1, 3), "1 of 3 slots used");
+        assert_eq!(slots_label(3, 3), "3 of 3 slots used");
     }
 }

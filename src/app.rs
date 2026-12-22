@@ -490,6 +490,8 @@ pub struct AppView {
     pub(crate) last_rendered_screen: Option<Screen>,
     pub(crate) notification_seen: Option<(String, Instant)>,
     pub(crate) downloads_advanced: std::collections::HashSet<String>,
+    /// Torrents whose raw Technical details disclosure is open on Downloads.
+    pub(crate) downloads_technical: std::collections::HashSet<String>,
     pub(crate) downloads_compact: bool,
     /// Filtered, sorted Downloads data and its row list state.
     pub(crate) downloads_view_cache: Option<(
@@ -970,6 +972,7 @@ impl AppView {
             last_rendered_screen: None,
             notification_seen: None,
             downloads_advanced: std::collections::HashSet::new(),
+            downloads_technical: std::collections::HashSet::new(),
             downloads_compact: false,
             downloads_view_cache: None,
             downloads_list_state: gpui::ListState::new(0, gpui::ListAlignment::Top, px(120.0)),

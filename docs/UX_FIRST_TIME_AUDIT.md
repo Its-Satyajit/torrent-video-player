@@ -593,4 +593,12 @@ across nav/pages (F2, F20).
   your library`, Settings tabs and section headings both read `Services` and
   `Backup & Restore`, and the auto-disable description says completed searches
   with under 30% success.
-- **Remaining P2 (F9, F14, F15, F17, F21, F26, F27):** open.
+- **P2 item 13 (F14, F15):** planned in
+  [`.scratch/downloads-clarity/spec.md`](../.scratch/downloads-clarity/spec.md)
+  and implemented: `uploaded` is now `downloaded`; raw engine stats sit behind
+  a collapsed `Technical details` disclosure; queue priority has a visible
+  explanation; `More`/`Hide options` has a chevron; the plugin source pill has
+  an explanatory tooltip; the toolbar shows `Max N at once` or `K of N slots
+  used` counting only downloading torrents; and the `Queued` filter matches
+  only rows whose badge is `Queued`.
+- **Remaining P2 (F9, F17, F21, F26, F27):** open.

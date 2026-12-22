@@ -1900,6 +1900,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "downloads.slots",
+        component_type: "status",
+        screen: "downloads",
+        description: "Download concurrency slots in use",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "downloads.filter.all",
         component_type: "button",
         screen: "downloads",
@@ -2319,11 +2326,20 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if suffix_after(&id, "downloads.torrent.", ".remove").is_some() {
         dynamic(&id, "button", "downloads", "Remove torrent keeping files")
     } else if suffix_after(&id, "downloads.torrent.", ".advanced").is_some() {
+        dynamic(&id, "button", "downloads", "Show or hide torrent options")
+    } else if suffix_after(&id, "downloads.torrent.", ".technical").is_some() {
         dynamic(
             &id,
             "button",
             "downloads",
-            "Show or hide advanced torrent actions",
+            "Show or hide raw technical torrent stats",
+        )
+    } else if suffix_after(&id, "downloads.torrent.", ".technical_stats").is_some() {
+        dynamic(
+            &id,
+            "group",
+            "downloads",
+            "Raw torrent engine stats (state, downloaded, peers, priority)",
         )
     } else if suffix_after(&id, "downloads.torrent.", ".delete").is_some() {
         dynamic(

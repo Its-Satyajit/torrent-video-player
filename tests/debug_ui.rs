@@ -1186,7 +1186,43 @@ fn downloads_priority_stepper_and_automatic_playback_setting() {
     });
 
     click(&mut vcx, "nav.downloads");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "downloads.slots")["label"],
+        "1 of 3 slots used"
+    );
+    assert_eq!(
+        component(&snap, "downloads.torrent.stepper.advanced")["label"],
+        "More"
+    );
     click(&mut vcx, "downloads.torrent.stepper.advanced");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "downloads.torrent.stepper.advanced")["label"],
+        "Hide options"
+    );
+    assert_eq!(
+        component(&snap, "downloads.torrent.stepper.technical")["label"],
+        "Technical details"
+    );
+    assert!(
+        !has_component(&snap, "downloads.torrent.stepper.technical_stats"),
+        "technical stats stay collapsed until requested"
+    );
+    click(&mut vcx, "downloads.torrent.stepper.technical");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let stats = component(&snap, "downloads.torrent.stepper.technical_stats")["label"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        stats.contains("downloaded 0 B") && stats.contains("peers 0"),
+        "unexpected technical stats {stats:?}"
+    );
+    assert!(
+        !stats.contains("uploaded"),
+        "downloaded bytes must not be labelled uploaded: {stats:?}"
+    );
     let priority_label = |snap: &Value| {
         component(snap, "downloads.torrent.stepper.priority_value")["label"]
             .as_str()
@@ -1241,6 +1277,120 @@ fn downloads_priority_stepper_and_automatic_playback_setting() {
     vcx.read_entity(&root, |view, _| {
         assert!(!view.coordinator().state().settings.auto_download_management);
     });
+}
+
+#[test]
+fn downloads_slots_counter_and_queued_filter_match_visible_status() {
+    use torrent_video_player::core::state::{
+        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    let make_torrent = |id: &str, status: TorrentStatus, engine: Option<&str>| TorrentView {
+        id: id.to_string(),
+        info_hash: format!("{:0>40}", id.repeat(8)),
+        name: format!("{id}.Show.S01E01.mkv"),
+        source_reference: format!("magnet:?xt=urn:btih:{}", id.repeat(8)),
+        source_engine: engine.map(str::to_string),
+        download_dir: tmp.path().to_path_buf(),
+        status,
+        priority: 0,
+        files: vec![TorrentFileEntry {
+            file_index: 0,
+            relative_path: format!("{id}.Show.S01E01.mkv"),
+            size: 2 * 1024 * 1024,
+            selected: true,
+            is_video: true,
+        }],
+        selected_file: Some(0),
+        stats: DownloadStats {
+            progress_bytes: 1024 * 1024,
+            total_bytes: 2 * 1024 * 1024,
+            ..DownloadStats::default()
+        },
+        error: None,
+        added_at: 0,
+        updated_at: 0,
+    };
+    root.update(&mut vcx, |view, cx| {
+        let torrents = &mut view.coordinator_mut().state_mut().torrents;
+        torrents.push(make_torrent(
+            "queued",
+            TorrentStatus::Queued,
+            Some("Demo Engine"),
+        ));
+        torrents.push(make_torrent(
+            "resolving",
+            TorrentStatus::ResolvingMetadata,
+            None,
+        ));
+        torrents.push(make_torrent(
+            "downloading",
+            TorrentStatus::Downloading,
+            None,
+        ));
+        cx.notify();
+    });
+
+    click(&mut vcx, "nav.downloads");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "downloads.slots")["label"],
+        "1 of 3 slots used",
+        "only a downloading torrent uses a slot"
+    );
+    assert_eq!(
+        component(&snap, "downloads.torrent.queued.source")["label"],
+        "Added from Demo Engine"
+    );
+
+    // The Queued tab shows only rows whose badge says Queued.
+    click(&mut vcx, "downloads.filter.queued");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(has_component(&snap, "downloads.torrent.queued.details"));
+    assert!(!has_component(&snap, "downloads.torrent.resolving.details"));
+    assert!(!has_component(
+        &snap,
+        "downloads.torrent.downloading.details"
+    ));
+    click(&mut vcx, "downloads.filter.all");
+
+    // With nothing actively downloading the toolbar states the limit instead
+    // of counting waiting torrents as downloading.
+    root.update(&mut vcx, |view, cx| {
+        let torrents = &mut view.coordinator_mut().state_mut().torrents;
+        for torrent in torrents {
+            if torrent.id == "downloading" {
+                torrent.status = TorrentStatus::Queued;
+            }
+        }
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "downloads.slots")["label"],
+        "Max 3 at once"
+    );
+
+    // The options panel keeps raw stats behind a collapsed Technical section.
+    click(&mut vcx, "downloads.torrent.queued.advanced");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(
+        &snap,
+        "downloads.torrent.queued.technical_stats"
+    ));
+    click(&mut vcx, "downloads.torrent.queued.technical");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let stats = component(&snap, "downloads.torrent.queued.technical_stats")["label"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        stats.contains("downloaded 1.0 MB"),
+        "technical stats should label progress_bytes as downloaded: {stats:?}"
+    );
+    assert!(!stats.contains("uploaded"), "{stats:?}");
 }
 
 #[test]
