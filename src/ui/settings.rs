@@ -601,7 +601,7 @@ impl AppView {
             let desc = "Pre-selected category on the Discover screen.";
             if search_section_match || matches_query(&query, &[label, desc]) {
                 let mut category_chips = div().flex().flex_wrap().items_center().gap_2();
-                for cat in crate::search::CATEGORIES {
+                for cat in crate::search::DISCOVER_CATEGORIES {
                     let active = draft.search_default_category == cat;
                     let display = match cat {
                         "all" => "All",
@@ -638,6 +638,25 @@ impl AppView {
                             "Auto-update plugins",
                             draft.plugin_auto_update,
                             |s| &mut s.plugin_auto_update,
+                            cx,
+                        ))
+                        .into_any_element(),
+                ));
+            }
+            let label = "Auto-disable unreliable plugins";
+            let desc = "Disable enabled plugins automatically after at least 5 failed-search samples with under 30% success. Only the categories a plugin supports are considered, so a category-specific plugin stays enabled when its category works. Disabled plugins remain listed and can be re-enabled.";
+            if search_section_match
+                || matches_query(&query, &[label, desc, "plugin reliability auto disable"])
+            {
+                search_rows.push(setting_row(
+                    label,
+                    desc,
+                    div()
+                        .child(toggle(
+                            "settings.plugin_auto_disable_toggle",
+                            "Auto-disable unreliable plugins",
+                            draft.plugin_auto_disable,
+                            |s| &mut s.plugin_auto_disable,
                             cx,
                         ))
                         .into_any_element(),

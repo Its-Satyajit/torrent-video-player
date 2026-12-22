@@ -1247,3 +1247,629 @@ fn coordinator_installs_multiple_plugin_urls_and_reports_partial_failures() {
     }
     assert_eq!(coordinator.search_plugins().len(), 2);
 }
+
+fn trained_reliability(successes: u32, failures: u32) -> torrent_video_player::search::Reliability {
+    use torrent_video_player::search::reliability::{EngineOutcome, Reliability};
+    let mut reliability = Reliability::neutral();
+    for _ in 0..successes {
+        reliability.record(&EngineOutcome {
+            ok: true,
+            timed_out: false,
+            results: 2,
+            malformed: 0,
+            elapsed_ms: 500,
+            reference_ms: None,
+        });
+    }
+    for _ in 0..failures {
+        reliability.record(&EngineOutcome {
+            ok: false,
+            timed_out: false,
+            results: 0,
+            malformed: 0,
+            elapsed_ms: 500,
+            reference_ms: None,
+        });
+    }
+    reliability
+}
+
+#[test]
+fn auto_disable_requires_five_failed_samples_and_persists_disable() {
+    let mut h = Harness::new();
+    h.install("minimal.py");
+    h.manager
+        .set_engine_reliability("minimal", "all", trained_reliability(0, 4));
+    assert!(
+        h.manager.auto_disable_unreliable_plugins().is_empty(),
+        "four samples are not enough evidence"
+    );
+    assert!(h.manager.plugins()[0].enabled);
+
+    h.manager
+        .set_engine_reliability("minimal", "all", trained_reliability(0, 5));
+    let disabled = h.manager.auto_disable_unreliable_plugins();
+    assert_eq!(disabled.len(), 1);
+    assert_eq!(disabled[0].engine, "minimal");
+    assert_eq!(disabled[0].categories, vec!["all".to_string()]);
+    assert_eq!(disabled[0].samples, 5);
+    assert_eq!(disabled[0].successes, 0);
+    assert_eq!(disabled[0].failures, 5);
+    assert_eq!(disabled[0].success_rate, 0.0);
+    assert!(
+        disabled[0].summary().contains("Minimal Test Engine")
+            && disabled[0].summary().contains("all")
+            && disabled[0].summary().contains("0/5 succeeded"),
+        "{}",
+        disabled[0].summary()
+    );
+    assert!(!h.manager.plugins()[0].enabled);
+    assert!(
+        h.manager.auto_disable_unreliable_plugins().is_empty(),
+        "an already disabled plugin is not reported again"
+    );
+
+    let db = Arc::new(Database::open(&h.data_dir().join("library.sqlite3")).unwrap());
+    let reloaded = SearchPluginManager::new(&h.data_dir(), Some(db));
+    let plugin = reloaded
+        .plugins()
+        .iter()
+        .find(|p| p.engine == "minimal")
+        .unwrap();
+    assert!(
+        !plugin.enabled,
+        "auto-disable is persisted like a manual disable"
+    );
+    // Manual re-enable still works.
+    let mut reloaded = reloaded;
+    reloaded.set_enabled("minimal", true).unwrap();
+    assert!(reloaded.plugins()[0].enabled);
+}
+
+#[test]
+fn auto_disable_ignores_undeclared_categories_and_legacy_rows() {
+    let mut h = Harness::new();
+    h.install("multcat.py");
+    // multcat only declares movies, tv and music. Failures in undeclared
+    // categories are not evidence about the plugin.
+    h.manager
+        .set_engine_reliability("multcat", "games", trained_reliability(0, 10));
+    h.manager
+        .set_engine_reliability("multcat", "books", trained_reliability(0, 10));
+    h.manager
+        .set_engine_reliability("multcat", "software", trained_reliability(0, 10));
+    assert!(
+        h.manager.auto_disable_unreliable_plugins().is_empty(),
+        "only supported categories count"
+    );
+    assert!(h.manager.plugins()[0].enabled);
+
+    // Legacy rows have samples but no outcome breakdown, so they never
+    // trigger auto-disable.
+    let legacy = torrent_video_player::search::Reliability::from_parts(0.0, 20, 900);
+    h.manager.set_engine_reliability("multcat", "all", legacy);
+    h.manager
+        .set_engine_reliability("multcat", "movies", legacy);
+    h.manager.set_engine_reliability("multcat", "tv", legacy);
+    assert!(
+        h.manager.auto_disable_unreliable_plugins().is_empty(),
+        "legacy rows without outcome breakdown must be ignored"
+    );
+    assert!(h.manager.plugins()[0].enabled);
+}
+
+#[test]
+fn auto_disable_protects_plugins_with_a_healthy_supported_category() {
+    let mut h = Harness::new();
+    h.install("multcat.py");
+    h.manager
+        .set_engine_reliability("multcat", "tv", trained_reliability(0, 5));
+    // Three successes (at least MIN_TRUSTED_SAMPLES) at 100% keep the plugin
+    // enabled even though tv failed.
+    h.manager
+        .set_engine_reliability("multcat", "movies", trained_reliability(3, 0));
+    assert!(
+        h.manager.auto_disable_unreliable_plugins().is_empty(),
+        "a healthy supported category protects the plugin"
+    );
+    assert!(h.manager.plugins()[0].enabled);
+
+    // Fewer than three samples cannot protect it: aggregate is 2/7 = 28.6%.
+    h.manager
+        .set_engine_reliability("multcat", "movies", trained_reliability(2, 0));
+    let disabled = h.manager.auto_disable_unreliable_plugins();
+    assert_eq!(disabled.len(), 1);
+    assert_eq!(disabled[0].samples, 7);
+    assert_eq!(disabled[0].successes, 2);
+    assert_eq!(disabled[0].failures, 5);
+    assert!(disabled[0].success_rate < 0.30);
+    let mut categories = disabled[0].categories.clone();
+    categories.sort();
+    assert_eq!(categories, vec!["movies".to_string(), "tv".to_string()]);
+    assert!(!h.manager.plugins()[0].enabled);
+}
+
+#[test]
+fn coordinator_auto_disables_unreliable_plugin_after_search() {
+    use torrent_video_player::coordinator::AppCoordinator;
+    use torrent_video_player::core::commands::Command;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    assert!(coordinator.state().settings.plugin_auto_disable);
+
+    coordinator.execute(Command::SearchInstallPluginFromFile {
+        path: fixture("boom.py"),
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        coordinator.process_events();
+        if coordinator
+            .state()
+            .search
+            .plugin_message
+            .as_ref()
+            .is_some_and(|(text, is_error)| !is_error && text.contains("Installed Broken Engine"))
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "plugin install did not finish; message={:?}",
+            coordinator.state().search.plugin_message
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+
+    coordinator.execute(Command::SearchSetQuery {
+        query: "matrix".to_string(),
+    });
+    coordinator.execute(Command::SearchSetCategory {
+        category: "all".to_string(),
+    });
+    for attempt in 1..=5 {
+        coordinator.execute(Command::SearchRun);
+        let request_id = coordinator.state().search.request_id;
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            coordinator.process_events();
+            let search = &coordinator.state().search;
+            if search.request_id == request_id && !search.running {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "search attempt {attempt} did not finish"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let plugin = coordinator
+            .search_plugins()
+            .iter()
+            .find(|p| p.engine == "boom")
+            .expect("boom plugin is installed");
+        if attempt < 5 {
+            assert!(plugin.enabled, "no disable before the fifth failed sample");
+        }
+    }
+
+    let plugin = coordinator
+        .search_plugins()
+        .iter()
+        .find(|p| p.engine == "boom")
+        .expect("boom plugin is installed");
+    assert!(
+        !plugin.enabled,
+        "five failed searches auto-disable the plugin"
+    );
+    let message = coordinator
+        .state()
+        .search
+        .plugin_message
+        .clone()
+        .expect("auto-disable reports a message");
+    assert!(!message.1, "auto-disable is informational, not an error");
+    assert!(
+        message.0.contains("Auto-disabled 1 unreliable plugin")
+            && message.0.contains("Broken Engine")
+            && message.0.contains("all")
+            && message.0.contains("0/5 succeeded")
+            && message.0.contains("Plugins page"),
+        "{}",
+        message.0
+    );
+    assert!(
+        coordinator
+            .state()
+            .notification
+            .as_ref()
+            .is_some_and(|notification| notification.message.contains("Auto-disabled")),
+        "the user is notified: {:?}",
+        coordinator.state().notification
+    );
+}
+
+#[test]
+fn coordinator_does_not_auto_disable_when_setting_is_off() {
+    use torrent_video_player::coordinator::AppCoordinator;
+    use torrent_video_player::core::commands::Command;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    coordinator.state_mut().settings.plugin_auto_disable = false;
+
+    coordinator.execute(Command::SearchInstallPluginFromFile {
+        path: fixture("boom.py"),
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        coordinator.process_events();
+        if coordinator
+            .state()
+            .search
+            .plugin_message
+            .as_ref()
+            .is_some_and(|(text, is_error)| !is_error && text.contains("Installed Broken Engine"))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "plugin install did not finish");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+
+    coordinator.execute(Command::SearchSetQuery {
+        query: "matrix".to_string(),
+    });
+    coordinator.execute(Command::SearchSetCategory {
+        category: "all".to_string(),
+    });
+    for attempt in 1..=5 {
+        coordinator.execute(Command::SearchRun);
+        let request_id = coordinator.state().search.request_id;
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            coordinator.process_events();
+            let search = &coordinator.state().search;
+            if search.request_id == request_id && !search.running {
+                break;
+            }
+            assert!(Instant::now() < deadline, "search {attempt} did not finish");
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+    let plugin = coordinator
+        .search_plugins()
+        .iter()
+        .find(|p| p.engine == "boom")
+        .expect("boom plugin is installed");
+    assert!(plugin.enabled, "the setting turns auto-disable off");
+}
+
+#[test]
+fn plugin_test_queries_only_video_categories_with_predefined_terms() {
+    let mut h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    let echo = dir.path().join("testecho.py");
+    std::fs::write(
+        &echo,
+        r#"from novaprinter import prettyPrinter
+class testecho:
+    name = "Test Echo Engine"
+    url = "https://testecho.example/"
+    supported_categories = {
+        'all': 'all',
+        'movies': 'movies',
+        'tv': 'tv',
+        'anime': 'anime',
+        'music': 'music',
+        'books': 'books',
+        'games': 'games',
+        'software': 'software',
+        'pictures': 'pictures',
+    }
+    def search(self, what, cat='all'):
+        prettyPrinter({
+            'link': 'magnet:?xt=urn:btih:ffffffffffffffffffffffffffffffffffffffff',
+            'name': f'{what}|{cat}',
+            'size': -1, 'seeds': 1, 'leech': 0, 'engine_url': self.url,
+        })
+"#,
+    )
+    .unwrap();
+    h.manager.install_file(&echo, None).unwrap();
+    let report = h.manager.test_plugin("testecho").expect("test runs");
+    let categories: Vec<&str> = report
+        .categories
+        .iter()
+        .map(|result| result.category.as_str())
+        .collect();
+    assert_eq!(
+        categories,
+        vec!["movies", "tv", "anime", "music"],
+        "books, games, software and pictures are not tested"
+    );
+    let queries: Vec<&str> = report
+        .categories
+        .iter()
+        .map(|result| result.query.as_str())
+        .collect();
+    assert_eq!(queries, vec!["matrix", "breaking bad", "naruto", "lofi"]);
+    for result in &report.categories {
+        assert_eq!(result.error, None, "{result:?}");
+        assert_eq!(result.result_count, 1, "{result:?}");
+        assert_eq!(result.malformed, 0, "{result:?}");
+    }
+    assert_eq!(report.passed_count(), 4);
+    assert!(report.all_passed());
+    assert!(report.summary().contains("4 of 4 category tests answered"));
+    assert!(
+        h.manager.reliability_snapshot().is_empty(),
+        "a manual test must not record reliability outcomes"
+    );
+
+    // A plugin that only declares `all` is tested with the all-category query.
+    h.install("minimal.py");
+    let minimal = h.manager.test_plugin("minimal").expect("minimal test runs");
+    assert_eq!(minimal.categories.len(), 1);
+    assert_eq!(minimal.categories[0].category, "all");
+    assert_eq!(minimal.categories[0].query, "matrix");
+    assert_eq!(minimal.categories[0].result_count, 1);
+
+    // A failing plugin reports the failure per category.
+    h.install("boom.py");
+    let boom = h.manager.test_plugin("boom").expect("boom test runs");
+    assert_eq!(boom.categories.len(), 1);
+    assert_eq!(boom.categories[0].category, "all");
+    assert!(
+        boom.categories[0]
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("exploded")),
+        "{:?}",
+        boom.categories[0]
+    );
+    assert!(!boom.all_passed());
+    assert!(h.manager.test_plugin("missing").is_err());
+}
+
+#[test]
+fn plugin_test_reports_no_video_categories_for_non_video_plugin() {
+    let mut h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    let plugin = dir.path().join("nonvideo.py");
+    std::fs::write(
+        &plugin,
+        r#"from novaprinter import prettyPrinter
+class nonvideo:
+    name = "Non Video Engine"
+    url = "https://nonvideo.example/"
+    supported_categories = {
+        'all': 'all',
+        'books': 'books',
+        'games': 'games',
+        'software': 'software',
+        'pictures': 'pictures',
+    }
+    def search(self, what, cat='all'):
+        prettyPrinter({
+            'link': 'magnet:?xt=urn:btih:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+            'name': 'Non video result',
+            'size': -1, 'seeds': 1, 'leech': 0, 'engine_url': self.url,
+        })
+"#,
+    )
+    .unwrap();
+    h.manager.install_file(&plugin, None).unwrap();
+    let report = h.manager.test_plugin("nonvideo").expect("test runs");
+    assert!(report.categories.is_empty());
+    assert!(
+        report
+            .summary()
+            .contains("No video-related categories declared")
+    );
+}
+
+#[test]
+fn coordinator_plugin_test_reports_video_categories() {
+    use torrent_video_player::coordinator::AppCoordinator;
+    use torrent_video_player::core::commands::Command;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    coordinator.execute(Command::SearchInstallPluginFromFile {
+        path: fixture("discover.py"),
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        coordinator.process_events();
+        if coordinator.search_plugins().iter().any(|p| {
+            p.engine == "discover"
+                && p.name == "Discover Test Engine"
+                && p.last_error.is_none()
+                && !p.categories.is_empty()
+        }) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "plugin install did not finish");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    coordinator.execute(Command::SearchTestPlugin {
+        engine: "discover".to_string(),
+    });
+    let state = coordinator
+        .state()
+        .search
+        .plugin_tests
+        .get("discover")
+        .cloned()
+        .expect("test state is created immediately");
+    assert!(state.running, "the test runs in the background");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        coordinator.process_events();
+        if let Some(test) = coordinator.state().search.plugin_tests.get("discover")
+            && !test.running
+        {
+            let report = test.report.as_ref().expect("test report arrived");
+            let categories: Vec<&str> = report
+                .categories
+                .iter()
+                .map(|result| result.category.as_str())
+                .collect();
+            assert_eq!(categories, vec!["movies", "tv", "anime", "music"]);
+            break;
+        }
+        assert!(Instant::now() < deadline, "plugin test did not finish");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+#[test]
+fn coordinator_skips_auto_disable_for_cancelled_search() {
+    use torrent_video_player::coordinator::AppCoordinator;
+    use torrent_video_player::core::events::AppEvent;
+    use torrent_video_player::persistence::reliability::SavedReliability;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    {
+        let db = Arc::new(Database::open(&data_dir.join("library.sqlite3")).unwrap());
+        let mut manager = SearchPluginManager::new(&data_dir, Some(db.clone()));
+        manager.install_file(&fixture("boom.py"), None).unwrap();
+        db.save_engine_reliability(&SavedReliability {
+            engine: "boom".into(),
+            category: "all".into(),
+            score: 0.0,
+            samples: 5,
+            latency_ms: 500,
+            successes: 0,
+            failures: 5,
+            timeouts: 0,
+            last_latency_ms: 500,
+            last_results: 0,
+            updated_at: 1_700_000_000,
+        })
+        .unwrap();
+    }
+    let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    coordinator.state_mut().search.request_id = 42;
+    coordinator
+        .event_sender()
+        .send(AppEvent::SearchFinished {
+            request_id: 42,
+            results: Vec::new(),
+            reports: Vec::new(),
+            elapsed_ms: 0,
+            cancelled: true,
+        })
+        .unwrap();
+    coordinator.process_events();
+    let plugin = coordinator
+        .search_plugins()
+        .iter()
+        .find(|p| p.engine == "boom")
+        .expect("boom plugin is installed");
+    assert!(
+        plugin.enabled,
+        "a cancelled search must not trigger auto-disable"
+    );
+}
+
+#[test]
+fn coordinator_bulk_plugin_actions_enable_disable_and_remove() {
+    use torrent_video_player::coordinator::AppCoordinator;
+    use torrent_video_player::core::commands::Command;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let mut coordinator = AppCoordinator::new_local_test(data_dir.clone(), download_dir).unwrap();
+
+    for (fixture_name, installed_message) in [
+        ("minimal.py", "Installed Minimal Test Engine"),
+        ("multcat.py", "Installed Multi Category Engine"),
+        ("discover.py", "Installed Discover Test Engine"),
+    ] {
+        coordinator.execute(Command::SearchInstallPluginFromFile {
+            path: fixture(fixture_name),
+        });
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            coordinator.process_events();
+            if coordinator
+                .state()
+                .search
+                .plugin_message
+                .as_ref()
+                .is_some_and(|(text, is_error)| !is_error && text.contains(installed_message))
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "install {fixture_name} did not finish; message={:?}",
+                coordinator.state().search.plugin_message
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+    assert_eq!(coordinator.search_plugins().len(), 3);
+
+    coordinator.execute(Command::SearchSetPluginsEnabled {
+        engines: vec!["minimal".into(), "multcat".into()],
+        enabled: false,
+    });
+    let enabled: Vec<(String, bool)> = coordinator
+        .search_plugins()
+        .iter()
+        .map(|plugin| (plugin.engine.clone(), plugin.enabled))
+        .collect();
+    assert_eq!(
+        enabled,
+        vec![
+            ("discover".to_string(), true),
+            ("minimal".to_string(), false),
+            ("multcat".to_string(), false),
+        ]
+    );
+    let message = coordinator.state().search.plugin_message.clone().unwrap();
+    assert!(!message.1, "{}", message.0);
+    assert!(message.0.contains("Disabled 2 plugins"), "{}", message.0);
+
+    coordinator.execute(Command::SearchSetPluginsEnabled {
+        engines: vec!["minimal".into(), "multcat".into()],
+        enabled: true,
+    });
+    assert!(
+        coordinator
+            .search_plugins()
+            .iter()
+            .all(|plugin| plugin.enabled)
+    );
+    let message = coordinator.state().search.plugin_message.clone().unwrap();
+    assert!(message.0.contains("Enabled 2 plugins"), "{}", message.0);
+
+    coordinator.execute(Command::SearchRemovePlugins {
+        engines: vec!["minimal".into(), "multcat".into()],
+    });
+    let remaining: Vec<&str> = coordinator
+        .search_plugins()
+        .iter()
+        .map(|plugin| plugin.engine.as_str())
+        .collect();
+    assert_eq!(remaining, vec!["discover"]);
+    let message = coordinator.state().search.plugin_message.clone().unwrap();
+    assert!(!message.1, "{}", message.0);
+    assert!(message.0.contains("Removed 2 plugins"), "{}", message.0);
+    let engines_dir = data_dir.join("search/nova3/engines");
+    assert!(!engines_dir.join("minimal.py").exists());
+    assert!(!engines_dir.join("multcat.py").exists());
+    assert!(engines_dir.join("discover.py").exists());
+}

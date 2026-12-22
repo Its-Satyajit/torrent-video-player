@@ -117,8 +117,17 @@ pub enum Command {
     SearchRemovePlugin {
         engine: String,
     },
+    /// Remove several installed plugins at once.
+    SearchRemovePlugins {
+        engines: Vec<String>,
+    },
     SearchSetPluginEnabled {
         engine: String,
+        enabled: bool,
+    },
+    /// Enable or disable several installed plugins at once.
+    SearchSetPluginsEnabled {
+        engines: Vec<String>,
         enabled: bool,
     },
     SearchRefreshPlugins,
@@ -153,6 +162,10 @@ pub enum Command {
     SearchInspectMore,
     /// Forget an engine's reliability score (all categories).
     SearchResetReliability {
+        engine: String,
+    },
+    /// Run the predefined video-category test queries against one plugin.
+    SearchTestPlugin {
         engine: String,
     },
     /// Reveal the next page of search results in the Discover grid.

@@ -327,6 +327,9 @@ pub struct AppSettings {
     /// Check URL-installed search plugins for updates on startup and every
     /// 24 hours while running.
     pub plugin_auto_update: bool,
+    /// Disable enabled search plugins automatically once reliability training
+    /// shows repeated failures in the categories they support.
+    pub plugin_auto_disable: bool,
     /// Show Adult / NSFW classified results in Discover (off by default).
     pub show_adult_content: bool,
     /// Automatically select a subtitle track for the preferred language.
@@ -366,6 +369,7 @@ impl Default for AppSettings {
             volume: 100.0,
             search_default_category: "all".to_string(),
             plugin_auto_update: true,
+            plugin_auto_disable: true,
             show_adult_content: false,
             auto_subtitles: true,
             preferred_subtitle_language: None,
@@ -582,6 +586,14 @@ pub struct PluginProgress {
     pub current: String,
 }
 
+/// State of a manual plugin self-test shown on the Plugins page.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginTestState {
+    pub running: bool,
+    pub report: Option<crate::search::PluginTestReport>,
+    pub error: Option<String>,
+}
+
 /// State of the qBittorrent-compatible plugin search screen.
 #[derive(Clone, Debug)]
 pub struct SearchState {
@@ -611,6 +623,8 @@ pub struct SearchState {
     pub plugin_message: Option<(String, bool)>,
     /// Live progress of an in-flight plugin install, shown on the plugin screen.
     pub plugin_progress: Option<PluginProgress>,
+    /// Manual self-test state per plugin engine, shown on the plugin screen.
+    pub plugin_tests: std::collections::HashMap<String, PluginTestState>,
     /// Content category filter (`all` or a [`VideoCategory`] value).
     pub content_category: String,
     /// Sort order for Discover results.
@@ -738,6 +752,7 @@ impl Default for SearchState {
             handoff_pending: None,
             plugin_message: None,
             plugin_progress: None,
+            plugin_tests: std::collections::HashMap::new(),
             content_category: "all".to_string(),
             sort: SearchSort::Seeds,
             min_seeders: 0,
@@ -785,6 +800,9 @@ impl AppState {
             sort: SearchSort::parse(&settings.search_sort).unwrap_or(SearchSort::Seeds),
             ..Default::default()
         };
+        if !crate::search::is_discover_category(&search.category) {
+            search.category = "all".to_string();
+        }
         if search.content_category != "all"
             && VideoCategory::parse(&search.content_category).is_none()
         {
@@ -949,6 +967,22 @@ mod chrome_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn non_video_default_search_category_falls_back_to_all() {
+        let state = AppState::new(AppSettings {
+            search_default_category: "games".to_string(),
+            ..Default::default()
+        });
+        assert_eq!(state.search.category, "all");
+        for category in ["all", "anime", "movies", "tv", "music"] {
+            let state = AppState::new(AppSettings {
+                search_default_category: category.to_string(),
+                ..Default::default()
+            });
+            assert_eq!(state.search.category, category);
+        }
+    }
 
     #[test]
     fn formats_dates_from_unix_timestamps() {

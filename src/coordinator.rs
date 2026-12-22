@@ -6,8 +6,8 @@ use crate::core::errors::{AppError, Result};
 use crate::core::events::AppEvent;
 use crate::core::state::{
     AppSettings, AppState, DiscoverSizeFilter, DownloadStats, HistoryEntry, PlaybackStatus,
-    PluginProgress, Screen, TorrentFileEntry, TorrentStatus, TorrentView, default_download_dir,
-    now_unix,
+    PluginProgress, PluginTestState, Screen, TorrentFileEntry, TorrentStatus, TorrentView,
+    default_download_dir, now_unix,
 };
 use crate::library::{LibraryManager, models::LibraryEntry, thumbnails};
 use crate::logging::log;
@@ -1055,7 +1055,7 @@ impl AppCoordinator {
                     self.state.search.query = query;
                 }
                 Command::SearchSetCategory { category } => {
-                    if crate::search::is_known_category(&category) {
+                    if crate::search::is_discover_category(&category) {
                         self.state.search.category = category;
                     }
                 }
@@ -1113,6 +1113,7 @@ impl AppCoordinator {
                     self.spawn_plugin_install(move |manager| manager.install_file(&path, None));
                 }
                 Command::SearchRemovePlugin { engine } => {
+                    self.state.search.plugin_tests.remove(&engine);
                     let message = match self.search.remove(&engine) {
                         Ok(()) => {
                             self.search.reload_from_disk();
@@ -1126,6 +1127,39 @@ impl AppCoordinator {
                             error
                         }
                     };
+                    log("search", message);
+                }
+                Command::SearchRemovePlugins { engines } => {
+                    let mut removed = Vec::new();
+                    let mut failed = Vec::new();
+                    for engine in engines {
+                        self.state.search.plugin_tests.remove(&engine);
+                        match self.search.remove(&engine) {
+                            Ok(()) => removed.push(engine),
+                            Err(error) => failed.push((engine, error)),
+                        }
+                    }
+                    if !removed.is_empty() {
+                        self.search.reload_from_disk();
+                    }
+                    let mut message = format!(
+                        "Removed {} plugin{}",
+                        removed.len(),
+                        if removed.len() == 1 { "" } else { "s" }
+                    );
+                    if !failed.is_empty() {
+                        let details = failed
+                            .iter()
+                            .map(|(engine, error)| format!("{engine}: {error}"))
+                            .collect::<Vec<_>>()
+                            .join("; ");
+                        message.push_str(&format!("; {} failed ({details})", failed.len()));
+                    }
+                    let is_error = !failed.is_empty();
+                    self.state.search.plugin_message = Some((message.clone(), is_error));
+                    if is_error {
+                        self.state.error(message.clone());
+                    }
                     log("search", message);
                 }
                 Command::SearchSetPluginEnabled { engine, enabled } => {
@@ -1143,10 +1177,76 @@ impl AppCoordinator {
                         Err(error) => self.state.error(error),
                     }
                 }
+                Command::SearchSetPluginsEnabled { engines, enabled } => {
+                    let mut changed = Vec::new();
+                    let mut failed = Vec::new();
+                    for engine in engines {
+                        match self.search.set_enabled(&engine, enabled) {
+                            Ok(()) => changed.push(engine),
+                            Err(error) => failed.push((engine, error)),
+                        }
+                    }
+                    if !changed.is_empty() {
+                        self.search.reload_from_disk();
+                    }
+                    let verb = if enabled { "Enabled" } else { "Disabled" };
+                    let mut message = format!(
+                        "{verb} {} plugin{}",
+                        changed.len(),
+                        if changed.len() == 1 { "" } else { "s" }
+                    );
+                    if !failed.is_empty() {
+                        let details = failed
+                            .iter()
+                            .map(|(engine, error)| format!("{engine}: {error}"))
+                            .collect::<Vec<_>>()
+                            .join("; ");
+                        message.push_str(&format!("; {} failed ({details})", failed.len()));
+                    }
+                    let is_error = !failed.is_empty();
+                    self.state.search.plugin_message = Some((message.clone(), is_error));
+                    if is_error {
+                        self.state.error(message.clone());
+                    }
+                    log("search", message);
+                }
                 Command::SearchResetReliability { engine } => {
                     self.search.reset_engine_reliability(&engine);
                     self.state.search.plugin_message =
                         Some((format!("Reset the reliability score of '{engine}'"), false));
+                }
+                Command::SearchTestPlugin { engine } => {
+                    if self
+                        .state
+                        .search
+                        .plugin_tests
+                        .get(&engine)
+                        .is_some_and(|test| test.running)
+                    {
+                        return;
+                    }
+                    if !self.search.plugins().iter().any(|p| p.engine == engine) {
+                        self.state
+                            .error(format!("no installed plugin named '{engine}'"));
+                        self.state.search.plugin_tests.insert(
+                            engine.clone(),
+                            PluginTestState {
+                                running: false,
+                                report: None,
+                                error: Some("Plugin is no longer installed".to_string()),
+                            },
+                        );
+                        return;
+                    }
+                    self.state.search.plugin_tests.insert(
+                        engine.clone(),
+                        PluginTestState {
+                            running: true,
+                            report: None,
+                            error: None,
+                        },
+                    );
+                    self.spawn_plugin_test(engine);
                 }
                 Command::SearchRefreshPlugins => self.spawn_search_plugin_refresh_notifying(),
                 Command::SearchUpdatePlugin { engine } => {
@@ -1789,6 +1889,29 @@ impl AppCoordinator {
         self.search.reliability_snapshot()
     }
 
+    /// Disable plugins whose category-scoped reliability training shows
+    /// repeated failures, and tell the user how to bring them back.
+    fn maybe_auto_disable_unreliable_plugins(&mut self) {
+        let disabled = self.search.auto_disable_unreliable_plugins();
+        if disabled.is_empty() {
+            return;
+        }
+        let details = disabled
+            .iter()
+            .map(|plugin| plugin.summary())
+            .collect::<Vec<_>>()
+            .join("; ");
+        let message = format!(
+            "Auto-disabled {} unreliable plugin{}: {details}. Re-enable {} on the Plugins page.",
+            disabled.len(),
+            if disabled.len() == 1 { "" } else { "s" },
+            if disabled.len() == 1 { "it" } else { "them" },
+        );
+        log("search", message.clone());
+        self.state.search.plugin_message = Some((message.clone(), false));
+        self.state.notify(message);
+    }
+
     /// Human-readable search runtime status, e.g. `Python 3.14.10`.
     pub fn search_runtime_status(&self) -> std::result::Result<String, String> {
         match self.search.python() {
@@ -1976,6 +2099,19 @@ impl AppCoordinator {
                 parts.join(" · ")
             };
             let _ = tx.send(AppEvent::SearchPluginsChanged { ok, message });
+        });
+    }
+
+    /// Run the predefined video-category test queries for one plugin in the
+    /// background and report the per-category outcome to the Plugins page.
+    fn spawn_plugin_test(&self, engine: String) {
+        let data_dir = self.search_data_dir.clone();
+        let db = self.search_db.clone();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let manager = SearchPluginManager::new(&data_dir, db);
+            let outcome = manager.test_plugin(&engine);
+            let _ = tx.send(AppEvent::PluginTestFinished { engine, outcome });
         });
     }
 
@@ -2951,6 +3087,9 @@ impl AppCoordinator {
                             self.state.search.reports.len()
                         ),
                     );
+                    if self.state.settings.plugin_auto_disable && !cancelled {
+                        self.maybe_auto_disable_unreliable_plugins();
+                    }
                     self.queue_inspections_for_results(request_id);
                 }
             }
@@ -2974,6 +3113,40 @@ impl AppCoordinator {
                     total,
                     current,
                 });
+            }
+            AppEvent::PluginTestFinished { engine, outcome } => {
+                let state = self
+                    .state
+                    .search
+                    .plugin_tests
+                    .entry(engine.clone())
+                    .or_insert_with(|| PluginTestState {
+                        running: false,
+                        report: None,
+                        error: None,
+                    });
+                state.running = false;
+                match outcome {
+                    Ok(report) => {
+                        log(
+                            "search",
+                            format!(
+                                "plugin test finished engine={engine} summary={}",
+                                report.summary()
+                            ),
+                        );
+                        state.report = Some(report);
+                        state.error = None;
+                    }
+                    Err(error) => {
+                        log(
+                            "search",
+                            format!("plugin test failed engine={engine} error={error}"),
+                        );
+                        state.report = None;
+                        state.error = Some(error);
+                    }
+                }
             }
             AppEvent::SearchPluginsChanged { ok, message } => {
                 self.state.search.plugin_progress = None;

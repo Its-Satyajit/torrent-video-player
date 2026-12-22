@@ -59,12 +59,15 @@ impl LibraryManager {
             settings.volume = v;
         }
         if let Some(v) = get("search_default_category")
-            && crate::search::is_known_category(&v)
+            && crate::search::is_discover_category(&v)
         {
             settings.search_default_category = v;
         }
         if let Some(v) = get("plugin_auto_update").and_then(|v| v.parse().ok()) {
             settings.plugin_auto_update = v;
+        }
+        if let Some(v) = get("plugin_auto_disable").and_then(|v| v.parse().ok()) {
+            settings.plugin_auto_disable = v;
         }
         if let Some(v) = get("show_adult_content").and_then(|v| v.parse().ok()) {
             settings.show_adult_content = v;
@@ -157,6 +160,10 @@ impl LibraryManager {
         db.set_setting(
             "plugin_auto_update",
             &settings.plugin_auto_update.to_string(),
+        )?;
+        db.set_setting(
+            "plugin_auto_disable",
+            &settings.plugin_auto_disable.to_string(),
         )?;
         db.set_setting(
             "show_adult_content",

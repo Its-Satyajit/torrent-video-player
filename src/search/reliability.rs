@@ -24,6 +24,10 @@ pub const LATENCY_ALPHA: f32 = 0.3;
 pub const MIN_ENGINE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Multiple of the measured latency an engine is allowed before a timeout.
 pub const TIMEOUT_LATENCY_FACTOR: u32 = 3;
+/// Completed samples needed before auto-disable treats an engine as unreliable.
+pub const AUTO_DISABLE_MIN_SAMPLES: u32 = 5;
+/// Success rate below which trained engine history is considered unreliable.
+pub const AUTO_DISABLE_MAX_SUCCESS_RATE: f32 = 0.30;
 
 /// Facts about one finished engine run, as reported by the search scheduler.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,6 +160,15 @@ impl Reliability {
     pub fn success_rate(&self) -> Option<f32> {
         let total = self.successes + self.failures;
         (total > 0).then(|| self.successes as f32 / total as f32)
+    }
+
+    /// Whether this category has enough successful history to protect a
+    /// plugin from auto-disable even if another category failed.
+    pub fn protects_from_auto_disable(&self) -> bool {
+        self.samples >= MIN_TRUSTED_SAMPLES
+            && self
+                .success_rate()
+                .is_some_and(|rate| rate >= AUTO_DISABLE_MAX_SUCCESS_RATE)
     }
 
     /// Ordering key: the neutral prior until enough samples exist.
@@ -344,5 +357,61 @@ mod tests {
     fn median_latency_handles_empty_and_odd_counts() {
         assert_eq!(median_latency(&[]), None);
         assert_eq!(median_latency(&[900, 100, 500]), Some(500));
+    }
+
+    #[test]
+    fn auto_disable_thresholds_require_outcome_history() {
+        let mut reliability = Reliability::neutral();
+        assert_eq!(reliability.success_rate(), None);
+        assert!(!reliability.protects_from_auto_disable());
+        for _ in 0..AUTO_DISABLE_MIN_SAMPLES {
+            reliability.record(&EngineOutcome {
+                ok: false,
+                timed_out: true,
+                results: 0,
+                malformed: 0,
+                elapsed_ms: 1_000,
+                reference_ms: None,
+            });
+        }
+        assert_eq!(reliability.samples, AUTO_DISABLE_MIN_SAMPLES);
+        assert_eq!(reliability.success_rate(), Some(0.0));
+        assert!(!reliability.protects_from_auto_disable());
+
+        let mut one_success = Reliability::neutral();
+        one_success.record(&EngineOutcome {
+            ok: true,
+            timed_out: false,
+            results: 3,
+            malformed: 0,
+            elapsed_ms: 500,
+            reference_ms: None,
+        });
+        for _ in 0..4 {
+            one_success.record(&EngineOutcome {
+                ok: false,
+                timed_out: false,
+                results: 0,
+                malformed: 0,
+                elapsed_ms: 500,
+                reference_ms: None,
+            });
+        }
+        assert_eq!(one_success.samples, 5);
+        assert_eq!(one_success.success_rate(), Some(0.2));
+
+        let mut healthy = Reliability::neutral();
+        for _ in 0..MIN_TRUSTED_SAMPLES {
+            healthy.record(&EngineOutcome {
+                ok: true,
+                timed_out: false,
+                results: 2,
+                malformed: 0,
+                elapsed_ms: 300,
+                reference_ms: None,
+            });
+        }
+        assert!(healthy.protects_from_auto_disable());
+        assert!(healthy.success_rate().unwrap() >= AUTO_DISABLE_MAX_SUCCESS_RATE);
     }
 }

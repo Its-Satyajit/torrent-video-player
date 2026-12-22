@@ -5,6 +5,11 @@ pub const CATEGORIES: [&str; 9] = [
     "all", "anime", "books", "games", "movies", "music", "pictures", "software", "tv",
 ];
 
+/// Categories Discover exposes: `all` plus the video-related Nova categories.
+/// Non-video categories (books, games, pictures, software) stay valid for
+/// plugin metadata but are not searchable from Discover.
+pub const DISCOVER_CATEGORIES: [&str; 5] = ["all", "anime", "movies", "tv", "music"];
+
 /// Files that already live in the Nova runtime directory; a plugin may not
 /// use their names.
 const RESERVED_MODULES: [&str; 6] = [
@@ -18,6 +23,11 @@ const RESERVED_MODULES: [&str; 6] = [
 
 pub fn is_known_category(category: &str) -> bool {
     CATEGORIES.contains(&category)
+}
+
+/// Whether Discover offers this Nova category.
+pub fn is_discover_category(category: &str) -> bool {
+    DISCOVER_CATEGORIES.contains(&category)
 }
 
 /// File stem of a plugin as Nova discovers it: a Python identifier, not

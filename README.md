@@ -183,8 +183,9 @@ in the meantime.
   qBittorrent-compatible search plugins. Header **Discover** /
   *Find something worth watching.*, a large search field with embedded Lucide
   search icon, `Ctrl K` shortcut hint and accent Search button, compact
-  underline category tabs (All, Anime, Movies, TV Shows, Games, Music, Books,
-  Software — switching tabs re-runs the current query for that Nova category),
+  underline category tabs (All, Anime, Movies, TV Shows, Music — switching
+  tabs re-runs the current query for that Nova category; non-video categories
+  such as books, games, pictures and software are not offered),
   and a collapsed **Filters** drawer with torrent sources, content types,
   minimum seeders, file size, sort and **Video torrents only**. Sources are
   searched in a bounded pool and each engine's results stream in as it
@@ -209,9 +210,22 @@ in the meantime.
   run, and legacy plugins that import `helpers.headers` still load. Installed
   plugins are shown as a sortable list and the
   plugins installed from a URL can be updated from their saved source URL with
-  **Update** on each row or **Check for updates** for all of them; automatic
+  **Update** on each row or **Check for updates** for all of them; plugins can
+  also be selected across searches (selection survives query/filter changes,
+  **Select all results** adds the current results, and bulk **Enable / Disable
+  / Remove selected** actions apply to every selected plugin even when hidden
+  by the current query); automatic
   updates run on startup and every 24 hours while the **Auto-update plugins**
-  setting is on (Settings → Search, on by default).
+  setting is on (Settings → Search, on by default). With **Auto-disable
+  unreliable plugins** on (Settings → Search, on by default), a finished,
+  non-cancelled search disables enabled plugins after 5+ samples with under
+  30% success across the categories they support, while a healthy supported
+  category (3+ samples, 30%+) protects the plugin; the app reports which
+  plugins were disabled and they can be re-enabled on the Plugins page. Each
+  plugin row also has a **Test** action that queries predefined terms for its
+  video categories only (`movies`, `tv`, `anime`, `music`; games, software,
+  books and pictures are ignored) and shows the per-category result count or
+  error without affecting reliability scores.
   See [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md). Results appear
   as a responsive 16:9 card grid with cached poster artwork or a graceful
   placeholder, cleaned title, year, quality/resolution, size, seeders and
@@ -232,6 +246,7 @@ in the meantime.
   Services, Data and About groups — download directory, max concurrent
   downloads, rate limits, resume/restore/autoplay toggles, default search
   category, plugin management shortcut, Auto-update plugins (on by default),
+  Auto-disable unreliable plugins (on by default),
   Show adult content (off by default),
   Auto-select subtitles, Preferred subtitle language, the video extension
   list, optional external metadata and streaming availability in **Services**

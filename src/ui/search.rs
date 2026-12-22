@@ -16,16 +16,14 @@ use gpui::{
 use gpui_icons::LucideIcon;
 
 /// Primary Discover category navigation, in display order. The ids are the
-/// upstream qBittorrent Nova category names.
-const DISCOVER_CATEGORIES: [(&str, &str); 8] = [
+/// upstream qBittorrent Nova category names; non-video categories (books,
+/// games, pictures, software) are deliberately not exposed here.
+const DISCOVER_CATEGORIES: [(&str, &str); 5] = [
     ("all", "All"),
     ("anime", "Anime"),
     ("movies", "Movies"),
     ("tv", "TV Shows"),
-    ("games", "Games"),
     ("music", "Music"),
-    ("books", "Books"),
-    ("software", "Software"),
 ];
 
 /// Minimum seeder preset options shown in the advanced filter drawer.
@@ -1659,19 +1657,18 @@ mod tests {
     }
 
     #[test]
-    fn discover_navigation_uses_requested_categories() {
+    fn discover_navigation_uses_video_categories_only() {
         let labels: Vec<&str> = DISCOVER_CATEGORIES
             .iter()
             .map(|(_, label)| *label)
             .collect();
-        assert_eq!(
-            labels,
-            vec![
-                "All", "Anime", "Movies", "TV Shows", "Games", "Music", "Books", "Software"
-            ]
-        );
+        assert_eq!(labels, vec!["All", "Anime", "Movies", "TV Shows", "Music"]);
         for (id, _) in DISCOVER_CATEGORIES {
             assert!(crate::search::is_known_category(id));
+            assert!(crate::search::is_discover_category(id));
+        }
+        for hidden in ["books", "games", "pictures", "software"] {
+            assert!(!crate::search::is_discover_category(hidden));
         }
     }
 

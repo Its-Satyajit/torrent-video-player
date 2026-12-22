@@ -1,6 +1,6 @@
 use crate::app::{AppView, DestructiveAction};
 use crate::core::commands::Command;
-use crate::core::state::{Screen, format_date};
+use crate::core::state::{PluginTestState, Screen, format_date};
 use crate::search::Reliability;
 use crate::search::reliability::MIN_TRUSTED_SAMPLES;
 use crate::ui::components;
@@ -284,6 +284,197 @@ fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElem
         .into_any_element()
 }
 
+/// Manual plugin self-test panel: runs the predefined video-category queries
+/// and shows one result line per tested category.
+fn render_plugin_test(engine: &str, test: &PluginTestState) -> AnyElement {
+    let id = format!("plugins.{engine}.test_result");
+    let debug_id = id.clone();
+    let mut panel = div()
+        .id(id.clone())
+        .role(Role::Status)
+        .accessibility_id(id)
+        .debug_selector(move || debug_id.clone())
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .w_full()
+        .px(px(10.0))
+        .py(px(8.0))
+        .rounded(px(theme::RADIUS_MD))
+        .bg(rgb(theme::elevated()))
+        .border_1()
+        .border_color(rgba(theme::subtle_border()));
+
+    if test.running {
+        return panel
+            .aria_label("Testing plugin with predefined video searches")
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child(
+                        icon(LucideIcon::LoaderCircle)
+                            .size(px(13.0))
+                            .text_color(rgb(theme::accent_soft())),
+                    )
+                    .child("Testing with predefined queries for movies, TV, anime and music…"),
+            )
+            .into_any_element();
+    }
+
+    if let Some(error) = &test.error {
+        return panel
+            .aria_label(format!("Plugin test failed: {error}"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(rgb(theme::danger_text()))
+                    .child(icon(LucideIcon::CircleAlert).size(px(13.0)))
+                    .child(format!("Plugin test failed: {error}")),
+            )
+            .into_any_element();
+    }
+
+    let Some(report) = &test.report else {
+        return panel
+            .aria_label("Plugin test not run")
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child("Plugin test not run"),
+            )
+            .into_any_element();
+    };
+
+    if report.categories.is_empty() {
+        return panel
+            .aria_label(report.summary())
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child(report.summary()),
+            )
+            .into_any_element();
+    }
+
+    let all_passed = report.all_passed();
+    let summary = report.summary();
+    panel = panel.aria_label(format!("Plugin test: {summary}")).child(
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(rgb(if all_passed {
+                theme::success()
+            } else {
+                theme::danger_text()
+            }))
+            .child(
+                icon(if all_passed {
+                    LucideIcon::CircleCheck
+                } else {
+                    LucideIcon::CircleAlert
+                })
+                .size(px(13.0)),
+            )
+            .child(format!(
+                "{} of {} category tests answered",
+                report.passed_count(),
+                report.categories.len()
+            )),
+    );
+    for result in &report.categories {
+        let row_id = format!("plugins.{engine}.test.{}", result.category);
+        let row_debug = row_id.clone();
+        let (text, color) = match &result.error {
+            Some(error) => (
+                format!(
+                    "{} · \"{}\" · failed: {error}",
+                    result.category, result.query
+                ),
+                theme::danger_text(),
+            ),
+            None => (
+                format!(
+                    "{} · \"{}\" · {} result{} · {}",
+                    result.category,
+                    result.query,
+                    result.result_count,
+                    if result.result_count == 1 { "" } else { "s" },
+                    format_latency(result.elapsed_ms)
+                ),
+                if result.result_count > 0 {
+                    theme::success()
+                } else {
+                    theme::warning()
+                },
+            ),
+        };
+        panel = panel.child(
+            div()
+                .id(row_id.clone())
+                .role(Role::Label)
+                .aria_label(text.clone())
+                .accessibility_id(row_id)
+                .debug_selector(move || row_debug.clone())
+                .text_xs()
+                .font_family(theme::FONT_MONO)
+                .text_color(rgb(color))
+                .child(text),
+        );
+    }
+    panel.into_any_element()
+}
+
+/// Checkbox used by plugin list rows to add/remove a plugin from the bulk
+/// selection. Selection is keyed by engine and survives query/filter changes.
+fn selection_checkbox(engine: &str, name: &str, checked: bool) -> gpui::Stateful<gpui::Div> {
+    let id = format!("plugins.{engine}.select");
+    let debug_id = id.clone();
+    let box_el = div()
+        .id(id.clone())
+        .role(Role::CheckBox)
+        .aria_label(format!("Select {name}"))
+        .aria_toggled(Toggled::from(checked))
+        .accessibility_id(id)
+        .debug_selector(move || debug_id.clone())
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(18.0))
+        .rounded(px(theme::RADIUS_SM))
+        .border_1()
+        .border_color(rgb(if checked {
+            theme::accent()
+        } else {
+            theme::border()
+        }))
+        .bg(rgb(if checked {
+            theme::accent()
+        } else {
+            theme::surface()
+        }))
+        .cursor_pointer()
+        .when(checked, |el| {
+            el.child(
+                icon(LucideIcon::Check)
+                    .size(px(12.0))
+                    .text_color(rgb(theme::ink())),
+            )
+        });
+    components::focusable(box_el)
+}
+
 /// Plugin list filter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum PluginsFilter {
@@ -420,6 +611,10 @@ impl AppView {
         let compact = viewport_width < 720.0;
         let plugins: Vec<crate::search::InstalledPlugin> =
             self.coordinator.search_plugins().to_vec();
+        let installed_engines: std::collections::HashSet<String> =
+            plugins.iter().map(|plugin| plugin.engine.clone()).collect();
+        self.plugins_selected
+            .retain(|engine| installed_engines.contains(engine));
         let reliability = best_reliability(self.coordinator.search_reliability());
         let runtime = self.coordinator.search_runtime_status();
         let message = self.coordinator.state().search.plugin_message.clone();
@@ -929,6 +1124,199 @@ impl AppView {
                 .child(toolbar),
         );
 
+        let filtered_engines: Vec<String> = filtered
+            .iter()
+            .map(|plugin| plugin.engine.clone())
+            .collect();
+        let selected_plugins: Vec<(String, String)> = plugins
+            .iter()
+            .filter(|plugin| self.plugins_selected.contains(&plugin.engine))
+            .map(|plugin| (plugin.engine.clone(), plugin.name.clone()))
+            .collect();
+        let selected_engines: Vec<String> = selected_plugins
+            .iter()
+            .map(|(engine, _)| engine.clone())
+            .collect();
+        let selected_names: Vec<String> = selected_plugins
+            .iter()
+            .map(|(_, name)| name.clone())
+            .collect();
+        let selected_count = selected_engines.len();
+        let selected_visible = filtered
+            .iter()
+            .filter(|plugin| self.plugins_selected.contains(&plugin.engine))
+            .count();
+        let all_results_selected = !filtered_engines.is_empty()
+            && filtered_engines
+                .iter()
+                .all(|engine| self.plugins_selected.contains(engine));
+        let selection_label = if selected_count == 0 {
+            "No plugins selected".to_string()
+        } else if selected_count > selected_visible {
+            format!(
+                "{selected_count} plugin{} selected ({} outside current results)",
+                if selected_count == 1 { "" } else { "s" },
+                selected_count - selected_visible
+            )
+        } else {
+            format!(
+                "{selected_count} plugin{} selected",
+                if selected_count == 1 { "" } else { "s" }
+            )
+        };
+        let select_all_label = if all_results_selected {
+            "All results selected"
+        } else {
+            "Select all results"
+        };
+        let select_all_disabled = filtered_engines.is_empty() || all_results_selected;
+        let clear_disabled = selected_count == 0;
+        let bulk_disabled = selected_count == 0;
+        let select_all_targets = filtered_engines.clone();
+        let enable_engines = selected_engines.clone();
+        let disable_engines = selected_engines.clone();
+        let remove_engines = selected_engines.clone();
+        let remove_names = selected_names.clone();
+        let selection_bar = div()
+            .id("plugins.selection_bar")
+            .role(Role::Group)
+            .aria_label("Bulk plugin actions")
+            .accessibility_id("plugins.selection_bar")
+            .debug_selector(|| "plugins.selection_bar".to_string())
+            .flex()
+            .when(compact, |el| el.flex_col().items_start().gap_3())
+            .when(!compact, |el| el.items_center().justify_between())
+            .gap_3()
+            .w_full()
+            .p_3()
+            .rounded(px(theme::RADIUS_LG))
+            .bg(rgb(theme::surface()))
+            .border_1()
+            .border_color(rgba(theme::subtle_border()))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        ghost_button_with_icon(
+                            "plugins.select_all",
+                            select_all_label,
+                            LucideIcon::ListChecks,
+                        )
+                        .aria_label(format!(
+                            "Select all {} displayed plugin results",
+                            filtered_engines.len()
+                        ))
+                        .aria_disabled(select_all_disabled)
+                        .when(select_all_disabled, |el| el.opacity(0.5))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if select_all_targets.is_empty() {
+                                return;
+                            }
+                            for engine in &select_all_targets {
+                                view.plugins_selected.insert(engine.clone());
+                            }
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        ghost_button_with_icon(
+                            "plugins.clear_selection",
+                            "Clear selection",
+                            LucideIcon::X,
+                        )
+                        .aria_disabled(clear_disabled)
+                        .when(clear_disabled, |el| el.opacity(0.5))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.plugins_selected.clear();
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        div()
+                            .id("plugins.selection_count")
+                            .role(Role::Label)
+                            .aria_label(selection_label.clone())
+                            .accessibility_id("plugins.selection_count")
+                            .debug_selector(|| "plugins.selection_count".to_string())
+                            .text_xs()
+                            .text_color(rgb(theme::text_muted()))
+                            .child(selection_label),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        button_with_icon(
+                            "plugins.bulk.enable",
+                            "Enable selected",
+                            LucideIcon::Check,
+                        )
+                        .aria_label(format!("Enable {selected_count} selected plugins"))
+                        .aria_disabled(bulk_disabled)
+                        .when(bulk_disabled, |el| el.opacity(0.5))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if enable_engines.is_empty() {
+                                return;
+                            }
+                            view.coordinator.execute(Command::SearchSetPluginsEnabled {
+                                engines: enable_engines.clone(),
+                                enabled: true,
+                            });
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        button_with_icon(
+                            "plugins.bulk.disable",
+                            "Disable selected",
+                            LucideIcon::Ban,
+                        )
+                        .aria_label(format!("Disable {selected_count} selected plugins"))
+                        .aria_disabled(bulk_disabled)
+                        .when(bulk_disabled, |el| el.opacity(0.5))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if disable_engines.is_empty() {
+                                return;
+                            }
+                            view.coordinator.execute(Command::SearchSetPluginsEnabled {
+                                engines: disable_engines.clone(),
+                                enabled: false,
+                            });
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        danger_button_with_icon(
+                            "plugins.bulk.remove",
+                            "Remove selected",
+                            LucideIcon::Trash,
+                        )
+                        .aria_label(format!("Remove {selected_count} selected plugins"))
+                        .aria_disabled(bulk_disabled)
+                        .when(bulk_disabled, |el| el.opacity(0.5))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if remove_engines.is_empty() {
+                                return;
+                            }
+                            view.request_confirmation(
+                                DestructiveAction::RemovePlugins {
+                                    engines: remove_engines.clone(),
+                                    names: remove_names.clone(),
+                                },
+                                cx,
+                            );
+                        })),
+                    ),
+            );
+        content = content.child(selection_bar);
+
         if filtered.is_empty() {
             content = content.child(
                 div()
@@ -1009,6 +1397,17 @@ impl AppView {
         let engine = plugin.engine.clone();
         let engine_toggle = plugin.engine.clone();
         let engine_update = plugin.engine.clone();
+        let engine_test = plugin.engine.clone();
+        let select_engine = plugin.engine.clone();
+        let selected = self.plugins_selected.contains(&plugin.engine);
+        let plugin_test = self
+            .coordinator
+            .state()
+            .search
+            .plugin_tests
+            .get(&plugin.engine)
+            .cloned();
+        let test_running = plugin_test.as_ref().is_some_and(|test| test.running);
         let plugin_name_reset = plugin.name.clone();
         let plugin_name_remove = plugin.name.clone();
         let has_source = plugin.source_url.is_some();
@@ -1348,11 +1747,20 @@ impl AppView {
             .when(!compact, |el| el.w(px(300.0)))
             .child(reliability_panel);
 
+        let checkbox = selection_checkbox(&plugin.engine, &plugin.name, selected).on_click(
+            cx.listener(move |view, _, _, cx| {
+                if !view.plugins_selected.insert(select_engine.clone()) {
+                    view.plugins_selected.remove(&select_engine);
+                }
+                cx.notify();
+            }),
+        );
         let top = div()
             .flex()
             .when(compact, |el| el.flex_col().items_start().gap_2())
             .when(!compact, |el| el.items_start().gap_3())
             .w_full()
+            .child(div().flex_none().pt(px(4.0)).child(checkbox))
             .child(info)
             .child(reliability_column);
 
@@ -1362,6 +1770,35 @@ impl AppView {
             .items_center()
             .gap_2()
             .w_full()
+            .child(
+                ghost_button_with_icon(
+                    format!("plugins.{}.test", plugin.engine),
+                    if test_running { "Testing…" } else { "Test" },
+                    LucideIcon::FlaskConical,
+                )
+                .aria_label(format!(
+                    "Test {} with predefined video searches",
+                    plugin.name
+                ))
+                .aria_disabled(test_running)
+                .when(test_running, |el| el.opacity(0.6))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if view
+                        .coordinator
+                        .state()
+                        .search
+                        .plugin_tests
+                        .get(&engine_test)
+                        .is_some_and(|test| test.running)
+                    {
+                        return;
+                    }
+                    view.coordinator.execute(Command::SearchTestPlugin {
+                        engine: engine_test.clone(),
+                    });
+                    cx.notify();
+                })),
+            )
             .when(has_source, |el| {
                 el.child(
                     button_with_icon(
@@ -1452,7 +1889,10 @@ impl AppView {
             .border_color(rgba(theme::subtle_border()))
             .child(actions);
 
-        div()
+        let test_panel = plugin_test
+            .as_ref()
+            .map(|test| render_plugin_test(&plugin.engine, test));
+        let mut row = div()
             .id(row_id)
             .role(Role::ListItem)
             .aria_label(plugin.name.clone())
@@ -1468,9 +1908,11 @@ impl AppView {
                 el.border_b_1().border_color(rgba(theme::subtle_border()))
             })
             .hover(|style| style.bg(rgb(theme::surface_elevated())))
-            .child(top)
-            .child(footer)
-            .into_any_element()
+            .child(top);
+        if let Some(panel) = test_panel {
+            row = row.child(panel);
+        }
+        row.child(footer).into_any_element()
     }
 }
 

@@ -152,6 +152,10 @@ pub(crate) enum DestructiveAction {
         engine: String,
         name: String,
     },
+    RemovePlugins {
+        engines: Vec<String>,
+        names: Vec<String>,
+    },
     ResetPluginScore {
         engine: String,
         name: String,
@@ -184,6 +188,13 @@ impl DestructiveAction {
             }
             Self::RestoreBackup { .. } => "Restore your library from this backup?".to_string(),
             Self::RemovePlugin { name, .. } => format!("Remove the \"{name}\" plugin?"),
+            Self::RemovePlugins { names, .. } => {
+                if names.len() == 1 {
+                    format!("Remove the \"{}\" plugin?", names[0])
+                } else {
+                    format!("Remove {} plugins?", names.len())
+                }
+            }
             Self::ResetPluginScore { name, .. } => {
                 format!("Reset the reliability score for \"{name}\"?")
             }
@@ -232,6 +243,19 @@ impl DestructiveAction {
             Self::RemovePlugin { name, .. } => format!(
                 "The installed \"{name}\" plugin file and its reliability history are deleted. Discover searches stop using it until you install it again."
             ),
+            Self::RemovePlugins { names, .. } => {
+                if names.len() == 1 {
+                    format!(
+                        "The installed \"{}\" plugin file and its reliability history are deleted. Discover searches stop using it until you install it again.",
+                        names[0]
+                    )
+                } else {
+                    format!(
+                        "The installed plugin files ({}) and their reliability histories are deleted. Discover searches stop using them until you install them again.",
+                        names.join(", ")
+                    )
+                }
+            }
             Self::ResetPluginScore { name, .. } => format!(
                 "The recorded search reliability history for \"{name}\" is cleared and it returns to the neutral starting score."
             ),
@@ -275,6 +299,13 @@ impl DestructiveAction {
             Self::RemoveProviderKey { .. } => "Remove API key".to_string(),
             Self::RestoreBackup { .. } => "Restore and replace data".to_string(),
             Self::RemovePlugin { .. } => "Remove plugin".to_string(),
+            Self::RemovePlugins { names, .. } => {
+                if names.len() == 1 {
+                    "Remove plugin".to_string()
+                } else {
+                    "Remove plugins".to_string()
+                }
+            }
             Self::ResetPluginScore { .. } => "Reset score".to_string(),
         }
     }
@@ -285,7 +316,8 @@ impl DestructiveAction {
             | Self::RemoveHistoryEntry { .. }
             | Self::ClearHistory { .. }
             | Self::DeleteMediaItem { .. }
-            | Self::RemovePlugin { .. } => LucideIcon::Trash,
+            | Self::RemovePlugin { .. }
+            | Self::RemovePlugins { .. } => LucideIcon::Trash,
             Self::ResetPoster { .. } | Self::ResetPluginScore { .. } => LucideIcon::RotateCcw,
             Self::ClearProviderCache { .. } | Self::RemoveProviderKey { .. } => LucideIcon::Eraser,
             Self::RestoreBackup { .. } => LucideIcon::DatabaseBackup,
@@ -337,8 +369,16 @@ impl DestructiveAction {
                 view.coordinator.execute(Command::BackupRestore { path });
             }
             Self::RemovePlugin { engine, .. } => {
+                view.plugins_selected.remove(&engine);
                 view.coordinator
                     .execute(Command::SearchRemovePlugin { engine });
+            }
+            Self::RemovePlugins { engines, .. } => {
+                for engine in &engines {
+                    view.plugins_selected.remove(engine);
+                }
+                view.coordinator
+                    .execute(Command::SearchRemovePlugins { engines });
             }
             Self::ResetPluginScore { engine, .. } => {
                 view.coordinator
@@ -411,6 +451,9 @@ pub struct AppView {
     pub(crate) downloads_filter: crate::ui::downloads::DownloadsFilter,
     pub(crate) plugins_filter: crate::ui::search_plugins::PluginsFilter,
     pub(crate) plugins_sort: crate::ui::search_plugins::PluginsSort,
+    /// Installed plugin engines selected for bulk actions. Kept independent of
+    /// the current search/filter so selection survives query changes.
+    pub(crate) plugins_selected: std::collections::HashSet<String>,
     pub(crate) settings_category: crate::ui::settings::SettingsCategory,
     pub(crate) player_menu: Option<PlayerMenu>,
     pub(crate) player_diagnostics_open: bool,
@@ -856,6 +899,7 @@ impl AppView {
             downloads_filter: crate::ui::downloads::DownloadsFilter::All,
             plugins_filter: crate::ui::search_plugins::PluginsFilter::All,
             plugins_sort: crate::ui::search_plugins::PluginsSort::Name,
+            plugins_selected: std::collections::HashSet::new(),
             settings_category: crate::ui::settings::SettingsCategory::All,
             player_menu: None,
             player_diagnostics_open: false,
@@ -1335,8 +1379,11 @@ impl AppView {
                     .flex()
                     .items_start()
                     .gap_3()
+                    .w_full()
+                    .min_w_0()
                     .child(
                         widgets::icon(LucideIcon::CircleAlert)
+                            .flex_none()
                             .size(px(20.0))
                             .text_color(rgb(theme::danger_text())),
                     )
@@ -1347,6 +1394,11 @@ impl AppView {
                             .aria_label(title.clone())
                             .accessibility_id("confirm.title")
                             .debug_selector(|| "confirm.title".to_string())
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_normal()
+                            .line_clamp(2)
                             .text_lg()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(rgb(theme::text()))
@@ -1360,6 +1412,9 @@ impl AppView {
                     .aria_label(body.clone())
                     .accessibility_id("confirm.message")
                     .debug_selector(|| "confirm.message".to_string())
+                    .w_full()
+                    .min_w_0()
+                    .whitespace_normal()
                     .text_sm()
                     .text_color(rgb(theme::text()))
                     .child(body),

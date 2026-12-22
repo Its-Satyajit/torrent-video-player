@@ -11,10 +11,15 @@ pub mod reliability;
 pub mod results;
 
 pub use manager::{
-    EngineReport, InstalledPlugin, PluginUpdateOutcome, PluginUpdateSummary, SearchPaths,
-    SearchPluginManager, SearchRequest, looks_like_torrent,
+    AutoDisabledPlugin, EngineReport, InstalledPlugin, PLUGIN_TEST_ALL_QUERY,
+    PLUGIN_TEST_CATEGORIES, PluginTestCategoryResult, PluginTestReport, PluginUpdateOutcome,
+    PluginUpdateSummary, SearchPaths, SearchPluginManager, SearchRequest, looks_like_torrent,
+    plugin_test_queries,
 };
 pub use organize::{DiscoverEntry, DiscoverFilters, DiscoverSummary, organize_results};
-pub use plugin::{CATEGORIES, engine_supports_category, is_known_category};
+pub use plugin::{
+    CATEGORIES, DISCOVER_CATEGORIES, engine_supports_category, is_discover_category,
+    is_known_category,
+};
 pub use reliability::{EngineOutcome, Reliability};
 pub use results::{DuplicateSource, SearchResult, is_magnet};

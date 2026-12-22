@@ -444,6 +444,8 @@ fn settings_snapshot(settings: &crate::core::state::AppSettings) -> Value {
         "restore_playback_position": settings.restore_playback_position,
         "autoplay_on_open": settings.autoplay_on_open,
         "volume": settings.volume,
+        "plugin_auto_update": settings.plugin_auto_update,
+        "plugin_auto_disable": settings.plugin_auto_disable,
         "show_adult_content": settings.show_adult_content,
         "auto_subtitles": settings.auto_subtitles,
         "preferred_subtitle_language": settings.preferred_subtitle_language,

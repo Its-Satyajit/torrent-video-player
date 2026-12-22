@@ -182,7 +182,7 @@ description and shortcut metadata. Dynamic list items use patterns:
 | `search.category.{category}`, `search.engine.{engine}` | Discover category tabs and source filters |
 | `search.result.{index}` + `.play` `.library` `.desc` | Discover result cards and actions |
 | `search.error.{engine}` | Per-engine search error |
-| `plugins.{engine}.row` `.toggle` `.update` `.remove` `.category.{category}` `.updated` `.installed` `.source` | Search plugin list rows |
+| `plugins.{engine}.row` `.select` `.test` `.test_result` `.test.{category}` `.toggle` `.update` `.remove` `.reset_score` `.reliability` `.category.{category}` `.updated` `.installed` `.source` | Search plugin list rows |
 | `search.content.{category}`, `search.sort.{sort}`, `search.min_seeders.{n}`, `search.size.{filter}` | Discover advanced filter options |
 | `search.skeleton.{index}` | Discover loading skeleton cards |
 | `history.entry.{id}.remove` | Remove one playback history entry |
@@ -207,7 +207,7 @@ Key static IDs include `app.root`, `dropped.overlay`, `topnav`, `topnav.{search,
 `media_details.{dialog,play,delete,close,poster.reset,art.refresh}`, `series_details.dialog`, `search_details.{dialog,play,library,check,close}`,
 `player.controls` (control panel bounds/height), `player.{sub_delay_minus,sub_delay_label,sub_delay_plus,sub_size_down,sub_size_label,sub_size_up,media_info}`,
 `settings.{section.content,adult_toggle,auto_subtitles_toggle,subtitle_lang.none,external_metadata_toggle,video_extensions_input}`,
-`plugins.{screen,back,open_search,refresh,check_updates,trust_warning,url_input,install_url,install_file,empty,message,progress,list,sort.name,sort.updated,sort.reliability}`,
+`plugins.{screen,back,open_search,refresh,check_updates,trust_warning,url_input,install_url,install_file,empty,message,progress,selection_bar,select_all,clear_selection,selection_count,bulk.enable,bulk.disable,bulk.remove,list,sort.name,sort.updated,sort.reliability}`,
 `plugin_trust.{dialog,urls,cancel,confirm}`, `confirm.{overlay,dialog,title,message,input,cancel,accept}`,
 `notification.{banner,dismiss}`, `{home,details,downloads,library,history,player,settings}.screen`,
 `home.{torrent_input,add_torrent,local_path_input,open_file_dialog,open_local_path,choose_dir,go_downloads,go_library}`,
@@ -215,7 +215,7 @@ Key static IDs include `app.root`, `dropped.overlay`, `topnav`, `topnav.{search,
 `library.{section.torrents,section.local,filter.all,filter.torrents,filter.local,sort.recent,sort.name,sort.size}`,
 `player.{seek_bar,status,back_10,play_pause,forward_10,stop,mute,volume_down,volume_up,fullscreen}`,
 `settings.{section.general,section.downloads,section.network,section.playback,section.about}`,
-`settings.{download_dir_input,choose_dir,max_concurrent_input,dl_limit_input,ul_limit_input,resume_toggle,restore_pos_toggle,autoplay_toggle,plugin_auto_update_toggle,save}`.
+`settings.{download_dir_input,choose_dir,max_concurrent_input,dl_limit_input,ul_limit_input,resume_toggle,restore_pos_toggle,autoplay_toggle,plugin_auto_update_toggle,plugin_auto_disable_toggle,save}`.
 
 Components expose their ID as `accessibility_id` and their role/label/state via
 `role`, `aria_label`, `aria_value`, `aria_selected`, `aria_toggled` and

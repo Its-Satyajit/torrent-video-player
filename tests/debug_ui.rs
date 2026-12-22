@@ -924,9 +924,21 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
         component(&snap, "settings.plugin_auto_update_toggle")["toggled"],
         "False"
     );
+    assert_eq!(
+        component(&snap, "settings.plugin_auto_disable_toggle")["toggled"],
+        "True",
+        "auto-disable unreliable plugins is on by default"
+    );
+    click(&mut vcx, "settings.plugin_auto_disable_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.plugin_auto_disable_toggle")["toggled"],
+        "False"
+    );
     click(&mut vcx, "settings.save");
     vcx.read_entity(&root, |view, _| {
         assert!(!view.coordinator().state().settings.plugin_auto_update);
+        assert!(!view.coordinator().state().settings.plugin_auto_disable);
     });
 }
 
@@ -1568,12 +1580,20 @@ fn discover_filters_media_library_and_content_settings_ui() {
         "search.category.anime",
         "search.category.movies",
         "search.category.tv",
-        "search.category.games",
         "search.category.music",
-        "search.category.books",
-        "search.category.software",
     ] {
         assert!(has_component(&snap, id), "missing Discover category {id}");
+    }
+    for id in [
+        "search.category.books",
+        "search.category.games",
+        "search.category.pictures",
+        "search.category.software",
+    ] {
+        assert!(
+            !has_component(&snap, id),
+            "non-video Discover category {id} must not be offered"
+        );
     }
     assert!(!has_component(&snap, "search.filters_panel"));
     assert!(!has_component(&snap, "search.content.all"));
@@ -2787,6 +2807,321 @@ fn plugins_page_shows_and_resets_reliability_scores() {
     });
 }
 
+/// The Plugins page can self-test a plugin against predefined video-category
+/// queries and ignores non-video categories.
+#[test]
+fn plugins_page_test_runs_predefined_video_category_queries() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+    click(&mut vcx, "nav.plugins");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "plugins.discover.test").is_object());
+
+    // The footer action sits below the fold on the test viewport.
+    for _ in 0..3 {
+        vcx.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+                    position: gpui::point(gpui::px(900.0), gpui::px(700.0)),
+                    delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-400.0))),
+                    modifiers: gpui::Modifiers::default(),
+                    touch_phase: gpui::TouchPhase::Moved,
+                }),
+                cx,
+            );
+        });
+        refresh(&mut vcx);
+    }
+    click(&mut vcx, "plugins.discover.test");
+    wait_for(&root, &mut vcx, "plugin self-test result", |vcx| {
+        root.read_with(vcx, |view, _| {
+            view.coordinator()
+                .state()
+                .search
+                .plugin_tests
+                .get("discover")
+                .is_some_and(|test| !test.running && test.report.is_some())
+        })
+    });
+
+    let snap = ui_snapshot(&root, &mut vcx);
+    let panel = component(&snap, "plugins.discover.test_result");
+    assert_eq!(panel["role"], "Status");
+    let label = panel["label"].as_str().unwrap_or_default();
+    assert!(
+        label.contains("4 of 4 category tests answered"),
+        "test panel summarizes the categories: {panel:?}"
+    );
+    for (category, query) in [
+        ("movies", "matrix"),
+        ("tv", "breaking bad"),
+        ("anime", "naruto"),
+        ("music", "lofi"),
+    ] {
+        let row = component(&snap, &format!("plugins.discover.test.{category}"));
+        assert_eq!(row["role"], "Label");
+        let text = row["label"].as_str().unwrap_or_default();
+        assert!(
+            text.contains(category) && text.contains(query) && text.contains("1 result"),
+            "category row shows the predefined query and result count: {text}"
+        );
+    }
+    for ignored in ["books", "games", "software", "pictures"] {
+        assert!(
+            !has_component(&snap, &format!("plugins.discover.test.{ignored}")),
+            "{ignored} must not be tested"
+        );
+    }
+    vcx.read_entity(&root, |view, _| {
+        assert!(
+            view.coordinator().search_reliability().is_empty(),
+            "the manual test does not record reliability outcomes"
+        );
+    });
+}
+
+fn set_plugins_search_query(vcx: &mut VisualTestContext, query: &str) {
+    vcx.update(|window, cx| {
+        actions::focus_element(window, cx, "plugins.search_input").unwrap();
+    });
+    refresh(vcx);
+    vcx.simulate_keystrokes("ctrl-a");
+    vcx.simulate_keystrokes("backspace");
+    if !query.is_empty() {
+        vcx.update(|window, cx| {
+            actions::type_text(window, cx, None, query).unwrap();
+        });
+    }
+    refresh(vcx);
+}
+
+/// The Plugins page supports multi-selection across search queries and bulk
+/// enable/disable/remove over every selected plugin, including hidden ones.
+#[test]
+fn plugins_page_bulk_selection_persists_across_search_and_actions_apply_to_all() {
+    use torrent_video_player::core::commands::Command;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    for (fixture, display_name) in [
+        ("minimal.py", "Minimal Test Engine"),
+        ("multcat.py", "Multi Category Engine"),
+        ("discover.py", "Discover Test Engine"),
+    ] {
+        coordinator.execute(Command::SearchInstallPluginFromFile {
+            path: std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/plugins")
+                .join(fixture),
+        });
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            coordinator.process_events();
+            if coordinator
+                .search_plugins()
+                .iter()
+                .any(|plugin| plugin.name == display_name && plugin.last_error.is_none())
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline, "timed out installing {fixture}");
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+    let mut cx = TestAppContext::single();
+    cx.update(register_keybindings);
+    let (root, vcx) =
+        cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
+    let mut vcx = vcx.clone();
+    vcx.update(|window, _| window.set_a11y_forced(true));
+    refresh(&mut vcx);
+
+    click(&mut vcx, "nav.plugins");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "plugins.selection_bar").is_object());
+    assert!(component(&snap, "plugins.select_all").is_object());
+    assert!(component(&snap, "plugins.clear_selection").is_object());
+    assert_eq!(
+        component(&snap, "plugins.selection_count")["label"],
+        "No plugins selected"
+    );
+    assert_eq!(
+        component(&snap, "plugins.minimal.select")["toggled"],
+        "False"
+    );
+    assert_eq!(
+        component(&snap, "plugins.multcat.select")["toggled"],
+        "False"
+    );
+    assert_eq!(
+        component(&snap, "plugins.discover.select")["toggled"],
+        "False"
+    );
+
+    // Search for the first plugin and select it.
+    set_plugins_search_query(&mut vcx, "minimal");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "plugins.minimal.row").is_object());
+    assert!(!has_component(&snap, "plugins.discover.row"));
+    click(&mut vcx, "plugins.minimal.select");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "plugins.minimal.select")["toggled"],
+        "True"
+    );
+    assert_eq!(
+        component(&snap, "plugins.selection_count")["label"],
+        "1 plugin selected"
+    );
+
+    // Changing the query preserves the earlier selection.
+    set_plugins_search_query(&mut vcx, "engine");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "plugins.search_input")["value"],
+        "engine",
+        "search query should change to engine"
+    );
+    assert_eq!(
+        component(&snap, "plugins.minimal.select")["toggled"],
+        "True"
+    );
+    assert_eq!(
+        component(&snap, "plugins.selection_count")["label"],
+        "1 plugin selected"
+    );
+
+    // Add a newly displayed plugin to the selection.
+    click(&mut vcx, "plugins.discover.select");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "plugins.discover.select")["toggled"],
+        "True"
+    );
+    assert_eq!(
+        component(&snap, "plugins.selection_count")["label"],
+        "2 plugins selected"
+    );
+
+    // Search for another plugin and use Select all results: it adds the
+    // displayed result while keeping plugins selected from previous searches.
+    set_plugins_search_query(&mut vcx, "multi");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "plugins.multcat.row").is_object());
+    assert!(!has_component(&snap, "plugins.minimal.row"));
+    assert_eq!(
+        component(&snap, "plugins.selection_count")["label"],
+        "2 plugins selected (2 outside current results)"
+    );
+    click(&mut vcx, "plugins.select_all");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "plugins.multcat.select")["toggled"],
+        "True"
+    );
+    assert_eq!(
+        component(&snap, "plugins.selection_count")["label"],
+        "3 plugins selected (2 outside current results)"
+    );
+
+    // Deselecting a plugin selected earlier works when it is displayed again.
+    set_plugins_search_query(&mut vcx, "engine");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "plugins.minimal.select")["toggled"],
+        "True"
+    );
+    click(&mut vcx, "plugins.minimal.select");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "plugins.minimal.select")["toggled"],
+        "False"
+    );
+    assert_eq!(
+        component(&snap, "plugins.selection_count")["label"],
+        "2 plugins selected"
+    );
+
+    // Select all results adds the remaining displayed result.
+    click(&mut vcx, "plugins.select_all");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "plugins.minimal.select")["toggled"],
+        "True"
+    );
+    assert_eq!(
+        component(&snap, "plugins.selection_count")["label"],
+        "3 plugins selected"
+    );
+
+    // Narrow the search again: bulk actions still apply to all three selected
+    // plugins, including the two hidden by the current query.
+    set_plugins_search_query(&mut vcx, "minimal");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "plugins.discover.row"));
+    assert_eq!(
+        component(&snap, "plugins.selection_count")["label"],
+        "3 plugins selected (2 outside current results)"
+    );
+    click(&mut vcx, "plugins.bulk.disable");
+    let snap = ui_snapshot(&root, &mut vcx);
+    vcx.read_entity(&root, |view, _| {
+        let plugins = view.coordinator().search_plugins();
+        assert_eq!(plugins.len(), 3);
+        assert!(
+            plugins.iter().all(|plugin| !plugin.enabled),
+            "bulk disable applies to hidden selected plugins too: {plugins:?}"
+        );
+        let message = view
+            .coordinator()
+            .state()
+            .search
+            .plugin_message
+            .clone()
+            .unwrap();
+        assert!(message.0.contains("Disabled 3 plugins"), "{}", message.0);
+    });
+    assert!(!has_component(&snap, "plugins.discover.select"));
+    click(&mut vcx, "plugins.bulk.enable");
+    vcx.read_entity(&root, |view, _| {
+        let plugins = view.coordinator().search_plugins();
+        assert!(
+            plugins.iter().all(|plugin| plugin.enabled),
+            "bulk enable applies to hidden selected plugins too: {plugins:?}"
+        );
+        let message = view
+            .coordinator()
+            .state()
+            .search
+            .plugin_message
+            .clone()
+            .unwrap();
+        assert!(message.0.contains("Enabled 3 plugins"), "{}", message.0);
+    });
+
+    click(&mut vcx, "plugins.bulk.remove");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "confirm.title")["label"],
+        "Remove 3 plugins?"
+    );
+    click(&mut vcx, "confirm.accept");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "plugins.empty").is_object());
+    vcx.read_entity(&root, |view, _| {
+        assert!(view.coordinator().search_plugins().is_empty());
+        let message = view
+            .coordinator()
+            .state()
+            .search
+            .plugin_message
+            .clone()
+            .unwrap();
+        assert!(message.0.contains("Removed 3 plugins"), "{}", message.0);
+    });
+}
+
 /// Settings → Data offers backup and restore, with stable ids.
 #[test]
 fn settings_data_section_offers_backup_and_restore() {
@@ -3822,6 +4157,97 @@ fn discover_grid_render_never_auto_reveals_more_results() {
         view.coordinator().state().search.results_visible
     });
     assert_eq!(after, before, "rendering must not execute reveal-more");
+}
+
+/// Long torrent names wrap/clamp inside the confirmation dialog instead of
+/// overflowing its 520px panel.
+#[test]
+fn long_torrent_titles_stay_inside_confirmation_dialog() {
+    use common::create_torrent_fixture;
+    use std::time::{Duration, Instant};
+    use torrent_video_player::core::commands::Command;
+    use torrent_video_player::core::state::TorrentStatus;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    std::fs::create_dir_all(&source_dir).unwrap();
+    let long_name = "Extremely.Long.Torrent.Title.Without.Spaces.For.Confirm.Dialog.Testing.2026.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.7.1.Atmos.REPACK-RELEASE.bin";
+    std::fs::write(source_dir.join(long_name), vec![0x5Au8; 64 * 1024]).unwrap();
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("long.torrent"),
+        Some(16 * 1024),
+    );
+    let (root, mut vcx) = open_app(&tmp);
+    let torrent_ref = fixture.torrent_path.to_string_lossy().to_string();
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::AddTorrent {
+            reference: torrent_ref,
+            download_dir: Some(tmp.path().join("dl")),
+        });
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        root.update(&mut vcx, |view, cx| {
+            view.coordinator_mut().process_events();
+            cx.notify();
+        });
+        let ready = root.read_with(&vcx, |view, _| {
+            view.coordinator()
+                .state()
+                .torrents
+                .iter()
+                .any(|t| !t.files.is_empty() && t.status == TorrentStatus::AwaitingSelection)
+        });
+        if ready {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out resolving long-name local .torrent metadata"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let torrent_id = root.read_with(&vcx, |view, _| {
+        view.coordinator().state().torrents[0].id.clone()
+    });
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().navigate(Screen::Downloads);
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "downloads");
+    click(
+        &mut vcx,
+        &format!("downloads.torrent.{torrent_id}.advanced"),
+    );
+    click(&mut vcx, &format!("downloads.torrent.{torrent_id}.delete"));
+    let snap = ui_snapshot(&root, &mut vcx);
+    let dialog = &component(&snap, "confirm.dialog")["bounds"];
+    let title = &component(&snap, "confirm.title")["bounds"];
+    let (dialog_x, dialog_y, dialog_w, dialog_h) = (
+        dialog["x"].as_f64().unwrap(),
+        dialog["y"].as_f64().unwrap(),
+        dialog["width"].as_f64().unwrap(),
+        dialog["height"].as_f64().unwrap(),
+    );
+    let (title_x, title_y, title_w, title_h) = (
+        title["x"].as_f64().unwrap(),
+        title["y"].as_f64().unwrap(),
+        title["width"].as_f64().unwrap(),
+        title["height"].as_f64().unwrap(),
+    );
+    assert!(
+        title_x >= dialog_x - 0.5
+            && title_x + title_w <= dialog_x + dialog_w + 0.5
+            && title_y >= dialog_y - 0.5
+            && title_y + title_h <= dialog_y + dialog_h + 0.5,
+        "long confirmation title overflows the dialog: title={title:?} dialog={dialog:?}"
+    );
+    assert!(
+        title_w > 0.0 && title_h > 0.0,
+        "confirmation title has no visible bounds: {title:?}"
+    );
 }
 
 #[test]

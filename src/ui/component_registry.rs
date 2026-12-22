@@ -976,6 +976,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "settings.plugin_auto_disable_toggle",
+        component_type: "toggle",
+        screen: "settings",
+        description: "Automatic disabling of unreliable search plugins toggle",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "settings.manage_plugins",
         component_type: "button",
         screen: "settings",
@@ -1970,6 +1977,55 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "plugins.selection_bar",
+        component_type: "container",
+        screen: "plugins",
+        description: "Bulk selection controls for installed plugins",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.select_all",
+        component_type: "button",
+        screen: "plugins",
+        description: "Select all plugin results displayed by the current search and filter",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.clear_selection",
+        component_type: "button",
+        screen: "plugins",
+        description: "Clear every selected plugin",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.selection_count",
+        component_type: "label",
+        screen: "plugins",
+        description: "Number of plugins selected for bulk actions",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.bulk.enable",
+        component_type: "button",
+        screen: "plugins",
+        description: "Enable every selected plugin",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.bulk.disable",
+        component_type: "button",
+        screen: "plugins",
+        description: "Disable every selected plugin",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.bulk.remove",
+        component_type: "button",
+        screen: "plugins",
+        description: "Remove every selected plugin",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "plugins.list",
         component_type: "container",
         screen: "plugins",
@@ -2116,6 +2172,10 @@ fn suffix_after<'a>(id: &'a str, prefix: &str, suffix: &str) -> Option<&'a str> 
     id.strip_prefix(prefix)?.strip_suffix(suffix)
 }
 
+fn split_prefix_between<'a>(id: &'a str, prefix: &str, middle: &str) -> Option<(&'a str, &'a str)> {
+    id.strip_prefix(prefix)?.split_once(middle)
+}
+
 /// Look up metadata for a stable component ID, including dynamic list rows.
 pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     if let Some(spec) = STATIC_COMPONENTS.iter().find(|spec| spec.id == id) {
@@ -2252,13 +2312,13 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if suffix_after(&id, "history.entry.", ".remove").is_some() {
         dynamic(&id, "button", "history", "Remove playback history entry")
     } else if let Some(rest) = suffix_after(&id, "settings.search_category.", "") {
-        if crate::search::is_known_category(rest) {
+        if crate::search::is_discover_category(rest) {
             dynamic(&id, "chip", "settings", "Default search category")
         } else {
             None
         }
     } else if let Some(rest) = suffix_after(&id, "search.category.", "") {
-        if crate::search::is_known_category(rest) {
+        if crate::search::is_discover_category(rest) {
             dynamic(&id, "button", "search", "Discover category tab")
         } else {
             None
@@ -2339,11 +2399,45 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
             "search_plugins",
             "Reset the plugin reliability score",
         )
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".select") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(
+            &id,
+            "checkbox",
+            "search_plugins",
+            "Select the plugin for bulk actions",
+        )
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".test_result") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(
+            &id,
+            "status",
+            "search_plugins",
+            "Result of the plugin self-test",
+        )
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".test") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(
+            &id,
+            "button",
+            "search_plugins",
+            "Test the plugin with predefined video searches",
+        )
+    } else if let Some((engine, category)) = split_prefix_between(&id, "plugins.", ".test.") {
+        crate::search::plugin::validate_engine_name(engine).ok()?;
+        if !crate::search::is_known_category(category) {
+            return None;
+        }
+        dynamic(
+            &id,
+            "label",
+            "search_plugins",
+            "Result of one plugin self-test category",
+        )
     } else if let Some(rest) = suffix_after(&id, "plugins.", ".reliability") {
         crate::search::plugin::validate_engine_name(rest).ok()?;
         dynamic(&id, "label", "search_plugins", "Plugin reliability score")
-    } else if let Some(rest) = suffix_after(&id, "plugins.", ".category.") {
-        let (engine, category) = rest.split_once('.').unwrap_or((rest, ""));
+    } else if let Some((engine, category)) = split_prefix_between(&id, "plugins.", ".category.") {
         crate::search::plugin::validate_engine_name(engine).ok()?;
         if !crate::search::is_known_category(category) {
             return None;
@@ -2521,6 +2615,30 @@ mod tests {
                 .component_type,
             "label"
         );
+        assert_eq!(
+            lookup("plugins.minimal.select")
+                .expect("plugin select checkbox")
+                .component_type,
+            "checkbox"
+        );
+        assert_eq!(
+            lookup("plugins.minimal.test")
+                .expect("plugin test button")
+                .component_type,
+            "button"
+        );
+        assert_eq!(
+            lookup("plugins.minimal.test_result")
+                .expect("plugin test result")
+                .component_type,
+            "status"
+        );
+        assert_eq!(
+            lookup("plugins.minimal.test.movies")
+                .expect("plugin test category row")
+                .component_type,
+            "label"
+        );
         assert!(lookup("plugins.not-valid.update").is_none());
         assert_eq!(
             lookup("details.folder.other.Show/Season 1.row")
@@ -2540,6 +2658,7 @@ mod tests {
             "settings.resume_toggle",
             "settings.auto_downloads_toggle",
             "settings.plugin_auto_update_toggle",
+            "settings.plugin_auto_disable_toggle",
             "plugins.check_updates",
             "settings.low_limit_input",
             "add_video.paste",

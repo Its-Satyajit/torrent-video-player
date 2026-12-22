@@ -162,6 +162,42 @@ the engine latency is an EWMA with weight 0.3.
   with a **Reset score** action that returns the engine to the neutral prior.
   The same rows appear in the debug state snapshot (`search.reliability`).
 
+### Auto-disable unreliable plugins
+
+Reliability training also protects searches from a dead source. With
+**Auto-disable unreliable plugins** on (Settings → Search, on by default), a
+finished, non-cancelled search checks enabled plugins:
+
+- Evidence needs **at least 5 completed samples** across the categories the
+  plugin supports (`all`, which runs for every `all` search, plus its declared
+  categories). Rows for undeclared categories and legacy rows without an
+  outcome breakdown are ignored.
+- A plugin is disabled when its aggregate success rate is **below 30%**
+  (`successes / (successes + failures)`).
+- A supported category with **at least 3 samples** and a **30%+** success rate
+  protects the plugin, so a category-specific plugin that still works where it
+  is used stays enabled even if another category failed.
+- The disabled state is persisted like a manual disable. A search that was
+  cancelled does not trigger auto-disable, and the setting being off leaves
+  plugins alone.
+- The app reports which plugins were disabled, with their categories and
+  success counts, and reminds the user they can re-enable them on the Plugins
+  page. **Enable**, **Reset score**, **Update**, and removal keep working;
+  auto-re-enable does not happen automatically.
+
+### Plugin self-test
+
+Each installed plugin row has a **Test** action that runs the plugin against a
+fixed query per category this app cares about — `movies` ("matrix"), `tv`
+("breaking bad"), `anime` ("naruto") and `music` ("lofi") — using only the
+video-related categories the plugin declares. Non-video categories (`books`,
+`games`, `software`, `pictures`) are never tested; a plugin that declares no
+categories is tested with `all` ("matrix"), and one that declares only
+non-video categories reports "No video-related categories declared". The test
+runs in parallel per category, shows each category's predefined query, result
+count (or error) and elapsed time on the plugin row, and does not record
+reliability outcomes.
+
 ## Testing
 
 `tests/search_plugins.rs` covers the Nova contract with real plugins run
@@ -170,8 +206,10 @@ result, direct torrent URL, custom `download_torrent()`, missing optional
 metadata, Unicode names, `|` in a title, a raising plugin (isolated per
 engine), unsupported import (rejected at install), timeout, cancellation,
 malformed file, packaged archive rejection, install from URL, enable/disable,
-removal and duplicate collapsing, per-engine result streaming and the bounded
-engine pool. `tests/search_handoff.rs` covers the
+removal and duplicate collapsing, per-engine result streaming, the bounded
+engine pool, category-aware auto-disable (thresholds, category protection,
+undeclared/legacy rows, cancelled searches, coordinator end-to-end and the
+setting) and the video-category plugin self-test. `tests/search_handoff.rs` covers the
 coordinator path: magnet result → torrent engine → playback, and Add to
 Library without autoplay.
 
@@ -217,18 +255,28 @@ plugins on the list were not tested and are not claimed as compatible.
   install controls; transient plugin download failures are retried. The trust
   confirmation list scrolls inside the dialog when many URLs are queued.
   Installed plugins are shown as a single-column list (not cards) sortable by
-  name, last updated date or reliability score. Each installed row shows name,
-  engine id, version, author, site URL, status
-  (`Ready` / `Load error` + message), a details box with the **last-updated**
-  date, **installed** date, labelled update source (saved URL or "Local file —
-  no update source") and categories, and a reliability panel with score bar,
-  Trusted/Learning badge, searches, ok/failed/timed-out counts, average and
-  last latency, last-run results, plus **Update** (only for plugins installed
-  from a URL), enable / disable, reset score and remove.
+  name, last updated date or reliability score. Each installed row has a
+  selection checkbox and shows name, engine id, version, author, site URL,
+  status (`Ready` / `Load error` + message), a details box with the
+  **last-updated** date, **installed** date, labelled update source (saved URL
+  or "Local file — no update source") and categories, and a reliability panel
+  with score bar, Trusted/Learning badge, searches, ok/failed/timed-out
+  counts, average and last latency, last-run results, plus **Test**,
+  **Update** (only for plugins installed from a URL), enable / disable, reset
+  score and remove. The bulk-selection bar offers **Select all results**,
+  **Clear selection**, the selected count and **Enable / Disable / Remove
+  selected** actions. Selection is keyed by plugin engine and survives search
+  query and filter changes, so plugins selected from earlier searches stay
+  selected and bulk actions apply to every selected plugin, including ones
+  hidden by the current search; new results are added to the existing
+  selection and selected plugins can be deselected from their row or with
+  **Clear selection**.
 - **Settings → Search**: default category for the Search screen,
   **Auto-update plugins** (on by default: checks URL-installed plugins on
   startup and every 24 hours while the app runs, installing changed source
-  files and preserving enabled state), and a shortcut to plugin management.
+  files and preserving enabled state), **Auto-disable unreliable plugins** (on
+  by default; applies category-aware auto-disable after finished,
+  non-cancelled searches), and a shortcut to plugin management.
   Local-file plugins have no source URL and are never auto-updated; use
   **Check plugins** after replacing their file.
 - To install from the command line you can also drop a plugin file into

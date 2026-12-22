@@ -76,6 +76,11 @@ pub enum AppEvent {
         total: usize,
         current: String,
     },
+    /// A manual plugin self-test on the Plugins page finished.
+    PluginTestFinished {
+        engine: String,
+        outcome: std::result::Result<crate::search::PluginTestReport, String>,
+    },
     /// A plugin management operation finished (install, remove, toggle,
     /// refresh). `ok == false` carries the reason.
     SearchPluginsChanged {

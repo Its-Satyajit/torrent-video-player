@@ -17,7 +17,10 @@ use crate::search::plugin::{
     EngineCapability, engine_supports_category, parse_capabilities, parse_engine_names,
     parse_header, validate_engine_name,
 };
-use crate::search::reliability::{EngineOutcome, Reliability, median_latency};
+use crate::search::reliability::{
+    AUTO_DISABLE_MAX_SUCCESS_RATE, AUTO_DISABLE_MIN_SAMPLES, EngineOutcome, Reliability,
+    median_latency,
+};
 use crate::search::results::{SearchResult, dedupe_results, parse_results};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -186,6 +189,92 @@ impl PluginUpdateSummary {
     }
 }
 
+/// Categories this app cares about, each with a stable representative query
+/// for the Plugins page self-test. Non-video categories (books, games,
+/// pictures, software) are deliberately not tested.
+pub const PLUGIN_TEST_CATEGORIES: [(&str, &str); 4] = [
+    ("movies", "matrix"),
+    ("tv", "breaking bad"),
+    ("anime", "naruto"),
+    ("music", "lofi"),
+];
+/// Fallback query for plugins that only declare the `all` category.
+pub const PLUGIN_TEST_ALL_QUERY: &str = "matrix";
+
+/// Categories and queries to test a plugin with: its declared video-related
+/// categories only, or `all` when it declares no categories at all.
+pub fn plugin_test_queries(categories: &[String]) -> Vec<(String, String)> {
+    let mut queries: Vec<(String, String)> = PLUGIN_TEST_CATEGORIES
+        .iter()
+        .filter(|(category, _)| categories.iter().any(|declared| declared == category))
+        .map(|(category, query)| (category.to_string(), query.to_string()))
+        .collect();
+    if queries.is_empty() && categories.is_empty() {
+        queries.push(("all".to_string(), PLUGIN_TEST_ALL_QUERY.to_string()));
+    }
+    queries
+}
+
+/// Outcome of one predefined test query for a plugin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginTestCategoryResult {
+    pub category: String,
+    pub query: String,
+    pub result_count: usize,
+    pub malformed: usize,
+    pub elapsed_ms: u64,
+    pub error: Option<String>,
+}
+
+impl PluginTestCategoryResult {
+    pub fn passed(&self) -> bool {
+        self.error.is_none()
+    }
+}
+
+/// Result of testing one installed plugin on the Plugins page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginTestReport {
+    pub engine: String,
+    pub name: String,
+    pub categories: Vec<PluginTestCategoryResult>,
+}
+
+impl PluginTestReport {
+    pub fn passed_count(&self) -> usize {
+        self.categories
+            .iter()
+            .filter(|result| result.passed())
+            .count()
+    }
+
+    pub fn all_passed(&self) -> bool {
+        !self.categories.is_empty() && self.categories.iter().all(|result| result.passed())
+    }
+
+    /// One-line summary for state and accessibility labels.
+    pub fn summary(&self) -> String {
+        if self.categories.is_empty() {
+            return "No video-related categories declared (only anime, movies, TV and music are tested)"
+                .to_string();
+        }
+        let parts = self
+            .categories
+            .iter()
+            .map(|result| match &result.error {
+                Some(error) => format!("{}: failed ({error})", result.category),
+                None => format!("{}: {} result(s)", result.category, result.result_count),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "{} of {} category tests answered: {parts}",
+            self.passed_count(),
+            self.categories.len()
+        )
+    }
+}
+
 /// What to search for.
 #[derive(Clone, Debug)]
 pub struct SearchRequest {
@@ -233,6 +322,33 @@ impl SearchPaths {
             nova_dir,
             root,
         }
+    }
+}
+
+/// A plugin disabled automatically after enough failed searches in the
+/// categories it supports.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AutoDisabledPlugin {
+    pub engine: String,
+    pub name: String,
+    /// Categories that contributed failed history to the decision.
+    pub categories: Vec<String>,
+    pub samples: u32,
+    pub successes: u32,
+    pub failures: u32,
+    pub success_rate: f32,
+}
+
+impl AutoDisabledPlugin {
+    /// One-line summary for notifications and plugin status messages.
+    pub fn summary(&self) -> String {
+        format!(
+            "{} ({}: {}/{} succeeded)",
+            self.name,
+            self.categories.join(", "),
+            self.successes,
+            self.samples
+        )
     }
 }
 
@@ -841,6 +957,43 @@ impl SearchPluginManager {
         log("search", format!("reliability reset engine={engine}"));
     }
 
+    /// Disable enabled plugins whose category-scoped reliability training
+    /// shows repeated failures. A plugin only runs for `all` plus the
+    /// categories it declares; rows for undeclared categories are ignored,
+    /// and one healthy supported category protects the plugin from being
+    /// disabled because another category failed. Returns what was disabled.
+    pub fn auto_disable_unreliable_plugins(&mut self) -> Vec<AutoDisabledPlugin> {
+        let scores = self
+            .reliability
+            .lock()
+            .map(|scores| scores.clone())
+            .unwrap_or_default();
+        let candidates: Vec<AutoDisabledPlugin> = self
+            .plugins
+            .iter()
+            .filter_map(|plugin| evaluate_auto_disable(plugin, &scores))
+            .collect();
+        let mut disabled = Vec::new();
+        for candidate in candidates {
+            if self.set_enabled(&candidate.engine, false).is_ok() {
+                log(
+                    "search",
+                    format!(
+                        "auto-disabled unreliable plugin engine={} categories={:?} samples={} successes={} failures={} success_rate={:.2}",
+                        candidate.engine,
+                        candidate.categories,
+                        candidate.samples,
+                        candidate.successes,
+                        candidate.failures,
+                        candidate.success_rate
+                    ),
+                );
+                disabled.push(candidate);
+            }
+        }
+        disabled
+    }
+
     pub fn set_enabled(&mut self, engine: &str, enabled: bool) -> std::result::Result<(), String> {
         let Some(plugin) = self.plugins.iter_mut().find(|p| p.engine == engine) else {
             return Err(format!("no installed plugin named '{engine}'"));
@@ -1097,6 +1250,120 @@ impl SearchPluginManager {
         });
     }
 
+    /// Test an installed plugin with the predefined video-category queries.
+    /// Runs one Nova process per tested category in parallel and does not
+    /// record reliability outcomes, so a manual test never affects training.
+    pub fn test_plugin(&self, engine: &str) -> std::result::Result<PluginTestReport, String> {
+        let plugin = self
+            .plugins
+            .iter()
+            .find(|plugin| plugin.engine == engine)
+            .ok_or_else(|| format!("no installed plugin named '{engine}'"))?;
+        let python = self
+            .python
+            .clone()
+            .map_err(|error| format!("search runtime unavailable: {error}"))?;
+        let queries = plugin_test_queries(&plugin.categories);
+        let name = plugin.name.clone();
+        if queries.is_empty() {
+            return Ok(PluginTestReport {
+                engine: engine.to_string(),
+                name,
+                categories: Vec::new(),
+            });
+        }
+        let handles: Vec<_> = queries
+            .into_iter()
+            .map(|(category, query)| {
+                let python = python.path.clone();
+                let nova_dir = self.paths.nova_dir.clone();
+                let plugin_home = self.paths.plugin_home.clone();
+                let work_root = self.paths.work_dir.clone();
+                let engine = engine.to_string();
+                let engine_name = name.clone();
+                let timeout = self.search_timeout;
+                std::thread::spawn(move || {
+                    let workdir = work_root.join(format!("test-{engine}-{category}"));
+                    let outcome = nova::run_nova(
+                        &python,
+                        &nova_dir,
+                        "nova2.py",
+                        &[engine.clone(), category.clone(), query.clone()],
+                        Workspace {
+                            workdir: &workdir,
+                            home: &plugin_home,
+                        },
+                        Limits::new(timeout),
+                        None,
+                    );
+                    let _ = std::fs::remove_dir_all(&workdir);
+                    let mut result = PluginTestCategoryResult {
+                        category: category.clone(),
+                        query,
+                        result_count: 0,
+                        malformed: 0,
+                        elapsed_ms: 0,
+                        error: None,
+                    };
+                    match outcome {
+                        Ok(outcome) => {
+                            result.elapsed_ms = outcome.duration_ms;
+                            if outcome.timed_out {
+                                result.error = Some(format!(
+                                    "timed out after {}s",
+                                    timeout.as_secs()
+                                ));
+                            } else if outcome.exit_code != Some(0) {
+                                result.error = Some(error_from_outcome(&outcome));
+                            } else {
+                                let (results, malformed) =
+                                    parse_results(&outcome.stdout, &engine, &engine_name);
+                                result.result_count = results.len();
+                                result.malformed = malformed;
+                            }
+                        }
+                        Err(error) => result.error = Some(error),
+                    }
+                    log(
+                        "search",
+                        format!(
+                            "plugin test engine={engine} category={category} query={} results={} malformed={} elapsed_ms={} error={:?}",
+                            result.query,
+                            result.result_count,
+                            result.malformed,
+                            result.elapsed_ms,
+                            result.error
+                        ),
+                    );
+                    result
+                })
+            })
+            .collect();
+        let mut results = Vec::with_capacity(handles.len());
+        for handle in handles {
+            let result = handle.join().unwrap_or_else(|_| PluginTestCategoryResult {
+                category: "unknown".to_string(),
+                query: String::new(),
+                result_count: 0,
+                malformed: 0,
+                elapsed_ms: 0,
+                error: Some("plugin test worker panicked".to_string()),
+            });
+            results.push(result);
+        }
+        results.sort_by_key(|result| {
+            PLUGIN_TEST_CATEGORIES
+                .iter()
+                .position(|(category, _)| *category == result.category)
+                .unwrap_or(usize::MAX)
+        });
+        Ok(PluginTestReport {
+            engine: engine.to_string(),
+            name,
+            categories: results,
+        })
+    }
+
     /// Download a torrent through the plugin's own download flow:
     /// `nova2dl.py <engine> <link>` runs the plugin's `download_torrent()`
     /// when it defines one, otherwise Nova's `helpers.download_file()`.
@@ -1192,6 +1459,60 @@ impl SearchPluginManager {
 /// True when the bytes look like a bencoded torrent with an `info`
 /// dictionary — enough to reject HTML error pages and partial downloads
 /// before the torrent engine sees them.
+/// Category-aware auto-disable check for one plugin. Only `all` and the
+/// plugin's declared categories are considered. Legacy rows without outcome
+/// breakdown are ignored, and any supported category with trustworthy healthy
+/// history keeps the plugin enabled.
+fn evaluate_auto_disable(
+    plugin: &InstalledPlugin,
+    scores: &HashMap<(String, String), Reliability>,
+) -> Option<AutoDisabledPlugin> {
+    if !plugin.enabled || plugin.last_error.is_some() {
+        return None;
+    }
+    let mut relevant = vec!["all".to_string()];
+    for category in &plugin.categories {
+        if category != "all" && !relevant.contains(category) {
+            relevant.push(category.clone());
+        }
+    }
+    let mut contributing = Vec::new();
+    let mut samples = 0u32;
+    let mut successes = 0u32;
+    let mut failures = 0u32;
+    for category in relevant {
+        let Some(score) = scores.get(&(plugin.engine.clone(), category.clone())) else {
+            continue;
+        };
+        if score.success_rate().is_none() || score.samples == 0 {
+            continue;
+        }
+        if score.protects_from_auto_disable() {
+            return None;
+        }
+        samples = samples.saturating_add(score.samples);
+        successes = successes.saturating_add(score.successes);
+        failures = failures.saturating_add(score.failures);
+        contributing.push(category);
+    }
+    if samples < AUTO_DISABLE_MIN_SAMPLES || successes + failures == 0 {
+        return None;
+    }
+    let success_rate = successes as f32 / (successes + failures) as f32;
+    if success_rate >= AUTO_DISABLE_MAX_SUCCESS_RATE {
+        return None;
+    }
+    Some(AutoDisabledPlugin {
+        engine: plugin.engine.clone(),
+        name: plugin.name.clone(),
+        categories: contributing,
+        samples,
+        successes,
+        failures,
+        success_rate,
+    })
+}
+
 /// Score of one engine for one category, falling back to its `all` score and
 /// finally to the neutral prior.
 fn reliability_lookup(
