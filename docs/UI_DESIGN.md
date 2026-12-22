@@ -198,7 +198,7 @@ Keyboard accessibility uses actual GPUI-CE focus APIs:
 | Settings | "Settings" header/subtitle + Save changes/dirty indicator; search field; category tabs (All plus Playback, Downloads, Network, Search, Content & Subtitles, Services, Backup & Restore, About); grouped rows with switches/inputs/chips; all existing settings and persistence preserved. |
 | History | "History" header, "Watch history" list with progress, Continue/Remove/Clear and library link. |
 | Torrent details / media details | Torrent details has a Back to Downloads action (Downloads stays active in navigation), plain selection summary, file/folder checkboxes, a marked Play target, and clear Play now / Download selected / Play this actions with explanatory hints and tooltips. Media details keeps existing metadata, playback/download actions and management dialogs. |
-| Player | Cinematic shell per `.scratch/player-redesign/spec.md`: video canvas, top/bottom overlays, Subtitles/Audio/Speed/Settings/More menus, Diagnostics, auto-hide, keyboard/focus. |
+| Player | Cinematic shell per `.scratch/player-redesign/spec.md`: video canvas, top/bottom overlays, Subtitles/Audio/Speed/Settings/More menus, Diagnostics, a top-bar `?` Keyboard shortcuts sheet (also bound to `?`) listing every player shortcut, shortcut hints in control tooltips and More menu trailing labels, labelled network stats (`Peers`, `Down`, `Up`), auto-hide, keyboard/focus. |
 
 ## Scroll containers and responsive layout
 

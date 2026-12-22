@@ -626,6 +626,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "player.shortcuts",
+        component_type: "button",
+        screen: "player",
+        description: "Open the keyboard shortcuts cheat sheet",
+        shortcut: Some("?"),
+    },
+    ComponentSpec {
         id: "player.bottom_overlay",
         component_type: "group",
         screen: "player",
@@ -771,6 +778,20 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         screen: "player",
         description: "Toggle the optional diagnostics panel",
         shortcut: None,
+    },
+    ComponentSpec {
+        id: "player.more.shortcuts",
+        component_type: "menuitem",
+        screen: "player",
+        description: "Open the keyboard shortcuts cheat sheet from the more menu",
+        shortcut: Some("?"),
+    },
+    ComponentSpec {
+        id: "player.shortcuts.close",
+        component_type: "menuitem",
+        screen: "player",
+        description: "Close the keyboard shortcuts cheat sheet",
+        shortcut: Some("escape"),
     },
     ComponentSpec {
         id: "player.diagnostics",
@@ -2673,6 +2694,8 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if let Some(rest) = suffix_after(&id, "player.subfile.", "") {
         rest.parse::<usize>().ok()?;
         dynamic(&id, "button", "player", "Use this external subtitle file")
+    } else if suffix_after(&id, "player.shortcut.", "").is_some_and(|rest| !rest.is_empty()) {
+        dynamic(&id, "label", "player", "Keyboard shortcut row")
     } else if let Some(rest) = suffix_after(&id, "library.item.", ".row") {
         rest.parse::<usize>().ok()?;
         dynamic(&id, "row", "library", "Media library item row")

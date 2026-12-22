@@ -127,6 +127,47 @@ fn push_menu_item(
     items.push(item.into_any_element());
 }
 
+fn shortcut_row(id: &str, keys: &str, action: &str) -> AnyElement {
+    let aria = format!("{keys}: {action}");
+    let debug_id = id.to_string();
+    div()
+        .id(id.to_string())
+        .role(gpui::Role::Label)
+        .aria_label(aria)
+        .accessibility_id(debug_id.clone())
+        .debug_selector(move || debug_id.clone())
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .px(px(10.0))
+        .py(px(5.0))
+        .child(
+            div()
+                .flex_none()
+                .px(px(6.0))
+                .py(px(1.0))
+                .rounded(px(6.0))
+                .bg(rgb(theme::player_elevated()))
+                .border_1()
+                .border_color(rgba(theme::player_border()))
+                .text_size(px(11.0))
+                .font_family(theme::FONT_MONO)
+                .text_color(rgb(theme::player_text_muted()))
+                .child(keys.to_string()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_right()
+                .text_size(px(12.0))
+                .text_color(rgb(theme::player_text()))
+                .child(action.to_string()),
+        )
+        .into_any_element()
+}
+
 fn empty_note(text: &str) -> AnyElement {
     div()
         .px(px(10.0))
@@ -316,6 +357,7 @@ impl AppView {
             PlayerMenu::Speed => 190.0,
             PlayerMenu::Settings => 380.0,
             PlayerMenu::More => 286.0,
+            PlayerMenu::Shortcuts => 340.0,
         };
         let width = desired.min(available);
         let mut items: Vec<AnyElement> = Vec::new();
@@ -614,6 +656,77 @@ impl AppView {
                 items.push(menu_section_label("Video information").into_any_element());
                 items.push(media_information(player, media_item));
             }
+            PlayerMenu::Shortcuts => {
+                title = "Keyboard shortcuts";
+                items.push(menu_section_label("Playback").into_any_element());
+                items.push(shortcut_row(
+                    "player.shortcut.space",
+                    "Space",
+                    "Play or pause",
+                ));
+                items.push(shortcut_row(
+                    "player.shortcut.seek",
+                    "← / →",
+                    "Seek back / forward 10 seconds",
+                ));
+                items.push(shortcut_row(
+                    "player.shortcut.volume",
+                    "↑ / ↓",
+                    "Volume up / down",
+                ));
+                items.push(shortcut_row(
+                    "player.shortcut.fullscreen",
+                    "F",
+                    "Toggle fullscreen",
+                ));
+                items.push(shortcut_row(
+                    "player.shortcut.escape",
+                    "Esc",
+                    "Close menu or panel, then leave fullscreen",
+                ));
+                items.push(menu_separator().into_any_element());
+                items.push(menu_section_label("Tracks and episodes").into_any_element());
+                items.push(shortcut_row("player.shortcut.mute", "M", "Mute or unmute"));
+                items.push(shortcut_row(
+                    "player.shortcut.subtitles",
+                    "C",
+                    "Toggle subtitles",
+                ));
+                items.push(shortcut_row(
+                    "player.shortcut.episode",
+                    "N / P",
+                    "Next / previous episode",
+                ));
+                items.push(shortcut_row("player.shortcut.stop", "S", "Stop playback"));
+                items.push(menu_separator().into_any_element());
+                items.push(menu_section_label("Interface").into_any_element());
+                items.push(shortcut_row(
+                    "player.shortcut.help",
+                    "?",
+                    "Show or hide this list",
+                ));
+                items.push(shortcut_row(
+                    "player.shortcut.tab",
+                    "Tab",
+                    "Move focus between controls",
+                ));
+                items.push(menu_separator().into_any_element());
+                push_menu_item(
+                    self,
+                    cx,
+                    &mut items,
+                    &mut slot,
+                    "player.shortcuts.close",
+                    "Close",
+                    None,
+                    Some(LucideIcon::X),
+                    false,
+                    false,
+                    Some("Esc".to_string()),
+                    PlayerAction::CloseMenu,
+                    true,
+                );
+            }
             PlayerMenu::More => {
                 title = "More";
                 push_menu_item(
@@ -646,6 +759,21 @@ impl AppView {
                     PlayerAction::ToggleDiagnostics,
                     false,
                 );
+                push_menu_item(
+                    self,
+                    cx,
+                    &mut items,
+                    &mut slot,
+                    "player.more.shortcuts",
+                    "Keyboard shortcuts",
+                    Some("Every player shortcut".to_string()),
+                    Some(LucideIcon::Keyboard),
+                    self.player_menu == Some(PlayerMenu::Shortcuts),
+                    false,
+                    Some("?".to_string()),
+                    PlayerAction::OpenMenu(PlayerMenu::Shortcuts),
+                    false,
+                );
                 items.push(menu_separator().into_any_element());
                 push_menu_item(
                     self,
@@ -658,7 +786,7 @@ impl AppView {
                     Some(LucideIcon::CircleStop),
                     false,
                     false,
-                    None,
+                    Some("S".to_string()),
                     PlayerAction::StopPlayback,
                     false,
                 );
@@ -684,13 +812,17 @@ impl AppView {
             .border_1()
             .border_color(rgba(theme::player_border()))
             .shadow_lg()
-            .when(menu == PlayerMenu::More, |el| {
-                el.top(px(66.0)).right(px(inset))
-            })
-            .when(menu != PlayerMenu::More, |el| {
-                el.bottom(px(if compact { 88.0 } else { 96.0 }))
-                    .right(px(inset))
-            })
+            .when(
+                menu == PlayerMenu::More || menu == PlayerMenu::Shortcuts,
+                |el| el.top(px(66.0)).right(px(inset)),
+            )
+            .when(
+                menu != PlayerMenu::More && menu != PlayerMenu::Shortcuts,
+                |el| {
+                    el.bottom(px(if compact { 88.0 } else { 96.0 }))
+                        .right(px(inset))
+                },
+            )
             .child(
                 div()
                     .px(px(10.0))

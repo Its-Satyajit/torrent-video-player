@@ -64,7 +64,8 @@ actions!(
         ToggleMute,
         ToggleSubtitles,
         NextEpisode,
-        PreviousEpisode
+        PreviousEpisode,
+        ToggleShortcuts
     ]
 );
 
@@ -82,6 +83,8 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new("c", ToggleSubtitles, Some("Player")),
         KeyBinding::new("n", NextEpisode, Some("Player")),
         KeyBinding::new("p", PreviousEpisode, Some("Player")),
+        KeyBinding::new("?", ToggleShortcuts, Some("Player")),
+        KeyBinding::new("shift-/", ToggleShortcuts, Some("Player")),
         KeyBinding::new("tab", FocusNextControl, Some("App")),
         KeyBinding::new("shift-tab", FocusPreviousControl, Some("App")),
         KeyBinding::new("space", ActivateControl, Some("PlayerControl")),
@@ -2524,6 +2527,12 @@ impl Render for AppView {
                         window,
                         cx,
                     );
+                }
+            }))
+            .on_action(cx.listener(|view, _: &ToggleShortcuts, window, cx| {
+                if view.coordinator.state().screen == Screen::Player {
+                    view.player_controls.record_activity(Instant::now());
+                    view.open_player_menu(crate::ui::player::PlayerMenu::Shortcuts, window, cx);
                 }
             }))
             .on_action(cx.listener(|view, _: &FocusNextControl, window, cx| {

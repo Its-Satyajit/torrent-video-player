@@ -691,12 +691,62 @@ fn debug_gpui_player_controls_shortcut_and_seek_bar() {
         assert_eq!(view.coordinator().state().player.speed, 1.25)
     });
 
+    // Keyboard shortcuts are listed in a ? overlay opened from the top bar,
+    // the ? key, or the More menu.
+    assert_eq!(
+        component(&snap, "player.shortcuts")["label"],
+        "Keyboard shortcuts"
+    );
+    click(&mut vcx, "player.shortcuts");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "player.menu")["label"],
+        "Keyboard shortcuts menu"
+    );
+    for (id, expected) in [
+        ("player.shortcut.space", "Space: Play or pause"),
+        (
+            "player.shortcut.seek",
+            "← / →: Seek back / forward 10 seconds",
+        ),
+        ("player.shortcut.volume", "↑ / ↓: Volume up / down"),
+        ("player.shortcut.fullscreen", "F: Toggle fullscreen"),
+        ("player.shortcut.mute", "M: Mute or unmute"),
+        ("player.shortcut.subtitles", "C: Toggle subtitles"),
+        ("player.shortcut.episode", "N / P: Next / previous episode"),
+        ("player.shortcut.stop", "S: Stop playback"),
+        ("player.shortcut.help", "?: Show or hide this list"),
+        ("player.shortcut.tab", "Tab: Move focus between controls"),
+    ] {
+        assert_eq!(component(&snap, id)["label"], expected, "shortcut row {id}");
+    }
+    assert!(component(&snap, "player.shortcuts.close").is_object());
+    click(&mut vcx, "player.shortcuts.close");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "player.menu"));
+    vcx.simulate_keystrokes("?");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "player.menu")["label"],
+        "Keyboard shortcuts menu",
+        "? opens the shortcuts sheet"
+    );
+    vcx.simulate_keystrokes("?");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        !has_component(&snap, "player.menu"),
+        "? toggles the shortcuts sheet closed"
+    );
+
     // Diagnostics moved from the ordinary chrome into the More menu and can
     // be opened and dismissed without disturbing playback state.
     assert!(!has_component(&snap, "player.diagnostics"));
     click(&mut vcx, "player.more");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "player.more.diagnostics").is_object());
+    assert!(component(&snap, "player.more.shortcuts").is_object());
     assert!(component(&snap, "player.stop").is_object());
     click(&mut vcx, "player.more.diagnostics");
     let snap = ui_snapshot(&root, &mut vcx);

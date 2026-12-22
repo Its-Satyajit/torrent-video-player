@@ -45,6 +45,7 @@ fn control_tab_index(id: &str) -> isize {
     match id {
         "player.back" => 1,
         "player.more" => 2,
+        "player.shortcuts" => 3,
         "player.seek_bar" => 10,
         "player.previous_episode" => 8,
         "player.next_episode" => 9,
@@ -61,6 +62,32 @@ fn control_tab_index(id: &str) -> isize {
         "player.diagnostics.close" => 21,
         "player.episodes" => 22,
         _ => 30,
+    }
+}
+
+/// Keyboard shortcut that triggers a player control, when there is one.
+/// Shown as a hint in tooltips; the visible/accessible label stays the action.
+pub(crate) fn shortcut_hint(id: &str) -> Option<&'static str> {
+    match id {
+        "player.play_pause" => Some("Space"),
+        "player.seek_bar" | "player.back_10" => Some("←"),
+        "player.forward_10" => Some("→"),
+        "player.volume_slider" => Some("↑ / ↓"),
+        "player.mute" => Some("M"),
+        "player.subtitles" => Some("C"),
+        "player.fullscreen" => Some("F"),
+        "player.next_episode" => Some("N"),
+        "player.previous_episode" => Some("P"),
+        "player.shortcuts" => Some("?"),
+        "player.stop" => Some("S"),
+        _ => None,
+    }
+}
+
+fn tooltip_with_shortcut(label: &str, id: &str) -> String {
+    match shortcut_hint(id) {
+        Some(keys) => format!("{label} ({keys})"),
+        None => label.to_string(),
     }
 }
 
@@ -93,6 +120,7 @@ pub(crate) fn player_icon_button(
     let debug_id = id.to_string();
     let accessibility_id = id.to_string();
     let label_owned = label.to_string();
+    let tooltip_label = tooltip_with_shortcut(label, id);
     let click_action = action.clone();
     let key_action = action;
     div()
@@ -131,7 +159,7 @@ pub(crate) fn player_icon_button(
                 .border_color(rgb(theme::player_focus()))
                 .bg(rgba(theme::player_hover()))
         })
-        .tooltip(tooltip_text(label.to_string()))
+        .tooltip(tooltip_text(tooltip_label))
         .child(
             icon(icon_kind)
                 .size(px(icon_pixels))
@@ -216,6 +244,7 @@ pub(crate) fn player_text_button(
     let click_focus = focus.clone();
     let debug_id = id.to_string();
     let accessibility_id = id.to_string();
+    let tooltip_label = tooltip_with_shortcut(label, id);
     let click_action = action.clone();
     let key_action = action;
     div()
@@ -256,6 +285,7 @@ pub(crate) fn player_text_button(
                 .border_color(rgb(theme::player_focus()))
                 .bg(rgba(theme::player_hover()))
         })
+        .tooltip(tooltip_text(tooltip_label))
         .child(text.to_string())
         .on_click(cx.listener(move |view, _, window, cx| {
             window.focus(&click_focus, cx);
@@ -306,6 +336,10 @@ fn player_play_button(
         .hover(|style| style.bg(rgb(theme::PLAYER_ACCENT_HOVER)))
         .active(|style| style.bg(rgb(theme::PLAYER_ACCENT_ACTIVE)))
         .focus_visible(|style| style.border_color(rgb(theme::player_text())).shadow_lg())
+        .tooltip(tooltip_text(tooltip_with_shortcut(
+            label,
+            "player.play_pause",
+        )))
         .child(
             icon(icon_kind)
                 .size(px(32.0))
@@ -399,6 +433,10 @@ impl AppView {
             .accessibility_id(accessibility_id)
             .debug_selector(move || debug_id.clone())
             .track_focus(&focus)
+            .tooltip(tooltip_text(tooltip_with_shortcut(
+                "Seek",
+                "player.seek_bar",
+            )))
             .flex()
             .items_center()
             .w_full()
@@ -519,6 +557,10 @@ impl AppView {
             .accessibility_id("player.volume_slider")
             .debug_selector(|| "player.volume_slider".to_string())
             .track_focus(&focus)
+            .tooltip(tooltip_text(tooltip_with_shortcut(
+                "Volume",
+                "player.volume_slider",
+            )))
             .flex()
             .items_center()
             .w(px(88.0))

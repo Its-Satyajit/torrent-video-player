@@ -58,6 +58,7 @@ pub(crate) enum PlayerMenu {
     Speed,
     Settings,
     More,
+    Shortcuts,
 }
 
 impl PlayerMenu {
@@ -69,12 +70,14 @@ impl PlayerMenu {
             PlayerMenu::Speed => "player.speed",
             PlayerMenu::Settings => "player.settings",
             PlayerMenu::More => "player.more",
+            PlayerMenu::Shortcuts => "player.shortcuts",
         }
     }
 
     pub(crate) fn trigger_tab_index(self) -> isize {
         match self {
             PlayerMenu::More => 2,
+            PlayerMenu::Shortcuts => 3,
             PlayerMenu::Subtitles => 16,
             PlayerMenu::Audio => 17,
             PlayerMenu::Speed => 18,
@@ -119,6 +122,7 @@ pub(crate) enum PlayerAction {
     CloseDiagnostics,
     ToggleFullscreen,
     StopPlayback,
+    CloseMenu,
     CanvasClick,
 }
 
@@ -374,6 +378,7 @@ impl AppView {
                 ))
             }
             PlayerMenu::More => Some("player.menu.000.player.more.settings".to_string()),
+            PlayerMenu::Shortcuts => Some("player.menu.000.player.shortcuts.close".to_string()),
             PlayerMenu::Episodes => self.episode_context_cached().map(|context| {
                 format!(
                     "player.menu.{:03}.player.episode.{}",
@@ -627,6 +632,7 @@ impl AppView {
             PlayerAction::StopPlayback => {
                 self.handle_command(Command::StopPlayback, cx);
             }
+            PlayerAction::CloseMenu => self.close_player_menu(window, cx),
             PlayerAction::More => self.open_player_menu(PlayerMenu::More, window, cx),
             PlayerAction::TogglePlay => self.handle_command(Command::PlaybackToggle, cx),
             PlayerAction::SeekBy(delta) => {

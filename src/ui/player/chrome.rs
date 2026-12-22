@@ -25,6 +25,17 @@ pub fn overlay_label(status: PlaybackStatus) -> Option<&'static str> {
     }
 }
 
+fn peers_label(live: u32, known: u32) -> String {
+    format!("Peers {live}/{known}")
+}
+
+fn rate_label(direction: &str, bytes_per_sec: u64) -> String {
+    format!(
+        "{direction} {}",
+        crate::torrent::stats::format_rate(bytes_per_sec)
+    )
+}
+
 fn top_gradient() -> gpui::Background {
     linear_gradient(
         180.0,
@@ -269,6 +280,17 @@ impl AppView {
             false,
             PlayerAction::Back,
         );
+        let shortcuts = player_icon_button(
+            self,
+            cx,
+            "player.shortcuts",
+            "Keyboard shortcuts",
+            LucideIcon::Keyboard,
+            PlayerButtonSize::Lg,
+            self.player_menu == Some(super::PlayerMenu::Shortcuts),
+            self.player_menu == Some(super::PlayerMenu::Shortcuts),
+            PlayerAction::OpenMenu(super::PlayerMenu::Shortcuts),
+        );
         let more = player_icon_button(
             self,
             cx,
@@ -338,19 +360,19 @@ impl AppView {
                             .size(px(11.0))
                             .text_color(rgb(theme::player_text_muted())),
                     )
-                    .child(format!("{}/{}", badge.peers_live, badge.peers_known))
+                    .child(peers_label(badge.peers_live, badge.peers_known))
                     .child(
                         icon(LucideIcon::ArrowDown)
                             .size(px(11.0))
                             .text_color(rgb(theme::MEDIA_SUCCESS)),
                     )
-                    .child(crate::torrent::stats::format_rate(badge.download_bps))
+                    .child(rate_label("Down", badge.download_bps))
                     .child(
                         icon(LucideIcon::ArrowUp)
                             .size(px(11.0))
                             .text_color(rgb(theme::player_progress_fill())),
                     )
-                    .child(crate::torrent::stats::format_rate(badge.upload_bps)),
+                    .child(rate_label("Up", badge.upload_bps)),
             );
         }
         let title_block = div()
@@ -383,6 +405,7 @@ impl AppView {
             .child(back)
             .child(title_block)
             .child(div().flex_1())
+            .child(shortcuts)
             .child(more);
 
         div()
@@ -670,6 +693,13 @@ fn render_state_overlay(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn network_pill_labels_say_peers_and_directions() {
+        assert_eq!(peers_label(2, 5), "Peers 2/5");
+        assert!(rate_label("Down", 0).starts_with("Down "));
+        assert!(rate_label("Up", 1_048_576).starts_with("Up "));
+    }
 
     #[test]
     fn overlay_only_covers_transient_and_end_states() {

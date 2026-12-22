@@ -608,4 +608,11 @@ across nav/pages (F2, F20).
   `Reload plugins` and both check buttons have distinguishing tooltips; each
   row shows a compact reliability summary whose `Details` toggle expands the
   breakdown (bar, outcomes, latency, last results), collapsed by default.
-- **Remaining P2 (F9, F17, F21, F26):** open.
+- **P2 item 15 (F26):** planned in
+  [`.scratch/player-discoverability/spec.md`](../.scratch/player-discoverability/spec.md)
+  and implemented: control tooltips include their shortcut keys, a top-bar `?`
+  button and the `?` key open a Keyboard shortcuts sheet (also reachable from
+  More) listing every player shortcut with a Close item, the More menu shows
+  trailing `?` and `S` hints, and the network stats pill labels `Peers`,
+  `Down` and `Up`.
+- **Remaining P2 (F9, F17, F21):** open.
