@@ -1085,8 +1085,7 @@ impl AppView {
                     )
                     .child("Manage plugins")
                     .on_click(cx.listener(|view, _, _, cx| {
-                        view.coordinator.navigate(Screen::SearchPlugins);
-                        cx.notify();
+                        view.navigate(Screen::SearchPlugins, cx);
                     })),
             ))
             .into_any_element();
@@ -1230,8 +1229,7 @@ impl AppView {
                     .hover(|style| style.bg(rgb(theme::accent_hover())))
                     .child("Install search plugins")
                     .on_click(cx.listener(|view, _, _, cx| {
-                        view.coordinator.navigate(Screen::SearchPlugins);
-                        cx.notify();
+                        view.navigate(Screen::SearchPlugins, cx);
                     })),
             )
             .into_any_element();
@@ -1267,8 +1265,7 @@ impl AppView {
                     .hover(|style| style.bg(rgb(theme::accent_hover())))
                     .child("Manage search plugins")
                     .on_click(cx.listener(|view, _, _, cx| {
-                        view.coordinator.navigate(Screen::SearchPlugins);
-                        cx.notify();
+                        view.navigate(Screen::SearchPlugins, cx);
                     })),
             )
             .into_any_element();

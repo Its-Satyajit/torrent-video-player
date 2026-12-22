@@ -551,5 +551,12 @@ across nav/pages (F2, F20).
   consistent labels; saved defaults persist across restart; unsupported
   persisted categories are reported and repaired instead of silently falling
   back, and unsupported saves are rejected.
-- **Remaining P1 and P2 (F2, F7–F9, F11–F15, F17–F21, F23, F24, F26, F27):**
+- **P1 item 8 (F23):** planned in
+  [`.scratch/settings-dirty-validation/spec.md`](../.scratch/settings-dirty-validation/spec.md)
+  and implemented: every editable Settings field (directory, numeric limits,
+  text fields, toggles and chips) drives the unsaved-changes indicator and
+  enabled/disabled Save button; invalid fields show inline errors beneath
+  them and Save focuses/scrolls to the first invalid field; leaving Settings
+  with unsaved changes asks to discard; saved values persist across restart.
+- **Remaining P1 and P2 (F2, F7–F9, F11–F15, F17–F21, F24, F26, F27):**
   open.

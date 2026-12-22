@@ -160,6 +160,9 @@ pub(crate) enum DestructiveAction {
         engine: String,
         name: String,
     },
+    DiscardSettingsChanges {
+        target: Screen,
+    },
 }
 
 impl DestructiveAction {
@@ -198,6 +201,7 @@ impl DestructiveAction {
             Self::ResetPluginScore { name, .. } => {
                 format!("Reset the reliability score for \"{name}\"?")
             }
+            Self::DiscardSettingsChanges { .. } => "Discard unsaved settings changes?".to_string(),
         }
     }
 
@@ -259,6 +263,10 @@ impl DestructiveAction {
             Self::ResetPluginScore { name, .. } => format!(
                 "The recorded search reliability history for \"{name}\" is cleared and it returns to the neutral starting score."
             ),
+            Self::DiscardSettingsChanges { .. } => {
+                "You have unsaved changes in Settings. Leaving now will discard them."
+                    .to_string()
+            }
         }
     }
 
@@ -307,6 +315,7 @@ impl DestructiveAction {
                 }
             }
             Self::ResetPluginScore { .. } => "Reset score".to_string(),
+            Self::DiscardSettingsChanges { .. } => "Discard changes".to_string(),
         }
     }
 
@@ -321,6 +330,7 @@ impl DestructiveAction {
             Self::ResetPoster { .. } | Self::ResetPluginScore { .. } => LucideIcon::RotateCcw,
             Self::ClearProviderCache { .. } | Self::RemoveProviderKey { .. } => LucideIcon::Eraser,
             Self::RestoreBackup { .. } => LucideIcon::DatabaseBackup,
+            Self::DiscardSettingsChanges { .. } => LucideIcon::Undo2,
         }
     }
 
@@ -384,6 +394,10 @@ impl DestructiveAction {
                 view.coordinator
                     .execute(Command::SearchResetReliability { engine });
             }
+            Self::DiscardSettingsChanges { target } => {
+                view.reset_settings_form(cx);
+                view.coordinator.navigate(target);
+            }
         }
         cx.notify();
     }
@@ -437,6 +451,12 @@ pub struct AppView {
     pub(crate) settings_video_extensions: Entity<TextInput>,
     /// Two-letter region code for streaming availability offers.
     pub(crate) settings_availability_region: Entity<TextInput>,
+    /// Scroll state and per-field anchors for revealing invalid Settings fields.
+    pub(crate) settings_scroll: gpui::ScrollHandle,
+    pub(crate) settings_anchors:
+        std::collections::HashMap<crate::ui::settings::SettingsField, gpui::ScrollAnchor>,
+    /// First invalid Settings field to focus/scroll after the next render.
+    pub(crate) settings_pending_focus: Option<crate::ui::settings::SettingsField>,
     /// Masked API key inputs for third-party providers (never pre-filled).
     pub(crate) provider_key_inputs:
         std::collections::HashMap<crate::media::providers::ProviderId, Entity<TextInput>>,
@@ -699,6 +719,28 @@ impl AppView {
         settings_availability_region.update(cx, |input, cx| {
             input.set_text(settings.streaming_availability_region.clone(), cx)
         });
+        // Every Settings text/numeric field feeds dirty tracking and inline
+        // validation, so edits must repaint the Settings header and rows.
+        let settings_download_dir_sub = cx.observe(&settings_download_dir, |_, _, cx| cx.notify());
+        let settings_max_concurrent_sub =
+            cx.observe(&settings_max_concurrent, |_, _, cx| cx.notify());
+        let settings_dl_limit_sub = cx.observe(&settings_dl_limit, |_, _, cx| cx.notify());
+        let settings_low_limit_sub = cx.observe(&settings_low_limit, |_, _, cx| cx.notify());
+        let settings_ul_limit_sub = cx.observe(&settings_ul_limit, |_, _, cx| cx.notify());
+        let settings_video_extensions_sub =
+            cx.observe(&settings_video_extensions, |_, _, cx| cx.notify());
+        let settings_availability_region_sub =
+            cx.observe(&settings_availability_region, |_, _, cx| cx.notify());
+        let settings_scroll = gpui::ScrollHandle::new();
+        let settings_anchors = crate::ui::settings::SettingsField::ALL
+            .iter()
+            .map(|field| {
+                (
+                    *field,
+                    gpui::ScrollAnchor::for_handle(settings_scroll.clone()),
+                )
+            })
+            .collect();
         let mut provider_key_inputs = std::collections::HashMap::new();
         for provider in crate::media::providers::ProviderId::ALL {
             if !provider.requires_key() {
@@ -893,6 +935,9 @@ impl AppView {
             settings_ul_limit,
             settings_video_extensions,
             settings_availability_region,
+            settings_scroll,
+            settings_anchors,
+            settings_pending_focus: None,
             provider_key_inputs,
             settings_draft: settings,
             is_fullscreen: false,
@@ -964,6 +1009,13 @@ impl AppView {
                 library_search_sub,
                 plugins_search_sub,
                 settings_search_sub,
+                settings_download_dir_sub,
+                settings_max_concurrent_sub,
+                settings_dl_limit_sub,
+                settings_low_limit_sub,
+                settings_ul_limit_sub,
+                settings_video_extensions_sub,
+                settings_availability_region_sub,
             ],
         }
     }
@@ -1913,11 +1965,32 @@ impl AppView {
         self.add_video_open
     }
 
+    /// Navigate between screens, guarding unsaved Settings edits with an
+    /// explicit discard confirmation instead of silently dropping them.
+    pub(crate) fn navigate(&mut self, screen: Screen, cx: &mut Context<Self>) {
+        if screen != Screen::Settings
+            && self.coordinator.state().screen == Screen::Settings
+            && self.settings_form_state(cx).dirty
+        {
+            self.request_confirmation(
+                DestructiveAction::DiscardSettingsChanges { target: screen },
+                cx,
+            );
+            return;
+        }
+        self.coordinator.navigate(screen);
+        cx.notify();
+    }
+
     /// Open Discover with the query field focused. Shared by the `Ctrl K`
     /// shortcut and the top-bar search action.
     pub(crate) fn focus_discover_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.coordinator.state().screen != Screen::Search {
-            self.coordinator.navigate(Screen::Search);
+            self.navigate(Screen::Search, cx);
+            if self.coordinator.state().screen != Screen::Search {
+                // Unsaved Settings changes are awaiting confirmation.
+                return;
+            }
         }
         self.profile_menu_open = false;
         self.topnav_menu_open = false;
@@ -2053,102 +2126,26 @@ impl AppView {
     }
 
     pub(crate) fn apply_settings_from_inputs(&mut self, cx: &mut Context<Self>) {
-        let mut settings = self.settings_draft.clone();
-        let dir = self
-            .settings_download_dir
-            .read(cx)
-            .text()
-            .trim()
-            .to_string();
-        if dir.is_empty() {
-            self.coordinator
-                .report_error("Download directory cannot be empty");
+        let form = self.settings_form_state(cx);
+        if !form.dirty {
+            return;
+        }
+        if let Some(field) = form.validation.first() {
+            // Reveal the first invalid field: open its section, drop any
+            // filtering query, then focus and scroll to it on the next render.
+            self.settings_category = field.category();
+            if !self.settings_search_input.read(cx).text().is_empty() {
+                self.settings_search_input
+                    .update(cx, |input, cx| input.set_text("", cx));
+            }
+            self.settings_pending_focus = Some(field);
             cx.notify();
             return;
         }
-        settings.download_dir = PathBuf::from(dir);
-        let max_str = self
-            .settings_max_concurrent
-            .read(cx)
-            .text()
-            .trim()
-            .to_string();
-        match max_str.parse::<u32>() {
-            Ok(v) if v >= 1 => settings.max_concurrent_downloads = v,
-            _ => {
-                self.coordinator
-                    .report_error("Max concurrent downloads must be a positive integer");
-                cx.notify();
-                return;
-            }
-        }
-        let parse_optional = |text: &str| -> Result<Option<u32>, String> {
-            let t = text.trim();
-            if t.is_empty() {
-                Ok(None)
-            } else {
-                t.parse::<u32>()
-                    .map(Some)
-                    .map_err(|_| "limit must be a positive integer or empty".to_string())
-            }
-        };
-        let dl = self.settings_dl_limit.read(cx).text().to_string();
-        let low = self.settings_low_limit.read(cx).text().to_string();
-        let ul = self.settings_ul_limit.read(cx).text().to_string();
-        match parse_optional(&dl) {
-            Ok(v) => settings.download_speed_limit_kbps = v,
-            Err(e) => {
-                self.coordinator
-                    .report_error(format!("Download limit: {e}"));
-                cx.notify();
-                return;
-            }
-        }
-        match parse_optional(&low) {
-            Ok(v) => settings.low_priority_download_limit_kbps = v,
-            Err(e) => {
-                self.coordinator
-                    .report_error(format!("Low-priority limit: {e}"));
-                cx.notify();
-                return;
-            }
-        }
-        match parse_optional(&ul) {
-            Ok(v) => settings.upload_speed_limit_kbps = v,
-            Err(e) => {
-                self.coordinator.report_error(format!("Upload limit: {e}"));
-                cx.notify();
-                return;
-            }
-        }
-        let extensions = self
-            .settings_video_extensions
-            .read(cx)
-            .text()
-            .trim()
-            .to_string();
-        settings.video_extensions = if extensions.is_empty() {
-            None
-        } else {
-            Some(extensions)
-        };
-        let region = self
-            .settings_availability_region
-            .read(cx)
-            .text()
-            .trim()
-            .to_string();
-        match crate::media::availability::normalize_region(&region) {
-            Some(region) => settings.streaming_availability_region = region,
-            None => {
-                self.coordinator.report_error(
-                    "Streaming availability region must be a two-letter country code (e.g. US)",
-                );
-                cx.notify();
-                return;
-            }
-        }
+        let settings = form.settings;
+        self.write_settings_inputs(&settings, cx);
         self.settings_draft = settings.clone();
+        self.settings_pending_focus = None;
         self.coordinator.execute(Command::SaveSettings { settings });
         cx.notify();
     }
@@ -2302,8 +2299,7 @@ impl AppView {
                     ),
             )
             .on_click(cx.listener(|view, _, _, cx| {
-                view.coordinator.navigate(Screen::Player);
-                cx.notify();
+                view.navigate(Screen::Player, cx);
             }));
         Some(
             div()

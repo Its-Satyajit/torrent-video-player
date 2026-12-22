@@ -297,8 +297,7 @@ impl AppView {
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.profile_menu_open = false;
                 view.topnav_menu_open = false;
-                view.coordinator.navigate(screen);
-                cx.notify();
+                view.navigate(screen, cx);
             }));
         components::focusable(el).into_any_element()
     }
@@ -429,8 +428,7 @@ impl AppView {
                 move |view, _, _, cx| {
                     view.profile_menu_open = false;
                     view.topnav_menu_open = false;
-                    view.coordinator.navigate(screen);
-                    cx.notify();
+                    view.navigate(screen, cx);
                 },
             )));
         }
@@ -515,8 +513,7 @@ impl AppView {
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 view.topnav_menu_open = false;
                                 view.profile_menu_open = false;
-                                view.coordinator.navigate(screen);
-                                cx.notify();
+                                view.navigate(screen, cx);
                             }));
                         components::focusable(el)
                     }),

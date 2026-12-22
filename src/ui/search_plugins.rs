@@ -643,8 +643,7 @@ impl AppView {
                     LucideIcon::Compass,
                 )
                 .on_click(cx.listener(|view, _, _, cx| {
-                    view.coordinator.navigate(Screen::Search);
-                    cx.notify();
+                    view.navigate(Screen::Search, cx);
                 })),
             )
             .child(
@@ -1043,8 +1042,7 @@ impl AppView {
                         LucideIcon::Compass,
                     )
                     .on_click(cx.listener(|view, _, _, cx| {
-                        view.coordinator.navigate(Screen::Search);
-                        cx.notify();
+                        view.navigate(Screen::Search, cx);
                     }))
                     .into_any_element(),
                 ),

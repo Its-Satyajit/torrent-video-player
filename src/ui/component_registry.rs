@@ -972,7 +972,14 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "settings.save",
         component_type: "button",
         screen: "settings",
-        description: "Save settings",
+        description: "Save settings (disabled when nothing changed)",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.unsaved_indicator",
+        component_type: "status",
+        screen: "settings",
+        description: "Unsaved Settings changes indicator",
         shortcut: None,
     },
     ComponentSpec {
@@ -2290,6 +2297,34 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "button", "history", "Continue playback history entry")
     } else if suffix_after(&id, "history.entry.", ".remove").is_some() {
         dynamic(&id, "button", "history", "Remove playback history entry")
+    } else if let Some(rest) = suffix_after(&id, "settings.error.", "") {
+        if matches!(
+            rest,
+            "download_dir"
+                | "max_concurrent"
+                | "download_limit"
+                | "low_priority_limit"
+                | "upload_limit"
+                | "availability_region"
+        ) {
+            dynamic(&id, "status", "settings", "Settings field validation error")
+        } else {
+            None
+        }
+    } else if let Some(rest) = suffix_after(&id, "settings.field.", "") {
+        if matches!(
+            rest,
+            "download_dir"
+                | "max_concurrent"
+                | "download_limit"
+                | "low_priority_limit"
+                | "upload_limit"
+                | "availability_region"
+        ) {
+            dynamic(&id, "group", "settings", "Settings field row")
+        } else {
+            None
+        }
     } else if let Some(rest) = suffix_after(&id, "settings.search_category.", "") {
         if crate::search::is_discover_category(rest) {
             dynamic(&id, "chip", "settings", "Default search category")

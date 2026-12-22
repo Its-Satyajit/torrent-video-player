@@ -536,9 +536,7 @@ impl AppView {
                         LucideIcon::Compass,
                     )
                     .on_click(cx.listener(|view, _, _, cx| {
-                        view.coordinator
-                            .navigate(crate::core::state::Screen::Search);
-                        cx.notify();
+                        view.navigate(crate::core::state::Screen::Search, cx);
                     })),
                 )
                 .into_any_element();

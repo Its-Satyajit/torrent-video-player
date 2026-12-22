@@ -161,8 +161,7 @@ impl AppView {
                                 LucideIcon::RotateCcwClock,
                             )
                             .on_click(cx.listener(|view, _, _, cx| {
-                                view.coordinator.navigate(Screen::History);
-                                cx.notify();
+                                view.navigate(Screen::History, cx);
                             }))
                             .into_any_element(),
                         ),
@@ -227,8 +226,7 @@ impl AppView {
                                 LucideIcon::Download,
                             )
                             .on_click(cx.listener(|view, _, _, cx| {
-                                view.coordinator.navigate(Screen::Downloads);
-                                cx.notify();
+                                view.navigate(Screen::Downloads, cx);
                             }))
                             .into_any_element(),
                         ),
@@ -332,8 +330,7 @@ impl AppView {
                                 LucideIcon::Library,
                             )
                             .on_click(cx.listener(|view, _, _, cx| {
-                                view.coordinator.navigate(Screen::Library);
-                                cx.notify();
+                                view.navigate(Screen::Library, cx);
                             }))
                             .into_any_element(),
                         ),

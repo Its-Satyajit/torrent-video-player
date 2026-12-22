@@ -5,7 +5,8 @@ use crate::ui::components;
 use crate::ui::theme;
 use crate::ui::widgets::{TextInput, button, button_with_icon, chip, primary_button_with_icon};
 use gpui::{
-    AnyElement, Context, FontWeight, PathPromptOptions, Window, div, prelude::*, px, rgb, rgba,
+    AnyElement, Context, FontWeight, PathPromptOptions, ScrollAnchor, ScrollHandle, Window, div,
+    prelude::*, px, rgb, rgba,
 };
 use gpui_icons::LucideIcon;
 
@@ -44,6 +45,104 @@ impl SettingsCategory {
     }
 }
 
+/// Editable Settings inputs that can carry an inline validation error, in
+/// document order (used to pick and reveal the first invalid field).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum SettingsField {
+    DownloadDir,
+    MaxConcurrent,
+    DownloadLimit,
+    LowPriorityLimit,
+    UploadLimit,
+    AvailabilityRegion,
+}
+
+impl SettingsField {
+    pub(crate) const ALL: [Self; 6] = [
+        Self::DownloadDir,
+        Self::MaxConcurrent,
+        Self::DownloadLimit,
+        Self::LowPriorityLimit,
+        Self::UploadLimit,
+        Self::AvailabilityRegion,
+    ];
+
+    pub(crate) fn error_id(self) -> &'static str {
+        match self {
+            Self::DownloadDir => "settings.error.download_dir",
+            Self::MaxConcurrent => "settings.error.max_concurrent",
+            Self::DownloadLimit => "settings.error.download_limit",
+            Self::LowPriorityLimit => "settings.error.low_priority_limit",
+            Self::UploadLimit => "settings.error.upload_limit",
+            Self::AvailabilityRegion => "settings.error.availability_region",
+        }
+    }
+
+    pub(crate) fn field_id(self) -> &'static str {
+        match self {
+            Self::DownloadDir => "settings.field.download_dir",
+            Self::MaxConcurrent => "settings.field.max_concurrent",
+            Self::DownloadLimit => "settings.field.download_limit",
+            Self::LowPriorityLimit => "settings.field.low_priority_limit",
+            Self::UploadLimit => "settings.field.upload_limit",
+            Self::AvailabilityRegion => "settings.field.availability_region",
+        }
+    }
+
+    pub(crate) fn category(self) -> SettingsCategory {
+        match self {
+            Self::DownloadDir | Self::MaxConcurrent => SettingsCategory::Downloads,
+            Self::DownloadLimit | Self::LowPriorityLimit | Self::UploadLimit => {
+                SettingsCategory::Network
+            }
+            Self::AvailabilityRegion => SettingsCategory::Services,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SettingsValidation {
+    errors: Vec<(SettingsField, String)>,
+}
+
+impl SettingsValidation {
+    fn push(&mut self, field: SettingsField, message: impl Into<String>) {
+        if self.error(field).is_none() {
+            self.errors.push((field, message.into()));
+        }
+    }
+
+    pub(crate) fn error(&self, field: SettingsField) -> Option<&str> {
+        self.errors
+            .iter()
+            .find(|(candidate, _)| *candidate == field)
+            .map(|(_, message)| message.as_str())
+    }
+
+    pub(crate) fn first(&self) -> Option<SettingsField> {
+        self.errors.first().map(|(field, _)| *field)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.errors.is_empty()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct SettingsFormState {
+    pub(crate) settings: crate::core::state::AppSettings,
+    pub(crate) validation: SettingsValidation,
+    pub(crate) dirty: bool,
+}
+
+fn parse_optional_limit(text: &str) -> Result<Option<u32>, ()> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    text.parse::<u32>().map(Some).map_err(|_| ())
+}
+
 fn matches_query(query: &str, values: &[&str]) -> bool {
     query.is_empty()
         || values
@@ -53,6 +152,39 @@ fn matches_query(query: &str, values: &[&str]) -> bool {
 
 /// A setting row: label and one-line explanation on the left, control on the right.
 fn setting_row(label: &'static str, description: &'static str, control: AnyElement) -> AnyElement {
+    setting_row_with_error(label, description, control, None)
+}
+
+fn setting_row_with_error(
+    label: &'static str,
+    description: &'static str,
+    control: AnyElement,
+    error: Option<(&'static str, String)>,
+) -> AnyElement {
+    let mut control_column = div()
+        .flex()
+        .flex_col()
+        .items_end()
+        .gap_1()
+        .flex_shrink_0()
+        .child(control);
+    if let Some((error_id, message)) = error {
+        let aria = message.clone();
+        control_column = control_column.child(
+            div()
+                .id(error_id)
+                .role(gpui::Role::Status)
+                .aria_label(aria)
+                .accessibility_id(error_id)
+                .debug_selector(move || error_id.to_string())
+                .max_w(px(280.0))
+                .text_right()
+                .whitespace_normal()
+                .text_xs()
+                .text_color(rgb(theme::danger_text()))
+                .child(message),
+        );
+    }
     div()
         .flex()
         .items_center()
@@ -80,7 +212,30 @@ fn setting_row(label: &'static str, description: &'static str, control: AnyEleme
                         .child(description),
                 ),
         )
-        .child(div().flex_shrink_0().child(control))
+        .child(control_column)
+        .into_any_element()
+}
+
+fn settings_field_row(
+    field: SettingsField,
+    label: &'static str,
+    description: &'static str,
+    control: AnyElement,
+    error: Option<&str>,
+    anchor: Option<ScrollAnchor>,
+) -> AnyElement {
+    let error_id = field.error_id();
+    let row = setting_row_with_error(
+        label,
+        description,
+        control,
+        error.map(|message| (error_id, message.to_string())),
+    );
+    div()
+        .id(field.field_id())
+        .anchor_scroll(anchor)
+        .w_full()
+        .child(row)
         .into_any_element()
 }
 
@@ -144,7 +299,7 @@ fn section_panel(
         .into_any_element()
 }
 
-fn settings_scroll(content: impl IntoElement) -> AnyElement {
+fn settings_scroll(content: impl IntoElement, scroll: &ScrollHandle) -> AnyElement {
     div()
         .id("settings.screen")
         .role(gpui::Role::Group)
@@ -154,6 +309,7 @@ fn settings_scroll(content: impl IntoElement) -> AnyElement {
         .size_full()
         .overflow_y_scroll()
         .restrict_scroll_to_axis()
+        .track_scroll(scroll)
         .child(content)
         .into_any_element()
 }
@@ -389,13 +545,194 @@ fn provider_row(
 }
 
 impl AppView {
+    /// Parse every editable Settings field from the live inputs and compare
+    /// against the saved settings. Non-form fields are taken from the saved
+    /// settings so external changes (volume, theme, Discover filters) neither
+    /// mark Settings dirty nor get overwritten by a later save.
+    pub(crate) fn settings_form_state(&self, cx: &Context<Self>) -> SettingsFormState {
+        let saved = &self.coordinator.state().settings;
+        let mut settings = self.settings_draft.clone();
+        settings.volume = saved.volume;
+        settings.search_content_category = saved.search_content_category.clone();
+        settings.search_sort = saved.search_sort.clone();
+        settings.theme = saved.theme.clone();
+
+        let mut validation = SettingsValidation::default();
+
+        let download_dir = self
+            .settings_download_dir
+            .read(cx)
+            .text()
+            .trim()
+            .to_string();
+        if download_dir.is_empty() {
+            validation.push(
+                SettingsField::DownloadDir,
+                "Download folder cannot be empty.",
+            );
+        } else {
+            settings.download_dir = std::path::PathBuf::from(download_dir);
+        }
+
+        let max_concurrent = self
+            .settings_max_concurrent
+            .read(cx)
+            .text()
+            .trim()
+            .to_string();
+        match max_concurrent.parse::<u32>() {
+            Ok(value) if value >= 1 => settings.max_concurrent_downloads = value,
+            _ => validation.push(
+                SettingsField::MaxConcurrent,
+                "Enter a whole number of 1 or more.",
+            ),
+        }
+
+        match parse_optional_limit(self.settings_dl_limit.read(cx).text()) {
+            Ok(value) => settings.download_speed_limit_kbps = value,
+            Err(()) => validation.push(
+                SettingsField::DownloadLimit,
+                "Enter a whole number, or leave empty for unlimited.",
+            ),
+        }
+        match parse_optional_limit(self.settings_low_limit.read(cx).text()) {
+            Ok(value) => settings.low_priority_download_limit_kbps = value,
+            Err(()) => validation.push(
+                SettingsField::LowPriorityLimit,
+                "Enter a whole number, or leave empty for unlimited.",
+            ),
+        }
+        match parse_optional_limit(self.settings_ul_limit.read(cx).text()) {
+            Ok(value) => settings.upload_speed_limit_kbps = value,
+            Err(()) => validation.push(
+                SettingsField::UploadLimit,
+                "Enter a whole number, or leave empty for unlimited.",
+            ),
+        }
+
+        let extensions = self
+            .settings_video_extensions
+            .read(cx)
+            .text()
+            .trim()
+            .to_string();
+        settings.video_extensions = if extensions.is_empty() {
+            None
+        } else {
+            Some(extensions)
+        };
+
+        let region_text = self
+            .settings_availability_region
+            .read(cx)
+            .text()
+            .to_string();
+        match crate::media::availability::normalize_region(&region_text) {
+            Some(region) => settings.streaming_availability_region = region,
+            None => validation.push(
+                SettingsField::AvailabilityRegion,
+                "Enter a two-letter country code, e.g. US.",
+            ),
+        }
+
+        let dirty = !validation.is_empty() || settings != *saved;
+        SettingsFormState {
+            settings,
+            validation,
+            dirty,
+        }
+    }
+
+    /// Write canonical persisted values back into the Settings text inputs.
+    pub(crate) fn write_settings_inputs(
+        &mut self,
+        settings: &crate::core::state::AppSettings,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_download_dir.update(cx, |input, cx| {
+            input.set_text(settings.download_dir.to_string_lossy().to_string(), cx)
+        });
+        self.settings_max_concurrent.update(cx, |input, cx| {
+            input.set_text(settings.max_concurrent_downloads.to_string(), cx)
+        });
+        self.settings_dl_limit.update(cx, |input, cx| {
+            input.set_text(
+                settings
+                    .download_speed_limit_kbps
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
+                cx,
+            )
+        });
+        self.settings_low_limit.update(cx, |input, cx| {
+            input.set_text(
+                settings
+                    .low_priority_download_limit_kbps
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
+                cx,
+            )
+        });
+        self.settings_ul_limit.update(cx, |input, cx| {
+            input.set_text(
+                settings
+                    .upload_speed_limit_kbps
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
+                cx,
+            )
+        });
+        self.settings_video_extensions.update(cx, |input, cx| {
+            input.set_text(settings.video_extensions.clone().unwrap_or_default(), cx)
+        });
+        self.settings_availability_region.update(cx, |input, cx| {
+            input.set_text(settings.streaming_availability_region.clone(), cx)
+        });
+    }
+
+    /// Discard the Settings draft and restore the saved values in the form.
+    pub(crate) fn reset_settings_form(&mut self, cx: &mut Context<Self>) {
+        let saved = self.coordinator.state().settings.clone();
+        self.settings_draft = saved.clone();
+        self.write_settings_inputs(&saved, cx);
+        self.settings_pending_focus = None;
+        cx.notify();
+    }
+
+    fn focus_settings_field(
+        &mut self,
+        field: SettingsField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input = match field {
+            SettingsField::DownloadDir => self.settings_download_dir.clone(),
+            SettingsField::MaxConcurrent => self.settings_max_concurrent.clone(),
+            SettingsField::DownloadLimit => self.settings_dl_limit.clone(),
+            SettingsField::LowPriorityLimit => self.settings_low_limit.clone(),
+            SettingsField::UploadLimit => self.settings_ul_limit.clone(),
+            SettingsField::AvailabilityRegion => self.settings_availability_region.clone(),
+        };
+        input.update(cx, |input, cx| input.focus(window, cx));
+        if let Some(anchor) = self.settings_anchors.get(&field).cloned() {
+            anchor.scroll_to(window, cx);
+        }
+    }
+
     pub(crate) fn render_settings(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if let Some(field) = self.settings_pending_focus.take() {
+            self.focus_settings_field(field, window, cx);
+        }
         let compact = window.viewport_size().width.as_f32() < 720.0;
+        let form = self.settings_form_state(cx);
+        let validation = form.validation;
+        let dirty = form.dirty;
         let draft = self.settings_draft.clone();
+        let settings_anchors = self.settings_anchors.clone();
         let query = self
             .settings_search_input
             .read(cx)
@@ -484,7 +821,8 @@ impl AppView {
             let label = "Download folder";
             let desc = "Where downloaded videos are saved.";
             if downloads_section_match || matches_query(&query, &[label, desc]) {
-                downloads_rows.push(setting_row(
+                downloads_rows.push(settings_field_row(
+                    SettingsField::DownloadDir,
                     label,
                     desc,
                     div()
@@ -505,18 +843,23 @@ impl AppView {
                             .on_click(cx.listener(|view, _, _, cx| view.prompt_download_dir(cx))),
                         )
                         .into_any_element(),
+                    validation.error(SettingsField::DownloadDir),
+                    settings_anchors.get(&SettingsField::DownloadDir).cloned(),
                 ));
             }
             let label = "Simultaneous downloads";
             let desc = "How many torrents download at the same time.";
             if downloads_section_match || matches_query(&query, &[label, desc]) {
-                downloads_rows.push(setting_row(
+                downloads_rows.push(settings_field_row(
+                    SettingsField::MaxConcurrent,
                     label,
                     desc,
                     div()
                         .w(px(96.0))
                         .child(self.settings_max_concurrent.clone())
                         .into_any_element(),
+                    validation.error(SettingsField::MaxConcurrent),
+                    settings_anchors.get(&SettingsField::MaxConcurrent).cloned(),
                 ));
             }
             let label = "Resume unfinished downloads";
@@ -546,13 +889,16 @@ impl AppView {
             let label = "Download speed limit (KB/s)";
             let desc = "Leave empty for unlimited. Applied when a torrent is added.";
             if network_section_match || matches_query(&query, &[label, desc]) {
-                network_rows.push(setting_row(
+                network_rows.push(settings_field_row(
+                    SettingsField::DownloadLimit,
                     label,
                     desc,
                     div()
                         .w(px(140.0))
                         .child(self.settings_dl_limit.clone())
                         .into_any_element(),
+                    validation.error(SettingsField::DownloadLimit),
+                    settings_anchors.get(&SettingsField::DownloadLimit).cloned(),
                 ));
             }
             let label = "Playback download priority";
@@ -560,7 +906,8 @@ impl AppView {
             if network_section_match
                 || matches_query(&query, &[label, desc, "low-priority download limit"])
             {
-                network_rows.push(setting_row(
+                network_rows.push(settings_field_row(
+                    SettingsField::LowPriorityLimit,
                     label,
                     desc,
                     div()
@@ -576,18 +923,25 @@ impl AppView {
                         ))
                         .child(div().w(px(120.0)).child(self.settings_low_limit.clone()))
                         .into_any_element(),
+                    validation.error(SettingsField::LowPriorityLimit),
+                    settings_anchors
+                        .get(&SettingsField::LowPriorityLimit)
+                        .cloned(),
                 ));
             }
             let label = "Upload speed limit (KB/s)";
             let desc = "Leave empty for unlimited. Applied when a torrent is added.";
             if network_section_match || matches_query(&query, &[label, desc]) {
-                network_rows.push(setting_row(
+                network_rows.push(settings_field_row(
+                    SettingsField::UploadLimit,
                     label,
                     desc,
                     div()
                         .w(px(140.0))
                         .child(self.settings_ul_limit.clone())
                         .into_any_element(),
+                    validation.error(SettingsField::UploadLimit),
+                    settings_anchors.get(&SettingsField::UploadLimit).cloned(),
                 ));
             }
         }
@@ -668,9 +1022,7 @@ impl AppView {
                                 LucideIcon::Plug,
                             )
                             .on_click(cx.listener(|view, _, _, cx| {
-                                view.coordinator
-                                    .navigate(crate::core::state::Screen::SearchPlugins);
-                                cx.notify();
+                                view.navigate(crate::core::state::Screen::SearchPlugins, cx);
                             })),
                         )
                         .into_any_element(),
@@ -845,7 +1197,8 @@ impl AppView {
                     ],
                 )
             {
-                services_rows.push(setting_row(
+                services_rows.push(settings_field_row(
+                    SettingsField::AvailabilityRegion,
                     label,
                     desc,
                     div()
@@ -871,6 +1224,10 @@ impl AppView {
                             cx,
                         ))
                         .into_any_element(),
+                    validation.error(SettingsField::AvailabilityRegion),
+                    settings_anchors
+                        .get(&SettingsField::AvailabilityRegion)
+                        .cloned(),
                 ));
             }
             let label = "Cached provider responses";
@@ -1044,39 +1401,33 @@ impl AppView {
         };
 
         // --- Build page -------------------------------------------------------------
-        let dirty = draft != self.coordinator.state().settings;
-        let save_area = if dirty {
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(
+        let save_button =
+            primary_button_with_icon("settings.save", "Save changes", LucideIcon::Save)
+                .aria_disabled(!dirty)
+                .when(!dirty, |el| el.opacity(0.5))
+                .when(dirty, |el| {
+                    el.on_click(cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)))
+                });
+        let save_area = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .when(dirty, |el| {
+                el.child(
                     div()
+                        .id("settings.unsaved_indicator")
+                        .role(gpui::Role::Status)
+                        .aria_label("Unsaved changes")
+                        .accessibility_id("settings.unsaved_indicator")
+                        .debug_selector(|| "settings.unsaved_indicator".to_string())
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgb(theme::warning()))
                         .child("Unsaved changes"),
                 )
-                .child(
-                    primary_button_with_icon("settings.save", "Save changes", LucideIcon::Save)
-                        .on_click(
-                            cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)),
-                        ),
-                )
-                .into_any_element()
-        } else {
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(
-                    primary_button_with_icon("settings.save", "Save changes", LucideIcon::Save)
-                        .on_click(
-                            cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)),
-                        ),
-                )
-                .into_any_element()
-        };
+            })
+            .child(save_button)
+            .into_any_element();
 
         let mut body = div()
             .flex()
@@ -1253,6 +1604,7 @@ impl AppView {
             body = body.children(sections);
         }
 
+        let scroll_handle = self.settings_scroll.clone();
         settings_scroll(
             div()
                 .when(compact, |el| el.p_4())
@@ -1262,6 +1614,7 @@ impl AppView {
                 .w_full()
                 .flex_shrink_0()
                 .child(body),
+            &scroll_handle,
         )
     }
 }

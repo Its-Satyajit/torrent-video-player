@@ -42,8 +42,7 @@ impl AppView {
                 .child(
                     button_with_icon("details.home", "Go to Home", LucideIcon::House).on_click(
                         cx.listener(|view, _, _, cx| {
-                            view.coordinator.navigate(crate::core::state::Screen::Home);
-                            cx.notify();
+                            view.navigate(crate::core::state::Screen::Home, cx);
                         }),
                     ),
                 )

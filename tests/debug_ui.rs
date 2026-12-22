@@ -227,8 +227,12 @@ fn debug_actions_type_focus_toggle_and_overlay() {
             .iter()
             .all(|c| c["id"].as_str() != Some("debug.overlay"))
     );
-    // Overlay does not block clicks on controls underneath.
+    // Overlay does not block clicks on controls underneath. Leaving Settings
+    // with the unsaved toggle asks to discard first.
     click(&mut vcx, "nav.home");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "confirm.dialog").is_object());
+    click(&mut vcx, "confirm.accept");
     vcx.read_entity(&root, |view, _| {
         assert_eq!(view.coordinator().state().screen, Screen::Home)
     });
@@ -4240,8 +4244,665 @@ fn replace_text(vcx: &mut VisualTestContext, id: &str, text: &str) {
         actions::focus_element(window, cx, id).unwrap();
     });
     vcx.simulate_keystrokes("ctrl-a");
+    if text.is_empty() {
+        vcx.simulate_keystrokes("backspace");
+    } else {
+        vcx.update(|window, cx| {
+            actions::type_text(window, cx, None, text).unwrap();
+        });
+    }
+}
+
+fn text_value(snap: &Value, id: &str) -> String {
+    component(snap, id)
+        .get("value")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
+}
+
+#[test]
+fn settings_tracks_every_field_dirty_state_and_disables_clean_save() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.settings");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "settings");
+    assert!(!has_component(&snap, "settings.unsaved_indicator"));
+    assert_eq!(component(&snap, "settings.save")["disabled"], true);
+    assert_eq!(component(&snap, "settings.save")["enabled"], false);
+
+    // Toggle dirty -> clean.
+    click(&mut vcx, "settings.restore_pos_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.unsaved_indicator")["label"],
+        "Unsaved changes"
+    );
+    assert_eq!(component(&snap, "settings.save")["disabled"], false);
+    click(&mut vcx, "settings.restore_pos_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "settings.unsaved_indicator"));
+    assert_eq!(component(&snap, "settings.save")["disabled"], true);
+
+    // Category chip dirty -> clean.
+    click(&mut vcx, "settings.category.search");
+    click(&mut vcx, "settings.search_category.tv");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.unsaved_indicator").is_object());
+    click(&mut vcx, "settings.search_category.all");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "settings.unsaved_indicator"));
+
+    // Subtitle language chip dirty -> clean.
+    click(&mut vcx, "settings.category.content");
+    click(&mut vcx, "settings.subtitle_lang.hi");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.unsaved_indicator").is_object());
+    click(&mut vcx, "settings.subtitle_lang.none");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "settings.unsaved_indicator"));
+
+    // Video extensions text field dirty -> clean.
+    let original_extensions = text_value(&snap, "settings.video_extensions_input");
+    replace_text(
+        &mut vcx,
+        "settings.video_extensions_input",
+        "mkv, mp4, custom",
+    );
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.video_extensions_input")["value"],
+        "mkv, mp4, custom"
+    );
+    assert!(component(&snap, "settings.unsaved_indicator").is_object());
+    assert_eq!(component(&snap, "settings.save")["disabled"], false);
+    replace_text(
+        &mut vcx,
+        "settings.video_extensions_input",
+        &original_extensions,
+    );
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "settings.unsaved_indicator"));
+    assert_eq!(component(&snap, "settings.save")["disabled"], true);
+
+    // Directory and numeric fields dirty -> clean.
+    click(&mut vcx, "settings.category.downloads");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let original_dir = text_value(&snap, "settings.download_dir_input");
+    let original_max = text_value(&snap, "settings.max_concurrent_input");
+    replace_text(&mut vcx, "settings.download_dir_input", "some/other/folder");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.unsaved_indicator").is_object());
+    replace_text(&mut vcx, "settings.download_dir_input", &original_dir);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "settings.unsaved_indicator"));
+    replace_text(&mut vcx, "settings.max_concurrent_input", "1");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.unsaved_indicator").is_object());
+    replace_text(&mut vcx, "settings.max_concurrent_input", &original_max);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "settings.unsaved_indicator"));
+
+    // Optional numeric limits dirty -> clean.
+    click(&mut vcx, "settings.category.network");
+    let snap = ui_snapshot(&root, &mut vcx);
+    for id in [
+        "settings.dl_limit_input",
+        "settings.low_limit_input",
+        "settings.ul_limit_input",
+    ] {
+        let original = text_value(&snap, id);
+        replace_text(&mut vcx, id, "123");
+        let snap = ui_snapshot(&root, &mut vcx);
+        assert!(
+            component(&snap, "settings.unsaved_indicator").is_object(),
+            "{id} edit must mark Settings dirty"
+        );
+        replace_text(&mut vcx, id, &original);
+        let snap = ui_snapshot(&root, &mut vcx);
+        assert!(
+            !has_component(&snap, "settings.unsaved_indicator"),
+            "{id} restored must clear dirty"
+        );
+    }
+
+    // Region text normalizes so a case-only edit is not a change.
+    click(&mut vcx, "settings.category.services");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let original_region = text_value(&snap, "settings.availability_region_input");
+    replace_text(&mut vcx, "settings.availability_region_input", "gb");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.unsaved_indicator").is_object());
+    replace_text(
+        &mut vcx,
+        "settings.availability_region_input",
+        &original_region.to_lowercase(),
+    );
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        !has_component(&snap, "settings.unsaved_indicator"),
+        "normalized region matching the saved value is clean"
+    );
+    replace_text(
+        &mut vcx,
+        "settings.availability_region_input",
+        &original_region,
+    );
+
+    // Non-form settings changed outside Settings neither look dirty nor get
+    // overwritten by saving a Settings change.
+    root.update(&mut vcx, |view, _| {
+        let settings = &mut view.coordinator_mut().state_mut().settings;
+        settings.volume = 31.0;
+        settings.theme = "dark".to_string();
+        settings.search_sort = "title".to_string();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        !has_component(&snap, "settings.unsaved_indicator"),
+        "non-Settings changes must not mark the form dirty"
+    );
+    assert_eq!(component(&snap, "settings.save")["disabled"], true);
+    click(&mut vcx, "settings.category.downloads");
+    click(&mut vcx, "settings.resume_toggle");
+    click(&mut vcx, "settings.save");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "settings.unsaved_indicator"));
+    assert_eq!(component(&snap, "settings.save")["disabled"], true);
+    vcx.read_entity(&root, |view, _| {
+        let settings = &view.coordinator().state().settings;
+        assert!(!settings.resume_downloads_on_start);
+        assert_eq!(settings.volume, 31.0);
+        assert_eq!(settings.theme, "dark");
+        assert_eq!(settings.search_sort, "title");
+    });
+
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+#[test]
+fn settings_validation_shows_inline_errors_and_focuses_first_invalid_field() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    let saved_before =
+        vcx.read_entity(&root, |view, _| view.coordinator().state().settings.clone());
+    click(&mut vcx, "nav.settings");
+    click(&mut vcx, "settings.category.downloads");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let original_dir = text_value(&snap, "settings.download_dir_input");
+
+    // Empty folder and invalid numeric field show inline errors directly below.
+    replace_text(&mut vcx, "settings.download_dir_input", "");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.error.download_dir")["label"],
+        "Download folder cannot be empty."
+    );
+    let (_, input_y, _, input_h) = component_bounds(&snap, "settings.download_dir_input");
+    let (_, error_y, _, _) = component_bounds(&snap, "settings.error.download_dir");
+    assert!(
+        error_y >= input_y + input_h - 1.0,
+        "error must be beneath the folder field: {error_y} vs {}",
+        input_y + input_h
+    );
+    replace_text(&mut vcx, "settings.max_concurrent_input", "0");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.error.max_concurrent")["label"],
+        "Enter a whole number of 1 or more."
+    );
+    assert!(component(&snap, "settings.unsaved_indicator").is_object());
+
+    // Save stays on Settings, persists nothing, and focuses the first invalid
+    // field (Download folder comes before Simultaneous downloads).
+    click(&mut vcx, "settings.save");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "settings");
+    assert_eq!(snap["focused"]["element_id"], "settings.download_dir_input");
+    assert!(!has_component(&snap, "notification.banner"));
+    vcx.read_entity(&root, |view, _| {
+        let settings = &view.coordinator().state().settings;
+        assert_eq!(settings.download_dir, saved_before.download_dir);
+        assert_eq!(
+            settings.max_concurrent_downloads,
+            saved_before.max_concurrent_downloads
+        );
+    });
+
+    // Fixing fields clears their errors live; next invalid Save focuses the
+    // next invalid field.
+    replace_text(&mut vcx, "settings.download_dir_input", &original_dir);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "settings.error.download_dir"));
+    assert!(component(&snap, "settings.error.max_concurrent").is_object());
+    click(&mut vcx, "settings.save");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        snap["focused"]["element_id"],
+        "settings.max_concurrent_input"
+    );
+    replace_text(&mut vcx, "settings.max_concurrent_input", "2");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "settings.error.max_concurrent"));
+    click(&mut vcx, "settings.save");
+    vcx.read_entity(&root, |view, _| {
+        assert_eq!(
+            view.coordinator().state().settings.max_concurrent_downloads,
+            2
+        );
+    });
+
+    // Limits validate inline; first invalid limit gets focus.
+    click(&mut vcx, "settings.category.network");
+    replace_text(&mut vcx, "settings.dl_limit_input", "abc");
+    replace_text(&mut vcx, "settings.low_limit_input", "-1");
+    replace_text(&mut vcx, "settings.ul_limit_input", "1.5");
+    let snap = ui_snapshot(&root, &mut vcx);
+    for id in [
+        "settings.error.download_limit",
+        "settings.error.low_priority_limit",
+        "settings.error.upload_limit",
+    ] {
+        assert_eq!(
+            component(&snap, id)["label"],
+            "Enter a whole number, or leave empty for unlimited."
+        );
+    }
+    let (_, input_y, _, input_h) = component_bounds(&snap, "settings.dl_limit_input");
+    let (_, error_y, _, _) = component_bounds(&snap, "settings.error.download_limit");
+    assert!(error_y >= input_y + input_h - 1.0);
+    click(&mut vcx, "settings.save");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["focused"]["element_id"], "settings.dl_limit_input");
+    replace_text(&mut vcx, "settings.dl_limit_input", "");
+    replace_text(&mut vcx, "settings.low_limit_input", "");
+    replace_text(&mut vcx, "settings.ul_limit_input", "");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "settings.error.download_limit"));
+    assert!(!has_component(&snap, "settings.error.low_priority_limit"));
+    assert!(!has_component(&snap, "settings.error.upload_limit"));
+
+    // Region error under the field; Save reveals it even when filtered away
+    // and on another tab, clearing the search filter and focusing it.
+    click(&mut vcx, "settings.category.services");
+    replace_text(&mut vcx, "settings.availability_region_input", "x");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.error.availability_region")["label"],
+        "Enter a two-letter country code, e.g. US."
+    );
+    let (_, input_y, _, input_h) = component_bounds(&snap, "settings.availability_region_input");
+    let (_, error_y, _, _) = component_bounds(&snap, "settings.error.availability_region");
+    assert!(error_y >= input_y + input_h - 1.0);
+    click(&mut vcx, "settings.category.downloads");
     vcx.update(|window, cx| {
-        actions::type_text(window, cx, None, text).unwrap();
+        actions::type_text(window, cx, Some("settings.search_input"), "folder").unwrap();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "settings.search_input")["value"], "folder");
+    assert!(!has_component(&snap, "settings.availability_region_input"));
+    click(&mut vcx, "settings.save");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "settings.search_input")["value"], "");
+    assert_eq!(
+        component(&snap, "settings.category.services")["toggled"],
+        "True"
+    );
+    assert_eq!(
+        snap["focused"]["element_id"],
+        "settings.availability_region_input"
+    );
+    assert!(component(&snap, "settings.error.availability_region").is_object());
+    let width = snap["window"]["width"].as_f64().unwrap();
+    let height = snap["window"]["height"].as_f64().unwrap();
+    let (fx, fy, fw, fh) = component_bounds(&snap, "settings.availability_region_input");
+    assert!(
+        fx >= 0.0 && fx + fw <= width + 1.0 && fy >= 0.0 && fy + fh <= height + 1.0,
+        "invalid field should be scrolled into view: {fx},{fy} {fw}x{fh} in {width}x{height}"
+    );
+
+    // A valid lowercase region normalizes and clears the error on save.
+    replace_text(&mut vcx, "settings.availability_region_input", "gb");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "settings.error.availability_region"));
+    click(&mut vcx, "settings.save");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.availability_region_input")["value"],
+        "GB"
+    );
+    assert!(!has_component(&snap, "settings.unsaved_indicator"));
+    vcx.read_entity(&root, |view, _| {
+        assert_eq!(
+            view.coordinator()
+                .state()
+                .settings
+                .streaming_availability_region,
+            "GB"
+        );
+    });
+
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+#[test]
+fn settings_navigation_guard_keeps_or_discards_unsaved_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.settings");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let initial_toggle = component(&snap, "settings.restore_pos_toggle")["toggled"].clone();
+    click(&mut vcx, "settings.restore_pos_toggle");
+
+    // Leaving via a nav link opens the confirmation and keeps the draft.
+    click(&mut vcx, "nav.home");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "settings");
+    assert_eq!(
+        component(&snap, "confirm.title")["label"],
+        "Discard unsaved settings changes?"
+    );
+    assert_eq!(
+        component(&snap, "confirm.accept")["label"],
+        "Discard changes"
+    );
+    assert_eq!(
+        component(&snap, "settings.restore_pos_toggle")["toggled"],
+        if initial_toggle == "True" {
+            "False"
+        } else {
+            "True"
+        }
+    );
+    click(&mut vcx, "confirm.cancel");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "confirm.dialog"));
+    assert_eq!(snap["screen"], "settings");
+    assert!(component(&snap, "settings.unsaved_indicator").is_object());
+
+    // Ctrl-K/top-bar search and text edits are guarded too; filtering does not
+    // focus Discover while the dialog is open.
+    click(&mut vcx, "settings.category.content");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let original_extensions = text_value(&snap, "settings.video_extensions_input");
+    replace_text(&mut vcx, "settings.video_extensions_input", "mkv");
+    click(&mut vcx, "topnav.search");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "settings");
+    assert!(component(&snap, "confirm.dialog").is_object());
+    assert_ne!(snap["focused"]["element_id"], "search.query_input");
+    click(&mut vcx, "confirm.cancel");
+
+    // Confirm discards: navigate, then returning to Settings shows saved values
+    // and a clean disabled Save button.
+    click(&mut vcx, "nav.history");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "confirm.dialog").is_object());
+    click(&mut vcx, "confirm.accept");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "history");
+    assert!(!has_component(&snap, "confirm.dialog"));
+
+    click(&mut vcx, "nav.settings");
+    click(&mut vcx, "settings.category.all");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "settings");
+    assert!(!has_component(&snap, "settings.unsaved_indicator"));
+    assert_eq!(component(&snap, "settings.save")["disabled"], true);
+    assert_eq!(
+        component(&snap, "settings.restore_pos_toggle")["toggled"],
+        initial_toggle
+    );
+    assert_eq!(
+        component(&snap, "settings.video_extensions_input")["value"],
+        original_extensions.as_str()
+    );
+
+    // Clean navigation does not prompt.
+    click(&mut vcx, "nav.home");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "home");
+    assert!(!has_component(&snap, "confirm.dialog"));
+
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+#[test]
+fn settings_saved_values_persist_after_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let saved_dir = tmp.path().join("saved-downloads");
+    std::fs::create_dir_all(&saved_dir).unwrap();
+    let before = {
+        let (root, mut vcx) = open_app(&tmp);
+        let before = vcx.read_entity(&root, |view, _| view.coordinator().state().settings.clone());
+        click(&mut vcx, "nav.settings");
+
+        // Playback toggles.
+        click(&mut vcx, "settings.category.playback");
+        click(&mut vcx, "settings.restore_pos_toggle");
+        click(&mut vcx, "settings.autoplay_toggle");
+
+        // Directory, numeric and download toggles.
+        click(&mut vcx, "settings.category.downloads");
+        replace_text(
+            &mut vcx,
+            "settings.download_dir_input",
+            &saved_dir.to_string_lossy(),
+        );
+        replace_text(&mut vcx, "settings.max_concurrent_input", "5");
+        click(&mut vcx, "settings.resume_toggle");
+
+        // Network toggles and limits.
+        click(&mut vcx, "settings.category.network");
+        click(&mut vcx, "settings.auto_downloads_toggle");
+        replace_text(&mut vcx, "settings.dl_limit_input", "123");
+        replace_text(&mut vcx, "settings.low_limit_input", "456");
+        replace_text(&mut vcx, "settings.ul_limit_input", "789");
+
+        // Search chips and toggles.
+        click(&mut vcx, "settings.category.search");
+        click(&mut vcx, "settings.plugin_auto_update_toggle");
+        click(&mut vcx, "settings.plugin_auto_disable_toggle");
+        click(&mut vcx, "settings.search_category.tv");
+
+        // Content toggles, subtitle chip and extensions text field.
+        click(&mut vcx, "settings.category.content");
+        click(&mut vcx, "settings.adult_toggle");
+        click(&mut vcx, "settings.auto_subtitles_toggle");
+        click(&mut vcx, "settings.subtitle_lang.hi");
+        replace_text(
+            &mut vcx,
+            "settings.video_extensions_input",
+            "mkv, mp4, custom",
+        );
+
+        // Service toggles and region text field.
+        click(&mut vcx, "settings.category.services");
+        click(&mut vcx, "settings.external_metadata_toggle");
+        click(&mut vcx, "settings.availability_toggle");
+        replace_text(&mut vcx, "settings.availability_region_input", "gb");
+
+        let snap = ui_snapshot(&root, &mut vcx);
+        assert!(component(&snap, "settings.unsaved_indicator").is_object());
+        assert_eq!(component(&snap, "settings.save")["disabled"], false);
+        click(&mut vcx, "settings.save");
+        let snap = ui_snapshot(&root, &mut vcx);
+        assert!(!has_component(&snap, "settings.unsaved_indicator"));
+        assert_eq!(component(&snap, "settings.save")["disabled"], true);
+        assert_eq!(
+            component(&snap, "notification.banner")["label"],
+            "Settings saved"
+        );
+        vcx.read_entity(&root, |view, _| {
+            let settings = &view.coordinator().state().settings;
+            assert_eq!(settings.download_dir, saved_dir);
+            assert_eq!(settings.max_concurrent_downloads, 5);
+            assert_eq!(settings.download_speed_limit_kbps, Some(123));
+            assert_eq!(settings.low_priority_download_limit_kbps, Some(456));
+            assert_eq!(settings.upload_speed_limit_kbps, Some(789));
+            assert_eq!(
+                settings.video_extensions.as_deref(),
+                Some("mkv, mp4, custom")
+            );
+            assert_eq!(settings.streaming_availability_region, "GB");
+            assert_eq!(settings.search_default_category, "tv");
+            assert_eq!(settings.preferred_subtitle_language.as_deref(), Some("hi"));
+            assert_eq!(
+                settings.restore_playback_position,
+                !before.restore_playback_position
+            );
+            assert_eq!(settings.autoplay_on_open, !before.autoplay_on_open);
+            assert_eq!(
+                settings.resume_downloads_on_start,
+                !before.resume_downloads_on_start
+            );
+            assert_eq!(
+                settings.auto_download_management,
+                !before.auto_download_management
+            );
+            assert_eq!(settings.plugin_auto_update, !before.plugin_auto_update);
+            assert_eq!(settings.plugin_auto_disable, !before.plugin_auto_disable);
+            assert_eq!(settings.show_adult_content, !before.show_adult_content);
+            assert_eq!(settings.auto_subtitles, !before.auto_subtitles);
+            assert_eq!(
+                settings.external_metadata_enabled,
+                !before.external_metadata_enabled
+            );
+            assert_eq!(
+                settings.streaming_availability_enabled,
+                !before.streaming_availability_enabled
+            );
+        });
+        root.update(&mut vcx, |view, _| {
+            view.coordinator_mut()
+                .execute(torrent_video_player::core::commands::Command::Shutdown);
+        });
+        before
+    };
+
+    let mut restarted =
+        AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
+            .unwrap();
+    let settings = &restarted.state().settings;
+    assert_eq!(settings.download_dir, saved_dir);
+    assert_eq!(settings.max_concurrent_downloads, 5);
+    assert_eq!(settings.download_speed_limit_kbps, Some(123));
+    assert_eq!(settings.low_priority_download_limit_kbps, Some(456));
+    assert_eq!(settings.upload_speed_limit_kbps, Some(789));
+    assert_eq!(
+        settings.video_extensions.as_deref(),
+        Some("mkv, mp4, custom")
+    );
+    assert_eq!(settings.streaming_availability_region, "GB");
+    assert_eq!(settings.search_default_category, "tv");
+    assert_eq!(restarted.state().search.category, "tv");
+    assert_eq!(settings.preferred_subtitle_language.as_deref(), Some("hi"));
+    assert_eq!(
+        settings.restore_playback_position,
+        !before.restore_playback_position
+    );
+    assert_eq!(settings.autoplay_on_open, !before.autoplay_on_open);
+    assert_eq!(
+        settings.resume_downloads_on_start,
+        !before.resume_downloads_on_start
+    );
+    assert_eq!(
+        settings.auto_download_management,
+        !before.auto_download_management
+    );
+    assert_eq!(settings.plugin_auto_update, !before.plugin_auto_update);
+    assert_eq!(settings.plugin_auto_disable, !before.plugin_auto_disable);
+    assert_eq!(settings.show_adult_content, !before.show_adult_content);
+    assert_eq!(settings.auto_subtitles, !before.auto_subtitles);
+    assert_eq!(
+        settings.external_metadata_enabled,
+        !before.external_metadata_enabled
+    );
+    assert_eq!(
+        settings.streaming_availability_enabled,
+        !before.streaming_availability_enabled
+    );
+    assert!(restarted.state().notification.is_none());
+    restarted.execute(torrent_video_player::core::commands::Command::Shutdown);
+}
+
+#[test]
+fn settings_narrow_layout_keeps_indicator_errors_and_focus_reachable() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.settings");
+    resize_window(&mut vcx, 600.0, 900.0);
+
+    // Compact menu navigation is guarded like the desktop top bar.
+    click(&mut vcx, "settings.category.downloads");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let original_dir = text_value(&snap, "settings.download_dir_input");
+    replace_text(&mut vcx, "settings.download_dir_input", "");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let width = snap["window"]["width"].as_f64().unwrap();
+    let height = snap["window"]["height"].as_f64().unwrap();
+    assert!(component(&snap, "settings.unsaved_indicator").is_object());
+    let (_, save_y, _, _) = component_bounds(&snap, "settings.save");
+    let (_, heading_y, _, _) = component_bounds(&snap, "settings.heading");
+    assert!(save_y + 34.0 <= height && save_y >= (heading_y - 40.0).max(0.0));
+    let (ix, iy, iw, ih) = component_bounds(&snap, "settings.download_dir_input");
+    let (ex, ey, ew, eh) = component_bounds(&snap, "settings.error.download_dir");
+    assert!(ix >= 0.0 && ix + iw <= width + 1.0);
+    assert!(ex >= 0.0 && ex + ew <= width + 1.0 && ey + eh <= height + 1.0);
+    assert!(
+        ey >= iy + ih - 1.0,
+        "inline error sits below the folder input"
+    );
+
+    click(&mut vcx, "topnav.menu");
+    click(&mut vcx, "nav.home");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "settings");
+    assert!(component(&snap, "confirm.dialog").is_object());
+    click(&mut vcx, "confirm.cancel");
+    replace_text(&mut vcx, "settings.download_dir_input", &original_dir);
+
+    // Invalid field on another section is revealed and scrolled into view on
+    // Save even in the compact layout.
+    click(&mut vcx, "settings.category.services");
+    replace_text(&mut vcx, "settings.availability_region_input", "x");
+    click(&mut vcx, "settings.category.network");
+    click(&mut vcx, "settings.save");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.category.services")["toggled"],
+        "True"
+    );
+    assert_eq!(
+        snap["focused"]["element_id"],
+        "settings.availability_region_input"
+    );
+    let (fx, fy, fw, fh) = component_bounds(&snap, "settings.availability_region_input");
+    assert!(
+        fx >= 0.0 && fx + fw <= width + 1.0 && fy >= 0.0 && fy + fh <= height + 1.0,
+        "invalid field should be scrolled into the narrow viewport: {fx},{fy} {fw}x{fh} in {width}x{height}"
+    );
+    assert_eq!(
+        component(&snap, "settings.category.services")["toggled"],
+        "True"
+    );
+
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
     });
 }
 

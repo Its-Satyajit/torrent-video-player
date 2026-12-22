@@ -93,8 +93,7 @@ impl AppView {
                         )
                         .on_click(
                             cx.listener(|view, _, _, cx| {
-                                view.coordinator.navigate(Screen::Library);
-                                cx.notify();
+                                view.navigate(Screen::Library, cx);
                             }),
                         ),
                     ),
@@ -219,8 +218,7 @@ impl AppView {
         history_scroll(content.child(list).child(div().flex().gap_2().child(
             button_with_icon("history.open_library", "Open Library", LucideIcon::Library).on_click(
                 cx.listener(|view, _, _, cx| {
-                    view.coordinator.navigate(Screen::Library);
-                    cx.notify();
+                    view.navigate(Screen::Library, cx);
                 }),
             ),
         )))
