@@ -180,6 +180,12 @@ impl Database {
         Ok(())
     }
 
+    pub fn clear_torrents(&self) -> Result<()> {
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM torrents", [])?;
+        Ok(())
+    }
+
     /// Whether a torrent row exists, without loading the whole table. Used on
     /// every status save to choose between insert and update.
     pub fn has_torrent(&self, info_hash: &str) -> Result<bool> {

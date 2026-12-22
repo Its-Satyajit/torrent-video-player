@@ -890,7 +890,8 @@ fn history_fallback_plays_removed_torrent_file() {
         )
         .unwrap();
     }
-    let mut coordinator = AppCoordinator::new_local_test(data_dir.clone(), download_dir).unwrap();
+    let mut coordinator =
+        AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
     let entry = coordinator
         .state()
         .history
@@ -1422,4 +1423,77 @@ fn unsupported_search_category_is_reported_repaired_and_rejected() {
     assert_eq!(clean.state().search.category, "all");
     assert!(clean.state().notification.is_none());
     clean.execute(Command::Shutdown);
+}
+
+#[test]
+fn clear_library_command_removes_persisted_media_history_and_torrents_but_keeps_files() {
+    use torrent_video_player::media::MediaFile;
+    use torrent_video_player::media::inspect::Inspection;
+    use torrent_video_player::media::kinds::MediaRules;
+    use torrent_video_player::media::model::MediaItem;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let keep = tmp.path().join("keep-me.mp4");
+    std::fs::write(&keep, b"video bytes").unwrap();
+
+    let info_hash = "a".repeat(40);
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        db.save_torrent(
+            &info_hash,
+            &format!("magnet:?xt=urn:btih:{info_hash}"),
+            None,
+            "One.Piece.E001.mp4",
+            &download_dir.to_string_lossy(),
+            "Completed",
+            Some(0),
+            0,
+            &[(0, "One.Piece.E001.mp4".into(), 1234, true, true)],
+            1,
+            1,
+        )
+        .unwrap();
+        db.record_playback(
+            Some(&info_hash),
+            Some(0),
+            "One Piece Episode 1",
+            Some(&keep.to_string_lossy()),
+            5.0,
+            30.0,
+        )
+        .unwrap();
+        let inspection = Inspection::from_files(
+            &info_hash,
+            "One.Piece.S01.1080p",
+            &[MediaFile::new(0, "One.Piece.S01E01.mp4", 1234)],
+            &MediaRules::default(),
+        );
+        let item = MediaItem::from_inspection(&inspection, &info_hash)
+            .into_iter()
+            .next()
+            .expect("one media item");
+        db.save_media_item(&item).unwrap();
+    }
+
+    let mut coordinator =
+        AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+    assert!(!coordinator.state().media_items.is_empty());
+    assert!(!coordinator.state().history.is_empty());
+    assert!(!coordinator.state().torrents.is_empty());
+
+    coordinator.execute(Command::ClearLibrary);
+    assert!(coordinator.state().media_items.is_empty());
+    assert!(coordinator.state().history.is_empty());
+    assert!(coordinator.state().torrents.is_empty());
+    assert!(keep.exists(), "downloaded/local files must be left on disk");
+    drop(coordinator);
+
+    let reloaded = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    assert!(reloaded.state().media_items.is_empty());
+    assert!(reloaded.state().history.is_empty());
+    assert!(reloaded.state().torrents.is_empty());
+    assert!(keep.exists());
 }

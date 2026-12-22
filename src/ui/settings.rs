@@ -3,7 +3,9 @@ use crate::core::commands::Command;
 use crate::media::providers::{KeyState, ProviderId, ProviderStatus};
 use crate::ui::components;
 use crate::ui::theme;
-use crate::ui::widgets::{TextInput, button, button_with_icon, chip, primary_button_with_icon};
+use crate::ui::widgets::{
+    TextInput, button, button_with_icon, chip, danger_button_with_icon, primary_button_with_icon,
+};
 use gpui::{
     AnyElement, Context, FontWeight, PathPromptOptions, ScrollAnchor, ScrollHandle, Window, div,
     prelude::*, px, rgb, rgba,
@@ -1276,9 +1278,54 @@ impl AppView {
         }
 
         // --- Backup & Restore ------------------------------------------------------
-        let data_desc = "Back up or restore your library, plugins and torrent state.";
+        let data_desc = "Back up, restore or clear your library, plugins and torrent state.";
         let data_section_match = include_section_all("Backup & Restore", data_desc);
         let mut data_rows: Vec<AnyElement> = Vec::new();
+        {
+            let label = "Clear Home and Library";
+            let desc = "Removes every media item and series from Home and Library, clears playback history, and removes torrents from the app. Downloaded files on disk are not deleted.";
+            if data_section_match
+                || matches_query(
+                    &query,
+                    &[
+                        label,
+                        desc,
+                        "cleanup",
+                        "clean up",
+                        "clear",
+                        "reset",
+                        "delete all",
+                        "remove all",
+                        "episodes",
+                        "library",
+                        "history",
+                    ],
+                )
+            {
+                data_rows.push(setting_row(
+                    label,
+                    desc,
+                    div()
+                        .child(
+                            danger_button_with_icon(
+                                "settings.clear_library",
+                                "Clear library…",
+                                LucideIcon::Trash,
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                let state = view.coordinator.state();
+                                let action = DestructiveAction::ClearLibrary {
+                                    media_items: state.media_items.len(),
+                                    history_entries: state.history.len(),
+                                    torrents: state.torrents.len(),
+                                };
+                                view.request_confirmation(action, cx);
+                            })),
+                        )
+                        .into_any_element(),
+                ));
+            }
+        }
         {
             let label = "Back up library and plugins";
             let desc = "Saves library metadata, playback history, plugins, posters and torrent state to one .tvpbackup file. Downloaded videos are not included — they can be downloaded again.";

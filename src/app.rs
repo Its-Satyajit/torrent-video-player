@@ -134,6 +134,11 @@ pub(crate) enum DestructiveAction {
     ClearHistory {
         count: usize,
     },
+    ClearLibrary {
+        media_items: usize,
+        history_entries: usize,
+        torrents: usize,
+    },
     DeleteMediaItem {
         item_id: String,
         title: String,
@@ -182,6 +187,7 @@ impl DestructiveAction {
             }
             Self::RemoveHistoryEntry { .. } => "Remove history entry?".to_string(),
             Self::ClearHistory { .. } => "Clear all playback history?".to_string(),
+            Self::ClearLibrary { .. } => "Clear Home and Library?".to_string(),
             Self::DeleteMediaItem { title, .. } => {
                 format!("Remove \"{title}\" from your library?")
             }
@@ -229,6 +235,16 @@ impl DestructiveAction {
             Self::ClearHistory { count } => format!(
                 "This removes all {count} history {} and their saved playback positions. Your library, downloads and files are not changed.",
                 if *count == 1 { "entry" } else { "entries" }
+            ),
+            Self::ClearLibrary {
+                media_items,
+                history_entries,
+                torrents,
+            } => format!(
+                "This removes {media_items} media {}, {history_entries} history {} and {torrents} {} from Home and Library. Downloaded files stay on disk. This cannot be undone in the app.",
+                if *media_items == 1 { "item" } else { "items" },
+                if *history_entries == 1 { "entry" } else { "entries" },
+                if *torrents == 1 { "torrent" } else { "torrents" }
             ),
             Self::DeleteMediaItem { title, .. } => format!(
                 "\"{title}\" is removed from your library along with its saved metadata and artwork choices. The torrent and downloaded files are not deleted."
@@ -304,6 +320,7 @@ impl DestructiveAction {
             } => "Remove torrent".to_string(),
             Self::RemoveHistoryEntry { .. } => "Remove entry".to_string(),
             Self::ClearHistory { .. } => "Clear history".to_string(),
+            Self::ClearLibrary { .. } => "Clear Home and Library".to_string(),
             Self::DeleteMediaItem { .. } => "Remove from library".to_string(),
             Self::ResetPoster { .. } => "Reset poster".to_string(),
             Self::ClearProviderCache { .. } => "Clear cache".to_string(),
@@ -327,6 +344,7 @@ impl DestructiveAction {
             Self::RemoveTorrent { .. }
             | Self::RemoveHistoryEntry { .. }
             | Self::ClearHistory { .. }
+            | Self::ClearLibrary { .. }
             | Self::DeleteMediaItem { .. }
             | Self::RemovePlugin { .. }
             | Self::RemovePlugins { .. } => LucideIcon::Trash,
@@ -367,6 +385,9 @@ impl DestructiveAction {
             }
             Self::ClearHistory { .. } => {
                 view.handle_command(Command::ClearHistory, cx);
+            }
+            Self::ClearLibrary { .. } => {
+                view.handle_command(Command::ClearLibrary, cx);
             }
             Self::DeleteMediaItem { item_id, .. } => {
                 view.coordinator

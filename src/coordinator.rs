@@ -1444,6 +1444,7 @@ impl AppCoordinator {
                         .state
                         .error(format!("Could not clear history: {error}")),
                 },
+                Command::ClearLibrary => self.clear_library(),
                 Command::SetSubtitleDelay { seconds } => {
                     if let Err(e) = self.player.set_subtitle_delay(seconds) {
                         self.state.error(e.to_string());
@@ -1834,6 +1835,65 @@ impl AppCoordinator {
         );
         self.persist_torrent(torrent_id);
         self.enforce_queue();
+    }
+
+    /// Remove every media item, playback history entry and torrent entry from
+    /// Home and Library, keeping downloaded files on disk.
+    fn clear_library(&mut self) {
+        let media_count = self.state.media_items.len();
+        let history_count = self.state.history.len();
+        let torrent_count = self.state.torrents.len();
+        log(
+            "library",
+            format!(
+                "clear_library media_items={media_count} history={history_count} torrents={torrent_count}"
+            ),
+        );
+        // Stop playback and clear its identity first so nothing later saves a
+        // new history row while we are clearing it.
+        let _ = self.player.stop();
+        self.playback_identity = None;
+        self.playback_downloads_stopped();
+        self.sync_player_state();
+        if self.state.screen == Screen::Player {
+            self.state.screen = Screen::Home;
+        }
+        let pending_request_ids: Vec<String> = self.pending.keys().cloned().collect();
+        for request_id in pending_request_ids {
+            self.cancelled_requests.insert(request_id);
+        }
+        self.pending.clear();
+        let torrent_ids: Vec<String> = self.state.torrents.iter().map(|t| t.id.clone()).collect();
+        for torrent_id in &torrent_ids {
+            let _ = self.manager.remove_torrent(torrent_id, false);
+        }
+        self.state.torrents.clear();
+        self.state.selected_torrent = None;
+        self.state.media_items.clear();
+        self.state.history.clear();
+        self.state.search.details_item = None;
+        self.state.search.details_series_key = None;
+        self.state.search.details_key = None;
+        if let Some(db) = self.library.db() {
+            if let Err(e) = db.clear_media_items() {
+                log(
+                    "library",
+                    format!("clear_library failed to clear media items: {e}"),
+                );
+            }
+            if let Err(e) = db.clear_torrents() {
+                log(
+                    "library",
+                    format!("clear_library failed to clear torrents: {e}"),
+                );
+            }
+        }
+        if let Err(e) = self.library.clear_history() {
+            self.state
+                .error(format!("Could not clear playback history: {e}"));
+        }
+        self.state
+            .notify("Home and Library cleared; downloaded files were kept");
     }
 
     fn remove_torrent(&mut self, torrent_id: &str, delete_files: bool) {

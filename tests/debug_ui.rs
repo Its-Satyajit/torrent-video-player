@@ -4448,6 +4448,9 @@ fn settings_data_section_offers_backup_and_restore() {
     let restore = component(&snap, "settings.backup.restore");
     assert_eq!(restore["role"], "Button");
     assert_eq!(restore["label"], "Restore…");
+    let clear = component(&snap, "settings.clear_library");
+    assert_eq!(clear["role"], "Button");
+    assert_eq!(clear["label"], "Clear library…");
     assert_eq!(
         component(&snap, "settings.category.data")["toggled"],
         "True"
@@ -4461,6 +4464,87 @@ fn settings_data_section_offers_backup_and_restore() {
     refresh(&mut vcx);
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "settings.section.data").is_object());
+}
+
+/// Settings → Backup & Restore clears every Home and Library entry in one
+/// action, keeps downloaded/local files on disk, and empties Home and Library.
+#[test]
+fn settings_clear_library_clears_home_and_library_and_keeps_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    let keep = tmp.path().join("keep-me.mp4");
+    std::fs::write(&keep, b"video bytes").unwrap();
+    seed_library_ia_fixture(&root, &mut vcx);
+    root.update(&mut vcx, |view, cx| {
+        let state = view.coordinator_mut().state_mut();
+        state.history[0].source_path = Some(keep.to_string_lossy().to_string());
+        assert!(!state.media_items.is_empty());
+        assert!(!state.history.is_empty());
+        assert!(!state.torrents.is_empty());
+        cx.notify();
+    });
+
+    // The action is also discoverable from Settings search.
+    click(&mut vcx, "nav.settings");
+    replace_text(&mut vcx, "settings.search_input", "cleanup");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.section.data").is_object());
+    assert!(component(&snap, "settings.clear_library").is_object());
+
+    click(&mut vcx, "settings.clear_library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "confirm.dialog").is_object());
+    assert_eq!(
+        component(&snap, "confirm.title")["label"],
+        "Clear Home and Library?"
+    );
+    let body = component(&snap, "confirm.message")["label"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        body.contains("3 media items")
+            && body.contains("1 history entry")
+            && body.contains("3 torrents")
+            && body.contains("Downloaded files stay on disk"),
+        "unexpected confirmation copy: {body}"
+    );
+    assert_eq!(
+        component(&snap, "confirm.accept")["label"],
+        "Clear Home and Library"
+    );
+
+    click(&mut vcx, "confirm.accept");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "confirm.dialog"));
+    assert!(keep.exists(), "downloaded/local files must be left on disk");
+    root.read_with(&vcx, |view, _| {
+        let state = view.coordinator().state();
+        assert!(state.media_items.is_empty());
+        assert!(state.history.is_empty());
+        assert!(state.torrents.is_empty());
+    });
+    assert!(
+        component(&snap, "notification.banner")["label"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Home and Library cleared"),
+        "expected a clear confirmation notification"
+    );
+
+    click(&mut vcx, "nav.home");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        has_component(&snap, "home.empty_open_video"),
+        "Home should be empty after clearing"
+    );
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        has_component(&snap, "library.empty_add_video"),
+        "Library should be empty after clearing"
+    );
 }
 
 /// The player is streaming `file_index`.

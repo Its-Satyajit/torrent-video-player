@@ -135,4 +135,10 @@ impl Database {
         conn.execute("DELETE FROM media_items WHERE info_hash = ?1", [info_hash])?;
         Ok(())
     }
+
+    pub fn clear_media_items(&self) -> Result<()> {
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM media_items", [])?;
+        Ok(())
+    }
 }

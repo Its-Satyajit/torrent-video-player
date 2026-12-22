@@ -214,6 +214,9 @@ pub enum Command {
         id: i64,
     },
     ClearHistory,
+    /// Remove all media items, history and torrent entries from Home and
+    /// Library while keeping downloaded files on disk.
+    ClearLibrary,
     // --- Subtitles in the player --------------------------------------------
     /// Fetch (when needed) and select an external subtitle asset.
     PlaySubtitleAsset {

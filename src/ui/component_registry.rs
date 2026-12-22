@@ -972,7 +972,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "settings.section.data",
         component_type: "section",
         screen: "settings",
-        description: "Backup & Restore section (back up and restore the library)",
+        description: "Backup & Restore section (back up, restore or clear the library)",
         shortcut: None,
     },
     ComponentSpec {
@@ -987,6 +987,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "button",
         screen: "settings",
         description: "Restore the library and plugins from a .tvpbackup file",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.clear_library",
+        component_type: "button",
+        screen: "settings",
+        description: "Clear all media items, history and torrents from Home and Library",
         shortcut: None,
     },
     ComponentSpec {
@@ -2971,6 +2978,7 @@ mod tests {
             "settings.low_limit_input",
             "add_video.paste",
             "history.clear",
+            "settings.clear_library",
             "downloads.density.compact",
         ] {
             assert!(lookup(id).is_some(), "missing {id}");
