@@ -1,6 +1,7 @@
 # Vendored qBittorrent Nova 3 search runtime
 
-These files are copied **unmodified** from upstream qBittorrent:
+These files are copied from upstream qBittorrent (with one documented
+backwards-compatibility alias in `helpers.py`):
 
 - Repository: https://github.com/qbittorrent/qBittorrent
 - Tag: `release-5.3.1`
@@ -12,7 +13,7 @@ These files are copied **unmodified** from upstream qBittorrent:
 | `nova2.py` | 1.54 (runner: capabilities, search) |
 | `nova2dl.py` | 1.27 (torrent download handler) |
 | `novaprinter.py` | 1.56 (result record format, size conversion) |
-| `helpers.py` | 1.59 (`retrieve_url`, `download_file`, SOCKS proxy) |
+| `helpers.py` | 1.59 (`retrieve_url`, `download_file`, SOCKS proxy; adds `headers = _headers` compatibility alias) |
 | `socks.py` | PySocks 1.7.1 (bundled by upstream) |
 | `__init__.py` | empty package marker |
 
@@ -22,6 +23,14 @@ These files are copied **unmodified** from upstream qBittorrent:
 © the qBittorrent authors and contributors (notices are preserved verbatim at
 the top of each file). `socks.py` is PySocks 1.7.1, BSD-3-Clause, © 2006
 Dan-Haim (notice preserved verbatim).
+
+## Local compatibility adjustment
+
+`helpers.py` keeps the upstream 1.59 body and adds `headers = _headers` after
+the private dict is created. Upstream 1.59 renamed the old public `headers`
+dict to `_headers`, but many community plugins still import `headers` for
+`urllib.request.Request(..., headers=headers)`; the alias keeps those plugins
+loadable without changing upstream request behaviour.
 
 ## Upstream requirement
 

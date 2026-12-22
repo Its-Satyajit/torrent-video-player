@@ -15,13 +15,14 @@ upstream Nova runner rather than a re-implementation.
 | `nova2.py` | 1.54 — engine discovery, `--capabilities`, search runner |
 | `nova2dl.py` | 1.27 — torrent download handler runner |
 | `novaprinter.py` | 1.56 — `prettyPrinter()`, result record, size conversion |
-| `helpers.py` | 1.59 — `retrieve_url`, `download_file`, SOCKS proxy switch |
+| `helpers.py` | 1.59 — `retrieve_url`, `download_file`, SOCKS proxy switch, plus a `headers` compatibility alias for older plugins |
 | `socks.py` | PySocks 1.7.1 (bundled upstream) |
 | Python | **CPython 3.13 or newer** (upstream `pyproject.toml` `requires-python = ">=3.13"`; upstream `INSTALL` lists "Python >= 3.13.0, optional, used by the bundled search engine") |
 
-The five upstream files plus the empty package marker live unmodified in
-`assets/nova3/` with their BSD-3-Clause headers intact; provenance is recorded
-in `assets/nova3/UPSTREAM.md`. Not supported: Nova 2 / Python 2 plugins and
+The five upstream files plus the empty package marker live in
+`assets/nova3/` with their BSD-3-Clause headers intact; `helpers.py` carries
+one documented `headers = _headers` compatibility alias for legacy plugins.
+Provenance is recorded in `assets/nova3/UPSTREAM.md`. Not supported: Nova 2 / Python 2 plugins and
 packaged plugin archives (`.zip`, `.tar.gz`) — archives are rejected with an
 explanation instead of being silently accepted.
 
@@ -211,11 +212,13 @@ plugins on the list were not tested and are not claimed as compatible.
   installed", and each new URL installs independently with failures reported
   together), **Install .py file…**, **Check plugins** (re-import installed
   files) and **Check for updates** (re-fetch every URL-installed plugin and
-  install changed files). The trust confirmation list scrolls inside the
-  dialog when many URLs are queued. Installed plugins are shown as a
-  single-column list (not cards) sortable by name, last updated date or
-  reliability score. Each installed row shows name, engine id, version,
-  author, site URL, status
+  install changed files). While a bulk install runs, the page shows live
+  progress (done/total, current URL and a progress bar) and disables the
+  install controls; transient plugin download failures are retried. The trust
+  confirmation list scrolls inside the dialog when many URLs are queued.
+  Installed plugins are shown as a single-column list (not cards) sortable by
+  name, last updated date or reliability score. Each installed row shows name,
+  engine id, version, author, site URL, status
   (`Ready` / `Load error` + message), a details box with the **last-updated**
   date, **installed** date, labelled update source (saved URL or "Local file —
   no update source") and categories, and a reliability panel with score bar,

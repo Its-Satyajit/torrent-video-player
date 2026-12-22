@@ -573,6 +573,15 @@ pub enum AvailabilityState {
     },
 }
 
+/// Progress of a background plugin management operation (bulk/single install).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginProgress {
+    pub label: String,
+    pub done: usize,
+    pub total: usize,
+    pub current: String,
+}
+
 /// State of the qBittorrent-compatible plugin search screen.
 #[derive(Clone, Debug)]
 pub struct SearchState {
@@ -600,6 +609,8 @@ pub struct SearchState {
     pub handoff_pending: Option<String>,
     /// Result of the last plugin management action, shown on the plugin screen.
     pub plugin_message: Option<(String, bool)>,
+    /// Live progress of an in-flight plugin install, shown on the plugin screen.
+    pub plugin_progress: Option<PluginProgress>,
     /// Content category filter (`all` or a [`VideoCategory`] value).
     pub content_category: String,
     /// Sort order for Discover results.
@@ -726,6 +737,7 @@ impl Default for SearchState {
             last_query: None,
             handoff_pending: None,
             plugin_message: None,
+            plugin_progress: None,
             content_category: "all".to_string(),
             sort: SearchSort::Seeds,
             min_seeders: 0,

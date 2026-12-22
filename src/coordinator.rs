@@ -5,8 +5,9 @@ use crate::core::commands::Command;
 use crate::core::errors::{AppError, Result};
 use crate::core::events::AppEvent;
 use crate::core::state::{
-    AppSettings, AppState, DiscoverSizeFilter, DownloadStats, HistoryEntry, PlaybackStatus, Screen,
-    TorrentFileEntry, TorrentStatus, TorrentView, default_download_dir, now_unix,
+    AppSettings, AppState, DiscoverSizeFilter, DownloadStats, HistoryEntry, PlaybackStatus,
+    PluginProgress, Screen, TorrentFileEntry, TorrentStatus, TorrentView, default_download_dir,
+    now_unix,
 };
 use crate::library::{LibraryManager, models::LibraryEntry, thumbnails};
 use crate::logging::log;
@@ -1075,12 +1076,40 @@ impl AppCoordinator {
                     autoplay,
                 } => self.open_search_result(link, engine, autoplay),
                 Command::SearchInstallPluginFromUrl { url } => {
+                    self.state.search.plugin_message = None;
+                    self.state.search.plugin_progress = Some(PluginProgress {
+                        label: "Installing plugin".to_string(),
+                        done: 0,
+                        total: 1,
+                        current: url.clone(),
+                    });
                     self.spawn_plugin_install(move |manager| manager.install_url(&url));
                 }
                 Command::SearchInstallPluginsFromUrls { urls } => {
+                    self.state.search.plugin_message = None;
+                    let total = urls.len();
+                    let current = urls.first().cloned().unwrap_or_default();
+                    self.state.search.plugin_progress =
+                        (!urls.is_empty()).then(|| PluginProgress {
+                            label: if total == 1 {
+                                "Installing plugin".to_string()
+                            } else {
+                                "Installing plugins".to_string()
+                            },
+                            done: 0,
+                            total,
+                            current,
+                        });
                     self.spawn_plugins_install(urls);
                 }
                 Command::SearchInstallPluginFromFile { path } => {
+                    self.state.search.plugin_message = None;
+                    self.state.search.plugin_progress = Some(PluginProgress {
+                        label: "Installing plugin".to_string(),
+                        done: 0,
+                        total: 1,
+                        current: path.display().to_string(),
+                    });
                     self.spawn_plugin_install(move |manager| manager.install_file(&path, None));
                 }
                 Command::SearchRemovePlugin { engine } => {
@@ -1861,6 +1890,12 @@ impl AppCoordinator {
 
             if unique_urls.len() == 1 {
                 let url = &unique_urls[0];
+                let _ = tx.send(AppEvent::PluginProgress {
+                    label: "Installing plugin".to_string(),
+                    done: 0,
+                    total: 1,
+                    current: url.clone(),
+                });
                 if let Some((_, name)) = existing.iter().find(|(source, _)| source == url) {
                     let _ = tx.send(AppEvent::SearchPluginsChanged {
                         ok: true,
@@ -1890,7 +1925,13 @@ impl AppCoordinator {
             let mut installed: Vec<String> = Vec::new();
             let mut already_installed: Vec<String> = Vec::new();
             let mut failures: Vec<String> = Vec::new();
-            for url in &unique_urls {
+            for (index, url) in unique_urls.iter().enumerate() {
+                let _ = tx.send(AppEvent::PluginProgress {
+                    label: "Installing plugins".to_string(),
+                    done: index,
+                    total: unique_urls.len(),
+                    current: url.clone(),
+                });
                 if let Some((_, name)) = existing.iter().find(|(source, _)| source == url) {
                     if !already_installed.contains(name) {
                         already_installed.push(name.clone());
@@ -2921,7 +2962,21 @@ impl AppCoordinator {
                     self.state.notify(message);
                 }
             }
+            AppEvent::PluginProgress {
+                label,
+                done,
+                total,
+                current,
+            } => {
+                self.state.search.plugin_progress = Some(PluginProgress {
+                    label,
+                    done,
+                    total,
+                    current,
+                });
+            }
             AppEvent::SearchPluginsChanged { ok, message } => {
+                self.state.search.plugin_progress = None;
                 self.search.reload_from_disk();
                 if !message.is_empty() {
                     self.state.search.plugin_message = Some((message.clone(), !ok));

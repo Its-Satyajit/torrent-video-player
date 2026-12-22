@@ -978,6 +978,50 @@ fn plugins_install_urls_accepts_newline_or_comma_lists() {
     click(&mut vcx, "plugin_trust.cancel");
 }
 
+#[test]
+fn plugins_page_shows_install_progress_and_disables_install_controls() {
+    use torrent_video_player::core::state::PluginProgress;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.plugins");
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().state_mut().search.plugin_progress = Some(PluginProgress {
+            label: "Installing plugins".to_string(),
+            done: 12,
+            total: 66,
+            current: "https://plugins.example/source-13.py".to_string(),
+        });
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    let progress = component(&snap, "plugins.progress");
+    assert_eq!(progress["role"], "Status");
+    let label = progress["label"].as_str().unwrap_or_default();
+    assert!(
+        label.contains("Installing plugins: 12 of 66") && label.contains("source-13.py"),
+        "progress panel reports count and current source: {progress:?}"
+    );
+    assert_eq!(
+        component(&snap, "plugins.install_url")["label"],
+        "Installing…"
+    );
+    assert_eq!(component(&snap, "plugins.install_url")["enabled"], false);
+    assert_eq!(component(&snap, "plugins.install_file")["enabled"], false);
+
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().state_mut().search.plugin_progress = None;
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "plugins.progress"));
+    assert_eq!(
+        component(&snap, "plugins.install_url")["label"],
+        "Install URLs"
+    );
+    assert_eq!(component(&snap, "plugins.install_url")["enabled"], true);
+}
+
 fn has_component(snap: &Value, id: &str) -> bool {
     snap["components"]
         .as_array()

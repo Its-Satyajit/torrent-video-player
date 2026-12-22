@@ -8,7 +8,7 @@ use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
     button, button_with_icon, danger_button_with_icon, empty_state, ghost_button_with_icon, icon,
-    primary_button_with_icon,
+    primary_button_with_icon, progress_bar,
 };
 use gpui::{
     AnyElement, Context, FontWeight, Role, Toggled, Window, div, prelude::*, px, relative, rgb,
@@ -422,6 +422,8 @@ impl AppView {
         let reliability = best_reliability(self.coordinator.search_reliability());
         let runtime = self.coordinator.search_runtime_status();
         let message = self.coordinator.state().search.plugin_message.clone();
+        let progress = self.coordinator.state().search.plugin_progress.clone();
+        let installing = progress.is_some();
         let filter = self.plugins_filter;
         let sort = self.plugins_sort;
         let query = self
@@ -643,26 +645,123 @@ impl AppView {
                                 .items_center()
                                 .gap_2()
                                 .child(
-                                    primary_button_with_icon("plugins.install_url", "Install URLs", LucideIcon::Download)
-                                        .on_click(cx.listener(|view, _, _, cx| {
-                                            let input =
-                                                view.plugin_url_input.read(cx).text().to_string();
-                                            view.request_plugin_install_urls(input, cx);
-                                        })),
+                                    primary_button_with_icon(
+                                        "plugins.install_url",
+                                        if installing { "Installing…" } else { "Install URLs" },
+                                        if installing {
+                                            LucideIcon::LoaderCircle
+                                        } else {
+                                            LucideIcon::Download
+                                        },
+                                    )
+                                    .aria_disabled(installing)
+                                    .when(installing, |el| el.opacity(0.6))
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        if view.coordinator.state().search.plugin_progress.is_some() {
+                                            return;
+                                        }
+                                        let input =
+                                            view.plugin_url_input.read(cx).text().to_string();
+                                        view.request_plugin_install_urls(input, cx);
+                                    })),
                                 )
                                 .child(
                                     button_with_icon(
-                                            "plugins.install_file",
-                                            "Choose .py file...",
-                                            LucideIcon::FolderOpen,
-                                        )
-                                        .on_click(cx.listener(|view, _, _, cx| {
-                                            view.prompt_install_plugin_file(cx);
-                                        })),
+                                        "plugins.install_file",
+                                        "Choose .py file...",
+                                        LucideIcon::FolderOpen,
+                                    )
+                                    .aria_disabled(installing)
+                                    .when(installing, |el| el.opacity(0.6))
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        if view.coordinator.state().search.plugin_progress.is_some() {
+                                            return;
+                                        }
+                                        view.prompt_install_plugin_file(cx);
+                                    })),
                                 ),
                         ),
                 ),
         );
+
+        if let Some(progress) = progress {
+            let fraction = if progress.total == 0 {
+                0.0
+            } else {
+                (progress.done as f32 / progress.total as f32).clamp(0.0, 1.0)
+            };
+            let count_label = format!("{} / {}", progress.done, progress.total);
+            let mut aria = format!(
+                "{}: {} of {}",
+                progress.label, progress.done, progress.total
+            );
+            if !progress.current.is_empty() {
+                aria.push_str(&format!(", {}", progress.current));
+            }
+            let mut panel = div()
+                .id("plugins.progress")
+                .role(gpui::Role::Status)
+                .aria_label(aria)
+                .accessibility_id("plugins.progress")
+                .debug_selector(|| "plugins.progress".to_string())
+                .flex()
+                .flex_col()
+                .gap_2()
+                .w_full()
+                .p_4()
+                .rounded(px(theme::RADIUS_LG))
+                .bg(rgb(theme::surface()))
+                .border_1()
+                .border_color(rgba(theme::accent_alpha(0x4D)))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .min_w_0()
+                                .child(
+                                    icon(LucideIcon::LoaderCircle)
+                                        .size(px(16.0))
+                                        .text_color(rgb(theme::accent_soft())),
+                                )
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(rgb(theme::text()))
+                                        .child(format!("{}…", progress.label)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_xs()
+                                .font_family(theme::FONT_MONO)
+                                .text_color(rgb(theme::text_muted()))
+                                .child(count_label),
+                        ),
+                )
+                .child(progress_bar(fraction));
+            if !progress.current.is_empty() {
+                panel = panel.child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .font_family(theme::FONT_MONO)
+                        .text_color(rgb(theme::text_muted()))
+                        .child(progress.current),
+                );
+            }
+            content = content.child(panel);
+        }
 
         if let Some((text, is_error)) = message {
             content = content.child(
@@ -672,6 +771,7 @@ impl AppView {
                     .aria_label(text.clone())
                     .accessibility_id("plugins.message")
                     .debug_selector(|| "plugins.message".to_string())
+                    .w_full()
                     .text_sm()
                     .text_color(rgb(if is_error {
                         theme::danger_text()

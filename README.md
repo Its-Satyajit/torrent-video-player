@@ -205,7 +205,9 @@ in the meantime.
   lines (pasted lists work) under one trust confirmation; repeated URLs are
   deduplicated and URLs already installed from the same source are skipped as
   already installed. The confirmation dialog keeps large URL lists in a
-  scrollable panel. Installed plugins are shown as a sortable list and the
+  scrollable panel, bulk installs report live done/total progress while they
+  run, and legacy plugins that import `helpers.headers` still load. Installed
+  plugins are shown as a sortable list and the
   plugins installed from a URL can be updated from their saved source URL with
   **Update** on each row or **Check for updates** for all of them; automatic
   updates run on startup and every 24 hours while the **Auto-update plugins**

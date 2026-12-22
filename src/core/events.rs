@@ -69,6 +69,13 @@ pub enum AppEvent {
         elapsed_ms: u64,
         cancelled: bool,
     },
+    /// Progress of a running plugin install operation.
+    PluginProgress {
+        label: String,
+        done: usize,
+        total: usize,
+        current: String,
+    },
     /// A plugin management operation finished (install, remove, toggle,
     /// refresh). `ok == false` carries the reason.
     SearchPluginsChanged {

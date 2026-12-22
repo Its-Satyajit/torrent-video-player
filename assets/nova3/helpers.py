@@ -65,6 +65,9 @@ def _getBrowserUserAgent() -> str:
 
 
 _headers: dict[str, str] = {'User-Agent': _getBrowserUserAgent()}
+# Backwards compatibility: older qBittorrent helpers exposed this dict as
+# `headers`, and many community plugins still do `from helpers import headers`.
+headers = _headers
 _original_socket = socket.socket
 
 

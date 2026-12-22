@@ -207,7 +207,7 @@ Key static IDs include `app.root`, `dropped.overlay`, `topnav`, `topnav.{search,
 `media_details.{dialog,play,delete,close,poster.reset,art.refresh}`, `series_details.dialog`, `search_details.{dialog,play,library,check,close}`,
 `player.controls` (control panel bounds/height), `player.{sub_delay_minus,sub_delay_label,sub_delay_plus,sub_size_down,sub_size_label,sub_size_up,media_info}`,
 `settings.{section.content,adult_toggle,auto_subtitles_toggle,subtitle_lang.none,external_metadata_toggle,video_extensions_input}`,
-`plugins.{screen,back,open_search,refresh,check_updates,trust_warning,url_input,install_url,install_file,empty,message,list,sort.name,sort.updated,sort.reliability}`,
+`plugins.{screen,back,open_search,refresh,check_updates,trust_warning,url_input,install_url,install_file,empty,message,progress,list,sort.name,sort.updated,sort.reliability}`,
 `plugin_trust.{dialog,urls,cancel,confirm}`, `confirm.{overlay,dialog,title,message,input,cancel,accept}`,
 `notification.{banner,dismiss}`, `{home,details,downloads,library,history,player,settings}.screen`,
 `home.{torrent_input,add_torrent,local_path_input,open_file_dialog,open_local_path,choose_dir,go_downloads,go_library}`,
@@ -252,7 +252,7 @@ than a hand-maintained widget tree.
   label/error, torrent/file/local identity, backend/software-renderer flags
 - `library` torrent and local entries
 - `search` with query/category/engine, `running`, `cancelled`, `elapsed_ms`,
-  `last_query`, `handoff_pending`, `plugin_message`, the last results (engine,
+  `last_query`, `handoff_pending`, `plugin_message`, `plugin_progress`, the last results (engine,
   name, magnet flag, size, seeds, leech, desc/pub-date presence), per-engine
   `reports` (error, counts, timing), installed `plugins` (name, url, version,
   author, source_url, categories, enabled, last_error) and the detected

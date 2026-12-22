@@ -1325,34 +1325,92 @@ fn error_tail(text: &str) -> String {
 }
 
 /// Fetch a URL with a size cap (plugin source download).
+///
+/// Redirects are followed manually and each hop resolves the hostname to a
+/// reachable address (racing all DNS results), because some networks drop
+/// packets to one CDN address while another address for the same hostname
+/// works. Transient network errors and 429/5xx responses are retried.
 fn fetch_url(url: &url::Url, limit: u64) -> std::result::Result<Vec<u8>, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| format!("cannot start HTTP client: {e}"))?;
     runtime.block_on(async move {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .redirect(reqwest::redirect::Policy::limited(3))
-            .build()
-            .map_err(|e| format!("cannot start HTTP client: {e}"))?;
-        let response = client
-            .get(url.clone())
-            .send()
-            .await
-            .map_err(|e| format!("cannot fetch plugin: {e}"))?;
-        if !response.status().is_success() {
-            return Err(format!(
-                "cannot fetch plugin: HTTP {} from {}",
-                response.status().as_u16(),
-                url
+        let attempts = 3;
+        let mut last_error = String::new();
+        for attempt in 0..attempts {
+            match fetch_plugin_following_redirects(url, limit).await {
+                Ok(bytes) => return Ok(bytes),
+                Err((message, retryable)) if retryable && attempt + 1 < attempts => {
+                    last_error = message;
+                    tokio::time::sleep(Duration::from_millis(300 * (attempt as u64 + 1))).await;
+                }
+                Err((message, _)) => return Err(message),
+            }
+        }
+        Err(last_error)
+    })
+}
+
+async fn fetch_plugin_following_redirects(
+    url: &url::Url,
+    limit: u64,
+) -> std::result::Result<Vec<u8>, (String, bool)> {
+    let mut current = url.clone();
+    for redirects in 0..=5 {
+        let response = fetch_plugin_hop(&current).await?;
+        let status = response.status();
+        if status.is_redirection() {
+            if redirects == 5 {
+                return Err(("cannot fetch plugin: too many redirects".into(), false));
+            }
+            let Some(location) = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|value| value.to_str().ok())
+            else {
+                return Err((
+                    format!(
+                        "cannot fetch plugin: HTTP {} redirect without a location",
+                        status.as_u16()
+                    ),
+                    false,
+                ));
+            };
+            current = current.join(location).map_err(|e| {
+                (
+                    format!("cannot fetch plugin: invalid redirect location: {e}"),
+                    false,
+                )
+            })?;
+            if !matches!(current.scheme(), "http" | "https") {
+                return Err((
+                    format!(
+                        "cannot fetch plugin: unsupported redirect scheme '{}'",
+                        current.scheme()
+                    ),
+                    false,
+                ));
+            }
+            continue;
+        }
+        if !status.is_success() {
+            let retryable = status.as_u16() == 429 || status.is_server_error();
+            return Err((
+                format!(
+                    "cannot fetch plugin: HTTP {} from {}",
+                    status.as_u16(),
+                    current
+                ),
+                retryable,
             ));
         }
         if let Some(length) = response.content_length()
             && length > limit
         {
-            return Err(format!(
-                "plugin download is too large ({length} bytes, max {limit})"
+            return Err((
+                format!("plugin download is too large ({length} bytes, max {limit})"),
+                false,
             ));
         }
         let mut body: Vec<u8> = Vec::new();
@@ -1360,16 +1418,92 @@ fn fetch_url(url: &url::Url, limit: u64) -> std::result::Result<Vec<u8>, String>
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|e| format!("cannot fetch plugin: {e}"))?
+            .map_err(|e| (format!("cannot fetch plugin: {e}"), true))?
         {
             if body.len() as u64 + chunk.len() as u64 > limit {
-                return Err(format!("plugin download exceeds the {limit} byte limit"));
+                return Err((
+                    format!("plugin download exceeds the {limit} byte limit"),
+                    false,
+                ));
             }
             body.extend_from_slice(&chunk);
         }
         if body.is_empty() {
-            return Err("the plugin URL returned an empty file".into());
+            return Err(("the plugin URL returned an empty file".into(), false));
         }
-        Ok(body)
-    })
+        return Ok(body);
+    }
+    Err(("cannot fetch plugin: too many redirects".into(), false))
+}
+
+async fn fetch_plugin_hop(
+    url: &url::Url,
+) -> std::result::Result<reqwest::Response, (String, bool)> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| ("cannot fetch plugin: URL has no host".to_string(), false))?;
+    let port = url
+        .port_or_known_default()
+        .ok_or_else(|| ("cannot fetch plugin: URL has no port".to_string(), false))?;
+    let mut builder = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("TorrentVideoPlayer");
+    if host.parse::<std::net::IpAddr>().is_err() {
+        let address = first_reachable_address(host, port).await?;
+        builder = builder.resolve(host, address);
+    }
+    let client = builder
+        .build()
+        .map_err(|e| (format!("cannot start HTTP client: {e}"), false))?;
+    client
+        .get(url.clone())
+        .send()
+        .await
+        .map_err(|e| (format!("cannot fetch plugin: {e}"), true))
+}
+
+/// Resolve `host` and race TCP connections to every returned address, so a
+/// blackholed CDN IP does not stall the request.
+async fn first_reachable_address(
+    host: &str,
+    port: u16,
+) -> std::result::Result<std::net::SocketAddr, (String, bool)> {
+    let mut addresses: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|e| (format!("cannot resolve {host}: {e}"), true))?
+        .collect();
+    addresses.sort_by_key(|address| if address.is_ipv4() { 0 } else { 1 });
+    addresses.dedup();
+    if addresses.is_empty() {
+        return Err((format!("cannot resolve {host}: no addresses"), true));
+    }
+    let attempts = addresses.into_iter().map(|address| {
+        Box::pin(async move {
+            match tokio::time::timeout(
+                Duration::from_secs(4),
+                tokio::net::TcpStream::connect(address),
+            )
+            .await
+            {
+                Ok(Ok(stream)) => {
+                    drop(stream);
+                    Ok(address)
+                }
+                Ok(Err(error)) => Err(format!("connect {address}: {error}")),
+                Err(_) => Err(format!("connect {address}: timed out")),
+            }
+        })
+            as std::pin::Pin<
+                Box<
+                    dyn std::future::Future<
+                            Output = std::result::Result<std::net::SocketAddr, String>,
+                        > + Send,
+                >,
+            >
+    });
+    match futures::future::select_ok(attempts).await {
+        Ok((address, _)) => Ok(address),
+        Err(error) => Err((format!("cannot reach {host}: {error}"), true)),
+    }
 }

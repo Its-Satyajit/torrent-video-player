@@ -1235,6 +1235,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "plugins.progress",
+        component_type: "status",
+        screen: "search_plugins",
+        description: "Live progress while one or more plugins are installing",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "plugin_trust.dialog",
         component_type: "dialog",
         screen: "*",

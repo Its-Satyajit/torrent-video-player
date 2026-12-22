@@ -262,6 +262,19 @@ fn minimal_plugin_installs_through_nova_and_searches() {
 }
 
 #[test]
+fn legacy_plugins_importing_headers_helper_still_load_and_search() {
+    let mut h = Harness::new();
+    h.install("legacyheaders.py");
+    let (results, reports, _) = h.search("q", "all", &["legacyheaders"]);
+    assert!(
+        reports.iter().all(|report| report.error.is_none()),
+        "legacy helpers.headers import must load: {reports:?}"
+    );
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].name, "Legacy Headers Movie 1080p");
+}
+
+#[test]
 fn multiple_categories_are_declared_and_filter_searches() {
     let mut h = Harness::new();
     h.install("multcat.py");
@@ -484,6 +497,41 @@ fn install_from_url_fetches_and_verifies_the_plugin() {
         .expect_err("non-.py URL is rejected");
     assert!(error.contains(".py"), "{error}");
     assert!(h.manager.install_url("ftp://example.org/x.py").is_err());
+}
+
+#[test]
+fn install_from_url_retries_transient_server_errors() {
+    let source = std::fs::read(fixture("minimal.py")).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind local test server");
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let mut attempts = 0;
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buffer = [0u8; 2048];
+            let _ = stream.read(&mut buffer);
+            attempts += 1;
+            if attempts == 1 {
+                let _ = stream.write_all(
+                    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            } else {
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/x-python\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    source.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(&source);
+            }
+            let _ = stream.flush();
+        }
+    });
+    let mut h = Harness::new();
+    let plugin = h
+        .manager
+        .install_url(&format!("http://{addr}/minimal.py"))
+        .expect("transient 503 is retried");
+    assert_eq!(plugin.engine, "minimal");
 }
 
 #[test]
@@ -1111,6 +1159,14 @@ fn coordinator_installs_multiple_plugin_urls_and_reports_partial_failures() {
             "ftp://example.org/bad.py".to_string(),
         ],
     });
+    let progress = coordinator
+        .state()
+        .search
+        .plugin_progress
+        .clone()
+        .expect("bulk install reports progress immediately after the command");
+    assert_eq!(progress.label, "Installing plugins");
+    assert_eq!((progress.done, progress.total), (0, 3));
     let deadline = Instant::now() + Duration::from_secs(90);
     loop {
         coordinator.process_events();
@@ -1131,6 +1187,10 @@ fn coordinator_installs_multiple_plugin_urls_and_reports_partial_failures() {
             assert!(text.contains("Minimal Test Engine"), "{text}");
             assert!(text.contains("Discover Test Engine"), "{text}");
             assert!(text.contains("ftp://example.org/bad.py"), "{text}");
+            assert!(
+                coordinator.state().search.plugin_progress.is_none(),
+                "progress clears when the bulk install finishes"
+            );
             break;
         }
         assert!(

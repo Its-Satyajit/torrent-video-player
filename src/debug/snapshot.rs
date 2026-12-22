@@ -680,6 +680,12 @@ pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value
                     "message": redact(message),
                     "is_error": is_error,
                 })),
+                "plugin_progress": state.search.plugin_progress.as_ref().map(|progress| json!({
+                    "label": redact(&progress.label),
+                    "done": progress.done,
+                    "total": progress.total,
+                    "current": redact(&progress.current),
+                })),
                 "content_category": state.search.content_category,
                 "sort": state.search.sort.as_str(),
                 "show_all": state.search.show_all,
