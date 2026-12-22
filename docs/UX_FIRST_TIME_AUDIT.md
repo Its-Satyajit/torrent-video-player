@@ -640,4 +640,11 @@ across nav/pages (F2, F20).
   `N more results not checked yet`, starts `No video torrents yet` while checks
   are pending, and keeps its status row, `Results not checked yet` empty state
   and reveal footer visible instead of claiming all results were checked.
-- **Remaining P2 (F17):** open.
+- **P2 item 19 (F17):** planned in
+  [`.scratch/local-video-first-class/spec.md`](../.scratch/local-video-first-class/spec.md)
+  and implemented: the Add Video dialog leads with the local-first intro copy
+  and a primary `Open local video...` action above an `Or add a torrent`
+  section, the Home empty state leads with local video copy and an
+  `Open local video...` button, and Home keeps an `Open local video...` header
+  action whenever content exists.
+- **Prioritized audit items:** all implemented.

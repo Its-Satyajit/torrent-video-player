@@ -46,7 +46,7 @@ impl AppView {
             || !media_view.series.is_empty()
             || !media_view.other.is_empty();
 
-        let header = div()
+        let mut header = div()
             .flex()
             .items_start()
             .justify_between()
@@ -87,6 +87,18 @@ impl AppView {
                             }),
                     ),
             );
+        if has_content {
+            header = header.child(
+                div().flex().justify_end().flex_shrink_0().child(
+                    button_with_icon(
+                        "home.open_video_file",
+                        "Open local video...",
+                        LucideIcon::FolderOpen,
+                    )
+                    .on_click(cx.listener(|view, _, _, cx| view.prompt_open_file(cx))),
+                ),
+            );
+        }
 
         let mut content = div()
             .when(compact, |el| {
@@ -119,7 +131,7 @@ impl AppView {
                 .child(
                     button_with_icon(
                         "home.empty_open_video",
-                        "Open video file...",
+                        "Open local video...",
                         LucideIcon::FolderOpen,
                     )
                     .on_click(cx.listener(|view, _, _, cx| view.prompt_open_file(cx))),
@@ -136,7 +148,7 @@ impl AppView {
             return home_scroll(content.child(empty_state(
                 "home.empty",
                 "Start watching",
-                "Add a magnet link, a .torrent file, or a local video. Torrents stream while they download, so playback can begin in seconds. You can also drag and drop a file anywhere on the window.",
+                "Open a local video from your computer, or add a torrent with a magnet link or .torrent file. Torrents stream while they download, so playback can begin in seconds. You can also drag and drop a file anywhere on the window.",
                 Some(actions),
             )));
         }

@@ -1632,9 +1632,51 @@ impl AppView {
                     )
                     .child(
                         div()
+                            .id("add_video.intro")
+                            .role(gpui::Role::Group)
+                            .aria_label(
+                                "Open a local video from this computer, or add a torrent to stream while it downloads.",
+                            )
+                            .accessibility_id("add_video.intro")
+                            .debug_selector(|| "add_video.intro".to_string())
                             .text_sm()
                             .text_color(rgb(theme::text_muted()))
-                            .child("Paste a magnet link, a .torrent file path or URL. Torrents stream while they download, so playback can start before the download finishes."),
+                            .child(
+                                "Open a local video from this computer, or add a torrent to stream while it downloads.",
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                widgets::primary_button_with_icon(
+                                    "add_video.open_video_file",
+                                    "Open local video...",
+                                    LucideIcon::FolderOpen,
+                                )
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.prompt_open_file(cx);
+                                })),
+                            )
+                            .child(
+                                widgets::button_with_icon(
+                                    "add_video.open_torrent_file",
+                                    "Open .torrent file...",
+                                    LucideIcon::FileText,
+                                )
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.prompt_open_torrent_file(cx);
+                                })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::text_muted()))
+                            .child("Or add a torrent"),
                     )
                     .child(
                         div()
@@ -1685,32 +1727,6 @@ impl AppView {
                                 .child(div().flex_1().min_w_0().child(error)),
                         )
                     })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                widgets::button_with_icon(
-                                    "add_video.open_video_file",
-                                    "Open video file...",
-                                    LucideIcon::FolderOpen,
-                                )
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    view.prompt_open_file(cx);
-                                })),
-                            )
-                            .child(
-                                widgets::button_with_icon(
-                                    "add_video.open_torrent_file",
-                                    "Open .torrent file...",
-                                    LucideIcon::FileText,
-                                )
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    view.prompt_open_torrent_file(cx);
-                                })),
-                            ),
-                    )
                     .child(
                         div()
                             .text_xs()
@@ -2025,7 +2041,7 @@ impl AppView {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(SharedString::from("Open video file")),
+            prompt: Some(SharedString::from("Open local video")),
         });
         cx.spawn(async move |view, cx| match receiver.await {
             Ok(Ok(Some(paths))) => {

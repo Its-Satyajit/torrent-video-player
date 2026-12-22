@@ -6540,6 +6540,98 @@ fn debug_notification_banner_reserves_space_and_never_covers_the_page() {
 }
 
 #[test]
+fn add_video_leads_with_local_video_and_home_keeps_it_available() {
+    use gpui::{px, size};
+    use torrent_video_player::core::state::HistoryEntry;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "home.add_video")["label"], "Add Video");
+    assert_eq!(
+        component(&snap, "home.empty_open_video")["label"],
+        "Open local video..."
+    );
+    assert!(!has_component(&snap, "home.open_video_file"));
+
+    click(&mut vcx, "shell.add_video");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let intro = component(&snap, "add_video.intro");
+    assert_eq!(
+        intro["label"],
+        "Open a local video from this computer, or add a torrent to stream while it downloads."
+    );
+    let open_local = component(&snap, "add_video.open_video_file");
+    assert_eq!(open_local["label"], "Open local video...");
+    assert_eq!(open_local["registered"], true);
+    assert_eq!(
+        component(&snap, "add_video.open_torrent_file")["label"],
+        "Open .torrent file..."
+    );
+    assert!(component(&snap, "add_video.paste").is_object());
+    assert!(component(&snap, "add_video.submit").is_object());
+    let open_y = open_local["bounds"]["y"].as_f64().unwrap();
+    let input_y = component(&snap, "add_video.input")["bounds"]["y"]
+        .as_f64()
+        .unwrap();
+    let intro_y = intro["bounds"]["y"].as_f64().unwrap();
+    assert!(
+        intro_y < open_y && open_y < input_y,
+        "local video must lead the dialog: intro {intro_y}, open {open_y}, input {input_y}"
+    );
+
+    vcx.update(|window, cx| {
+        window.resize(size(px(600.0), px(900.0)));
+        window.bounds_changed(cx);
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    let dialog = &component(&snap, "add_video.dialog")["bounds"];
+    let open_local = &component(&snap, "add_video.open_video_file")["bounds"];
+    assert!(
+        open_local["x"].as_f64().unwrap() >= dialog["x"].as_f64().unwrap() - 0.5
+            && open_local["x"].as_f64().unwrap() + open_local["width"].as_f64().unwrap()
+                <= dialog["x"].as_f64().unwrap() + dialog["width"].as_f64().unwrap() + 0.5,
+        "primary local-video action escapes the dialog at 600px: {open_local:?} in {dialog:?}"
+    );
+    click(&mut vcx, "add_video.close");
+
+    // Once Home has content, opening a local video stays one click away in
+    // the header instead of living only inside the Add Video dialog.
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut()
+            .state_mut()
+            .history
+            .push(HistoryEntry {
+                id: 1,
+                torrent_id: None,
+                file_index: None,
+                title: "Local clip".to_string(),
+                source_path: Some("/tmp/local-clip.mkv".to_string()),
+                fallback_path: None,
+                position: 10.0,
+                duration: 100.0,
+                last_played_at: 1,
+            });
+        cx.notify();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    let header_open = component(&snap, "home.open_video_file");
+    assert_eq!(header_open["label"], "Open local video...");
+    assert_eq!(header_open["registered"], true);
+    let bounds = &header_open["bounds"];
+    assert!(
+        bounds["x"].as_f64().unwrap() + bounds["width"].as_f64().unwrap() <= 600.5,
+        "home header action clipped at 600px: {bounds:?}"
+    );
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+#[test]
 fn add_video_validation_keeps_dialog_and_text_until_fixed() {
     use common::create_torrent_fixture;
     use gpui::{px, size};

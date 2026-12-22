@@ -129,6 +129,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "add_video.intro",
+        component_type: "label",
+        screen: "*",
+        description: "Add Video dialog introduction leading with local video",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "add_video.input",
         component_type: "text_input",
         screen: "*",
@@ -160,7 +167,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "add_video.open_video_file",
         component_type: "button",
         screen: "*",
-        description: "Open a local video file from the Add Video dialog",
+        description: "Primary open-local-video action in the Add Video dialog",
         shortcut: None,
     },
     ComponentSpec {
@@ -217,6 +224,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "empty_state",
         screen: "home",
         description: "Guided empty state for new users",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.open_video_file",
+        component_type: "button",
+        screen: "home",
+        description: "Open a local video file from the Home header",
         shortcut: None,
     },
     ComponentSpec {
