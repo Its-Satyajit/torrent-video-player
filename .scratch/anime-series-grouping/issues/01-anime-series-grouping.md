@@ -22,4 +22,6 @@ Spec: `../spec.md`.
 - Added regression tests for episode parsing, One Piece title cleanup, a
   1155-episode + Special + Movie batch rendering as one series with 1,157 rows
   and no movie/other cards, and opaque large collections.
-- Verified with `cargo test --lib media::`.
+- Verified with `cargo test --lib media::` and against the existing local
+  One Piece media set (1,162 rows: 1,155 unique episodes + 7 extras, all one
+  `One Piece` series collection).

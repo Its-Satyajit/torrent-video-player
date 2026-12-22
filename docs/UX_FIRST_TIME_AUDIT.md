@@ -651,6 +651,23 @@ across nav/pages (F2, F20).
   [`.scratch/compact-add-video-label/spec.md`](../.scratch/compact-add-video-label/spec.md)
   and implemented: the compact top bar shows a labelled `+ Add` pill with an
   `Add Video` tooltip instead of an unlabeled `+` icon.
+- **Post-audit follow-ups (2026-12-23):** planned in
+  [`.scratch/anime-series-grouping/spec.md`](../.scratch/anime-series-grouping/spec.md)
+  and [`.scratch/library-cleanup/spec.md`](../.scratch/library-cleanup/spec.md),
+  and implemented after the audit's prioritized items:
+  - Long-running anime batch torrents (for example a 1–1155 episode One Piece
+    release with Specials and a Movie) now parse 4-digit, CJK and contextual
+    bare/trailing episode numbers, clean batch metadata from the series title,
+    prefer Anime for long absolute-numbered series, and fall back to a single
+    series collection for any structured-looking batch of 10+ videos. Series
+    items no longer inherit the first episode number for untagged extras.
+  - Settings → Backup & Restore now offers `Clear library…`
+    (`settings.clear_library`) for one-click cleanup of Home and Library:
+    it asks for confirmation with exact media/history/torrent counts, clears
+    media items, playback history and torrent entries in memory and SQLite,
+    cancels pending resolutions and stops playback, keeps downloaded files on
+    disk, and is discoverable from Settings search (`clear`, `cleanup`,
+    `reset`, `episodes`).
 - **Prioritized audit items:** all implemented.
 
 ## Re-audit (2026-12-22, after `ef48681`)
@@ -682,3 +699,24 @@ Non-blocking observations left unchanged:
   visible under the summary as intentional help text added for F8.
 - Fixture notifications in the screenshot scenes still appear, but inside the
   reserved band above page headings/search instead of covering them.
+
+## Post-audit follow-ups (2026-12-23, after `8b00401`)
+
+Two usability issues surfaced after the re-audit and were fixed:
+
+1. **Large anime batch flooding Library** (`3018bb6`): adding a 1,155-episode
+   One Piece release produced 1,000+ cards. Episode parsing now handles 4-digit
+   absolute numbers, Chinese `第N集/话/話/回` markers and contextual bare
+   numbers; large batches (10+ videos) group as one series; batch metadata is
+   stripped from titles. Verified with a synthetic 1,157-file batch regression
+   test and against the existing local 1,162-file One Piece media set, which
+   resolves to one series group with unique episodes 1–1155 plus 7 extras.
+2. **No bulk cleanup for a flooded Home/Library** (`8b00401`): Settings →
+   Backup & Restore now has `Clear library…`, guarded by a confirmation dialog
+   that reports counts and confirms downloaded files stay on disk. It stops
+   playback, cancels pending resolutions, clears media items, history and
+   torrent rows from memory and SQLite, and leaves the UI on Home/Library empty
+   states after the action. Covered by UI and restart-persistence tests.
+
+Local test gate after both changes: `cargo fmt --check`, `cargo clippy --tests`,
+full `cargo test --no-fail-fast`, and the screenshot gate all pass.
