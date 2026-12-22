@@ -96,6 +96,92 @@ impl InstalledPlugin {
     }
 }
 
+/// Result of checking one installed plugin against its saved source URL.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PluginUpdateOutcome {
+    /// The source bytes differed and were installed.
+    Updated(InstalledPlugin),
+    /// The source returned the same bytes as the installed plugin.
+    UpToDate(InstalledPlugin),
+}
+
+impl PluginUpdateOutcome {
+    pub fn plugin(&self) -> &InstalledPlugin {
+        match self {
+            Self::Updated(plugin) | Self::UpToDate(plugin) => plugin,
+        }
+    }
+
+    pub fn updated(&self) -> bool {
+        matches!(self, Self::Updated(_))
+    }
+
+    /// User-facing one-line result for a single-plugin update action.
+    pub fn message(&self) -> String {
+        match self {
+            Self::Updated(plugin) => match plugin.version.as_deref() {
+                Some(version) => format!("Updated {} to v{version}", plugin.name),
+                None => format!("Updated {} from its source", plugin.name),
+            },
+            Self::UpToDate(plugin) => format!("{} is already up to date", plugin.name),
+        }
+    }
+}
+
+/// Summary of checking every URL-installed plugin for updates.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PluginUpdateSummary {
+    /// Display names of plugins whose source changed and was installed.
+    pub updated: Vec<String>,
+    pub up_to_date: usize,
+    /// `(engine, error)` for plugins whose check or install failed.
+    pub failed: Vec<(String, String)>,
+    /// Installed from a local file, so there is no source URL to check.
+    pub skipped_local: usize,
+}
+
+impl PluginUpdateSummary {
+    pub fn checked(&self) -> usize {
+        self.updated.len() + self.up_to_date + self.failed.len()
+    }
+
+    pub fn has_failures(&self) -> bool {
+        !self.failed.is_empty()
+    }
+
+    /// User-facing summary for a manual check or an automatic update pass.
+    pub fn message(&self) -> String {
+        if self.checked() == 0 {
+            return if self.skipped_local > 0 {
+                "No URL-installed plugins to update".to_string()
+            } else {
+                "No plugins installed to update".to_string()
+            };
+        }
+        let mut parts = Vec::new();
+        if !self.updated.is_empty() {
+            parts.push(format!("updated {}", self.updated.join(", ")));
+        }
+        if self.up_to_date > 0 {
+            parts.push(format!("{} up to date", self.up_to_date));
+        }
+        if !self.failed.is_empty() {
+            let details = self
+                .failed
+                .iter()
+                .map(|(engine, error)| format!("{engine}: {error}"))
+                .collect::<Vec<_>>()
+                .join("; ");
+            parts.push(format!("{} failed ({details})", self.failed.len()));
+        }
+        format!(
+            "Checked {} plugin source(s): {}",
+            self.checked(),
+            parts.join(", ")
+        )
+    }
+}
+
 /// What to search for.
 #[derive(Clone, Debug)]
 pub struct SearchRequest {
@@ -606,6 +692,89 @@ impl SearchPluginManager {
             Some(url.trim().to_string()),
             &python,
         )
+    }
+
+    /// Re-fetch one installed plugin from its saved `source_url` and install
+    /// it when the bytes changed. Local-file plugins have no source URL.
+    pub fn update_plugin(
+        &mut self,
+        engine: &str,
+    ) -> std::result::Result<PluginUpdateOutcome, String> {
+        validate_engine_name(engine)?;
+        let plugin = self
+            .plugins
+            .iter()
+            .find(|plugin| plugin.engine == engine)
+            .cloned()
+            .ok_or_else(|| format!("no installed plugin named '{engine}'"))?;
+        let source_url = plugin.source_url.clone().ok_or_else(|| {
+            format!(
+                "{} was installed from a local file and has no source URL to update from",
+                plugin.name
+            )
+        })?;
+        let parsed = url::Url::parse(source_url.trim())
+            .map_err(|e| format!("invalid plugin source URL: {e}"))?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err(format!(
+                "unsupported plugin source URL scheme: {}",
+                parsed.scheme()
+            ));
+        }
+        let bytes = fetch_url(&parsed, MAX_PLUGIN_BYTES)?;
+        let target = self.paths.engines_dir.join(format!("{engine}.py"));
+        let current = std::fs::read(&target).unwrap_or_default();
+        if current == bytes {
+            return Ok(PluginUpdateOutcome::UpToDate(plugin));
+        }
+        let header = parse_header(&String::from_utf8_lossy(&bytes));
+        let python = self
+            .python
+            .clone()
+            .map_err(|error| format!("search runtime unavailable: {error}"))?;
+        let updated = self.install_source(
+            engine,
+            &bytes,
+            header,
+            Some(source_url.trim().to_string()),
+            &python,
+        )?;
+        log("search", format!("plugin updated engine={engine}"));
+        Ok(PluginUpdateOutcome::Updated(updated))
+    }
+
+    /// Check every URL-installed plugin for a changed source file and install
+    /// the updates. Local-file plugins are skipped.
+    pub fn update_all_from_sources(&mut self) -> PluginUpdateSummary {
+        let engines: Vec<String> = self
+            .plugins
+            .iter()
+            .map(|plugin| plugin.engine.clone())
+            .collect();
+        let mut summary = PluginUpdateSummary::default();
+        for engine in engines {
+            let Some(plugin) = self.plugins.iter().find(|p| p.engine == engine) else {
+                continue;
+            };
+            if plugin.source_url.is_none() {
+                summary.skipped_local += 1;
+                continue;
+            }
+            match self.update_plugin(&engine) {
+                Ok(PluginUpdateOutcome::Updated(plugin)) => {
+                    summary.updated.push(plugin.name);
+                }
+                Ok(PluginUpdateOutcome::UpToDate(_)) => summary.up_to_date += 1,
+                Err(error) => {
+                    log(
+                        "search",
+                        format!("plugin update failed engine={engine}: {error}"),
+                    );
+                    summary.failed.push((engine, error));
+                }
+            }
+        }
+        summary
     }
 
     pub fn remove(&mut self, engine: &str) -> std::result::Result<(), String> {

@@ -7,13 +7,15 @@
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use torrent_video_player::core::events::AppEvent;
 use torrent_video_player::persistence::Database;
-use torrent_video_player::search::{EngineReport, SearchPluginManager, SearchRequest};
+use torrent_video_player::search::{
+    EngineReport, PluginUpdateOutcome, SearchPluginManager, SearchRequest,
+};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -171,6 +173,46 @@ fn serve(routes: Vec<(&'static str, &'static str, Vec<u8>)>) -> SocketAddr {
         }
     });
     addr
+}
+
+/// Minimal HTTP/1.1 server whose response body can be changed between requests.
+/// `None` switches it to a 404 so update failures can be exercised.
+fn serve_mutable(initial: Vec<u8>) -> (SocketAddr, Arc<Mutex<Option<Vec<u8>>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind local test server");
+    let addr = listener.local_addr().unwrap();
+    let body = Arc::new(Mutex::new(Some(initial)));
+    let shared = body.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buffer = [0u8; 2048];
+            let _ = stream.read(&mut buffer);
+            let current = shared.lock().unwrap().clone();
+            match current {
+                Some(body) => {
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/x-python\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(&body);
+                }
+                None => {
+                    let _ =
+                        stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                }
+            }
+            let _ = stream.flush();
+        }
+    });
+    (addr, body)
+}
+
+fn minimal_with_version(version: &str) -> Vec<u8> {
+    let source = std::fs::read_to_string(fixture("minimal.py")).unwrap();
+    source
+        .replace("# VERSION: 1.0", &format!("# VERSION: {version}"))
+        .into_bytes()
 }
 
 const TORRENT_BYTES: &[u8] =
@@ -852,4 +894,259 @@ fn reliability_orders_the_engine_queue() {
         vec!["engineb", "enginec", "enginea"],
         "highest score runs first, weakest last"
     );
+}
+
+#[test]
+fn plugin_updates_from_source_url_and_keeps_settings() {
+    let mut h = Harness::new();
+    let (addr, body) = serve_mutable(minimal_with_version("1.0"));
+    let url = format!("http://{addr}/minimal.py");
+    let installed = h.manager.install_url(&url).expect("install from URL");
+    assert_eq!(installed.version.as_deref(), Some("1.0"));
+    let installed_at = installed.installed_at;
+    h.manager.set_enabled("minimal", false).unwrap();
+
+    let outcome = h.manager.update_plugin("minimal").expect("update check");
+    assert!(
+        matches!(outcome, PluginUpdateOutcome::UpToDate(_)),
+        "{outcome:?}"
+    );
+    assert!(
+        outcome.message().contains("up to date"),
+        "{}",
+        outcome.message()
+    );
+
+    *body.lock().unwrap() = Some(minimal_with_version("1.1"));
+    let outcome = h.manager.update_plugin("minimal").expect("update install");
+    assert!(outcome.updated(), "{outcome:?}");
+    assert_eq!(
+        outcome.message(),
+        "Updated Minimal Test Engine to v1.1",
+        "update message names the new version"
+    );
+    let plugin = h
+        .manager
+        .plugins()
+        .iter()
+        .find(|p| p.engine == "minimal")
+        .unwrap();
+    assert_eq!(plugin.version.as_deref(), Some("1.1"));
+    assert!(
+        !plugin.enabled,
+        "an update keeps a disabled plugin disabled"
+    );
+    assert_eq!(plugin.installed_at, installed_at);
+    assert_eq!(plugin.source_url.as_deref(), Some(url.as_str()));
+    let reloaded = SearchPluginManager::new(
+        &h.data_dir(),
+        Some(Arc::new(
+            Database::open(&h.data_dir().join("library.sqlite3")).unwrap(),
+        )),
+    );
+    let reloaded = reloaded
+        .plugins()
+        .iter()
+        .find(|p| p.engine == "minimal")
+        .unwrap();
+    assert_eq!(reloaded.version.as_deref(), Some("1.1"));
+    assert!(!reloaded.enabled);
+
+    // Local-file installs have no source URL to update from.
+    let mut local = Harness::new();
+    local.install("minimal.py");
+    let error = local.manager.update_plugin("minimal").unwrap_err();
+    assert!(error.contains("local file"), "{error}");
+    assert!(local.manager.update_plugin("missing").is_err());
+}
+
+#[test]
+fn update_all_from_sources_summarizes_updates_local_skips_and_failures() {
+    let mut h = Harness::new();
+    let (addr_a, body_a) = serve_mutable(minimal_with_version("1.0"));
+    h.manager
+        .install_url(&format!("http://{addr_a}/minimal.py"))
+        .expect("install minimal");
+    let discover = std::fs::read(fixture("discover.py")).unwrap();
+    let (addr_b, body_b) = serve_mutable(discover);
+    h.manager
+        .install_url(&format!("http://{addr_b}/discover.py"))
+        .expect("install discover");
+    h.install("multcat.py");
+
+    *body_a.lock().unwrap() = Some(minimal_with_version("1.2"));
+    *body_b.lock().unwrap() = None;
+
+    let summary = h.manager.update_all_from_sources();
+    assert_eq!(summary.updated, vec!["Minimal Test Engine".to_string()]);
+    assert_eq!(summary.up_to_date, 0);
+    assert_eq!(summary.skipped_local, 1);
+    assert_eq!(summary.failed.len(), 1);
+    assert_eq!(summary.failed[0].0, "discover");
+    assert!(summary.has_failures());
+    assert!(
+        summary.message().contains("updated Minimal Test Engine"),
+        "{}",
+        summary.message()
+    );
+    assert!(
+        summary.message().contains("discover:"),
+        "{}",
+        summary.message()
+    );
+    assert_eq!(
+        h.manager
+            .plugins()
+            .iter()
+            .find(|p| p.engine == "minimal")
+            .and_then(|p| p.version.as_deref()),
+        Some("1.2")
+    );
+
+    let second = h.manager.update_all_from_sources();
+    assert!(second.updated.is_empty());
+    assert_eq!(second.up_to_date, 1);
+    assert_eq!(second.failed.len(), 1);
+    assert_eq!(second.skipped_local, 1);
+    assert!(second.message().contains("1 up to date"));
+}
+
+#[test]
+fn coordinator_auto_updates_on_startup_and_manual_command_updates() {
+    use torrent_video_player::coordinator::AppCoordinator;
+    use torrent_video_player::core::commands::Command;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let (addr, body) = serve_mutable(minimal_with_version("1.0"));
+    let url = format!("http://{addr}/minimal.py");
+    {
+        let db = Arc::new(Database::open(&data_dir.join("library.sqlite3")).unwrap());
+        let mut manager = SearchPluginManager::new(&data_dir, Some(db));
+        manager.install_url(&url).expect("preinstall from URL");
+        // A newer source is waiting when the coordinator starts.
+        *body.lock().unwrap() = Some(minimal_with_version("1.1"));
+    }
+
+    let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    assert!(coordinator.state().settings.plugin_auto_update);
+    let plugin_version = |coordinator: &AppCoordinator, engine: &str| {
+        coordinator
+            .search_plugins()
+            .iter()
+            .find(|p| p.engine == engine)
+            .and_then(|p| p.version.clone())
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        coordinator.process_events();
+        if plugin_version(&coordinator, "minimal").as_deref() == Some("1.1") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "startup auto update did not install the changed plugin"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+
+    *body.lock().unwrap() = Some(minimal_with_version("1.2"));
+    coordinator.execute(Command::SearchUpdatePlugin {
+        engine: "minimal".to_string(),
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        coordinator.process_events();
+        if plugin_version(&coordinator, "minimal").as_deref() == Some("1.2") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "manual update command did not install the changed plugin"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let message = coordinator
+        .state()
+        .search
+        .plugin_message
+        .clone()
+        .expect("update reported a status message");
+    assert!(
+        message.0.contains("Updated Minimal Test Engine to v1.2"),
+        "{}",
+        message.0
+    );
+    assert!(!message.1, "manual update succeeds");
+}
+
+#[test]
+fn coordinator_installs_multiple_plugin_urls_and_reports_partial_failures() {
+    use torrent_video_player::coordinator::AppCoordinator;
+    use torrent_video_player::core::commands::Command;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let (addr_minimal, _) = serve_mutable(std::fs::read(fixture("minimal.py")).unwrap());
+    let (addr_discover, _) = serve_mutable(std::fs::read(fixture("discover.py")).unwrap());
+    let minimal_url = format!("http://{addr_minimal}/minimal.py");
+    let discover_url = format!("http://{addr_discover}/discover.py");
+
+    let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    coordinator.execute(Command::SearchInstallPluginsFromUrls {
+        urls: vec![
+            minimal_url.clone(),
+            discover_url.clone(),
+            "ftp://example.org/bad.py".to_string(),
+        ],
+    });
+    let deadline = Instant::now() + Duration::from_secs(90);
+    loop {
+        coordinator.process_events();
+        let engines: Vec<&str> = coordinator
+            .search_plugins()
+            .iter()
+            .map(|p| p.engine.as_str())
+            .collect();
+        let message = coordinator.state().search.plugin_message.clone();
+        if engines.contains(&"minimal")
+            && engines.contains(&"discover")
+            && message
+                .as_ref()
+                .is_some_and(|(text, _)| text.contains("Installed 2/3 plugins"))
+        {
+            let (text, is_error) = message.unwrap();
+            assert!(is_error, "a failed URL makes the bulk install an error");
+            assert!(text.contains("ftp://example.org/bad.py"), "{text}");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "bulk install did not finish; message={message:?}"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+
+    coordinator.execute(Command::SearchInstallPluginsFromUrls {
+        urls: vec![minimal_url, discover_url],
+    });
+    let deadline = Instant::now() + Duration::from_secs(90);
+    loop {
+        coordinator.process_events();
+        if let Some((text, is_error)) = coordinator.state().search.plugin_message.clone()
+            && text.contains("Installed 2 plugins")
+        {
+            assert!(!is_error, "{text}");
+            assert!(text.contains("Minimal Test Engine"), "{text}");
+            assert!(text.contains("Discover Test Engine"), "{text}");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "bulk install success did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }

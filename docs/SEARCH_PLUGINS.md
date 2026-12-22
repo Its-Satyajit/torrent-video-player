@@ -86,7 +86,11 @@ What the app does:
 
 - **Explicit consent before anything runs.** Installing from a URL or a file
   opens a trust dialog; the file is only copied and imported *after* you
-  confirm. Fetching a plugin URL executes nothing.
+  confirm. Fetching a plugin URL executes nothing. Updating a plugin
+  re-downloads its saved `source_url`, runs the same Nova import/capability
+  check, and restores the previous file if the new one fails to import.
+  Automatic updates only touch URL-installed plugins, use the same check, and
+  can be turned off in Settings → Search (**Auto-update plugins**).
 - **Per-plugin enable/disable** and one-click removal.
 - **Isolated worker process** per run: `python -I -B` (isolated mode, no
   `.pyc`, no user site, no `PYTHON*` environment), argument arrays only (no
@@ -200,11 +204,20 @@ plugins on the list were not tested and are not claimed as compatible.
   **Add to Library**, and **Description** (opens the default browser).
   **Manage plugins** opens the plugin screen.
 - **Search plugins** screen: runtime status (`Python 3.x.y`), the
-  third-party-code warning, **Install from URL…**, **Install .py file…**,
-  and the installed list with name, engine id, version, author, site URL,
-  source URL, categories, status (`Ready` / `Load error` + message), enable /
-  disable and remove.
-- **Settings → Search**: default category for the Search screen and a shortcut
-  to plugin management.
+  third-party-code warning, **Install URLs** (accepts one or more direct `.py`
+  URLs separated by commas or new lines, including pasted multi-line lists;
+  one trust confirmation covers the whole list and each URL installs
+  independently with failures reported together), **Install .py file…**,
+  **Check plugins** (re-import installed files) and **Check for updates**
+  (re-fetch every URL-installed plugin and install changed files). Each
+  installed card shows name, engine id, version, author, site URL, source URL,
+  categories, status (`Ready` / `Load error` + message), **Update** (only for
+  plugins installed from a URL), enable / disable, reset score and remove.
+- **Settings → Search**: default category for the Search screen,
+  **Auto-update plugins** (on by default: checks URL-installed plugins on
+  startup and every 24 hours while the app runs, installing changed source
+  files and preserving enabled state), and a shortcut to plugin management.
+  Local-file plugins have no source URL and are never auto-updated; use
+  **Check plugins** after replacing their file.
 - To install from the command line you can also drop a plugin file into
   `<data_dir>/search/nova3/engines/` and press **Check plugins**.

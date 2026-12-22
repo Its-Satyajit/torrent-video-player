@@ -107,6 +107,10 @@ pub enum Command {
     SearchInstallPluginFromUrl {
         url: String,
     },
+    /// Install one or more plugins from URLs (after trust confirmation).
+    SearchInstallPluginsFromUrls {
+        urls: Vec<String>,
+    },
     SearchInstallPluginFromFile {
         path: PathBuf,
     },
@@ -118,6 +122,12 @@ pub enum Command {
         enabled: bool,
     },
     SearchRefreshPlugins,
+    /// Re-fetch one installed plugin from its saved source URL.
+    SearchUpdatePlugin {
+        engine: String,
+    },
+    /// Check every URL-installed plugin for updates and install changes.
+    SearchCheckPluginUpdates,
     // --- Discover media organization ----------------------------------------
     SearchSetContentCategory {
         category: String,

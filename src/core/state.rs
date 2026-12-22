@@ -324,6 +324,9 @@ pub struct AppSettings {
     pub volume: f64,
     /// Default category for plugin searches (`all`, `movies`, `tv`, ...).
     pub search_default_category: String,
+    /// Check URL-installed search plugins for updates on startup and every
+    /// 24 hours while running.
+    pub plugin_auto_update: bool,
     /// Show Adult / NSFW classified results in Discover (off by default).
     pub show_adult_content: bool,
     /// Automatically select a subtitle track for the preferred language.
@@ -362,6 +365,7 @@ impl Default for AppSettings {
             autoplay_on_open: true,
             volume: 100.0,
             search_default_category: "all".to_string(),
+            plugin_auto_update: true,
             show_adult_content: false,
             auto_subtitles: true,
             preferred_subtitle_language: None,

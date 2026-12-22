@@ -969,6 +969,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "settings.plugin_auto_update_toggle",
+        component_type: "toggle",
+        screen: "settings",
+        description: "Automatic search plugin updates toggle",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "settings.manage_plugins",
         component_type: "button",
         screen: "settings",
@@ -1179,6 +1186,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "plugins.check_updates",
+        component_type: "button",
+        screen: "search_plugins",
+        description: "Check URL-installed search plugins for updates and install changes",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "plugins.trust_warning",
         component_type: "status",
         screen: "search_plugins",
@@ -1196,7 +1210,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "plugins.install_url",
         component_type: "button",
         screen: "search_plugins",
-        description: "Install a plugin from the URL (asks for trust confirmation)",
+        description: "Install plugins from comma or newline separated URLs (asks for trust confirmation)",
         shortcut: None,
     },
     ComponentSpec {
@@ -2193,6 +2207,14 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if let Some(rest) = suffix_after(&id, "search.error.", "") {
         crate::search::plugin::validate_engine_name(rest).ok()?;
         dynamic(&id, "status", "search", "Search engine error")
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".update") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(
+            &id,
+            "button",
+            "search_plugins",
+            "Update the plugin from its source URL",
+        )
     } else if let Some(rest) = suffix_after(&id, "plugins.", ".toggle") {
         crate::search::plugin::validate_engine_name(rest).ok()?;
         dynamic(
@@ -2371,6 +2393,13 @@ mod tests {
             "button"
         );
         assert_eq!(
+            lookup("plugins.minimal.update")
+                .expect("plugin update")
+                .component_type,
+            "button"
+        );
+        assert!(lookup("plugins.not-valid.update").is_none());
+        assert_eq!(
             lookup("details.folder.other.Show/Season 1.row")
                 .expect("folder row")
                 .component_type,
@@ -2387,6 +2416,8 @@ mod tests {
             "player.torrent_network",
             "settings.resume_toggle",
             "settings.auto_downloads_toggle",
+            "settings.plugin_auto_update_toggle",
+            "plugins.check_updates",
             "settings.low_limit_input",
             "add_video.paste",
             "history.clear",

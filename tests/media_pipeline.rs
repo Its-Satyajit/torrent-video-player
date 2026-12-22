@@ -804,6 +804,7 @@ fn media_settings_round_trip_through_the_database() {
     let settings = AppSettings {
         show_adult_content: true,
         auto_subtitles: false,
+        plugin_auto_update: false,
         preferred_subtitle_language: Some("hi".into()),
         external_metadata_enabled: true,
         video_extensions: Some("mkv, mp4, rmvb".into()),
@@ -815,6 +816,7 @@ fn media_settings_round_trip_through_the_database() {
     let loaded = library.load_settings();
     assert!(loaded.show_adult_content);
     assert!(!loaded.auto_subtitles);
+    assert!(!loaded.plugin_auto_update);
     assert_eq!(loaded.preferred_subtitle_language.as_deref(), Some("hi"));
     assert!(loaded.external_metadata_enabled);
     assert_eq!(loaded.video_extensions.as_deref(), Some("mkv, mp4, rmvb"));

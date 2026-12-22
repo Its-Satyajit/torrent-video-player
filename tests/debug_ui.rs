@@ -784,6 +784,117 @@ fn enter_submits_discover_search() {
     );
 }
 
+#[test]
+fn plugins_page_offers_manual_update_and_auto_update_setting() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    {
+        let db = std::sync::Arc::new(
+            torrent_video_player::persistence::Database::open(&data_dir.join("library.sqlite3"))
+                .unwrap(),
+        );
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/plugins/discover.py");
+        let mut manager =
+            torrent_video_player::search::SearchPluginManager::new(&data_dir, Some(db));
+        manager
+            .install_file(&fixture, Some("ftp://example.org/discover.py".to_string()))
+            .expect("install plugin with source URL");
+    }
+    let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    let mut cx = TestAppContext::single();
+    cx.update(register_keybindings);
+    let (root, vcx) =
+        cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
+    let mut vcx = vcx.clone();
+    vcx.update(|window, _| window.set_a11y_forced(true));
+    refresh(&mut vcx);
+
+    click(&mut vcx, "nav.plugins");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "plugins.check_updates").is_object());
+    assert!(
+        component(&snap, "plugins.discover.update").is_object(),
+        "URL-installed plugins expose a manual Update action"
+    );
+    click(&mut vcx, "plugins.discover.update");
+    wait_for(&root, &mut vcx, "manual plugin update result", |vcx| {
+        root.read_with(vcx, |view, _| {
+            view.coordinator()
+                .state()
+                .search
+                .plugin_message
+                .as_ref()
+                .is_some_and(|(message, _)| !message.starts_with("Updating plugin"))
+        })
+    });
+    let message = root.read_with(&vcx, |view, _| {
+        view.coordinator()
+            .state()
+            .search
+            .plugin_message
+            .clone()
+            .unwrap()
+    });
+    assert!(
+        message.1 && message.0.contains("unsupported plugin source URL scheme"),
+        "unexpected update message: {message:?}"
+    );
+
+    // Auto-update is on by default and can be turned off in Settings → Search.
+    click(&mut vcx, "nav.settings");
+    click(&mut vcx, "settings.category.search");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.plugin_auto_update_toggle")["toggled"],
+        "True"
+    );
+    click(&mut vcx, "settings.plugin_auto_update_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.plugin_auto_update_toggle")["toggled"],
+        "False"
+    );
+    click(&mut vcx, "settings.save");
+    vcx.read_entity(&root, |view, _| {
+        assert!(!view.coordinator().state().settings.plugin_auto_update);
+    });
+}
+
+#[test]
+fn plugins_install_urls_accepts_newline_or_comma_lists() {
+    use gpui::ClipboardItem;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.plugins");
+    vcx.write_to_clipboard(ClipboardItem::new_string(
+        "https://a.example/one.py\nhttps://b.example/two.py\n".to_string(),
+    ));
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("plugins.url_input"), "").unwrap();
+    });
+    vcx.simulate_keystrokes("ctrl-v");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "plugins.url_input")["value"],
+        "https://a.example/one.py,https://b.example/two.py",
+        "pasted line breaks become comma separators in the URL field"
+    );
+    click(&mut vcx, "plugins.install_url");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "plugin_trust.dialog")["label"],
+        "Install search plugins",
+        "bulk install asks for one trust confirmation for the whole list"
+    );
+    click(&mut vcx, "plugin_trust.cancel");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "plugin_trust.dialog"));
+}
+
 fn has_component(snap: &Value, id: &str) -> bool {
     snap["components"]
         .as_array()

@@ -108,8 +108,22 @@ pub fn register_keybindings(cx: &mut App) {
 /// A plugin install waiting for the user's explicit trust confirmation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PluginInstallTarget {
-    Url(String),
+    Urls(Vec<String>),
     File(PathBuf),
+}
+
+/// Split a comma-or-newline separated list of plugin URLs, trimming blanks
+/// and removing duplicates while preserving order.
+pub(crate) fn parse_plugin_urls(input: &str) -> Vec<String> {
+    let mut urls: Vec<String> = Vec::new();
+    for part in input.split([',', '\n', '\r']) {
+        let url = part.trim();
+        if url.is_empty() || urls.iter().any(|existing| existing == url) {
+            continue;
+        }
+        urls.push(url.to_string());
+    }
+    urls
 }
 
 /// Cached player episode context and the key it was built for.
@@ -314,8 +328,14 @@ impl AppView {
         let library_search_sub = cx.observe(&library_search_input, |_, _, cx| cx.notify());
         let plugins_search_sub = cx.observe(&plugins_search_input, |_, _, cx| cx.notify());
         let settings_search_sub = cx.observe(&settings_search_input, |_, _, cx| cx.notify());
-        let plugin_url_input =
-            cx.new(|cx| TextInput::new(cx, "plugins.url_input", "https://example.org/plugin.py"));
+        let plugin_url_input = cx.new(|cx| {
+            TextInput::new(
+                cx,
+                "plugins.url_input",
+                "Paste plugin .py URLs (comma or new line separated)",
+            )
+            .with_newline_separator(',')
+        });
         let settings_download_dir =
             cx.new(|cx| TextInput::new(cx, "settings.download_dir_input", "Download directory"));
         let settings_download_dir = {
@@ -1081,17 +1101,17 @@ impl AppView {
             .into_any_element()
     }
 
-    /// Show the trust confirmation for a plugin URL. Nothing is downloaded or
-    /// executed until the user confirms.
-    pub(crate) fn request_plugin_install_url(&mut self, url: String, cx: &mut Context<Self>) {
-        let url = url.trim().to_string();
-        if url.is_empty() {
+    /// Show the trust confirmation for one or more plugin URLs. Nothing is
+    /// downloaded or executed until the user confirms.
+    pub(crate) fn request_plugin_install_urls(&mut self, input: String, cx: &mut Context<Self>) {
+        let urls = parse_plugin_urls(&input);
+        if urls.is_empty() {
             self.coordinator
-                .report_error("Enter a plugin URL or choose a plugin file");
+                .report_error("Enter one or more plugin URLs or choose a plugin file");
             cx.notify();
             return;
         }
-        self.pending_plugin_install = Some(PluginInstallTarget::Url(url));
+        self.pending_plugin_install = Some(PluginInstallTarget::Urls(urls));
         cx.notify();
     }
 
@@ -1131,9 +1151,11 @@ impl AppView {
             return;
         };
         match target {
-            PluginInstallTarget::Url(url) => {
+            PluginInstallTarget::Urls(urls) => {
+                self.plugin_url_input
+                    .update(cx, |input, cx| input.set_text("", cx));
                 self.coordinator
-                    .execute(Command::SearchInstallPluginFromUrl { url });
+                    .execute(Command::SearchInstallPluginsFromUrls { urls });
             }
             PluginInstallTarget::File(path) => {
                 self.coordinator
@@ -1145,10 +1167,27 @@ impl AppView {
 
     fn render_plugin_trust_dialog(&mut self, cx: &mut Context<Self>) -> AnyElement {
         use crate::ui::theme;
-        let target_text = match &self.pending_plugin_install {
-            Some(PluginInstallTarget::Url(url)) => url.clone(),
-            Some(PluginInstallTarget::File(path)) => path.display().to_string(),
-            None => String::new(),
+        let targets: Vec<String> = match &self.pending_plugin_install {
+            Some(PluginInstallTarget::Urls(urls)) => urls.clone(),
+            Some(PluginInstallTarget::File(path)) => vec![path.display().to_string()],
+            None => Vec::new(),
+        };
+        let plugin_count = targets.len();
+        let plural = plugin_count > 1;
+        let dialog_label = if plural {
+            "Install search plugins"
+        } else {
+            "Install search plugin"
+        };
+        let title = if plural {
+            format!("Install these {plugin_count} plugins?")
+        } else {
+            "Install this plugin?".to_string()
+        };
+        let confirm_label = if plural {
+            "I trust these plugins — Install"
+        } else {
+            "I trust this plugin — Install"
         };
         div()
             .id("plugin_trust.overlay")
@@ -1167,7 +1206,7 @@ impl AppView {
                     .id("plugin_trust.dialog")
                     .key_context("Dialog")
                     .role(gpui::Role::Dialog)
-                    .aria_label("Install search plugin")
+                    .aria_label(dialog_label)
                     .aria_modal(true)
                     .accessibility_id("plugin_trust.dialog")
                     .debug_selector(|| "plugin_trust.dialog".to_string())
@@ -1187,7 +1226,7 @@ impl AppView {
                             .text_xl()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(rgb(theme::text()))
-                            .child("Install this plugin?"),
+                            .child(title),
                     )
                     .child(
                         div()
@@ -1203,6 +1242,9 @@ impl AppView {
                     )
                     .child(
                         div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
                             .px_3()
                             .py_2()
                             .rounded(px(theme::RADIUS_MD))
@@ -1210,7 +1252,9 @@ impl AppView {
                             .text_xs()
                             .font_family(theme::FONT_MONO)
                             .text_color(rgb(theme::text_muted()))
-                            .child(target_text),
+                            .children(targets.into_iter().map(|target| {
+                                div().child(target)
+                            })),
                     )
                     .child(
                         div()
@@ -1227,10 +1271,7 @@ impl AppView {
                                 ),
                             )
                             .child(
-                                widgets::primary_button(
-                                    "plugin_trust.confirm",
-                                    "I trust this plugin — Install",
-                                )
+                                widgets::primary_button("plugin_trust.confirm", confirm_label)
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.confirm_plugin_install(cx);
                                 })),
@@ -1880,5 +1921,29 @@ impl Render for AppView {
         );
         crate::perf::maybe_report(window);
         root
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_plugin_urls;
+
+    #[test]
+    fn plugin_urls_parse_commas_newlines_and_duplicates() {
+        assert_eq!(
+            parse_plugin_urls(
+                "https://a.example/one.py, https://b.example/two.py\nhttps://c.example/three.py\r\n\n"
+            ),
+            vec![
+                "https://a.example/one.py".to_string(),
+                "https://b.example/two.py".to_string(),
+                "https://c.example/three.py".to_string(),
+            ]
+        );
+        assert_eq!(
+            parse_plugin_urls("https://a.example/one.py,,https://a.example/one.py"),
+            vec!["https://a.example/one.py".to_string()]
+        );
+        assert!(parse_plugin_urls("  ,\n\r\n").is_empty());
     }
 }

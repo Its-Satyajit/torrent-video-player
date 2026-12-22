@@ -63,6 +63,9 @@ impl LibraryManager {
         {
             settings.search_default_category = v;
         }
+        if let Some(v) = get("plugin_auto_update").and_then(|v| v.parse().ok()) {
+            settings.plugin_auto_update = v;
+        }
         if let Some(v) = get("show_adult_content").and_then(|v| v.parse().ok()) {
             settings.show_adult_content = v;
         }
@@ -151,6 +154,10 @@ impl LibraryManager {
         db.set_setting("autoplay_on_open", &settings.autoplay_on_open.to_string())?;
         db.set_setting("volume", &settings.volume.to_string())?;
         db.set_setting("search_default_category", &settings.search_default_category)?;
+        db.set_setting(
+            "plugin_auto_update",
+            &settings.plugin_auto_update.to_string(),
+        )?;
         db.set_setting(
             "show_adult_content",
             &settings.show_adult_content.to_string(),

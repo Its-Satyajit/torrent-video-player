@@ -249,6 +249,14 @@ impl AppView {
                     },
                 )),
             )
+            .child(
+                button("plugins.check_updates", "Check for updates").on_click(cx.listener(
+                    |view, _, _, cx| {
+                        view.coordinator.execute(Command::SearchCheckPluginUpdates);
+                        cx.notify();
+                    },
+                )),
+            )
             .into_any_element();
 
         let mut content = div()
@@ -407,7 +415,7 @@ impl AppView {
                             div()
                                 .text_xs()
                                 .text_color(rgb(theme::text_muted()))
-                                .child("Paste a direct link to a plugin .py file, or choose a file you downloaded. You will be asked to confirm before anything runs."),
+                                .child("Paste one or more direct links to plugin .py files, separated by commas or new lines, or choose a file you downloaded. You will be asked to confirm before anything runs."),
                         ),
                 )
                 .child(
@@ -428,11 +436,11 @@ impl AppView {
                                 .items_center()
                                 .gap_2()
                                 .child(
-                                    primary_button("plugins.install_url", "Install URL")
+                                    primary_button("plugins.install_url", "Install URLs")
                                         .on_click(cx.listener(|view, _, _, cx| {
-                                            let url =
+                                            let input =
                                                 view.plugin_url_input.read(cx).text().to_string();
-                                            view.request_plugin_install_url(url, cx);
+                                            view.request_plugin_install_urls(input, cx);
                                         })),
                                 )
                                 .child(
@@ -636,6 +644,8 @@ impl AppView {
     ) -> AnyElement {
         let engine = plugin.engine.clone();
         let engine_toggle = plugin.engine.clone();
+        let engine_update = plugin.engine.clone();
+        let has_source = plugin.source_url.is_some();
         let healthy = plugin.last_error.is_none();
         let card_id = format!("plugins.{}.card", plugin.engine);
         let debug_id = card_id.clone();
@@ -839,6 +849,18 @@ impl AppView {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .when(has_source, |el| {
+                        el.child(
+                            button(format!("plugins.{}.update", plugin.engine), "Update")
+                                .aria_label(format!("Update {} from its source URL", plugin.name))
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.coordinator.execute(Command::SearchUpdatePlugin {
+                                        engine: engine_update.clone(),
+                                    });
+                                    cx.notify();
+                                })),
+                        )
+                    })
                     .child(
                         button(
                             format!("plugins.{}.toggle", plugin.engine),

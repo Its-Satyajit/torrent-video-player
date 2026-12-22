@@ -611,8 +611,25 @@ impl AppView {
                 }
                 search_rows.push(setting_row(label, desc, category_chips.into_any_element()));
             }
+            let label = "Auto-update plugins";
+            let desc = "Check plugins installed from a URL when the app starts and every 24 hours, and install changed source files automatically. Plugins installed from a local file are never updated.";
+            if search_section_match || matches_query(&query, &[label, desc, "plugin update"]) {
+                search_rows.push(setting_row(
+                    label,
+                    desc,
+                    div()
+                        .child(toggle(
+                            "settings.plugin_auto_update_toggle",
+                            "Auto-update plugins",
+                            draft.plugin_auto_update,
+                            |s| &mut s.plugin_auto_update,
+                            cx,
+                        ))
+                        .into_any_element(),
+                ));
+            }
             let label = "Search plugins";
-            let desc = "Install, enable and remove qBittorrent-compatible search plugins.";
+            let desc = "Install, enable, update and remove qBittorrent-compatible search plugins.";
             if search_section_match || matches_query(&query, &[label, desc]) {
                 search_rows.push(setting_row(
                     label,

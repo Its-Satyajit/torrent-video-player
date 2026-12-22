@@ -198,6 +198,12 @@ in the meantime.
   weakest engine is retried first every fifth search, and historically slow
   engines get a shorter timeout. Each plugin card on the **Plugins** screen shows
   that score (bar, percentage, searches, average latency) with **Reset score**.
+  The install field accepts multiple plugin URLs separated by commas or new
+  lines (pasted lists work) under one trust confirmation. Plugins installed
+  from a URL can be updated from their saved source URL with
+  **Update** on each card or **Check for updates** for all of them; automatic
+  updates run on startup and every 24 hours while the **Auto-update plugins**
+  setting is on (Settings → Search, on by default).
   See [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md). Results appear
   as a responsive 16:9 card grid with cached poster artwork or a graceful
   placeholder, cleaned title, year, quality/resolution, size, seeders and
@@ -217,7 +223,8 @@ in the meantime.
 - **Settings**: Playback, Downloads, Network, Search, Content & Subtitles,
   Services, Data and About groups — download directory, max concurrent
   downloads, rate limits, resume/restore/autoplay toggles, default search
-  category, plugin management shortcut, Show adult content (off by default),
+  category, plugin management shortcut, Auto-update plugins (on by default),
+  Show adult content (off by default),
   Auto-select subtitles, Preferred subtitle language, the video extension
   list, optional external metadata and streaming availability in **Services**
   (TMDB/OMDb keys stored locally in `providers.json` 0600; keyless opt-in

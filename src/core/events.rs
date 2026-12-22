@@ -75,6 +75,11 @@ pub enum AppEvent {
         ok: bool,
         message: String,
     },
+    /// An automatic plugin update pass finished. `message` is empty when
+    /// nothing changed; failures are logged by the manager instead.
+    PluginAutoUpdateFinished {
+        message: String,
+    },
     /// A torrent link was resolved through a plugin's download handler and a
     /// validated `.torrent` file is ready for the torrent engine.
     SearchHandoffReady {

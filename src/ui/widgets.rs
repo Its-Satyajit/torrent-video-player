@@ -45,6 +45,9 @@ pub struct TextInput {
     /// Masked inputs show bullets and never expose their value to
     /// accessibility or IME; used for API keys.
     masked: bool,
+    /// When set, pasted line breaks become this separator instead of being
+    /// stripped, so a single-line field can accept one-per-line lists.
+    newline_separator: Option<char>,
     /// Whether the field was focused on the last render.
     focused: bool,
     /// Current caret blink phase while focused.
@@ -58,8 +61,33 @@ pub fn icon(icon: LucideIcon) -> gpui::Svg {
     svg().path(icon.asset_path())
 }
 
-fn sanitize_single_line(text: &str) -> String {
-    text.chars().filter(|ch| !ch.is_control()).collect()
+fn sanitize_single_line(text: &str, newline_separator: Option<char>) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\r' || ch == '\n' {
+            if ch == '\r' && chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            if let Some(separator) = newline_separator
+                && !out.is_empty()
+                && !out.ends_with(separator)
+            {
+                out.push(separator);
+            }
+            continue;
+        }
+        if ch.is_control() {
+            continue;
+        }
+        out.push(ch);
+    }
+    if let Some(separator) = newline_separator {
+        while out.ends_with(separator) {
+            out.pop();
+        }
+    }
+    out
 }
 
 /// Displayed text before and after the caret at a UTF-8 byte offset.
@@ -90,6 +118,7 @@ impl TextInput {
             large: false,
             trailing_hint: None,
             masked: false,
+            newline_separator: None,
             focused: false,
             caret_on: true,
             blink_task: None,
@@ -101,6 +130,17 @@ impl TextInput {
     pub fn with_masked(mut self) -> Self {
         self.masked = true;
         self
+    }
+
+    /// Turn pasted line breaks into `separator` instead of dropping them, so
+    /// a comma-or-newline separated list can be pasted into one line.
+    pub fn with_newline_separator(mut self, separator: char) -> Self {
+        self.newline_separator = Some(separator);
+        self
+    }
+
+    fn sanitize_input(&self, text: &str) -> String {
+        sanitize_single_line(text, self.newline_separator)
     }
 
     /// Value displayed on screen (bullets when masked).
@@ -135,7 +175,7 @@ impl TextInput {
     }
 
     pub fn set_text(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
-        self.text = sanitize_single_line(&text.into());
+        self.text = self.sanitize_input(&text.into());
         self.cursor = self.text.len();
         self.selection_anchor = None;
         self.caret_on = true;
@@ -216,7 +256,7 @@ impl TextInput {
     }
 
     fn replace_utf8_range(&mut self, range: Range<usize>, text: &str) {
-        let text = sanitize_single_line(text);
+        let text = self.sanitize_input(text);
         let start = range.start.min(self.text.len());
         let end = range.end.min(self.text.len()).max(start);
         self.text.replace_range(start..end, &text);
@@ -234,7 +274,7 @@ impl TextInput {
     }
 
     fn insert_text(&mut self, text: &str) -> bool {
-        let text = sanitize_single_line(text);
+        let text = self.sanitize_input(text);
         if text.is_empty() {
             return false;
         }
@@ -1238,6 +1278,16 @@ mod tests {
             split_display_at_caret("aé😀z", "aé😀z".len(), false),
             ("aé😀z".to_string(), String::new())
         );
+    }
+
+    #[test]
+    fn pasted_line_breaks_become_the_configured_separator() {
+        assert_eq!(
+            sanitize_single_line("http://a/x.py\r\nhttp://b/y.py\n\nhttp://c/z.py", Some(',')),
+            "http://a/x.py,http://b/y.py,http://c/z.py"
+        );
+        assert_eq!(sanitize_single_line("a\nb\n", Some(',')), "a,b");
+        assert_eq!(sanitize_single_line("a\nb", None), "ab");
     }
 
     #[test]

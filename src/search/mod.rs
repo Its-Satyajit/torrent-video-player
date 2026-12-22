@@ -11,8 +11,8 @@ pub mod reliability;
 pub mod results;
 
 pub use manager::{
-    EngineReport, InstalledPlugin, SearchPaths, SearchPluginManager, SearchRequest,
-    looks_like_torrent,
+    EngineReport, InstalledPlugin, PluginUpdateOutcome, PluginUpdateSummary, SearchPaths,
+    SearchPluginManager, SearchRequest, looks_like_torrent,
 };
 pub use organize::{DiscoverEntry, DiscoverFilters, DiscoverSummary, organize_results};
 pub use plugin::{CATEGORIES, engine_supports_category, is_known_category};

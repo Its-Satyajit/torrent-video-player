@@ -98,6 +98,9 @@ enum PlaybackIdentity {
     },
 }
 
+/// How often automatic plugin update checks run while the app stays open.
+pub const PLUGIN_AUTO_UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+
 pub struct AppCoordinator {
     state: AppState,
     manager: TorrentManager,
@@ -126,6 +129,10 @@ pub struct AppCoordinator {
     search_db: Option<Arc<Database>>,
     search_cancel: Option<Arc<AtomicBool>>,
     search_next_id: u64,
+    /// Last automatic plugin update pass; periodic checks compare against this.
+    last_auto_plugin_update: Instant,
+    /// True while an automatic update pass is running in its background thread.
+    auto_plugin_update_running: bool,
     /// Active asset rules (configurable extension lists).
     media_rules: MediaRules,
     /// Third-party metadata providers (keys, quota ledger, cache).
@@ -267,6 +274,8 @@ impl AppCoordinator {
             search_db,
             search_cancel: None,
             search_next_id: 1,
+            last_auto_plugin_update: Instant::now(),
+            auto_plugin_update_running: false,
             media_rules: rules,
             provider_service,
             external_queue: VecDeque::new(),
@@ -283,6 +292,10 @@ impl AppCoordinator {
             auto_subtitle_done: false,
         };
         coordinator.spawn_search_plugin_refresh();
+        if coordinator.state.settings.plugin_auto_update {
+            coordinator.auto_plugin_update_running = true;
+            coordinator.spawn_search_plugin_auto_update();
+        }
         coordinator.restore_saved_torrents();
         coordinator.load_media_library();
         log("coordinator", "AppCoordinator ready");
@@ -338,6 +351,8 @@ impl AppCoordinator {
             search_db,
             search_cancel: None,
             search_next_id: 1,
+            last_auto_plugin_update: Instant::now(),
+            auto_plugin_update_running: false,
             media_rules: rules,
             provider_service,
             external_queue: VecDeque::new(),
@@ -357,6 +372,10 @@ impl AppCoordinator {
         // byte (the user's limit when automatic management is off).
         coordinator.apply_download_cap();
         coordinator.spawn_search_plugin_refresh();
+        if coordinator.state.settings.plugin_auto_update {
+            coordinator.auto_plugin_update_running = true;
+            coordinator.spawn_search_plugin_auto_update();
+        }
         coordinator.restore_saved_torrents();
         coordinator.load_media_library();
         Ok(coordinator)
@@ -1058,6 +1077,9 @@ impl AppCoordinator {
                 Command::SearchInstallPluginFromUrl { url } => {
                     self.spawn_plugin_install(move |manager| manager.install_url(&url));
                 }
+                Command::SearchInstallPluginsFromUrls { urls } => {
+                    self.spawn_plugins_install(urls);
+                }
                 Command::SearchInstallPluginFromFile { path } => {
                     self.spawn_plugin_install(move |manager| manager.install_file(&path, None));
                 }
@@ -1098,6 +1120,16 @@ impl AppCoordinator {
                         Some((format!("Reset the reliability score of '{engine}'"), false));
                 }
                 Command::SearchRefreshPlugins => self.spawn_search_plugin_refresh_notifying(),
+                Command::SearchUpdatePlugin { engine } => {
+                    self.state.search.plugin_message =
+                        Some((format!("Updating plugin '{engine}'..."), false));
+                    self.spawn_plugin_update(engine);
+                }
+                Command::SearchCheckPluginUpdates => {
+                    self.state.search.plugin_message =
+                        Some(("Checking plugin updates...".to_string(), false));
+                    self.spawn_plugin_updates_check_notifying();
+                }
                 Command::SearchSetContentCategory { category } => {
                     self.set_content_category(category);
                 }
@@ -1772,6 +1804,119 @@ impl AppCoordinator {
         });
     }
 
+    /// Silent automatic update pass for URL-installed plugins. Only changes
+    /// produce a notification; failures are logged and leave the installed
+    /// version untouched.
+    fn spawn_search_plugin_auto_update(&self) {
+        let data_dir = self.search_data_dir.clone();
+        let db = self.search_db.clone();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let mut manager = SearchPluginManager::new(&data_dir, db);
+            let summary = manager.update_all_from_sources();
+            let message = if summary.updated.is_empty() {
+                String::new()
+            } else {
+                summary.message()
+            };
+            let _ = tx.send(AppEvent::PluginAutoUpdateFinished { message });
+        });
+    }
+
+    /// Install a list of plugins in one background thread, reporting per-URL
+    /// failures without aborting the remaining URLs.
+    fn spawn_plugins_install(&self, urls: Vec<String>) {
+        let data_dir = self.search_data_dir.clone();
+        let db = self.search_db.clone();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            if urls.len() == 1 {
+                let mut manager = SearchPluginManager::new(&data_dir, db);
+                let (ok, message) = match manager.install_url(&urls[0]) {
+                    Ok(plugin) => (
+                        true,
+                        if plugin.categories.is_empty() {
+                            format!("Installed {}", plugin.name)
+                        } else {
+                            format!(
+                                "Installed {} ({})",
+                                plugin.name,
+                                plugin.categories.join(", ")
+                            )
+                        },
+                    ),
+                    Err(error) => (false, error),
+                };
+                let _ = tx.send(AppEvent::SearchPluginsChanged { ok, message });
+                return;
+            }
+            let mut manager = SearchPluginManager::new(&data_dir, db);
+            let mut installed = Vec::new();
+            let mut failures: Vec<String> = Vec::new();
+            for url in &urls {
+                match manager.install_url(url) {
+                    Ok(plugin) => installed.push(plugin.name),
+                    Err(error) => failures.push(format!("{url}: {error}")),
+                }
+            }
+            let (ok, message) = if failures.is_empty() {
+                (
+                    true,
+                    format!(
+                        "Installed {} plugins ({})",
+                        installed.len(),
+                        installed.join(", ")
+                    ),
+                )
+            } else if installed.is_empty() {
+                (false, format!("Install failed: {}", failures.join("; ")))
+            } else {
+                (
+                    false,
+                    format!(
+                        "Installed {}/{} plugins ({}); failed: {}",
+                        installed.len(),
+                        urls.len(),
+                        installed.join(", "),
+                        failures.join("; ")
+                    ),
+                )
+            };
+            let _ = tx.send(AppEvent::SearchPluginsChanged { ok, message });
+        });
+    }
+
+    /// Manual update of one plugin from its saved source URL.
+    fn spawn_plugin_update(&self, engine: String) {
+        let data_dir = self.search_data_dir.clone();
+        let db = self.search_db.clone();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let mut manager = SearchPluginManager::new(&data_dir, db);
+            let (ok, message) = match manager.update_plugin(&engine) {
+                Ok(outcome) => (true, outcome.message()),
+                Err(error) => (false, error),
+            };
+            let _ = tx.send(AppEvent::SearchPluginsChanged { ok, message });
+        });
+    }
+
+    /// Manual check of every URL-installed plugin; reports updated, up to date
+    /// and failed plugins.
+    fn spawn_plugin_updates_check_notifying(&self) {
+        let data_dir = self.search_data_dir.clone();
+        let db = self.search_db.clone();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let mut manager = SearchPluginManager::new(&data_dir, db);
+            let summary = manager.update_all_from_sources();
+            let _ = tx.send(AppEvent::SearchPluginsChanged {
+                ok: !summary.has_failures(),
+                message: summary.message(),
+            });
+        });
+    }
+
     /// Install a plugin in a background thread (the install runs Nova's
     /// capabilities check, which imports the plugin). The user has already
     /// confirmed the trust warning in the UI.
@@ -2100,7 +2245,14 @@ impl AppCoordinator {
             self.state.error(format!("Failed to save settings: {e}"));
             return;
         }
+        let auto_update_was_off = !self.state.settings.plugin_auto_update;
+        let auto_update_enabled = settings.plugin_auto_update;
         self.state.settings = settings;
+        if auto_update_was_off && auto_update_enabled && !self.auto_plugin_update_running {
+            self.last_auto_plugin_update = Instant::now();
+            self.auto_plugin_update_running = true;
+            self.spawn_search_plugin_auto_update();
+        }
         self.refresh_automatic_downloads();
         self.refresh_media_config();
         if let Some(open_id) = self.state.search.details_item.clone() {
@@ -2277,6 +2429,14 @@ impl AppCoordinator {
                     changed = true;
                 }
                 self.playback_downloads_tick();
+            }
+            if self.state.settings.plugin_auto_update
+                && !self.auto_plugin_update_running
+                && self.last_auto_plugin_update.elapsed() >= PLUGIN_AUTO_UPDATE_INTERVAL
+            {
+                self.last_auto_plugin_update = Instant::now();
+                self.auto_plugin_update_running = true;
+                self.spawn_search_plugin_auto_update();
             }
             changed
         })
@@ -2699,6 +2859,14 @@ impl AppCoordinator {
                         ),
                     );
                     self.queue_inspections_for_results(request_id);
+                }
+            }
+            AppEvent::PluginAutoUpdateFinished { message } => {
+                self.auto_plugin_update_running = false;
+                self.search.reload_from_disk();
+                if !message.is_empty() {
+                    self.state.search.plugin_message = Some((message.clone(), false));
+                    self.state.notify(message);
                 }
             }
             AppEvent::SearchPluginsChanged { ok, message } => {
