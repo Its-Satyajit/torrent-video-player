@@ -360,6 +360,27 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "details.resolving",
+        component_type: "group",
+        screen: "torrent_details",
+        description: "Resolving metadata card",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.resolving_note",
+        component_type: "status",
+        screen: "torrent_details",
+        description: "Explanation of what happens after metadata resolves",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "details.cancel_resolve",
+        component_type: "button",
+        screen: "torrent_details",
+        description: "Cancel metadata resolution and remove the pending torrent",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "details.start",
         component_type: "button",
         screen: "torrent_details",

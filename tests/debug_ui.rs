@@ -578,6 +578,65 @@ fn debug_torrent_details_group_files_into_folders() {
 }
 
 #[test]
+fn torrent_details_resolving_explains_outcome_and_cancels() {
+    use torrent_video_player::core::commands::Command;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::AddTorrent {
+            reference: "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+            download_dir: Some(tmp.path().join("dl")),
+        });
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "torrent_details");
+    assert!(component(&snap, "details.resolving").is_object());
+    let note = component(&snap, "details.resolving_note")["label"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        note.contains("single-video torrent starts automatically")
+            && note.contains("multi-video torrent asks"),
+        "resolving copy must cover both outcomes: {note:?}"
+    );
+    assert!(
+        !note.contains("playback starts as soon as the video is ready"),
+        "resolving copy must not promise immediate playback: {note:?}"
+    );
+    assert!(
+        !has_component(&snap, "details.remove_keep"),
+        "cancel is visible without opening Technical details"
+    );
+    assert_eq!(
+        component(&snap, "details.cancel_resolve")["label"],
+        "Cancel"
+    );
+
+    click(&mut vcx, "details.cancel_resolve");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "downloads");
+    assert!(!has_component(&snap, "details.screen"));
+    root.read_with(&vcx, |view, _| {
+        assert!(view.coordinator().state().torrents.is_empty());
+        assert!(view.coordinator().state().selected_torrent.is_none());
+    });
+    let notice = root.read_with(&vcx, |view, _| {
+        view.coordinator()
+            .state()
+            .notification
+            .clone()
+            .map(|notice| notice.message)
+    });
+    assert_eq!(notice.as_deref(), Some("Torrent resolution cancelled"));
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::Shutdown);
+    });
+}
+
+#[test]
 fn debug_gpui_player_controls_shortcut_and_seek_bar() {
     use common::generate_video;
     use std::time::{Duration, Instant};

@@ -622,4 +622,11 @@ across nav/pages (F2, F20).
   secondary line, dates read `Last played 14 Nov 2023` via
   `format_human_date`, and the `CONTINUE WATCHING` eyebrow sits on a dark
   `media_scrim(0xCC)` pill for contrast.
+- **P2 item 17 (resolving screen copy and Cancel):** planned in
+  [`.scratch/resolving-cancel/spec.md`](../.scratch/resolving-cancel/spec.md)
+  and implemented: the resolving card explains that single-video torrents
+  start automatically while multi-video torrents ask which videos to download
+  (no immediate-playback promise), and a visible `Cancel` action stops the
+  pending resolution, removes the provisional torrent and returns to
+  Downloads without opening Technical details.
 - **Remaining P2 (F9, F17):** open.

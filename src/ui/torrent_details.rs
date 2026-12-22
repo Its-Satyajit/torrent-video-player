@@ -177,19 +177,54 @@ impl AppView {
         );
 
         if view.status == TorrentStatus::ResolvingMetadata {
+            let note = "Metadata resolution can take a little while. You can keep browsing and come back — a single-video torrent starts automatically when it is ready, while a multi-video torrent asks you to choose which videos to download.";
+            let id_cancel = id.clone();
             content = content.child(
-                card()
-                    .child(
-                        div()
-                            .text_color(rgb(theme::text()))
-                            .child("Looking up the torrent..."),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(theme::text_muted()))
-                            .child("Metadata resolution can take a little while. You can keep browsing; playback starts as soon as the video is ready."),
-                    ),
+                card().child(
+                    div()
+                        .id("details.resolving")
+                        .role(gpui::Role::Group)
+                        .aria_label("Looking up the torrent")
+                        .accessibility_id("details.resolving")
+                        .debug_selector(|| "details.resolving".to_string())
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_color(rgb(theme::text()))
+                                .child("Looking up the torrent..."),
+                        )
+                        .child(
+                            div()
+                                .id("details.resolving_note")
+                                .role(gpui::Role::Status)
+                                .aria_label(note)
+                                .accessibility_id("details.resolving_note")
+                                .debug_selector(|| "details.resolving_note".to_string())
+                                .text_sm()
+                                .text_color(rgb(theme::text_muted()))
+                                .child(note),
+                        )
+                        .child(
+                            div().flex().items_center().gap_2().child(
+                                button_with_icon("details.cancel_resolve", "Cancel", LucideIcon::X)
+                                    .tooltip(tooltip_text(
+                                        "Stop looking up this torrent and remove it",
+                                    ))
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.handle_command(
+                                            Command::RemoveTorrent {
+                                                torrent_id: id_cancel.clone(),
+                                                delete_files: false,
+                                            },
+                                            cx,
+                                        );
+                                        view.navigate(crate::core::state::Screen::Downloads, cx);
+                                    })),
+                            ),
+                        ),
+                ),
             );
         }
         if let Some(error) = &view.error {
