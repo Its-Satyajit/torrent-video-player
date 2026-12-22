@@ -8,7 +8,7 @@ use crate::ui::widgets::{self, TextInput};
 use gpui::{
     AnyElement, App, Context, DragMoveEvent, Entity, ExternalPaths, FileDropEvent, FocusHandle,
     KeyBinding, PathPromptOptions, Render, SharedString, Subscription, Task, Window,
-    WindowAppearance, actions, div, prelude::*, px, rgb,
+    WindowAppearance, actions, div, prelude::*, px, relative, rgb,
 };
 use gpui_icons::LucideIcon;
 use std::path::PathBuf;
@@ -410,6 +410,7 @@ pub struct AppView {
     pub(crate) library_view: crate::ui::library::LibraryView,
     pub(crate) downloads_filter: crate::ui::downloads::DownloadsFilter,
     pub(crate) plugins_filter: crate::ui::search_plugins::PluginsFilter,
+    pub(crate) plugins_sort: crate::ui::search_plugins::PluginsSort,
     pub(crate) settings_category: crate::ui::settings::SettingsCategory,
     pub(crate) player_menu: Option<PlayerMenu>,
     pub(crate) player_diagnostics_open: bool,
@@ -854,6 +855,7 @@ impl AppView {
             library_view: crate::ui::library::LibraryView::Grid,
             downloads_filter: crate::ui::downloads::DownloadsFilter::All,
             plugins_filter: crate::ui::search_plugins::PluginsFilter::All,
+            plugins_sort: crate::ui::search_plugins::PluginsSort::Name,
             settings_category: crate::ui::settings::SettingsCategory::All,
             player_menu: None,
             player_diagnostics_open: false,
@@ -1655,6 +1657,10 @@ impl AppView {
                     .occlude()
                     .w_full()
                     .max_w(px(560.0))
+                    .max_h(relative(0.9))
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .restrict_scroll_to_axis()
                     .flex()
                     .flex_col()
                     .gap_4()
@@ -1665,6 +1671,7 @@ impl AppView {
                     .border_color(rgb(theme::elevated()))
                     .child(
                         div()
+                            .flex_shrink_0()
                             .text_xl()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(rgb(theme::text()))
@@ -1672,21 +1679,35 @@ impl AppView {
                     )
                     .child(
                         div()
+                            .flex_shrink_0()
                             .text_sm()
                             .text_color(rgb(theme::text()))
                             .child("Search plugins are third-party Python code. Once installed, a plugin runs with your user permissions: it can read files you can read and make network requests."),
                     )
                     .child(
                         div()
+                            .flex_shrink_0()
                             .text_xs()
                             .text_color(rgb(theme::text_muted()))
                             .child("Plugins run in a separate process with a timeout, a private working directory and a minimal environment, but that is process isolation, not a sandbox. Only continue if you trust the source."),
                     )
                     .child(
                         div()
+                            .id("plugin_trust.urls")
+                            .role(gpui::Role::Group)
+                            .aria_label(format!(
+                                "{plugin_count} plugin source{} to install",
+                                if plugin_count == 1 { "" } else { "s" }
+                            ))
+                            .accessibility_id("plugin_trust.urls")
+                            .debug_selector(|| "plugin_trust.urls".to_string())
                             .flex()
                             .flex_col()
+                            .flex_shrink_0()
                             .gap_1()
+                            .max_h(px(200.0))
+                            .overflow_y_scroll()
+                            .restrict_scroll_to_axis()
                             .px_3()
                             .py_2()
                             .rounded(px(theme::RADIUS_MD))
@@ -1695,11 +1716,17 @@ impl AppView {
                             .font_family(theme::FONT_MONO)
                             .text_color(rgb(theme::text_muted()))
                             .children(targets.into_iter().map(|target| {
-                                div().child(target)
+                                div()
+                                    .flex_none()
+                                    .w_full()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(target)
                             })),
                     )
                     .child(
                         div()
+                            .flex_shrink_0()
                             .flex()
                             .items_center()
                             .justify_end()

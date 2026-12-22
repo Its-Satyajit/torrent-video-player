@@ -55,7 +55,7 @@ fn format_latency(latency_ms: u64) -> String {
 }
 
 /// Reliability panel: score, trust state, outcome breakdown and latency,
-/// shown on each installed plugin card.
+/// shown on each installed plugin list row.
 fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElement {
     let id = format!("plugins.{engine}.reliability");
     let debug_id = id.clone();
@@ -318,6 +318,62 @@ impl PluginsFilter {
     }
 }
 
+/// Sort order for the installed plugin list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum PluginsSort {
+    #[default]
+    Name,
+    Updated,
+    Reliability,
+}
+
+impl PluginsSort {
+    pub fn options() -> &'static [(Self, &'static str, &'static str)] {
+        &[
+            (Self::Name, "plugins.sort.name", "Name"),
+            (Self::Updated, "plugins.sort.updated", "Updated"),
+            (Self::Reliability, "plugins.sort.reliability", "Reliability"),
+        ]
+    }
+}
+
+fn plugin_name_order(
+    a: &crate::search::InstalledPlugin,
+    b: &crate::search::InstalledPlugin,
+) -> std::cmp::Ordering {
+    a.name
+        .to_lowercase()
+        .cmp(&b.name.to_lowercase())
+        .then_with(|| a.engine.cmp(&b.engine))
+}
+
+fn sort_plugins(
+    plugins: &mut [crate::search::InstalledPlugin],
+    sort: PluginsSort,
+    reliability: &HashMap<String, Reliability>,
+) {
+    use std::cmp::Ordering;
+    match sort {
+        PluginsSort::Name => plugins.sort_by(plugin_name_order),
+        PluginsSort::Updated => plugins.sort_by(|a, b| {
+            b.updated_at
+                .cmp(&a.updated_at)
+                .then_with(|| plugin_name_order(a, b))
+        }),
+        PluginsSort::Reliability => plugins.sort_by(|a, b| {
+            let score_a = reliability.get(&a.engine).map(|score| score.score);
+            let score_b = reliability.get(&b.engine).map(|score| score.score);
+            let order = match (score_a, score_b) {
+                (Some(a), Some(b)) => b.partial_cmp(&a).unwrap_or(Ordering::Equal),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            };
+            order.then_with(|| plugin_name_order(a, b))
+        }),
+    }
+}
+
 fn plugins_scroll(content: impl IntoElement) -> AnyElement {
     div()
         .id("plugins.screen")
@@ -367,6 +423,7 @@ impl AppView {
         let runtime = self.coordinator.search_runtime_status();
         let message = self.coordinator.state().search.plugin_message.clone();
         let filter = self.plugins_filter;
+        let sort = self.plugins_sort;
         let query = self
             .plugins_search_input
             .read(cx)
@@ -647,12 +704,61 @@ impl AppView {
             return plugins_scroll(content);
         }
 
-        let filtered: Vec<crate::search::InstalledPlugin> = plugins
+        let mut filtered: Vec<crate::search::InstalledPlugin> = plugins
             .iter()
             .filter(|plugin| filter.matches(plugin) && plugin_matches_query(plugin, &query))
             .cloned()
             .collect();
+        sort_plugins(&mut filtered, sort, &reliability);
 
+        let sort_control = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child("Sort"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .p(px(2.0))
+                    .rounded(px(theme::RADIUS_MD))
+                    .bg(rgb(theme::surface()))
+                    .border_1()
+                    .border_color(rgba(theme::subtle_border()))
+                    .children(PluginsSort::options().iter().map(|(option, id, label)| {
+                        components::segmented_option(*id, *label, sort == *option).on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                view.plugins_sort = *option;
+                                cx.notify();
+                            }),
+                        )
+                    })),
+            );
+        let toolbar_right = if compact {
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap_3()
+                .w_full()
+                .child(sort_control)
+                .child(div().w_full().child(self.plugins_search_input.clone()))
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(sort_control)
+                .child(div().w(px(230.0)).child(self.plugins_search_input.clone()))
+        };
         let toolbar = div()
             .flex()
             .when(compact, |el| el.flex_col().items_start().gap_3())
@@ -680,12 +786,7 @@ impl AppView {
                         }))
                 }),
             ))
-            .when(!compact, |el| {
-                el.child(div().w(px(250.0)).child(self.plugins_search_input.clone()))
-            })
-            .when(compact, |el| {
-                el.child(div().w_full().child(self.plugins_search_input.clone()))
-            });
+            .child(toolbar_right);
 
         content = content.child(
             div()
@@ -761,49 +862,47 @@ impl AppView {
             return plugins_scroll(content);
         }
 
-        let content_width = viewport_width;
-        let horizontal_padding = if compact {
-            layout::CONTENT_PADDING_COMPACT * 2.0
-        } else {
-            layout::CONTENT_PADDING_X * 2.0
-        };
-        let available = (content_width - horizontal_padding).max(320.0);
-        let columns = layout::responsive_columns(content_width, 360.0, 16.0, 4);
-        let gap = 16.0;
-        let card_width = ((available - gap * (columns.saturating_sub(1) as f32)) / columns as f32)
-            .max(300.0)
-            .min(available);
-        let cards: Vec<AnyElement> = filtered
+        let count = filtered.len();
+        let rows: Vec<AnyElement> = filtered
             .iter()
-            .map(|plugin| {
-                div()
-                    .w(px(card_width))
-                    .flex_none()
-                    .child(self.render_plugin_card(
-                        plugin,
-                        reliability.get(&plugin.engine).copied(),
-                        cx,
-                    ))
-                    .into_any_element()
+            .enumerate()
+            .map(|(index, plugin)| {
+                self.render_plugin_row(
+                    plugin,
+                    reliability.get(&plugin.engine).copied(),
+                    compact,
+                    index + 1 == count,
+                    cx,
+                )
             })
             .collect();
         plugins_scroll(
             content.child(
                 div()
+                    .id("plugins.list")
+                    .role(Role::Group)
+                    .aria_label("Installed plugins")
+                    .accessibility_id("plugins.list")
+                    .debug_selector(|| "plugins.list".to_string())
                     .flex()
-                    .flex_wrap()
-                    .items_start()
-                    .gap_4()
+                    .flex_col()
                     .w_full()
-                    .children(cards),
+                    .rounded(px(theme::RADIUS_LG))
+                    .bg(rgb(theme::surface()))
+                    .border_1()
+                    .border_color(rgba(theme::subtle_border()))
+                    .overflow_hidden()
+                    .children(rows),
             ),
         )
     }
 
-    fn render_plugin_card(
+    fn render_plugin_row(
         &mut self,
         plugin: &crate::search::InstalledPlugin,
         reliability: Option<Reliability>,
+        compact: bool,
+        last: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let engine = plugin.engine.clone();
@@ -813,9 +912,9 @@ impl AppView {
         let plugin_name_remove = plugin.name.clone();
         let has_source = plugin.source_url.is_some();
         let healthy = plugin.last_error.is_none();
-        let card_id = format!("plugins.{}.card", plugin.engine);
-        let debug_id = card_id.clone();
-        let accessibility_id = card_id.clone();
+        let row_id = format!("plugins.{}.row", plugin.engine);
+        let debug_id = row_id.clone();
+        let accessibility_id = row_id.clone();
         let status = if healthy {
             if plugin.enabled { "Ready" } else { "Disabled" }
         } else {
@@ -852,98 +951,150 @@ impl AppView {
                     .child(icon(LucideIcon::Globe).size(px(12.0)))
                     .child(
                         div()
-                            .max_w(px(220.0))
+                            .max_w(px(260.0))
                             .truncate()
                             .child(plugin.site_url.clone()),
                     ),
             );
         }
 
-        let mut body = div().flex().flex_col().gap_3().min_w_0().flex_1().child(
-            div()
-                .flex()
-                .items_start()
-                .justify_between()
-                .gap_3()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .size(px(38.0))
-                                .flex_shrink_0()
-                                .rounded(px(theme::RADIUS_MD))
-                                .bg(rgb(theme::selected_bg()))
-                                .border_1()
-                                .border_color(rgba(theme::accent_alpha(0x4D)))
-                                .child(
-                                    icon(LucideIcon::Plug)
-                                        .size(px(18.0))
-                                        .text_color(rgb(theme::accent_soft())),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_0p5()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .text_base()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(theme::text()))
-                                        .truncate()
-                                        .child(plugin.name.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_family(theme::FONT_MONO)
-                                        .text_color(rgb(theme::text_muted()))
-                                        .truncate()
-                                        .child(plugin.engine.clone()),
-                                ),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .px(px(8.0))
-                        .py(px(3.0))
-                        .rounded(px(theme::RADIUS_SM))
-                        .bg(if !healthy {
-                            rgb(theme::danger_bg())
-                        } else if plugin.enabled {
-                            rgb(theme::success_bg())
-                        } else {
-                            rgb(theme::elevated())
-                        })
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(if !healthy {
-                            theme::danger_text()
-                        } else if plugin.enabled {
-                            theme::success()
-                        } else {
-                            theme::text_muted()
-                        }))
-                        .child(status),
-                ),
-        );
-        if !plugin.site_url.is_empty() || plugin.version.is_some() || plugin.author.is_some() {
-            body = body.child(meta);
-        }
+        let header = div()
+            .flex()
+            .items_start()
+            .justify_between()
+            .gap_3()
+            .w_full()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(34.0))
+                            .flex_shrink_0()
+                            .rounded(px(theme::RADIUS_MD))
+                            .bg(rgb(theme::selected_bg()))
+                            .border_1()
+                            .border_color(rgba(theme::accent_alpha(0x4D)))
+                            .child(
+                                icon(LucideIcon::Plug)
+                                    .size(px(16.0))
+                                    .text_color(rgb(theme::accent_soft())),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_base()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::text()))
+                                    .truncate()
+                                    .child(plugin.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_family(theme::FONT_MONO)
+                                    .text_color(rgb(theme::text_muted()))
+                                    .truncate()
+                                    .child(plugin.engine.clone()),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .px(px(8.0))
+                    .py(px(3.0))
+                    .rounded(px(theme::RADIUS_SM))
+                    .bg(if !healthy {
+                        rgb(theme::danger_bg())
+                    } else if plugin.enabled {
+                        rgb(theme::success_bg())
+                    } else {
+                        rgb(theme::elevated())
+                    })
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(if !healthy {
+                        theme::danger_text()
+                    } else if plugin.enabled {
+                        theme::success()
+                    } else {
+                        theme::text_muted()
+                    }))
+                    .child(status),
+            );
+
         let updated_date = format_date(plugin.updated_at);
         let updated_id = format!("plugins.{}.updated", plugin.engine);
         let updated_debug = updated_id.clone();
         let updated_aria = format!("Last updated {updated_date}");
+        let updated_row = div()
+            .id(updated_id.clone())
+            .role(gpui::Role::Label)
+            .aria_label(updated_aria)
+            .accessibility_id(updated_id)
+            .debug_selector(move || updated_debug.clone())
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_xs()
+            .child(
+                icon(LucideIcon::Clock)
+                    .size(px(13.0))
+                    .flex_none()
+                    .text_color(rgb(theme::accent())),
+            )
+            .child(div().text_color(rgb(theme::text_muted())).child("Updated"))
+            .child(
+                div()
+                    .font_family(theme::FONT_MONO)
+                    .text_color(rgb(theme::text()))
+                    .child(updated_date),
+            );
+
+        let installed_date = format_date(plugin.installed_at);
+        let installed_id = format!("plugins.{}.installed", plugin.engine);
+        let installed_debug = installed_id.clone();
+        let installed_row = div()
+            .id(installed_id.clone())
+            .role(gpui::Role::Label)
+            .aria_label(format!("Installed {installed_date}"))
+            .accessibility_id(installed_id)
+            .debug_selector(move || installed_debug.clone())
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_xs()
+            .child(
+                icon(LucideIcon::Calendar)
+                    .size(px(13.0))
+                    .flex_none()
+                    .text_color(rgb(theme::accent())),
+            )
+            .child(
+                div()
+                    .text_color(rgb(theme::text_muted()))
+                    .child("Installed"),
+            )
+            .child(
+                div()
+                    .font_family(theme::FONT_MONO)
+                    .text_color(rgb(theme::text()))
+                    .child(installed_date),
+            );
+
         let source_id = format!("plugins.{}.source", plugin.engine);
         let source_debug = source_id.clone();
         let source_aria = match &plugin.source_url {
@@ -993,73 +1144,76 @@ impl AppView {
                     .child("Local file — no update source"),
             ),
         };
-        let updated_row = div()
-            .id(updated_id.clone())
-            .role(gpui::Role::Label)
-            .aria_label(updated_aria)
-            .accessibility_id(updated_id)
-            .debug_selector(move || updated_debug.clone())
+
+        let mut categories_block = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap_2()
             .text_xs()
             .child(
-                icon(LucideIcon::Clock)
-                    .size(px(13.0))
-                    .flex_none()
-                    .text_color(rgb(theme::accent())),
-            )
-            .child(div().text_color(rgb(theme::text_muted())).child("Updated"))
+                div()
+                    .text_color(rgb(theme::text_muted()))
+                    .child("Categories"),
+            );
+        if plugin.categories.is_empty() {
+            categories_block = categories_block.child(
+                div()
+                    .text_color(rgb(theme::text_muted()))
+                    .child("All-category searches only"),
+            );
+        } else {
+            categories_block =
+                categories_block.children(plugin.categories.iter().map(|category| {
+                    let id = format!("plugins.{}.category.{category}", plugin.engine);
+                    let debug_id = id.clone();
+                    div()
+                        .id(id.clone())
+                        .role(gpui::Role::Label)
+                        .aria_label(category.clone())
+                        .accessibility_id(id)
+                        .debug_selector(move || debug_id.clone())
+                        .px(px(8.0))
+                        .py(px(3.0))
+                        .rounded(px(theme::RADIUS_SM))
+                        .bg(rgb(theme::elevated()))
+                        .text_xs()
+                        .text_color(rgb(theme::text_muted()))
+                        .child(category.clone())
+                }));
+        }
+
+        let details = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .w_full()
             .child(
                 div()
-                    .font_family(theme::FONT_MONO)
-                    .text_color(rgb(theme::text()))
-                    .child(updated_date),
-            );
-        let categories_block =
-            if plugin.categories.is_empty() {
-                div()
-                    .text_xs()
-                    .text_color(rgb(theme::text_muted()))
-                    .child("All-category searches only")
-            } else {
-                div().flex().flex_wrap().items_center().gap_2().children(
-                    plugin.categories.iter().map(|category| {
-                        let id = format!("plugins.{}.category.{category}", plugin.engine);
-                        let debug_id = id.clone();
-                        div()
-                            .id(id.clone())
-                            .role(gpui::Role::Label)
-                            .aria_label(category.clone())
-                            .accessibility_id(id)
-                            .debug_selector(move || debug_id.clone())
-                            .px(px(8.0))
-                            .py(px(3.0))
-                            .rounded(px(theme::RADIUS_SM))
-                            .bg(rgb(theme::elevated()))
-                            .text_xs()
-                            .text_color(rgb(theme::text_muted()))
-                            .child(category.clone())
-                    }),
-                )
-            };
-        body = body.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_3()
-                .rounded(px(theme::RADIUS_MD))
-                .bg(rgb(theme::bg()))
-                .border_1()
-                .border_color(rgba(theme::subtle_border()))
-                .child(updated_row)
-                .child(source_row)
-                .child(categories_block),
-        );
-        body = body.child(render_reliability(&plugin.engine, reliability));
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(px(18.0))
+                    .gap_y(px(6.0))
+                    .child(updated_row)
+                    .child(installed_row),
+            )
+            .child(source_row)
+            .child(categories_block);
+
+        let mut info = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .flex_1()
+            .min_w_0()
+            .child(header);
+        if !plugin.site_url.is_empty() || plugin.version.is_some() || plugin.author.is_some() {
+            info = info.child(meta);
+        }
+        info = info.child(details);
         if let Some(error) = &plugin.last_error {
-            body = body.child(
+            info = info.child(
                 div()
                     .flex()
                     .items_start()
@@ -1075,142 +1229,133 @@ impl AppView {
             );
         }
 
+        let reliability_panel = render_reliability(&plugin.engine, reliability);
+        let reliability_column = div()
+            .flex_none()
+            .when(compact, |el| el.w_full())
+            .when(!compact, |el| el.w(px(300.0)))
+            .child(reliability_panel);
+
+        let top = div()
+            .flex()
+            .when(compact, |el| el.flex_col().items_start().gap_3())
+            .when(!compact, |el| el.items_start().gap_5())
+            .w_full()
+            .child(info)
+            .child(reliability_column);
+
+        let actions = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .when(has_source, |el| {
+                el.child(
+                    button_with_icon(
+                        format!("plugins.{}.update", plugin.engine),
+                        "Update",
+                        LucideIcon::RefreshCw,
+                    )
+                    .aria_label(format!("Update {} from its source URL", plugin.name))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.coordinator.execute(Command::SearchUpdatePlugin {
+                            engine: engine_update.clone(),
+                        });
+                        cx.notify();
+                    })),
+                )
+            })
+            .child(
+                button(
+                    format!("plugins.{}.toggle", plugin.engine),
+                    if plugin.enabled { "Disable" } else { "Enable" },
+                )
+                .aria_label(format!(
+                    "{} {}",
+                    if plugin.enabled { "Disable" } else { "Enable" },
+                    plugin.name
+                ))
+                .aria_toggled(Toggled::from(plugin.enabled))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    let enabled = view
+                        .coordinator
+                        .search_plugins()
+                        .iter()
+                        .find(|p| p.engine == engine_toggle)
+                        .map(|p| !p.enabled)
+                        .unwrap_or(true);
+                    view.coordinator.execute(Command::SearchSetPluginEnabled {
+                        engine: engine_toggle.clone(),
+                        enabled,
+                    });
+                    cx.notify();
+                })),
+            )
+            .when(reliability.is_some(), |el| {
+                let engine = plugin.engine.clone();
+                el.child(
+                    ghost_button_with_icon(
+                        format!("plugins.{}.reset_score", plugin.engine),
+                        "Reset score",
+                        LucideIcon::RotateCcw,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.request_confirmation(
+                            DestructiveAction::ResetPluginScore {
+                                engine: engine.clone(),
+                                name: plugin_name_reset.clone(),
+                            },
+                            cx,
+                        );
+                    })),
+                )
+            })
+            .child(
+                danger_button_with_icon(
+                    format!("plugins.{}.remove", plugin.engine),
+                    "Remove",
+                    LucideIcon::Trash,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.request_confirmation(
+                        DestructiveAction::RemovePlugin {
+                            engine: engine.clone(),
+                            name: plugin_name_remove.clone(),
+                        },
+                        cx,
+                    );
+                })),
+            );
+
         let footer = div()
             .flex()
-            .flex_col()
-            .gap_3()
+            .items_center()
+            .when(compact, |el| el.justify_start())
+            .when(!compact, |el| el.justify_end())
+            .gap_2()
+            .w_full()
             .pt_3()
             .border_t_1()
             .border_color(rgba(theme::subtle_border()))
-            .child({
-                let installed_id = format!("plugins.{}.installed", plugin.engine);
-                let installed_debug = installed_id.clone();
-                let installed_date = format_date(plugin.installed_at);
-                div()
-                    .id(installed_id.clone())
-                    .role(gpui::Role::Label)
-                    .aria_label(format!("Installed {installed_date}"))
-                    .accessibility_id(installed_id)
-                    .debug_selector(move || installed_debug.clone())
-                    .flex()
-                    .items_center()
-                    .gap(px(5.0))
-                    .text_xs()
-                    .text_color(rgb(theme::text_muted()))
-                    .child(
-                        icon(LucideIcon::Calendar)
-                            .size(px(12.0))
-                            .text_color(rgb(theme::text_muted())),
-                    )
-                    .child(format!("Installed {installed_date}"))
-            })
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .w_full()
-                    .when(has_source, |el| {
-                        el.child(
-                            button_with_icon(
-                                format!("plugins.{}.update", plugin.engine),
-                                "Update",
-                                LucideIcon::RefreshCw,
-                            )
-                            .aria_label(format!("Update {} from its source URL", plugin.name))
-                            .on_click(cx.listener(
-                                move |view, _, _, cx| {
-                                    view.coordinator.execute(Command::SearchUpdatePlugin {
-                                        engine: engine_update.clone(),
-                                    });
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                    })
-                    .child(
-                        button(
-                            format!("plugins.{}.toggle", plugin.engine),
-                            if plugin.enabled { "Disable" } else { "Enable" },
-                        )
-                        .aria_label(format!(
-                            "{} {}",
-                            if plugin.enabled { "Disable" } else { "Enable" },
-                            plugin.name
-                        ))
-                        .aria_toggled(Toggled::from(plugin.enabled))
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            let enabled = view
-                                .coordinator
-                                .search_plugins()
-                                .iter()
-                                .find(|p| p.engine == engine_toggle)
-                                .map(|p| !p.enabled)
-                                .unwrap_or(true);
-                            view.coordinator.execute(Command::SearchSetPluginEnabled {
-                                engine: engine_toggle.clone(),
-                                enabled,
-                            });
-                            cx.notify();
-                        })),
-                    )
-                    .when(reliability.is_some(), |el| {
-                        let engine = plugin.engine.clone();
-                        el.child(
-                            ghost_button_with_icon(
-                                format!("plugins.{}.reset_score", plugin.engine),
-                                "Reset score",
-                                LucideIcon::RotateCcw,
-                            )
-                            .on_click(cx.listener(
-                                move |view, _, _, cx| {
-                                    view.request_confirmation(
-                                        DestructiveAction::ResetPluginScore {
-                                            engine: engine.clone(),
-                                            name: plugin_name_reset.clone(),
-                                        },
-                                        cx,
-                                    );
-                                },
-                            )),
-                        )
-                    })
-                    .child(
-                        danger_button_with_icon(
-                            format!("plugins.{}.remove", plugin.engine),
-                            "Remove",
-                            LucideIcon::Trash,
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.request_confirmation(
-                                DestructiveAction::RemovePlugin {
-                                    engine: engine.clone(),
-                                    name: plugin_name_remove.clone(),
-                                },
-                                cx,
-                            );
-                        })),
-                    ),
-            );
+            .child(actions);
 
         div()
-            .id(card_id)
-            .role(gpui::Role::Group)
+            .id(row_id)
+            .role(Role::ListItem)
             .aria_label(plugin.name.clone())
             .accessibility_id(accessibility_id)
             .debug_selector(move || debug_id.clone())
             .flex()
             .flex_col()
-            .gap_3()
+            .gap_4()
             .w_full()
             .p_4()
-            .rounded(px(theme::RADIUS_LG))
-            .bg(rgb(theme::surface()))
-            .border_1()
-            .border_color(rgba(theme::subtle_border()))
-            .hover(|style| style.border_color(rgba(theme::accent_alpha(0x66))))
-            .child(body)
+            .when(!last, |el| {
+                el.border_b_1().border_color(rgba(theme::subtle_border()))
+            })
+            .hover(|style| style.bg(rgb(theme::surface_elevated())))
+            .child(top)
             .child(footer)
             .into_any_element()
     }
@@ -1222,6 +1367,62 @@ mod tests {
 
     fn score(value: f32, samples: u32) -> Reliability {
         Reliability::from_parts(value, samples, 1_000)
+    }
+
+    fn installed(engine: &str, name: &str, updated_at: i64) -> crate::search::InstalledPlugin {
+        crate::search::InstalledPlugin {
+            engine: engine.to_string(),
+            name: name.to_string(),
+            site_url: String::new(),
+            categories: Vec::new(),
+            version: None,
+            author: None,
+            source_url: None,
+            enabled: true,
+            installed_at: 0,
+            updated_at,
+            last_error: None,
+        }
+    }
+
+    #[test]
+    fn plugins_sort_by_name_updated_and_reliability() {
+        let mut plugins = vec![
+            installed("beta", "Beta", 10),
+            installed("alpha", "Alpha", 30),
+            installed("gamma", "Gamma", 20),
+        ];
+        let mut reliability = HashMap::new();
+        reliability.insert("beta".to_string(), score(0.9, 5));
+        reliability.insert("gamma".to_string(), score(0.4, 5));
+
+        sort_plugins(&mut plugins, PluginsSort::Name, &reliability);
+        assert_eq!(
+            plugins
+                .iter()
+                .map(|plugin| plugin.engine.as_str())
+                .collect::<Vec<_>>(),
+            vec!["alpha", "beta", "gamma"]
+        );
+
+        sort_plugins(&mut plugins, PluginsSort::Updated, &reliability);
+        assert_eq!(
+            plugins
+                .iter()
+                .map(|plugin| plugin.engine.as_str())
+                .collect::<Vec<_>>(),
+            vec!["alpha", "gamma", "beta"]
+        );
+
+        sort_plugins(&mut plugins, PluginsSort::Reliability, &reliability);
+        assert_eq!(
+            plugins
+                .iter()
+                .map(|plugin| plugin.engine.as_str())
+                .collect::<Vec<_>>(),
+            vec!["beta", "gamma", "alpha"],
+            "highest score first and unscored plugins last"
+        );
     }
 
     #[test]

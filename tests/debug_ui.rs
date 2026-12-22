@@ -830,21 +830,29 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
     click(&mut vcx, "nav.plugins");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "plugins.check_updates").is_object());
+    assert!(component(&snap, "plugins.list").is_object());
+    assert_eq!(component(&snap, "plugins.sort.name")["toggled"], "True");
+    assert!(component(&snap, "plugins.sort.updated").is_object());
+    assert!(component(&snap, "plugins.sort.reliability").is_object());
+    click(&mut vcx, "plugins.sort.updated");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "plugins.sort.updated")["toggled"], "True");
+    assert_eq!(component(&snap, "plugins.sort.name")["toggled"], "False");
     assert!(
         component(&snap, "plugins.discover.update").is_object(),
         "URL-installed plugins expose a manual Update action"
     );
     assert!(component(&snap, "plugins.discover.reset_score").is_object());
-    // Every part of the card, including all footer actions, stays inside the
-    // card container even with Update + Disable + Reset score + Remove.
-    let card_bounds = &component(&snap, "plugins.discover.card")["bounds"];
+    // Every part of the list row, including all actions, stays inside the
+    // row container even with Update + Disable + Reset score + Remove.
+    let card_bounds = &component(&snap, "plugins.discover.row")["bounds"];
     let card_left = card_bounds["x"].as_f64().unwrap();
     let card_right = card_left + card_bounds["width"].as_f64().unwrap();
     for child in snap["components"].as_array().unwrap() {
         let Some(id) = child["id"].as_str() else {
             continue;
         };
-        if !id.starts_with("plugins.discover.") || id == "plugins.discover.card" {
+        if !id.starts_with("plugins.discover.") || id == "plugins.discover.row" {
             continue;
         }
         let Some(bounds) = child["bounds"].as_object() else {
@@ -858,7 +866,7 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
         };
         assert!(
             x >= card_left - 0.5 && x + width <= card_right + 0.5,
-            "{id} overflows the plugin card: {bounds:?} outside {card_bounds:?}"
+            "{id} overflows the plugin row: {bounds:?} outside {card_bounds:?}"
         );
     }
     click(&mut vcx, "plugins.discover.update");
@@ -936,6 +944,38 @@ fn plugins_install_urls_accepts_newline_or_comma_lists() {
     click(&mut vcx, "plugin_trust.cancel");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(!has_component(&snap, "plugin_trust.dialog"));
+
+    // A large list stays inside the dialog in a scrollable source list, so
+    // the title and confirm/cancel actions remain reachable.
+    let many: Vec<String> = (0..60)
+        .map(|index| format!("https://plugins.example/source-{index:02}.py"))
+        .collect();
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("plugins.url_input"), &many.join("\n")).unwrap();
+    });
+    click(&mut vcx, "plugins.install_url");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let dialog = component(&snap, "plugin_trust.dialog");
+    let list = component(&snap, "plugin_trust.urls");
+    let dialog_bottom =
+        dialog["bounds"]["y"].as_f64().unwrap() + dialog["bounds"]["height"].as_f64().unwrap();
+    let list_bottom =
+        list["bounds"]["y"].as_f64().unwrap() + list["bounds"]["height"].as_f64().unwrap();
+    assert!(
+        list["bounds"]["height"].as_f64().unwrap() <= 200.5,
+        "the URL list is capped and scrolls instead of growing past the screen: {list:?}"
+    );
+    assert!(
+        list_bottom <= dialog_bottom + 0.5,
+        "the URL list stays inside the dialog: {list:?} vs {dialog:?}"
+    );
+    let window_height = snap["window"]["height"].as_f64().unwrap();
+    assert!(
+        dialog_bottom <= window_height,
+        "the trust dialog fits inside the window: {dialog:?}"
+    );
+    assert!(component(&snap, "plugin_trust.confirm").is_object());
+    click(&mut vcx, "plugin_trust.cancel");
 }
 
 fn has_component(snap: &Value, id: &str) -> bool {
@@ -2146,7 +2186,7 @@ fn redesign_pages_have_search_filters_and_keyboard_tab_activation() {
     assert!(component(&snap, "plugins.heading").is_object());
     assert!(component(&snap, "plugins.trust_warning").is_object());
     assert!(component(&snap, "plugins.install_panel").is_object());
-    assert!(component(&snap, &format!("plugins.{plugin_engine}.card")).is_object());
+    assert!(component(&snap, &format!("plugins.{plugin_engine}.row")).is_object());
     assert!(component(&snap, &format!("plugins.{plugin_engine}.toggle")).is_object());
     let updated = component(&snap, &format!("plugins.{plugin_engine}.updated"));
     assert!(
@@ -2177,7 +2217,7 @@ fn redesign_pages_have_search_filters_and_keyboard_tab_activation() {
     assert!(component(&snap, "plugins.no_matches").is_object());
     click(&mut vcx, "plugins.filter_reset");
     let snap = ui_snapshot(&root, &mut vcx);
-    assert!(component(&snap, &format!("plugins.{plugin_engine}.card")).is_object());
+    assert!(component(&snap, &format!("plugins.{plugin_engine}.row")).is_object());
     vcx.update(|window, cx| {
         actions::type_text(window, cx, Some("plugins.search_input"), "no-such-plugin").unwrap();
     });
@@ -2186,7 +2226,7 @@ fn redesign_pages_have_search_filters_and_keyboard_tab_activation() {
     assert!(component(&snap, "plugins.no_matches").is_object());
     click(&mut vcx, "plugins.filter_reset");
     let snap = ui_snapshot(&root, &mut vcx);
-    assert!(component(&snap, &format!("plugins.{plugin_engine}.card")).is_object());
+    assert!(component(&snap, &format!("plugins.{plugin_engine}.row")).is_object());
 
     // Downloads page header and subtitle are present with the empty state.
     click(&mut vcx, "nav.downloads");

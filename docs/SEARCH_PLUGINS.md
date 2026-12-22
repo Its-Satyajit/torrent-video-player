@@ -156,7 +156,7 @@ the engine latency is an EWMA with weight 0.3.
   pool slot for the whole timeout.
 - **Scope**: a score is looked up for the searched category first, then for the
   engine's `all` score, then the neutral prior.
-- **Where you see it**: every installed plugin card on the Plugins screen
+- **Where you see it**: every installed plugin row on the Plugins screen
   shows its score (bar, percentage, number of searches and average latency),
   with a **Reset score** action that returns the engine to the neutral prior.
   The same rows appear in the debug state snapshot (`search.reliability`).
@@ -209,10 +209,13 @@ plugins on the list were not tested and are not claimed as compatible.
   one trust confirmation covers the whole list, duplicate URLs are removed,
   URLs already installed from the same source are skipped as "already
   installed", and each new URL installs independently with failures reported
-  together), **Install .py file…**,
-  **Check plugins** (re-import installed files) and **Check for updates**
-  (re-fetch every URL-installed plugin and install changed files). Each
-  installed card shows name, engine id, version, author, site URL, status
+  together), **Install .py file…**, **Check plugins** (re-import installed
+  files) and **Check for updates** (re-fetch every URL-installed plugin and
+  install changed files). The trust confirmation list scrolls inside the
+  dialog when many URLs are queued. Installed plugins are shown as a
+  single-column list (not cards) sortable by name, last updated date or
+  reliability score. Each installed row shows name, engine id, version,
+  author, site URL, status
   (`Ready` / `Load error` + message), a details box with the **last-updated**
   date, **installed** date, labelled update source (saved URL or "Local file —
   no update source") and categories, and a reliability panel with score bar,

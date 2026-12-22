@@ -182,7 +182,7 @@ description and shortcut metadata. Dynamic list items use patterns:
 | `search.category.{category}`, `search.engine.{engine}` | Discover category tabs and source filters |
 | `search.result.{index}` + `.play` `.library` `.desc` | Discover result cards and actions |
 | `search.error.{engine}` | Per-engine search error |
-| `plugins.{engine}.toggle` `.update` `.remove` `.category.{category}` `.updated` `.installed` `.source` | Search plugin rows |
+| `plugins.{engine}.row` `.toggle` `.update` `.remove` `.category.{category}` `.updated` `.installed` `.source` | Search plugin list rows |
 | `search.content.{category}`, `search.sort.{sort}`, `search.min_seeders.{n}`, `search.size.{filter}` | Discover advanced filter options |
 | `search.skeleton.{index}` | Discover loading skeleton cards |
 | `history.entry.{id}.remove` | Remove one playback history entry |
@@ -207,8 +207,8 @@ Key static IDs include `app.root`, `dropped.overlay`, `topnav`, `topnav.{search,
 `media_details.{dialog,play,delete,close,poster.reset,art.refresh}`, `series_details.dialog`, `search_details.{dialog,play,library,check,close}`,
 `player.controls` (control panel bounds/height), `player.{sub_delay_minus,sub_delay_label,sub_delay_plus,sub_size_down,sub_size_label,sub_size_up,media_info}`,
 `settings.{section.content,adult_toggle,auto_subtitles_toggle,subtitle_lang.none,external_metadata_toggle,video_extensions_input}`,
-`plugins.{screen,back,open_search,refresh,check_updates,trust_warning,url_input,install_url,install_file,empty,message}`,
-`plugin_trust.{dialog,cancel,confirm}`, `confirm.{overlay,dialog,title,message,input,cancel,accept}`,
+`plugins.{screen,back,open_search,refresh,check_updates,trust_warning,url_input,install_url,install_file,empty,message,list,sort.name,sort.updated,sort.reliability}`,
+`plugin_trust.{dialog,urls,cancel,confirm}`, `confirm.{overlay,dialog,title,message,input,cancel,accept}`,
 `notification.{banner,dismiss}`, `{home,details,downloads,library,history,player,settings}.screen`,
 `home.{torrent_input,add_torrent,local_path_input,open_file_dialog,open_local_path,choose_dir,go_downloads,go_library}`,
 `details.{home,start,pause,resume,play,retry,remove_keep,remove_delete,select_all_videos,deselect_all_videos}`,

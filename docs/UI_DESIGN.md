@@ -22,8 +22,9 @@ No permanent sidebar. Each page has its own composition:
   sort, grid/list view and context actions.
 - **Downloads** feels powerful but uncomplicated: status tabs, prominent
   active progress, cleaner completed rows and tucked-away advanced actions.
-- **Plugins** feels like an extension marketplace: search/filter tabs, plugin
-  entries and the existing install/trust/enable/remove lifecycle.
+- **Plugins** feels like an extension marketplace: search/filter/sort controls,
+  scannable plugin list rows and the existing install/trust/enable/remove
+  lifecycle.
 - **Settings** feels like a preference center: search, category tabs and
   grouped setting rows with switches/selects/inputs.
 - **Player** feels cinematic: video-dominant canvas, restrained top/bottom
@@ -191,7 +192,7 @@ Keyboard accessibility uses actual GPUI-CE focus APIs:
 | Discover | Header + subtitle, large search with `Ctrl K`, underline category tabs, collapsed advanced filter drawer, cinematic 16:9 result cards (poster or monogram placeholder, title/year/quality/size/seeds/source), skeleton/empty/error states. |
 | Library | "Your Library" header/subtitle, search field, category tabs (All + supported types + Torrents/Local), sort control and grid/list toggle; poster cards or rows with year/quality/type/status, visible Play/Details actions; preserved media, torrent and local sections. |
 | Downloads | Header + Add Video; status tabs All/Downloading/Queued/Completed/Paused/Failed; active transfers prioritized with title, progress, speeds, size, seeds/peers, ETA/state and primary pause/resume/play; cleaner completed rows; advanced actions in a disclosure (priority, remove, remove + delete); density toggle; per-filter empty states. |
-| Plugins | Marketplace-style header; trust warning preserved; install from URL/file with confirmation; search + All/Enabled/Disabled filters; plugin cards with name, engine, description/metadata, categories, status, source, enable/disable/update/reset/remove (remove and reset confirmed); honest state (no invented marketplace availability or configuration). |
+| Plugins | Marketplace-style header; trust warning preserved; install from URL/file with a scrolling trust confirmation list; search + All/Enabled/Disabled filters + sort (Name/Updated/Reliability); installed plugins as a single-column list (not cards) with name, engine, metadata, categories, status, source, updated/installed dates, reliability, enable/disable/update/reset/remove (remove and reset confirmed); honest state (no invented marketplace availability or configuration). |
 | Settings | "Settings" header/subtitle + Save changes/dirty indicator; search field; category tabs (All plus Playback, Downloads, Network, Search, Content & Subtitles, About); grouped rows with switches/inputs/chips; all existing settings and persistence preserved. |
 | History | Existing history list with progress, Continue/Remove/Clear and library link. |
 | Torrent details / media details | Existing real metadata, file selection, playback/download actions and media management dialogs, restyled with shared components. |
@@ -204,7 +205,7 @@ Keyboard accessibility uses actual GPUI-CE focus APIs:
   content column (`w_full().flex_shrink_0()`). Page content stacks naturally
   and never shrinks inside the scroll viewport.
 - Horizontally wrapping shelves (Home continue/recently watched/recently
-  added, Library and Plugins card grids, Discover results) use
+  added, Library card grids, Discover results) use
   `flex().flex_wrap()` with fixed-width `flex_none()` children instead of CSS
   grid or nested horizontal/vertical scroll containers.
 - Discover's category strip is the only horizontal scroll region and is

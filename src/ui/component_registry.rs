@@ -1242,6 +1242,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "plugin_trust.urls",
+        component_type: "container",
+        screen: "*",
+        description: "Scrollable list of plugin URLs or files awaiting trust confirmation",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "plugin_trust.cancel",
         component_type: "button",
         screen: "*",
@@ -1935,6 +1942,34 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "plugins.sort.name",
+        component_type: "button",
+        screen: "plugins",
+        description: "Sort installed plugins by name",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.sort.updated",
+        component_type: "button",
+        screen: "plugins",
+        description: "Sort installed plugins by most recently updated",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.sort.reliability",
+        component_type: "button",
+        screen: "plugins",
+        description: "Sort installed plugins by search reliability score",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.list",
+        component_type: "container",
+        screen: "plugins",
+        description: "Installed plugins list",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "plugins.install_panel",
         component_type: "container",
         screen: "plugins",
@@ -2397,11 +2432,11 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if let Some(rest) = suffix_after(&id, "home.series.", ".details") {
         rest.parse::<usize>().ok()?;
         dynamic(&id, "button", "home", "Open recently added series episodes")
-    } else if let Some(rest) = suffix_after(&id, "plugins.", ".card") {
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".row") {
         if rest.is_empty() || rest.contains('.') {
             return None;
         }
-        dynamic(&id, "card", "plugins", "Installed plugin card")
+        dynamic(&id, "row", "plugins", "Installed plugin row")
     } else if let Some(rest) = suffix_after(&id, "library.item.", ".card") {
         rest.parse::<usize>().ok()?;
         dynamic(&id, "card", "library", "Media library item card")

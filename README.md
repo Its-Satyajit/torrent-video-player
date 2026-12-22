@@ -196,7 +196,7 @@ in the meantime.
   and never floods the torrent inspector. Sources are queued by a persisted
   per-category reliability score (outcome, relative speed and yield), the
   weakest engine is retried first every fifth search, and historically slow
-  engines get a shorter timeout. Each plugin card on the **Plugins** screen shows
+  engines get a shorter timeout. Each plugin row on the **Plugins** list shows
   that score (score bar, Trusted/Learning badge, searches, ok/failed/timed-out
   counts, average and last latency, last-run results) with **Reset score**,
   plus the last-updated and installed dates and the labelled update source
@@ -204,9 +204,10 @@ in the meantime.
   The install field accepts multiple plugin URLs separated by commas or new
   lines (pasted lists work) under one trust confirmation; repeated URLs are
   deduplicated and URLs already installed from the same source are skipped as
-  already installed. Plugins installed
-  from a URL can be updated from their saved source URL with
-  **Update** on each card or **Check for updates** for all of them; automatic
+  already installed. The confirmation dialog keeps large URL lists in a
+  scrollable panel. Installed plugins are shown as a sortable list and the
+  plugins installed from a URL can be updated from their saved source URL with
+  **Update** on each row or **Check for updates** for all of them; automatic
   updates run on startup and every 24 hours while the **Auto-update plugins**
   setting is on (Settings → Search, on by default).
   See [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md). Results appear
