@@ -238,7 +238,7 @@ impl AppView {
             match &entry.inspection {
                 ResultInspection::Confirmed(_) => (
                     "",
-                    "Video detected".to_string(),
+                    "Verified: video detected".to_string(),
                     theme::MEDIA_SUCCESS,
                     false,
                     true,
@@ -295,11 +295,22 @@ impl AppView {
                 .aria_label(state_full.clone())
                 .accessibility_id(accessibility_id)
                 .debug_selector(move || debug_id.clone())
+                .flex()
+                .items_center()
                 .flex_none()
+                .gap(px(3.0))
+                .tooltip(tooltip_text(state_full.clone()))
                 .child(
                     icon(LucideIcon::CircleCheck)
                         .size(px(13.0))
                         .text_color(rgb(theme::success())),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::success()))
+                        .child("Verified"),
                 )
                 .into_any_element();
             (None, Some(tick))

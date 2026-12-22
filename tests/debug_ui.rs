@@ -3741,7 +3741,7 @@ fn discover_filters_and_one_reveal_action_stay_truthful_while_unchecked() {
     let summary = component(&snap, "search.inspect_progress");
     assert_eq!(
         summary["label"],
-        "No video torrents yet · 20 without video · 5 not checked"
+        format!("No video torrents yet · {RESULT_PAGE_SIZE} without video · 5 not checked")
     );
     let not_checked = component(&snap, "search.not_checked");
     assert_eq!(not_checked["label"], "Results not checked yet");
@@ -4059,6 +4059,14 @@ fn discover_list_and_status_strip_are_compact_with_details_in_tooltips() {
     });
     refresh(&mut vcx);
     let snap = ui_snapshot(&root, &mut vcx);
+
+    // Confirmed state is a check icon with a visible label, not a lone tick.
+    let state = component(&snap, "search.result.0.state");
+    assert_eq!(state["label"], "Verified: video detected");
+    assert!(
+        state["bounds"]["width"].as_f64().unwrap() > 24.0,
+        "the confirmed state must include the Verified text, not just an icon"
+    );
 
     // Compact row height and actions inside the row.
     let (card_x, card_y, card_w, card_h) = component_bounds(&snap, "search.result.0");

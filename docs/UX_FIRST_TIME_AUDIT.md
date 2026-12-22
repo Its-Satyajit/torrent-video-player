@@ -760,6 +760,8 @@ and implemented:
 - Results are concise single-row list items (~70 px) with a small thumbnail,
   one title line, one metadata/source/seeders line, inline state/duplicate
   badges and compact actions; the virtualized list still pages as before.
+  Confirmed results show a green check icon with a visible `Verified` label
+  instead of an unexplained lone tick.
 - The failed-sources sentence, long summary and full-width action hint are one
   compact status strip: shortened summary (`44 video torrents found · 31
   unavailable · 240 adult hidden · 3,807 not checked`), a `N sources didn’t
