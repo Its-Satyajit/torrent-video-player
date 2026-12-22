@@ -2713,6 +2713,134 @@ fn add_video_paste_history_remove_and_clear() {
 }
 
 #[test]
+fn home_and_history_clean_titles_show_filenames_and_human_dates() {
+    use torrent_video_player::core::state::format_human_date;
+    use torrent_video_player::persistence::Database;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        db.record_playback(
+            None,
+            None,
+            "My.Show.S01 — My.Show.S01E01.1080p.mkv",
+            Some("/tmp/episode.mkv"),
+            30.0,
+            1400.0,
+        )
+        .unwrap();
+        db.record_playback(
+            None,
+            None,
+            "Another.Movie.2021.1080p.mkv",
+            Some("/tmp/movie.mkv"),
+            30.0,
+            1400.0,
+        )
+        .unwrap();
+    }
+    let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    let mut cx = TestAppContext::single();
+    cx.update(register_keybindings);
+    let (root, vcx) =
+        cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
+    let mut vcx = vcx.clone();
+    vcx.update(|window, _| window.set_a11y_forced(true));
+    refresh(&mut vcx);
+    let entries = root.read_with(&vcx, |view, _| view.coordinator().state().history.clone());
+    assert_eq!(entries.len(), 2);
+    let hero_entry = &entries[0];
+    let card_entry = &entries[1];
+
+    // Home hero: cleaned title, filename secondary, human date, high-contrast
+    // eyebrow badge.
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "home.hero.title")["label"],
+        "Another Movie"
+    );
+    assert_eq!(
+        component(&snap, "home.hero.file")["label"],
+        "Another.Movie.2021.1080p.mkv"
+    );
+    assert_eq!(
+        component(&snap, "home.hero.badge")["label"],
+        "CONTINUE WATCHING"
+    );
+    let expected_played = format!(
+        "00:30 / 23:20  ·  Last played {}",
+        format_human_date(hero_entry.last_played_at)
+    );
+    assert_eq!(
+        component(&snap, "home.hero.last_played")["label"],
+        expected_played
+    );
+
+    // Home history card: the stream-prefixed title is cleaned and keeps the
+    // file name as a secondary line.
+    let card_id = format!("home.history.{}.card", card_entry.id);
+    let card = component(&snap, &card_id);
+    let card_label = card["label"].as_str().unwrap_or_default();
+    assert!(
+        card_label.starts_with("My Show"),
+        "card title should be cleaned: {card_label:?}"
+    );
+    assert_eq!(
+        component(&snap, &format!("home.history.{}.file", card_entry.id))["label"],
+        "My.Show.S01E01.1080p.mkv"
+    );
+    let card_played = component(
+        &snap,
+        &format!("home.history.{}.last_played", card_entry.id),
+    );
+    let expected_card_played = format!(
+        "00:30 / 23:20  ·  Last played {}",
+        format_human_date(card_entry.last_played_at)
+    );
+    assert_eq!(card_played["label"], expected_card_played);
+    assert!(
+        !card_played["label"]
+            .as_str()
+            .unwrap_or_default()
+            .contains('-'),
+        "card date should be human readable, not ISO: {card_played:?}"
+    );
+
+    // History screen rows repeat the same cleaned title, filename and date.
+    click(&mut vcx, "home.history_see_all");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, &format!("history.entry.{}.title", card_entry.id))["label"],
+        "My Show"
+    );
+    assert_eq!(
+        component(&snap, &format!("history.entry.{}.file", card_entry.id))["label"],
+        "My.Show.S01E01.1080p.mkv"
+    );
+    assert_eq!(
+        component(&snap, &format!("history.entry.{}.title", hero_entry.id))["label"],
+        "Another Movie"
+    );
+    let row_played = component(
+        &snap,
+        &format!("history.entry.{}.last_played", hero_entry.id),
+    );
+    assert_eq!(
+        row_played["label"],
+        format!(
+            "00:30 / 23:20  •  Last played {}",
+            format_human_date(hero_entry.last_played_at)
+        )
+    );
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+#[test]
 fn redesigned_home_and_library_shelves_do_not_overlap() {
     use torrent_video_player::persistence::Database;
 

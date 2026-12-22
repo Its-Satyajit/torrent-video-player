@@ -1,7 +1,7 @@
 use crate::app::AppView;
 use crate::core::commands::Command;
 use crate::core::state::{
-    HistoryEntry, Screen, TorrentStatus, TorrentView, format_bytes, format_date, format_time,
+    HistoryEntry, Screen, TorrentStatus, TorrentView, format_bytes, format_human_date, format_time,
 };
 use crate::ui::components;
 use crate::ui::layout;
@@ -354,7 +354,7 @@ impl AppView {
             0.0
         };
         let thumbnail = self.history_artwork(entry);
-        let (hero_title, hero_meta) = self.hero_title_meta(entry);
+        let (hero_title, hero_file, hero_meta) = self.hero_title_meta(entry);
         let entry_click = entry.clone();
         let backdrop: AnyElement = match thumbnail {
             Some(path) => div()
@@ -421,6 +421,15 @@ impl AppView {
                             .max_w(px(620.0))
                             .child(
                                 div()
+                                    .id("home.hero.badge")
+                                    .role(gpui::Role::Label)
+                                    .aria_label("CONTINUE WATCHING")
+                                    .accessibility_id("home.hero.badge")
+                                    .debug_selector(|| "home.hero.badge".to_string())
+                                    .px(px(8.0))
+                                    .py(px(2.0))
+                                    .rounded(px(theme::RADIUS_SM))
+                                    .bg(rgba(theme::media_scrim(0xCC)))
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(theme::MEDIA_TEXT))
@@ -428,6 +437,11 @@ impl AppView {
                             )
                             .child(
                                 div()
+                                    .id("home.hero.title")
+                                    .role(gpui::Role::Heading)
+                                    .aria_label(hero_title.clone())
+                                    .accessibility_id("home.hero.title")
+                                    .debug_selector(|| "home.hero.title".to_string())
                                     .when(compact, |el| el.text_2xl())
                                     .when(!compact, |el| el.text_3xl())
                                     .font_weight(FontWeight::SEMIBOLD)
@@ -435,6 +449,22 @@ impl AppView {
                                     .truncate()
                                     .child(hero_title),
                             )
+                            .when_some(hero_file, |el, file| {
+                                let aria = file.clone();
+                                el.child(
+                                    div()
+                                        .id("home.hero.file")
+                                        .role(gpui::Role::Label)
+                                        .aria_label(aria)
+                                        .accessibility_id("home.hero.file")
+                                        .debug_selector(|| "home.hero.file".to_string())
+                                        .text_xs()
+                                        .font_family(theme::FONT_MONO)
+                                        .text_color(rgb(theme::MEDIA_TEXT_MUTED))
+                                        .truncate()
+                                        .child(file),
+                                )
+                            })
                             .when_some(hero_meta, |el, meta| {
                                 el.child(
                                     div()
@@ -443,18 +473,25 @@ impl AppView {
                                         .child(meta),
                                 )
                             })
-                            .child(
+                            .child({
+                                let played = format!(
+                                    "{} / {}  ·  Last played {}",
+                                    format_time(entry.position),
+                                    format_time(entry.duration),
+                                    format_human_date(entry.last_played_at)
+                                );
+                                let aria = played.clone();
                                 div()
+                                    .id("home.hero.last_played")
+                                    .role(gpui::Role::Label)
+                                    .aria_label(aria)
+                                    .accessibility_id("home.hero.last_played")
+                                    .debug_selector(|| "home.hero.last_played".to_string())
                                     .text_xs()
                                     .font_family(theme::FONT_MONO)
                                     .text_color(rgb(theme::MEDIA_TEXT_MUTED))
-                                    .child(format!(
-                                        "{} / {}  ·  Last played {}",
-                                        format_time(entry.position),
-                                        format_time(entry.duration),
-                                        format_date(entry.last_played_at)
-                                    )),
-                            )
+                                    .child(played)
+                            })
                             .child(
                                 div()
                                     .w_full()
@@ -664,17 +701,22 @@ impl AppView {
         };
         let thumbnail = self.history_thumbnail(entry);
         let entry_click = entry.clone();
+        let (display_title, file_name) = self.history_display(entry);
+        let card_aria = match &file_name {
+            Some(file) => format!("{display_title}, file {file}"),
+            None => display_title.clone(),
+        };
         let preview: AnyElement = match thumbnail {
             Some(path) => img(path)
                 .size_full()
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
-            None => components::poster_placeholder(&entry.title, LucideIcon::Film, false),
+            None => components::poster_placeholder(&display_title, LucideIcon::Film, false),
         };
         div()
             .id(format!("home.history.{}.card", entry.id))
             .role(gpui::Role::Group)
-            .aria_label(entry.title.clone())
+            .aria_label(card_aria)
             .accessibility_id(format!("home.history.{}.card", entry.id))
             .debug_selector({
                 let id = format!("home.history.{}.card", entry.id);
@@ -725,21 +767,48 @@ impl AppView {
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(theme::text()))
                             .truncate()
-                            .child(entry.title.clone()),
+                            .child(display_title),
                     )
-                    .child(
+                    .when_some(file_name, |el, file| {
+                        let file_id = format!("home.history.{}.file", entry.id);
+                        let file_debug = file_id.clone();
+                        let aria = file.clone();
+                        el.child(
+                            div()
+                                .id(file_id.clone())
+                                .role(gpui::Role::Label)
+                                .aria_label(aria)
+                                .accessibility_id(file_id)
+                                .debug_selector(move || file_debug.clone())
+                                .text_xs()
+                                .font_family(theme::FONT_MONO)
+                                .text_color(rgb(theme::text_muted()))
+                                .truncate()
+                                .child(file),
+                        )
+                    })
+                    .child({
+                        let played = format!(
+                            "{} / {}  ·  Last played {}",
+                            format_time(entry.position),
+                            format_time(entry.duration),
+                            format_human_date(entry.last_played_at)
+                        );
+                        let played_id = format!("home.history.{}.last_played", entry.id);
+                        let played_debug = played_id.clone();
+                        let aria = played.clone();
                         div()
+                            .id(played_id.clone())
+                            .role(gpui::Role::Label)
+                            .aria_label(aria)
+                            .accessibility_id(played_id)
+                            .debug_selector(move || played_debug.clone())
                             .text_xs()
                             .font_family(theme::FONT_MONO)
                             .text_color(rgb(theme::text_muted()))
                             .truncate()
-                            .child(format!(
-                                "{} / {}  ·  {}",
-                                format_time(entry.position),
-                                format_time(entry.duration),
-                                format_date(entry.last_played_at)
-                            )),
-                    )
+                            .child(played)
+                    })
                     .child(
                         div().pt_1().flex().child(
                             primary_button_with_icon(
@@ -1001,12 +1070,40 @@ impl AppView {
         self.history_thumbnail(entry)
     }
 
-    fn hero_title_meta(&self, entry: &HistoryEntry) -> (String, Option<String>) {
-        if let (Some(torrent_id), Some(file_index)) = (&entry.torrent_id, entry.file_index)
-            && let Some(item) = self.coordinator.media_items().iter().find(|item| {
+    fn history_media_title(&self, entry: &HistoryEntry) -> Option<String> {
+        let (Some(torrent_id), Some(file_index)) = (&entry.torrent_id, entry.file_index) else {
+            return None;
+        };
+        self.coordinator
+            .media_items()
+            .iter()
+            .find(|item| {
                 item.torrent_id == *torrent_id && item.video.torrent_file_index == file_index
             })
-        {
+            .map(|item| item.title.clone())
+    }
+
+    /// Cleaned title and optional secondary filename for any history entry.
+    pub(crate) fn history_display(&self, entry: &HistoryEntry) -> (String, Option<String>) {
+        let media_title = self.history_media_title(entry);
+        crate::ui::history::history_display_title(entry, media_title.as_deref())
+    }
+
+    fn hero_title_meta(&self, entry: &HistoryEntry) -> (String, Option<String>, Option<String>) {
+        let item =
+            entry
+                .torrent_id
+                .as_ref()
+                .zip(entry.file_index)
+                .and_then(|(torrent_id, file_index)| {
+                    self.coordinator.media_items().iter().find(|item| {
+                        item.torrent_id == *torrent_id
+                            && item.video.torrent_file_index == file_index
+                    })
+                });
+        let (title, file) =
+            crate::ui::history::history_display_title(entry, item.map(|i| i.title.as_str()));
+        if let Some(item) = item {
             let mut parts = vec![item.category.label().to_string()];
             if let Some(year) = item.year {
                 parts.push(year.to_string());
@@ -1014,9 +1111,9 @@ impl AppView {
             if let Some(resolution) = &item.resolution {
                 parts.push(resolution.clone());
             }
-            return (item.title.clone(), Some(parts.join(" · ")));
+            return (title, file, Some(parts.join(" · ")));
         }
-        (entry.title.clone(), None)
+        (title, file, None)
     }
 
     fn history_thumbnail(&self, entry: &HistoryEntry) -> Option<std::path::PathBuf> {

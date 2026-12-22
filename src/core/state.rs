@@ -915,8 +915,8 @@ pub fn format_time(seconds: f64) -> String {
     }
 }
 
-/// Format a Unix timestamp (seconds since epoch, UTC) as `YYYY-MM-DD`.
-pub fn format_date(unix_secs: i64) -> String {
+/// Civil date (year, month 1-12, day 1-31) for a Unix timestamp (UTC).
+fn civil_date(unix_secs: i64) -> (i64, i64, i64) {
     let days = unix_secs.div_euclid(86_400);
     // Howard Hinnant's civil_from_days algorithm.
     let z = days + 719_468;
@@ -929,7 +929,23 @@ pub fn format_date(unix_secs: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = y + if m <= 2 { 1 } else { 0 };
+    (year, m, d)
+}
+
+/// Format a Unix timestamp (seconds since epoch, UTC) as `YYYY-MM-DD`.
+pub fn format_date(unix_secs: i64) -> String {
+    let (year, m, d) = civil_date(unix_secs);
     format!("{year:04}-{m:02}-{d:02}")
+}
+
+/// Format a Unix timestamp as a human-readable date, e.g. `14 Nov 2023`.
+pub fn format_human_date(unix_secs: i64) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let (year, m, d) = civil_date(unix_secs);
+    let month = MONTHS[(m.clamp(1, 12) - 1) as usize];
+    format!("{d} {month} {year}")
 }
 
 #[cfg(test)]
@@ -1014,5 +1030,9 @@ mod tests {
         assert_eq!(format_date(1_700_000_000), "2023-11-14");
         assert_eq!(format_date(-1), "1969-12-31");
         assert_eq!(format_date(1_735_689_600), "2025-01-01");
+        assert_eq!(format_human_date(0), "1 Jan 1970");
+        assert_eq!(format_human_date(1_700_000_000), "14 Nov 2023");
+        assert_eq!(format_human_date(-1), "31 Dec 1969");
+        assert_eq!(format_human_date(1_735_689_600), "1 Jan 2025");
     }
 }

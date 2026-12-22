@@ -615,4 +615,11 @@ across nav/pages (F2, F20).
   More) listing every player shortcut with a Close item, the More menu shows
   trailing `?` and `S` hints, and the network stats pill labels `Peers`,
   `Down` and `Up`.
-- **Remaining P2 (F9, F17, F21):** open.
+- **P2 item 16 (F21):** planned in
+  [`.scratch/history-titles-copy/spec.md`](../.scratch/history-titles-copy/spec.md)
+  and implemented: Home hero, Home history cards and History rows show cleaned
+  titles (MediaItem title or `clean_title`) with the raw filename as a
+  secondary line, dates read `Last played 14 Nov 2023` via
+  `format_human_date`, and the `CONTINUE WATCHING` eyebrow sits on a dark
+  `media_scrim(0xCC)` pill for contrast.
+- **Remaining P2 (F9, F17):** open.

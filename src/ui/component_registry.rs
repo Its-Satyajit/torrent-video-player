@@ -248,6 +248,34 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "home.hero.badge",
+        component_type: "label",
+        screen: "home",
+        description: "Continue watching eyebrow label",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.hero.title",
+        component_type: "heading",
+        screen: "home",
+        description: "Cleaned title of the most recent playback",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.hero.file",
+        component_type: "label",
+        screen: "home",
+        description: "Secondary file name of the most recent playback",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "home.hero.last_played",
+        component_type: "label",
+        screen: "home",
+        description: "Position and human-readable last played date",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "home.section.downloading",
         component_type: "section",
         screen: "home",
@@ -2298,6 +2326,15 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "button", "home", "Resume recent playback")
     } else if suffix_after(&id, "home.history.", ".card").is_some() {
         dynamic(&id, "card", "home", "Recently watched card")
+    } else if suffix_after(&id, "home.history.", ".file").is_some() {
+        dynamic(&id, "label", "home", "History card secondary file name")
+    } else if suffix_after(&id, "home.history.", ".last_played").is_some() {
+        dynamic(
+            &id,
+            "label",
+            "home",
+            "History card position and human-readable last played date",
+        )
     } else if suffix_after(&id, "home.library.", ".card").is_some() {
         dynamic(&id, "card", "home", "Library preview card")
     } else if suffix_after(&id, "home.library.", ".details").is_some() {
@@ -2432,6 +2469,22 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "card", "library", "Local file library card")
     } else if suffix_after(&id, "library.local.", ".play").is_some() {
         dynamic(&id, "button", "library", "Play local file")
+    } else if suffix_after(&id, "history.entry.", ".title").is_some() {
+        dynamic(&id, "label", "history", "Cleaned playback history title")
+    } else if suffix_after(&id, "history.entry.", ".file").is_some() {
+        dynamic(
+            &id,
+            "label",
+            "history",
+            "Playback history secondary file name",
+        )
+    } else if suffix_after(&id, "history.entry.", ".last_played").is_some() {
+        dynamic(
+            &id,
+            "label",
+            "history",
+            "Playback history position and human-readable last played date",
+        )
     } else if suffix_after(&id, "history.entry.", ".continue").is_some() {
         dynamic(&id, "button", "history", "Continue playback history entry")
     } else if suffix_after(&id, "history.entry.", ".remove").is_some() {

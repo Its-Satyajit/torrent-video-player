@@ -1,5 +1,5 @@
 use crate::app::{AppView, DestructiveAction};
-use crate::core::state::{Screen, format_date, format_time};
+use crate::core::state::{HistoryEntry, Screen, format_human_date, format_time};
 use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
@@ -7,6 +7,24 @@ use crate::ui::widgets::{
 };
 use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
 use gpui_icons::LucideIcon;
+
+/// Cleaned title and optional secondary file name for a history entry.
+pub(crate) fn history_display_title(
+    entry: &HistoryEntry,
+    media_title: Option<&str>,
+) -> (String, Option<String>) {
+    let raw = entry.title.trim();
+    // Torrent stream labels are `torrent name — file path`; the file path is
+    // what a viewer recognizes as the filename.
+    let file = raw.rsplit(" — ").next().unwrap_or(raw).trim();
+    let cleaned = crate::media::classify::clean_title(file);
+    let title = media_title
+        .map(str::to_string)
+        .or(cleaned)
+        .unwrap_or_else(|| raw.to_string());
+    let secondary = (!file.is_empty() && file != title).then(|| file.to_string());
+    (title, secondary)
+}
 
 impl AppView {
     pub(crate) fn render_history(
@@ -139,9 +157,22 @@ impl AppView {
         );
 
         for entry in history {
+            let (display_title, file_name) = self.history_display(&entry);
             let entry_click = entry.clone();
             let entry_id = entry.id;
-            let entry_title = entry.title.clone();
+            let entry_title = display_title.clone();
+            let title_id = format!("history.entry.{}.title", entry.id);
+            let title_debug = title_id.clone();
+            let title_aria = display_title.clone();
+            let played_text = format!(
+                "{} / {}  •  Last played {}",
+                format_time(entry.position),
+                format_time(entry.duration),
+                format_human_date(entry.last_played_at)
+            );
+            let played_id = format!("history.entry.{}.last_played", entry.id);
+            let played_debug = played_id.clone();
+            let played_aria = played_text.clone();
             let progress = if entry.duration > 0.0 {
                 (entry.position / entry.duration).clamp(0.0, 1.0) as f32
             } else {
@@ -167,21 +198,44 @@ impl AppView {
                             .gap_1()
                             .child(
                                 div()
+                                    .id(title_id.clone())
+                                    .role(gpui::Role::Label)
+                                    .aria_label(title_aria)
+                                    .accessibility_id(title_id)
+                                    .debug_selector(move || title_debug.clone())
                                     .text_color(rgb(theme::text()))
                                     .font_weight(gpui::FontWeight::MEDIUM)
-                                    .child(entry.title.clone()),
+                                    .child(display_title),
                             )
+                            .when_some(file_name, |el, file_name| {
+                                let file_id = format!("history.entry.{}.file", entry.id);
+                                let file_debug = file_id.clone();
+                                let file_aria = file_name.clone();
+                                el.child(
+                                    div()
+                                        .id(file_id.clone())
+                                        .role(gpui::Role::Label)
+                                        .aria_label(file_aria)
+                                        .accessibility_id(file_id)
+                                        .debug_selector(move || file_debug.clone())
+                                        .font_family(theme::FONT_MONO)
+                                        .text_xs()
+                                        .text_color(rgb(theme::text_muted()))
+                                        .truncate()
+                                        .child(file_name),
+                                )
+                            })
                             .child(
                                 div()
+                                    .id(played_id.clone())
+                                    .role(gpui::Role::Label)
+                                    .aria_label(played_aria)
+                                    .accessibility_id(played_id)
+                                    .debug_selector(move || played_debug.clone())
                                     .font_family(theme::FONT_MONO)
                                     .text_sm()
                                     .text_color(rgb(theme::text_muted()))
-                                    .child(format!(
-                                        "{} / {}  •  Last played {}",
-                                        format_time(entry.position),
-                                        format_time(entry.duration),
-                                        format_date(entry.last_played_at)
-                                    )),
+                                    .child(played_text),
                             )
                             .child(progress_bar(progress)),
                     )
@@ -247,4 +301,59 @@ fn history_scroll(content: impl IntoElement) -> AnyElement {
         .restrict_scroll_to_axis()
         .child(content)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(title: &str) -> HistoryEntry {
+        HistoryEntry {
+            id: 1,
+            torrent_id: None,
+            file_index: None,
+            title: title.to_string(),
+            source_path: None,
+            fallback_path: None,
+            position: 0.0,
+            duration: 0.0,
+            last_played_at: 0,
+        }
+    }
+
+    #[test]
+    fn display_title_cleans_filenames_and_keeps_the_file_secondary() {
+        let raw = entry("Another.Movie.2021.1080p.mkv");
+        assert_eq!(
+            history_display_title(&raw, None),
+            (
+                "Another Movie".to_string(),
+                Some("Another.Movie.2021.1080p.mkv".to_string())
+            )
+        );
+
+        let stream = entry("My.Show.S01 — My.Show.S01E01.1080p.mkv");
+        assert_eq!(
+            history_display_title(&stream, None),
+            (
+                "My Show".to_string(),
+                Some("My.Show.S01E01.1080p.mkv".to_string())
+            )
+        );
+
+        let metadata = entry("Another.Movie.2021.1080p.mkv");
+        assert_eq!(
+            history_display_title(&metadata, Some("The Real Title")),
+            (
+                "The Real Title".to_string(),
+                Some("Another.Movie.2021.1080p.mkv".to_string())
+            )
+        );
+
+        let plain = entry("First local clip");
+        assert_eq!(
+            history_display_title(&plain, None),
+            ("First local clip".to_string(), None)
+        );
+    }
 }
