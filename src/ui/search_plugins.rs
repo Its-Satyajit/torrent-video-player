@@ -21,6 +21,9 @@ use gpui::{
 use gpui_icons::LucideIcon;
 use std::collections::HashMap;
 
+/// Page subtitle: what plugins are for.
+pub const PLUGINS_PURPOSE: &str = "Plugins supply search results for Discover. Each plugin is a small third-party Python engine you install and enable here.";
+
 /// Best-known reliability per engine: the `all`-category score when it has
 /// samples, otherwise the most-sampled category, ignoring untried rows.
 fn best_reliability(rows: Vec<(String, String, Reliability)>) -> HashMap<String, Reliability> {
@@ -58,9 +61,14 @@ fn format_latency(latency_ms: u64) -> String {
     }
 }
 
-/// Reliability panel: score, trust state, outcome breakdown and latency,
-/// shown on each installed plugin list row.
-fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElement {
+/// Reliability panel: a compact score/trust summary on each installed plugin
+/// row, with the outcome breakdown and latency behind a Details toggle.
+fn render_reliability(
+    engine: &str,
+    reliability: Option<Reliability>,
+    expanded: bool,
+    cx: &mut Context<AppView>,
+) -> AnyElement {
     let id = format!("plugins.{engine}.reliability");
     let debug_id = id.clone();
     let panel = div()
@@ -171,7 +179,11 @@ fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElem
     if let Some(last_results) = &last_results_label {
         aria_parts.push(last_results.clone());
     }
-    let aria_label = format!(
+    let summary_aria = format!(
+        "Reliability {:.0}% ({trust_label}), {searches}",
+        score.score * 100.0,
+    );
+    let details_aria = format!(
         "Reliability {:.0}% ({trust_label}): {}",
         score.score * 100.0,
         aria_parts.join(", ")
@@ -220,43 +232,58 @@ fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElem
         performance = performance.child(div().child(last_results));
     }
 
-    panel
-        .aria_label(aria_label)
+    let toggle_id = format!("plugins.{engine}.reliability_toggle");
+    let toggle_engine = engine.to_string();
+    let toggle = ghost_button_with_icon(
+        toggle_id,
+        if expanded { "Hide details" } else { "Details" },
+        if expanded {
+            LucideIcon::ChevronUp
+        } else {
+            LucideIcon::ChevronDown
+        },
+    )
+    .tooltip(tooltip_text("Show or hide the reliability breakdown"))
+    .on_click(cx.listener(move |view, _, _, cx| {
+        if !view.plugins_reliability_open.remove(&toggle_engine) {
+            view.plugins_reliability_open.insert(toggle_engine.clone());
+        }
+        cx.notify();
+    }));
+    let summary = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .text_xs()
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
-                .justify_between()
                 .gap_2()
-                .text_xs()
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(theme::text_muted()))
-                                .child("Reliability"),
-                        )
-                        .child(
-                            div()
-                                .px(px(6.0))
-                                .py(px(1.0))
-                                .rounded(px(theme::RADIUS_SM))
-                                .bg(rgb(if trusted {
-                                    theme::success_bg()
-                                } else {
-                                    theme::warning_bg()
-                                }))
-                                .text_color(rgb(if trusted {
-                                    theme::success()
-                                } else {
-                                    theme::warning()
-                                }))
-                                .child(trust_label),
-                        ),
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::text_muted()))
+                        .child("Reliability"),
+                )
+                .child(
+                    div()
+                        .px(px(6.0))
+                        .py(px(1.0))
+                        .rounded(px(theme::RADIUS_SM))
+                        .bg(rgb(if trusted {
+                            theme::success_bg()
+                        } else {
+                            theme::warning_bg()
+                        }))
+                        .text_color(rgb(if trusted {
+                            theme::success()
+                        } else {
+                            theme::warning()
+                        }))
+                        .child(trust_label),
                 )
                 .child(
                     div()
@@ -266,24 +293,43 @@ fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElem
                         .child(format!("{:.0}%", score.score * 100.0)),
                 ),
         )
+        .child(toggle);
+    let panel = panel.aria_label(summary_aria).child(summary);
+    if !expanded {
+        return panel.into_any_element();
+    }
+    let details_id = format!("plugins.{engine}.reliability_details");
+    let details_debug = details_id.clone();
+    panel
         .child(
             div()
-                .h(px(4.0))
-                .w_full()
-                .rounded_full()
-                .bg(rgb(theme::surface_elevated()))
+                .id(details_id.clone())
+                .role(Role::Group)
+                .aria_label(details_aria)
+                .accessibility_id(details_id)
+                .debug_selector(move || details_debug.clone())
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
                 .child(
                     div()
-                        .h_full()
+                        .h(px(4.0))
+                        .w_full()
                         .rounded_full()
-                        .w(relative(fraction))
-                        .bg(rgb(color)),
+                        .bg(rgb(theme::surface_elevated()))
+                        .child(
+                            div()
+                                .h_full()
+                                .rounded_full()
+                                .w(relative(fraction))
+                                .bg(rgb(color)),
+                        ),
+                )
+                .child(outcomes)
+                .when(
+                    score.latency_ms > 0 || score.last_latency_ms > 0 || has_breakdown,
+                    |el| el.child(performance),
                 ),
-        )
-        .child(outcomes)
-        .when(
-            score.latency_ms > 0 || score.last_latency_ms > 0 || has_breakdown,
-            |el| el.child(performance),
         )
         .into_any_element()
 }
@@ -605,6 +651,75 @@ fn plugin_matches_query(plugin: &crate::search::InstalledPlugin, query: &str) ->
             .any(|category| category.to_lowercase().contains(query))
 }
 
+fn setup_step(id: &'static str, number: &'static str, text: &'static str) -> AnyElement {
+    let aria = format!("Step {number}: {text}");
+    div()
+        .id(id)
+        .role(Role::Label)
+        .aria_label(aria)
+        .accessibility_id(id)
+        .debug_selector(move || id.to_string())
+        .flex()
+        .items_start()
+        .gap_2()
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(18.0))
+                .rounded_full()
+                .bg(rgb(theme::selected_bg()))
+                .text_xs()
+                .font_family(theme::FONT_MONO)
+                .text_color(rgb(theme::accent_soft()))
+                .child(number),
+        )
+        .child(div().text_xs().text_color(rgb(theme::text())).child(text))
+        .into_any_element()
+}
+
+fn setup_steps_panel() -> AnyElement {
+    div()
+        .id("plugins.setup_steps")
+        .role(Role::Group)
+        .aria_label("Set up search in 3 steps")
+        .accessibility_id("plugins.setup_steps")
+        .debug_selector(|| "plugins.setup_steps".to_string())
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p_4()
+        .rounded(px(theme::RADIUS_LG))
+        .bg(rgb(theme::surface()))
+        .border_1()
+        .border_color(rgba(theme::subtle_border()))
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::text()))
+                .child("Set up search in 3 steps"),
+        )
+        .child(setup_step(
+            "plugins.setup_step.1",
+            "1",
+            "Find a plugin you trust: a .py search engine supplied by you.",
+        ))
+        .child(setup_step(
+            "plugins.setup_step.2",
+            "2",
+            "Install it from its direct URL or a .py file above and confirm the trust prompt.",
+        ))
+        .child(setup_step(
+            "plugins.setup_step.3",
+            "3",
+            "Enable it, then search in Discover.",
+        ))
+        .into_any_element()
+}
+
 impl AppView {
     pub(crate) fn render_search_plugins(
         &mut self,
@@ -618,6 +733,8 @@ impl AppView {
         let installed_engines: std::collections::HashSet<String> =
             plugins.iter().map(|plugin| plugin.engine.clone()).collect();
         self.plugins_selected
+            .retain(|engine| installed_engines.contains(engine));
+        self.plugins_reliability_open
             .retain(|engine| installed_engines.contains(engine));
         let reliability = best_reliability(self.coordinator.search_reliability());
         let runtime = self.coordinator.search_runtime_status();
@@ -648,7 +765,8 @@ impl AppView {
                 })),
             )
             .child(
-                button_with_icon("plugins.refresh", "Check plugins", LucideIcon::RotateCw)
+                button_with_icon("plugins.refresh", "Reload plugins", LucideIcon::RotateCw)
+                    .tooltip(tooltip_text("Re-read installed plugin files from disk"))
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.coordinator.execute(Command::SearchRefreshPlugins);
                         cx.notify();
@@ -660,6 +778,9 @@ impl AppView {
                     "Check for updates",
                     LucideIcon::RefreshCw,
                 )
+                .tooltip(tooltip_text(
+                    "Download newer versions of URL-installed plugins",
+                ))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.coordinator.execute(Command::SearchCheckPluginUpdates);
                     cx.notify();
@@ -683,7 +804,7 @@ impl AppView {
             .child(components::page_header(
                 "plugins.heading",
                 "Plugins",
-                "Extend your application with additional providers and integrations.",
+                PLUGINS_PURPOSE,
                 Some(header_actions),
             ));
 
@@ -1032,6 +1153,7 @@ impl AppView {
 
         // --- Installed plugins ------------------------------------------------
         if plugins.is_empty() {
+            content = content.child(setup_steps_panel());
             content = content.child(empty_state(
                 "plugins.empty",
                 "No plugins installed",
@@ -1791,7 +1913,9 @@ impl AppView {
             );
         }
 
-        let reliability_panel = render_reliability(&plugin.engine, reliability);
+        let reliability_open = self.plugins_reliability_open.contains(&plugin.engine);
+        let reliability_panel =
+            render_reliability(&plugin.engine, reliability, reliability_open, cx);
         let reliability_column = div()
             .flex_none()
             .when(compact, |el| el.w_full())
@@ -2075,5 +2199,12 @@ mod tests {
         assert_eq!(best["engine"].score, 0.8);
         assert_eq!(format_latency(1_500), "1.5 s");
         assert_eq!(format_latency(250), "250 ms");
+    }
+
+    #[test]
+    fn purpose_copy_says_plugins_supply_discover_results_without_links() {
+        assert!(PLUGINS_PURPOSE.contains("search results for Discover"));
+        assert!(!PLUGINS_PURPOSE.contains("http"));
+        assert!(!PLUGINS_PURPOSE.contains("github"));
     }
 }

@@ -856,7 +856,14 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
 
     click(&mut vcx, "nav.plugins");
     let snap = ui_snapshot(&root, &mut vcx);
-    assert!(component(&snap, "plugins.check_updates").is_object());
+    assert_eq!(
+        component(&snap, "plugins.refresh")["label"],
+        "Reload plugins"
+    );
+    assert_eq!(
+        component(&snap, "plugins.check_updates")["label"],
+        "Check for updates"
+    );
     assert!(component(&snap, "plugins.list").is_object());
     assert_eq!(component(&snap, "plugins.sort.name")["toggled"], "True");
     assert!(component(&snap, "plugins.sort.updated").is_object());
@@ -3631,6 +3638,10 @@ fn plugins_page_shows_and_resets_reliability_scores() {
             .contains("not scored"),
         "a fresh plugin is unscored: {unscored:?}"
     );
+    assert!(
+        !has_component(&snap, "plugins.discover.reliability_toggle"),
+        "an unscored plugin has no telemetry to expand"
+    );
     assert!(!has_component(&snap, "plugins.discover.reset_score"));
 
     // Run one real search so the engine gets a score.
@@ -3665,15 +3676,35 @@ fn plugins_page_shows_and_resets_reliability_scores() {
     let label = scored["label"].as_str().unwrap_or_default().to_string();
     assert!(
         label.contains('%'),
-        "the plugin card shows a reliability percentage: {label}"
+        "the plugin row shows a reliability percentage: {label}"
     );
     assert!(
-        label.contains("Learning 1/3") && label.contains("1 ok") && label.contains("0 failed"),
-        "the reliability panel shows trust state and outcome breakdown: {label}"
+        label.contains("Learning 1/3") && label.contains("1 search"),
+        "the reliability summary shows trust state and search count: {label}"
     );
     assert!(
-        label.contains("avg ") && label.contains("last result"),
-        "the reliability panel shows average/last latency and last-run results: {label}"
+        !has_component(&snap, "plugins.discover.reliability_details"),
+        "telemetry breakdown starts collapsed"
+    );
+    assert_eq!(
+        component(&snap, "plugins.discover.reliability_toggle")["label"],
+        "Details"
+    );
+    click(&mut vcx, "plugins.discover.reliability_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let details = component(&snap, "plugins.discover.reliability_details");
+    let details_label = details["label"].as_str().unwrap_or_default().to_string();
+    assert!(
+        details_label.contains("1 ok") && details_label.contains("0 failed"),
+        "the reliability breakdown shows outcome counts: {details_label}"
+    );
+    assert!(
+        details_label.contains("avg ") && details_label.contains("last result"),
+        "the reliability breakdown shows average/last latency and last-run results: {details_label}"
+    );
+    assert_eq!(
+        component(&snap, "plugins.discover.reliability_toggle")["label"],
+        "Hide details"
     );
     assert!(has_component(&snap, "plugins.discover.reset_score"));
 
@@ -3706,6 +3737,11 @@ fn plugins_page_shows_and_resets_reliability_scores() {
             .contains("not scored"),
         "reset returns the engine to the neutral prior: {reset:?}"
     );
+    assert!(!has_component(
+        &snap,
+        "plugins.discover.reliability_details"
+    ));
+    assert!(!has_component(&snap, "plugins.discover.reliability_toggle"));
     assert!(!has_component(&snap, "plugins.discover.reset_score"));
     vcx.read_entity(&root, |view, _| {
         assert!(
@@ -6594,6 +6630,23 @@ fn discover_and_plugins_stay_plugin_free_and_explain_where_plugins_come_from() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(snap["screen"], "search_plugins");
     assert!(component(&snap, "plugins.install_panel").is_object());
+    assert!(component(&snap, "plugins.setup_steps").is_object());
+    for (index, expected) in [
+        (1, "Find a plugin you trust"),
+        (2, "Install it from its direct URL or a .py file"),
+        (3, "Enable it, then search in Discover"),
+    ] {
+        let step = component(&snap, &format!("plugins.setup_step.{index}"));
+        let label = step["label"].as_str().unwrap_or_default();
+        assert!(
+            label.contains(expected),
+            "setup step {index} should say {expected:?}: {label:?}"
+        );
+        assert!(
+            !label.contains("http"),
+            "setup copy has no plugin link: {label}"
+        );
+    }
     assert!(component(&snap, "plugins.empty").is_object());
     assert!(component(&snap, "plugins.empty_discover").is_object());
     assert!(!has_component(&snap, "plugins.install_help"));

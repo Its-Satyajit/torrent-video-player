@@ -1970,6 +1970,34 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "plugins.setup_steps",
+        component_type: "container",
+        screen: "plugins",
+        description: "Three-step setup hint shown when no plugin is installed",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.setup_step.1",
+        component_type: "label",
+        screen: "plugins",
+        description: "Setup step 1: find a plugin you trust",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.setup_step.2",
+        component_type: "label",
+        screen: "plugins",
+        description: "Setup step 2: install it from a URL or file",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "plugins.setup_step.3",
+        component_type: "label",
+        screen: "plugins",
+        description: "Setup step 3: enable it and search in Discover",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "plugins.search_input",
         component_type: "input",
         screen: "plugins",
@@ -2558,7 +2586,28 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         )
     } else if let Some(rest) = suffix_after(&id, "plugins.", ".reliability") {
         crate::search::plugin::validate_engine_name(rest).ok()?;
-        dynamic(&id, "label", "search_plugins", "Plugin reliability score")
+        dynamic(
+            &id,
+            "label",
+            "search_plugins",
+            "Plugin reliability summary (score and trust state)",
+        )
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".reliability_toggle") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(
+            &id,
+            "button",
+            "search_plugins",
+            "Show or hide the plugin reliability breakdown",
+        )
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".reliability_details") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(
+            &id,
+            "group",
+            "search_plugins",
+            "Plugin reliability breakdown (outcomes, latency, last results)",
+        )
     } else if let Some((engine, category)) = split_prefix_between(&id, "plugins.", ".category.") {
         crate::search::plugin::validate_engine_name(engine).ok()?;
         if !crate::search::is_known_category(category) {

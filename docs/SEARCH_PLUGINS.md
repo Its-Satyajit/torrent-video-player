@@ -242,15 +242,17 @@ plugins on the list were not tested and are not claimed as compatible.
   magnet or goes through the plugin's download handler, and **Play / Stream**,
   **Add to Library**, and **Description** (opens the default browser).
   **Manage plugins** opens the Plugins screen.
-- **Plugins** screen: runtime status (`Python 3.x.y`), the
-  third-party-code warning, **Install URLs** (accepts one or more direct `.py`
+- **Plugins** screen: subtitle explaining that plugins supply search results
+  for Discover, runtime status (`Python 3.x.y`), the third-party-code warning,
+  a 3-step setup hint when no plugin is installed, **Install URLs** (accepts one or more direct `.py`
   URLs separated by commas or new lines, including pasted multi-line lists;
   one trust confirmation covers the whole list, duplicate URLs are removed,
   URLs already installed from the same source are skipped as "already
   installed", and each new URL installs independently with failures reported
-  together), **Install .py file…**, **Check plugins** (re-import installed
-  files) and **Check for updates** (re-fetch every URL-installed plugin and
-  install changed files). While a bulk install runs, the page shows live
+  together), **Install .py file…**, **Reload plugins** (re-read installed
+  plugin files from disk) and **Check for updates** (re-fetch every
+  URL-installed plugin and install changed files), each with a tooltip
+  explaining the difference. While a bulk install runs, the page shows live
   progress (done/total, current URL and a progress bar) and disables the
   install controls; transient plugin download failures are retried. The trust
   confirmation list scrolls inside the dialog when many URLs are queued.
@@ -259,9 +261,10 @@ plugins on the list were not tested and are not claimed as compatible.
   selection checkbox and shows name, engine id, version, author, site URL,
   status (`Ready` / `Load error` + message), a details box with the
   **last-updated** date, **installed** date, labelled update source (saved URL
-  or "Local file — no update source") and categories, and a reliability panel
-  with score bar, Trusted/Learning badge, searches, ok/failed/timed-out
-  counts, average and last latency, last-run results, plus **Test**,
+  or "Local file — no update source") and categories, and a compact
+  reliability summary (Trusted/Learning badge, score percentage and search
+  count) whose **Details** toggle expands the score bar, ok/failed/timed-out
+  counts, average and last latency and last-run results, plus **Test**,
   **Open folder** (opens `<data_dir>/search/nova3/engines/` in the system file
   manager so you can edit a plugin's `.py` or add its JSON config),
   **Update** (only for plugins installed from a URL), enable / disable, reset
@@ -280,6 +283,6 @@ plugins on the list were not tested and are not claimed as compatible.
   by default; applies category-aware auto-disable after finished,
   non-cancelled searches), and a shortcut to plugin management.
   Local-file plugins have no source URL and are never auto-updated; use
-  **Check plugins** after replacing their file.
+  **Reload plugins** after replacing their file.
 - To install from the command line you can also drop a plugin file into
-  `<data_dir>/search/nova3/engines/` and press **Check plugins**.
+  `<data_dir>/search/nova3/engines/` and press **Reload plugins**.

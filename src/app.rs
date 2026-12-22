@@ -479,6 +479,8 @@ pub struct AppView {
     /// Installed plugin engines selected for bulk actions. Kept independent of
     /// the current search/filter so selection survives query changes.
     pub(crate) plugins_selected: std::collections::HashSet<String>,
+    /// Plugin engines whose reliability breakdown is expanded on Plugins.
+    pub(crate) plugins_reliability_open: std::collections::HashSet<String>,
     pub(crate) settings_category: crate::ui::settings::SettingsCategory,
     pub(crate) player_menu: Option<PlayerMenu>,
     pub(crate) player_diagnostics_open: bool,
@@ -965,6 +967,7 @@ impl AppView {
             plugins_filter: crate::ui::search_plugins::PluginsFilter::All,
             plugins_sort: crate::ui::search_plugins::PluginsSort::Name,
             plugins_selected: std::collections::HashSet::new(),
+            plugins_reliability_open: std::collections::HashSet::new(),
             settings_category: crate::ui::settings::SettingsCategory::All,
             player_menu: None,
             player_diagnostics_open: false,

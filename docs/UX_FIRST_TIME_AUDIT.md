@@ -601,4 +601,11 @@ across nav/pages (F2, F20).
   an explanatory tooltip; the toolbar shows `Max N at once` or `K of N slots
   used` counting only downloading torrents; and the `Queued` filter matches
   only rows whose badge is `Queued`.
-- **Remaining P2 (F9, F17, F21, F26, F27):** open.
+- **P2 item 14 (F27):** planned in
+  [`.scratch/plugins-clarity/spec.md`](../.scratch/plugins-clarity/spec.md)
+  and implemented: the Plugins subtitle says plugins supply search results for
+  Discover; empty state shows a 3-step setup hint; `Check plugins` is renamed
+  `Reload plugins` and both check buttons have distinguishing tooltips; each
+  row shows a compact reliability summary whose `Details` toggle expands the
+  breakdown (bar, outcomes, latency, last results), collapsed by default.
+- **Remaining P2 (F9, F17, F21, F26):** open.
