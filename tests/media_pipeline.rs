@@ -42,7 +42,7 @@ class {engine}:
             'link': {link:?},
             'name': 'Fixture Release',
             'size': '1 MB',
-            'seeds': 7,
+            'seeds': 12,
             'leech': 1,
             'engine_url': self.url,
             'desc_link': 'https://media.example/p/1',

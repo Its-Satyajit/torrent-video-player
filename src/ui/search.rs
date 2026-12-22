@@ -1,14 +1,15 @@
 use crate::app::{AppView, SearchSubmit};
 use crate::core::commands::Command;
+use crate::core::state::DEFAULT_MIN_SEEDERS;
 use crate::core::state::RESULT_PAGE_SIZE;
 use crate::core::state::{DiscoverSizeFilter, Screen, SearchChrome, SearchSort};
 use crate::search::organize::content_categories;
 use crate::search::{DiscoverSummary, InstalledPlugin};
 use crate::ui::components;
-use crate::ui::discover_card::render_discover_skeleton_card;
+use crate::ui::discover_card::render_discover_skeleton_row;
 use crate::ui::layout;
 use crate::ui::theme;
-use crate::ui::widgets::{button_with_icon, icon};
+use crate::ui::widgets::{button_with_icon, icon, tooltip_text};
 use gpui::{
     AnyElement, Context, FontWeight, Role, ScrollHandle, ScrollWheelEvent, Stateful, Window, div,
     linear_color_stop, linear_gradient, prelude::*, px, rgb, rgba, uniform_list,
@@ -57,6 +58,34 @@ fn result_count_label(count: usize) -> String {
     }
 }
 
+/// Enabled-source filter search only appears once the list is too long to
+/// scan as a plain chip row.
+const SOURCE_SEARCH_THRESHOLD: usize = 8;
+
+fn source_matches(plugin: &InstalledPlugin, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return true;
+    }
+    let name = plugin.name.to_lowercase();
+    let engine = plugin.engine.to_lowercase();
+    query
+        .split_whitespace()
+        .all(|term| name.contains(term) || engine.contains(term))
+}
+
+fn format_thousands(value: usize) -> String {
+    let digits = value.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn source_count_label(enabled: usize, total: usize) -> String {
     let noun = if total == 1 { "source" } else { "sources" };
     if enabled == total {
@@ -93,7 +122,7 @@ fn discover_summary_line(search: &SearchChrome, summary: &DiscoverSummary) -> St
     let mut clauses: Vec<String> = Vec::new();
     if summary.checking > 0 {
         clauses.push(format!(
-            "checking video contents ({}/{})",
+            "checking {}/{}",
             search.inspect_done, search.inspect_total
         ));
     }
@@ -101,13 +130,19 @@ fn discover_summary_line(search: &SearchChrome, summary: &DiscoverSummary) -> St
         clauses.push(format!("{} without video", summary.no_video));
     }
     if summary.unavailable > 0 {
-        clauses.push(format!("{} metadata unavailable", summary.unavailable));
+        clauses.push(format!("{} unavailable", summary.unavailable));
     }
     if summary.hidden_adult > 0 {
-        clauses.push(format!("{} adult results hidden", summary.hidden_adult));
+        clauses.push(format!(
+            "{} adult hidden",
+            format_thousands(summary.hidden_adult)
+        ));
     }
     if summary.deferred > 0 {
-        clauses.push(format!("{} more results not checked yet", summary.deferred));
+        clauses.push(format!(
+            "{} not checked",
+            format_thousands(summary.deferred)
+        ));
     }
     if !clauses.is_empty() {
         line.push_str(" · ");
@@ -126,7 +161,7 @@ fn active_filter_count(search: &SearchChrome) -> usize {
     if search.content_category != "all" {
         count += 1;
     }
-    if search.min_seeders > 0 {
+    if search.min_seeders != DEFAULT_MIN_SEEDERS {
         count += 1;
     }
     if search.size_filter != DiscoverSizeFilter::Any {
@@ -139,37 +174,6 @@ fn active_filter_count(search: &SearchChrome) -> usize {
         count += 1;
     }
     count
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct DiscoverGridMetrics {
-    columns: u16,
-    gap: f32,
-    card_width: f32,
-    image_height: f32,
-}
-
-/// Responsive Discover grid sizing: 16:9 cards whose image height follows the
-/// computed card width so every card has the same dimensions and ratio.
-fn discover_grid_metrics(viewport_width: f32, compact: bool) -> DiscoverGridMetrics {
-    let horizontal_padding = if compact {
-        layout::CONTENT_PADDING_COMPACT
-    } else {
-        layout::CONTENT_PADDING_X
-    };
-    let available = (viewport_width - horizontal_padding * 2.0).max(180.0);
-    let gap = 16.0;
-    let min_card_width = 200.0;
-    let columns = (((available + gap) / (min_card_width + gap)).floor() as u16).clamp(1, 8);
-    let card_width =
-        ((available - gap * (columns.saturating_sub(1) as f32)) / columns as f32).max(120.0);
-    let image_height = (card_width * 9.0 / 16.0).round();
-    DiscoverGridMetrics {
-        columns,
-        gap,
-        card_width,
-        image_height,
-    }
 }
 
 fn filter_option(id: String, label: impl Into<String>, active: bool) -> Stateful<gpui::Div> {
@@ -434,21 +438,18 @@ fn discover_alert(
     }
 }
 
-fn render_discover_skeleton_grid(metrics: DiscoverGridMetrics) -> AnyElement {
-    let count = (metrics.columns as usize * 2).max(4);
+fn render_discover_skeleton_list() -> AnyElement {
     div()
         .id("search.skeleton_grid")
         .role(Role::Group)
         .aria_label("Loading results")
         .accessibility_id("search.skeleton_grid")
         .debug_selector(|| "search.skeleton_grid".to_string())
-        .grid()
-        .grid_cols(metrics.columns)
-        .gap(px(metrics.gap))
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
         .w_full()
-        .children(
-            (0..count).map(|index| render_discover_skeleton_card(index, metrics.image_height)),
-        )
+        .children((0..6).map(render_discover_skeleton_row))
         .into_any_element()
 }
 
@@ -703,23 +704,50 @@ impl AppView {
         compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut source_options = vec![
-            filter_option(
-                "search.engine.all".to_string(),
-                "All enabled",
-                search.engine.is_none(),
+        let enabled_plugins: Vec<&InstalledPlugin> =
+            plugins.iter().filter(|plugin| plugin.enabled).collect();
+        let source_query = self.discover_source_filter.read(cx).text();
+        let source_count_text = if source_query.trim().is_empty() {
+            source_count_label(enabled_plugins.len(), enabled_plugins.len())
+        } else {
+            let noun = if enabled_plugins.len() == 1 {
+                "source"
+            } else {
+                "sources"
+            };
+            format!(
+                "{} of {} {noun}",
+                enabled_plugins
+                    .iter()
+                    .filter(|plugin| source_matches(plugin, source_query))
+                    .count(),
+                enabled_plugins.len()
             )
-            .on_click(cx.listener(|view, _, _, cx| {
-                view.coordinator
-                    .execute(Command::SearchSetEngine { engine: None });
-                cx.notify();
-            }))
-            .into_any_element(),
-        ];
-        for plugin in plugins.iter().filter(|plugin| plugin.enabled) {
-            let engine = plugin.engine.clone();
-            let active = search.engine.as_deref() == Some(plugin.engine.as_str());
-            source_options.push(
+        };
+        let show_source_search = enabled_plugins.len() > SOURCE_SEARCH_THRESHOLD;
+        let all_sources = filter_option(
+            "search.engine.all".to_string(),
+            "All enabled",
+            search.engine.is_none(),
+        )
+        .on_click(cx.listener(|view, _, _, cx| {
+            view.coordinator
+                .execute(Command::SearchSetEngine { engine: None });
+            cx.notify();
+        }))
+        .into_any_element();
+        let filtered_plugins: Vec<&InstalledPlugin> = enabled_plugins
+            .iter()
+            .copied()
+            .filter(|plugin| source_matches(plugin, source_query))
+            .collect();
+        let no_source_matches =
+            show_source_search && filtered_plugins.is_empty() && !enabled_plugins.is_empty();
+        let source_chips: Vec<AnyElement> = filtered_plugins
+            .into_iter()
+            .map(|plugin| {
+                let engine = plugin.engine.clone();
+                let active = search.engine.as_deref() == Some(plugin.engine.as_str());
                 filter_option(
                     format!("search.engine.{}", plugin.engine),
                     plugin.name.clone(),
@@ -731,9 +759,103 @@ impl AppView {
                     });
                     cx.notify();
                 }))
-                .into_any_element(),
-            );
-        }
+                .into_any_element()
+            })
+            .collect();
+        let sources_group: AnyElement = if show_source_search {
+            let count_id = "search.source_filter_count".to_string();
+            let count_debug = count_id.clone();
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::text_muted()))
+                        .child("Torrent sources"),
+                )
+                .child(all_sources)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .w_full()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .max_w(px(280.0))
+                                .child(self.discover_source_filter.clone()),
+                        )
+                        .child(
+                            div()
+                                .id(count_id.clone())
+                                .role(Role::Status)
+                                .aria_label(source_count_text.clone())
+                                .accessibility_id(count_id)
+                                .debug_selector(move || count_debug.clone())
+                                .text_xs()
+                                .text_color(rgb(theme::text_muted()))
+                                .child(source_count_text),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("search.engine.list")
+                        .role(Role::Group)
+                        .aria_label("Torrent sources")
+                        .accessibility_id("search.engine.list")
+                        .debug_selector(|| "search.engine.list".to_string())
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(8.0))
+                        .w_full()
+                        .max_h(px(132.0))
+                        .overflow_y_scroll()
+                        .restrict_scroll_to_axis()
+                        .children(source_chips),
+                )
+                .when(no_source_matches, |el| {
+                    el.child(
+                        div()
+                            .id("search.engine.no_match")
+                            .role(Role::Status)
+                            .aria_label(format!("No sources match “{}”.", source_query.trim()))
+                            .accessibility_id("search.engine.no_match")
+                            .debug_selector(|| "search.engine.no_match".to_string())
+                            .text_xs()
+                            .text_color(rgb(theme::text_muted()))
+                            .child(format!("No sources match “{}”.", source_query.trim())),
+                    )
+                })
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::text_muted()))
+                        .child("Torrent sources"),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(all_sources)
+                        .children(source_chips),
+                )
+                .into_any_element()
+        };
 
         let mut content_options: Vec<AnyElement> = Vec::new();
         for (id, label) in content_categories(show_adult) {
@@ -912,8 +1034,12 @@ impl AppView {
                 view.coordinator.execute(Command::SearchSetContentCategory {
                     category: "all".to_string(),
                 });
-                view.coordinator
-                    .execute(Command::SearchSetMinSeeders { min_seeders: 0 });
+                view.coordinator.execute(Command::SearchSetMinSeeders {
+                    min_seeders: DEFAULT_MIN_SEEDERS,
+                });
+                view.discover_source_filter.update(cx, |input, cx| {
+                    input.set_text("", cx);
+                });
                 view.coordinator.execute(Command::SearchSetSizeFilter {
                     filter: "any".to_string(),
                 });
@@ -963,7 +1089,7 @@ impl AppView {
             .grid_cols(if compact { 1 } else { 3 })
             .gap(px(if compact { 18.0 } else { 22.0 }))
             .children([
-                filter_group("Torrent sources", source_options),
+                sources_group,
                 filter_group("Content types", content_options),
                 filter_group("Minimum seeders", seeder_options),
                 filter_group("File size", size_options),
@@ -1019,7 +1145,6 @@ impl AppView {
     ) -> AnyElement {
         let viewport_width = window.viewport_size().width.as_f32();
         let compact = viewport_width < 720.0;
-        let metrics = discover_grid_metrics(viewport_width, compact);
         // Organising every result is the single most expensive thing this
         // screen could do per frame, so use the cached view. The small clone
         // below keeps the render helpers' `&SearchState` signatures intact.
@@ -1067,7 +1192,6 @@ impl AppView {
         // Set when the results pane renders as a lazy list instead of a plain
         // column of every card.
         let mut results_pane: Option<AnyElement> = None;
-        let mut results_footer: Option<AnyElement> = None;
 
         let mut content = div()
             .flex()
@@ -1375,29 +1499,48 @@ impl AppView {
             ));
         }
         let failed_engines: Vec<&str> = search.failed_engines.iter().map(String::as_str).collect();
-        if !failed_engines.is_empty() {
+        let failed_chip: Option<AnyElement> = if failed_engines.is_empty() {
+            None
+        } else {
             let noun = if failed_engines.len() == 1 {
                 "source"
             } else {
                 "sources"
             };
-            content = content.child(
+            let detail = format!(
+                "{} {noun} didn’t respond: {}. Continuing with the other sources — details are in the app log.",
+                failed_engines.len(),
+                failed_engines.join(", ")
+            );
+            Some(
                 div()
                     .id("search.sources_failed")
                     .role(Role::Status)
-                    .aria_label("Some search sources did not respond")
+                    .aria_label(detail.clone())
                     .accessibility_id("search.sources_failed")
                     .debug_selector(|| "search.sources_failed".to_string())
-                    .w_full()
+                    .flex()
+                    .items_center()
+                    .flex_none()
+                    .gap(px(5.0))
+                    .px(px(7.0))
+                    .py(px(3.0))
+                    .rounded(px(6.0))
+                    .bg(rgb(theme::elevated()))
+                    .border_1()
+                    .border_color(rgba(theme::subtle_border()))
                     .text_xs()
                     .text_color(rgb(theme::text_muted()))
-                    .child(format!(
-                        "{} {noun} didn’t respond: {}. Continuing with the other sources — details are in the app log.",
-                        failed_engines.len(),
-                        failed_engines.join(", ")
-                    )),
-            );
-        }
+                    .tooltip(tooltip_text(detail))
+                    .child(
+                        icon(LucideIcon::CircleAlert)
+                            .size(px(12.0))
+                            .text_color(rgb(theme::warning())),
+                    )
+                    .child(format!("{} {noun} didn’t respond", failed_engines.len()))
+                    .into_any_element(),
+            )
+        };
         if let Some(engine_name) = &search.handoff_pending {
             content = content.child(
                 div()
@@ -1411,16 +1554,24 @@ impl AppView {
             );
         }
 
-        if search.results_len > 0 || summary.checking > 0 || summary.deferred > 0 {
-            let line = discover_summary_line(&search, &summary);
-            let summary_row = div()
+        let has_summary = search.results_len > 0 || summary.checking > 0 || summary.deferred > 0;
+        if has_summary || failed_chip.is_some() || remaining > 0 {
+            let mut status_row = div()
+                .id("search.status_bar")
+                .role(Role::Group)
+                .aria_label("Search status")
+                .accessibility_id("search.status_bar")
+                .debug_selector(|| "search.status_bar".to_string())
                 .flex()
                 .items_center()
-                .justify_between()
-                .flex_wrap()
                 .gap(px(8.0))
                 .w_full()
-                .child(
+                .min_w_0()
+                .flex_shrink_0();
+            if has_summary {
+                let line = discover_summary_line(&search, &summary);
+                let line_tooltip = line.clone();
+                status_row = status_row.child(
                     div()
                         .id("search.inspect_progress")
                         .role(Role::Status)
@@ -1429,68 +1580,103 @@ impl AppView {
                         .debug_selector(|| "search.inspect_progress".to_string())
                         .flex_1()
                         .min_w_0()
+                        .truncate()
                         .text_xs()
                         .text_color(rgb(theme::text_muted()))
+                        .tooltip(tooltip_text(line_tooltip))
                         .child(line),
                 );
-            content = content.child(summary_row);
+            }
+            if let Some(chip) = failed_chip {
+                status_row = status_row.child(chip);
+            }
+            if remaining > 0 {
+                let noun = if remaining == 1 { "result" } else { "results" };
+                let full_label = format!("Show more results ({remaining} {noun} left)");
+                let next_page = remaining.min(RESULT_PAGE_SIZE);
+                let show_more = div()
+                    .id("search.show_more")
+                    .role(Role::Button)
+                    .aria_label(full_label.clone())
+                    .accessibility_id("search.show_more")
+                    .debug_selector(|| "search.show_more".to_string())
+                    .flex()
+                    .items_center()
+                    .flex_none()
+                    .gap(px(4.0))
+                    .h(px(24.0))
+                    .px(px(8.0))
+                    .rounded(px(6.0))
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(theme::accent()))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgba(theme::accent_alpha(0x14))))
+                    .tooltip(tooltip_text(full_label))
+                    .child(if next_page == 1 {
+                        "Show 1 more".to_string()
+                    } else {
+                        format!("Show {next_page} more")
+                    })
+                    .child(
+                        icon(LucideIcon::ChevronDown)
+                            .size(px(12.0))
+                            .text_color(rgb(theme::accent())),
+                    )
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.coordinator.execute(Command::SearchShowMoreResults);
+                        cx.notify();
+                    }));
+                status_row = status_row.child(components::focusable(show_more));
+            }
+            if entry_count > 0 {
+                let hint_text = "Play now starts playback right away. Add to library downloads without playing.";
+                status_row = status_row.child(
+                    div()
+                        .id("search.results_hint")
+                        .role(Role::Group)
+                        .aria_label(hint_text)
+                        .accessibility_id("search.results_hint")
+                        .debug_selector(|| "search.results_hint".to_string())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_none()
+                        .size(px(20.0))
+                        .rounded(px(5.0))
+                        .text_color(rgb(theme::text_muted()))
+                        .hover(|style| style.bg(rgb(theme::elevated())))
+                        .tooltip(tooltip_text(hint_text.to_string()))
+                        .child(
+                            icon(LucideIcon::Info)
+                                .size(px(13.0))
+                                .text_color(rgb(theme::text_muted())),
+                        ),
+                );
+            }
+            content = content.child(status_row);
         }
 
         if entry_count > 0 {
-            content = content.child(
-                div()
-                    .id("search.results_hint")
-                    .role(Role::Group)
-                    .aria_label(
-                        "Play now starts playback right away. Add to library downloads without playing.",
-                    )
-                    .accessibility_id("search.results_hint")
-                    .debug_selector(|| "search.results_hint".to_string())
-                    .w_full()
-                    .text_xs()
-                    .text_color(rgb(theme::text_muted()))
-                    .child(
-                        "Play now starts playback right away · Add to library downloads without playing.",
-                    ),
-            );
-            // Only the card rows in view are built: a long result list keeps a
-            // screenful of cards alive instead of every revealed result. The
-            // cached summary is shared by reference instead of cloning every
-            // revealed entry on each frame, and rendering has no side effects:
-            // more results are revealed by the wheel-at-bottom handler or the
-            // Show more button, never from inside a row render.
+            // Only rows in view are built: a long result list keeps a screenful
+            // of rows alive instead of every revealed result. The cached summary
+            // is shared by reference instead of cloning every revealed entry on
+            // each frame, and rendering has no side effects: more results are
+            // revealed by the wheel-at-bottom handler or the Show more button,
+            // never from inside a row render.
             let entries = summary.clone();
             let busy = search.handoff_pending.is_some();
-            let columns = metrics.columns.max(1) as usize;
-            let row_count = entry_count.div_ceil(columns);
             let row_entries = entries.clone();
             let page_entries = entry_count;
-            let row_metrics = metrics;
             let view_handle = cx.entity().downgrade();
             let results_rows = uniform_list(
                 "search.results_grid",
-                row_count,
+                page_entries,
                 move |range, _window, cx| {
                     let mut rows = Vec::with_capacity(range.len());
                     let updated = view_handle.update(cx, |view, cx| {
                         for row in range {
-                            let first = row * columns;
-                            let last = ((row + 1) * columns).min(page_entries);
-                            let mut cells = Vec::with_capacity(last.saturating_sub(first));
-                            for entry in row_entries.entries.iter().take(last).skip(first) {
-                                cells.push(
-                                    div()
-                                        .w(px(row_metrics.card_width))
-                                        .flex_none()
-                                        .child(view.render_discover_result_card(
-                                            entry,
-                                            busy,
-                                            row_metrics.image_height,
-                                            cx,
-                                        ))
-                                        .into_any_element(),
-                                );
-                            }
+                            let entry = &row_entries.entries[row];
                             rows.push(
                                 div()
                                     .id(format!("search.results.row.{row}"))
@@ -1498,12 +1684,11 @@ impl AppView {
                                         let id = format!("search.results.row.{row}");
                                         move || id.clone()
                                     })
-                                    .flex()
-                                    .items_start()
-                                    .gap(px(row_metrics.gap))
-                                    .pb(px(row_metrics.gap))
+                                    .pb(px(8.0))
                                     .w_full()
-                                    .children(cells)
+                                    .child(
+                                        view.render_discover_result_row(entry, busy, compact, cx),
+                                    )
                                     .into_any_element(),
                             );
                         }
@@ -1563,7 +1748,7 @@ impl AppView {
                                 },
                             )),
                     )
-                    .child(render_discover_skeleton_grid(metrics)),
+                    .child(render_discover_skeleton_list()),
             );
         } else if let Some(query) = &search.last_query
             && search.reports_ok
@@ -1633,37 +1818,6 @@ impl AppView {
             ));
         }
 
-        if remaining > 0 {
-            let noun = if remaining == 1 { "result" } else { "results" };
-            results_footer = Some(
-                div()
-                    .w_full()
-                    .py(px(8.0))
-                    .flex()
-                    .justify_center()
-                    .flex_shrink_0()
-                    .child(
-                        div()
-                            .id("search.show_more_row")
-                            .debug_selector(|| "search.show_more_row".to_string())
-                            .child(
-                                button_with_icon(
-                                    "search.show_more",
-                                    format!("Show more results ({remaining} {noun} left)"),
-                                    LucideIcon::ChevronDown,
-                                )
-                                .on_click(cx.listener(
-                                    |view, _, _, cx| {
-                                        view.coordinator.execute(Command::SearchShowMoreResults);
-                                        cx.notify();
-                                    },
-                                )),
-                            ),
-                    )
-                    .into_any_element(),
-            );
-        }
-
         if let Some(pane) = results_pane {
             let results = div()
                 .flex()
@@ -1679,8 +1833,7 @@ impl AppView {
                     el.px(px(layout::CONTENT_PADDING_X))
                         .pb(px(layout::CONTENT_PADDING_Y))
                 })
-                .child(pane)
-                .when_some(results_footer, |el, footer| el.child(footer));
+                .child(pane);
             let page = div()
                 .flex()
                 .flex_col()
@@ -1689,9 +1842,6 @@ impl AppView {
                 .child(content)
                 .child(results);
             return search_page(page);
-        }
-        if let Some(footer) = results_footer {
-            content = content.child(footer);
         }
         search_scroll(content, &scroll_handle, on_wheel)
     }
@@ -1777,34 +1927,31 @@ mod tests {
     }
 
     #[test]
-    fn grid_metrics_keep_uniform_card_ratio_and_fit_width() {
-        for (width, compact) in [
-            (320.0, true),
-            (600.0, true),
-            (720.0, false),
-            (800.0, false),
-            (1100.0, false),
-            (1400.0, false),
-            (2400.0, false),
-        ] {
-            let metrics = discover_grid_metrics(width, compact);
-            let padding = if compact {
-                layout::CONTENT_PADDING_COMPACT
-            } else {
-                layout::CONTENT_PADDING_X
-            };
-            let available = width - padding * 2.0;
-            assert!(metrics.columns >= 1 && metrics.columns <= 8);
-            assert!(metrics.card_width <= available);
-            let expected_image = (metrics.card_width * 9.0 / 16.0).round();
-            assert_eq!(metrics.image_height, expected_image);
-        }
-        let compact_metrics = discover_grid_metrics(600.0, true);
-        assert_eq!(compact_metrics.columns, 2);
-        let desktop_metrics = discover_grid_metrics(1100.0, false);
-        assert_eq!(desktop_metrics.columns, 4);
-        let wide_metrics = discover_grid_metrics(1400.0, false);
-        assert_eq!(wide_metrics.columns, 6);
+    fn source_search_matches_names_and_engines_for_large_plugin_lists() {
+        let plugin = |engine: &str, name: &str| InstalledPlugin {
+            engine: engine.to_string(),
+            name: name.to_string(),
+            site_url: String::new(),
+            categories: Vec::new(),
+            version: None,
+            author: None,
+            source_url: None,
+            enabled: true,
+            installed_at: 0,
+            updated_at: 0,
+            last_error: None,
+        };
+        let french = plugin("cpasbien", "Cpasbien (french)");
+        let rarbg = plugin("rarbg", "The RarBG AP");
+        assert!(source_matches(&french, ""));
+        assert!(source_matches(&french, "french"));
+        assert!(source_matches(&french, "CPASBIEN"));
+        assert!(source_matches(&rarbg, "rarbg ap"));
+        assert!(!source_matches(&french, "rarbg"));
+        assert!(!source_matches(&rarbg, "french"));
+        assert!(source_matches(&rarbg, "the ap"));
+        // 90+ plugins remain a bounded, searchable list, never a flat wall.
+        assert_eq!(SOURCE_SEARCH_THRESHOLD, 8);
     }
 
     #[test]
@@ -1813,11 +1960,17 @@ mod tests {
         assert_eq!(active_filter_count(&state.chrome()), 0);
         state.engine = Some("minimal".to_string());
         state.content_category = "movie".to_string();
-        state.min_seeders = 10;
+        state.min_seeders = 0;
         state.size_filter = DiscoverSizeFilter::From500MbTo2Gb;
         state.sort = SearchSort::Size;
         state.show_all = true;
         assert_eq!(active_filter_count(&state.chrome()), 6);
+        assert_eq!(
+            crate::core::state::SearchState::default().min_seeders,
+            DEFAULT_MIN_SEEDERS
+        );
+        assert_eq!(DEFAULT_MIN_SEEDERS, 10);
+        assert_eq!(format_thousands(3807), "3,807");
     }
 
     #[test]
@@ -1848,7 +2001,7 @@ mod tests {
         let line = discover_summary_line(&state.chrome(), &summary);
         assert_eq!(
             line,
-            "2 video torrents found · checking video contents (2/5) · 1 without video · 2 metadata unavailable · 4 adult results hidden · 6 more results not checked yet"
+            "2 video torrents found · checking 2/5 · 1 without video · 2 unavailable · 4 adult hidden · 6 not checked"
         );
         assert!(!line.contains("source"));
         assert!(!line.contains(" ms"));
@@ -1867,7 +2020,7 @@ mod tests {
         };
         assert_eq!(
             discover_summary_line(&state.chrome(), &deferred_only),
-            "No video torrents yet · 4 more results not checked yet"
+            "No video torrents yet · 4 not checked"
         );
         state.cancelled = true;
         summary.confirmed = 1;

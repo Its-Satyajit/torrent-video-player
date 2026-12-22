@@ -553,7 +553,9 @@ impl ResultInspection {
 /// Number of Discover results revealed per page. The grid renders at most one
 /// page of cards at a time and only those results are queued for metadata
 /// inspection, so a 1000-result search never floods the inspector.
-pub const RESULT_PAGE_SIZE: usize = 20;
+pub const RESULT_PAGE_SIZE: usize = 25;
+/// Default minimum seeder count for Discover searches.
+pub const DEFAULT_MIN_SEEDERS: i64 = 10;
 
 /// State of the streaming availability lookup for the open media details
 /// dialog (separate capability from metadata lookup).
@@ -755,7 +757,7 @@ impl Default for SearchState {
             plugin_tests: std::collections::HashMap::new(),
             content_category: "all".to_string(),
             sort: SearchSort::Seeds,
-            min_seeders: 0,
+            min_seeders: DEFAULT_MIN_SEEDERS,
             size_filter: DiscoverSizeFilter::Any,
             inspections: std::collections::HashMap::new(),
             inspect_total: 0,

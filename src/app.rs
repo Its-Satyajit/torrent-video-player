@@ -457,6 +457,7 @@ pub struct AppView {
     /// dialog stays open with the user's text on an invalid link or path.
     pub(crate) add_video_error: Option<String>,
     pub(crate) search_input: Entity<TextInput>,
+    pub(crate) discover_source_filter: Entity<TextInput>,
     pub(crate) library_search_input: Entity<TextInput>,
     pub(crate) plugins_search_input: Entity<TextInput>,
     pub(crate) settings_search_input: Entity<TextInput>,
@@ -656,6 +657,10 @@ impl AppView {
             .with_large_style()
             .with_trailing_hint("Ctrl K")
         });
+        let discover_source_filter = cx.new(|cx| {
+            TextInput::new(cx, "search.source_filter_input", "Find a source...")
+                .with_leading_icon(gpui_icons::LucideIcon::Search)
+        });
         let library_search_input = cx.new(|cx| {
             TextInput::new(cx, "library.search_input", "Search your library...")
                 .with_leading_icon(gpui_icons::LucideIcon::Search)
@@ -676,6 +681,8 @@ impl AppView {
             }
             cx.notify();
         });
+        let discover_source_filter_sub =
+            cx.observe(&discover_source_filter, |_, _, cx| cx.notify());
         let library_search_sub = cx.observe(&library_search_input, |_, _, cx| cx.notify());
         let plugins_search_sub = cx.observe(&plugins_search_input, |_, _, cx| cx.notify());
         let settings_search_sub = cx.observe(&settings_search_input, |_, _, cx| cx.notify());
@@ -953,6 +960,7 @@ impl AppView {
             add_video_open: false,
             add_video_error: None,
             search_input,
+            discover_source_filter,
             library_search_input,
             plugins_search_input,
             settings_search_input,
@@ -1047,6 +1055,7 @@ impl AppView {
                 quit_subscription,
                 appearance_subscription,
                 torrent_input_sub,
+                discover_source_filter_sub,
                 library_search_sub,
                 plugins_search_sub,
                 settings_search_sub,

@@ -41,34 +41,6 @@ pub fn confidence_note(confidence: f32) -> Option<&'static str> {
     }
 }
 
-fn image_action(id: String, label: &'static str, icon_kind: LucideIcon) -> Stateful<Div> {
-    let debug_id = id.clone();
-    components::focusable(
-        div()
-            .id(id.clone())
-            .role(Role::Button)
-            .aria_label(label)
-            .accessibility_id(id)
-            .debug_selector(move || debug_id.clone())
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(26.0))
-            .rounded(px(7.0))
-            .bg(rgba(theme::media_scrim(0xCC)))
-            .border_1()
-            .border_color(rgba(theme::media_alpha(0x33)))
-            .cursor_pointer()
-            .hover(|style| style.bg(rgba(theme::media_scrim(0xF2))))
-            .tooltip(tooltip_text(label.to_string()))
-            .child(
-                icon(icon_kind)
-                    .size(px(13.0))
-                    .text_color(rgb(theme::MEDIA_TEXT)),
-            ),
-    )
-}
-
 fn skeleton_block(animation_id: String, height: f32, width: Option<f32>) -> AnyElement {
     let mut block = div()
         .h(px(height))
@@ -90,8 +62,8 @@ fn skeleton_block(animation_id: String, height: f32, width: Option<f32>) -> AnyE
         .into_any_element()
 }
 
-/// Skeleton placeholder for one Discover grid card while a search runs.
-pub(crate) fn render_discover_skeleton_card(index: usize, image_height: f32) -> AnyElement {
+/// Skeleton placeholder for one Discover list row while a search runs.
+pub(crate) fn render_discover_skeleton_row(index: usize) -> AnyElement {
     let debug_id = format!("search.skeleton.{index}");
     let accessibility_id = debug_id.clone();
     div()
@@ -101,71 +73,104 @@ pub(crate) fn render_discover_skeleton_card(index: usize, image_height: f32) -> 
         .accessibility_id(accessibility_id)
         .debug_selector(move || debug_id.clone())
         .w_full()
+        .h(px(70.0))
         .flex()
-        .flex_col()
-        .rounded(px(12.0))
-        .overflow_hidden()
+        .items_center()
+        .gap(px(12.0))
+        .px(px(8.0))
+        .py(px(7.0))
+        .rounded(px(10.0))
         .bg(rgb(theme::surface()))
         .border_1()
         .border_color(rgba(theme::subtle_border()))
-        .child(skeleton_block(
-            format!("discover-skeleton-{index}-image"),
-            image_height,
-            None,
-        ))
+        .child(
+            div()
+                .flex_none()
+                .w(px(96.0))
+                .h(px(54.0))
+                .rounded(px(7.0))
+                .overflow_hidden()
+                .child(skeleton_block(
+                    format!("discover-skeleton-{index}-image"),
+                    54.0,
+                    None,
+                )),
+        )
         .child(
             div()
                 .flex()
                 .flex_col()
+                .flex_1()
+                .min_w_0()
                 .gap_2()
-                .p_3()
-                .child(skeleton_block(
+                .child(div().w_full().max_w(px(240.0)).child(skeleton_block(
                     format!("discover-skeleton-{index}-title"),
                     14.0,
-                    Some(182.0),
-                ))
-                .child(skeleton_block(
+                    None,
+                )))
+                .child(div().w_full().max_w(px(180.0)).child(skeleton_block(
                     format!("discover-skeleton-{index}-meta"),
                     11.0,
-                    Some(118.0),
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(skeleton_block(
-                            format!("discover-skeleton-{index}-size"),
-                            11.0,
-                            Some(52.0),
-                        ))
-                        .child(skeleton_block(
-                            format!("discover-skeleton-{index}-seeds"),
-                            11.0,
-                            Some(92.0),
-                        )),
-                )
+                    None,
+                ))),
+        )
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_2()
                 .child(skeleton_block(
-                    format!("discover-skeleton-{index}-source"),
-                    11.0,
-                    Some(96.0),
+                    format!("discover-skeleton-{index}-play"),
+                    30.0,
+                    Some(74.0),
                 ))
                 .child(skeleton_block(
                     format!("discover-skeleton-{index}-action"),
-                    32.0,
-                    None,
+                    30.0,
+                    Some(96.0),
                 )),
         )
         .into_any_element()
 }
 
+fn row_icon_button(id: String, label: &'static str, icon_kind: LucideIcon) -> Stateful<Div> {
+    let debug_id = id.clone();
+    components::focusable(
+        div()
+            .id(id.clone())
+            .role(Role::Button)
+            .aria_label(label)
+            .accessibility_id(id)
+            .debug_selector(move || debug_id.clone())
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_none()
+            .size(px(28.0))
+            .rounded(px(7.0))
+            .bg(rgb(theme::surface()))
+            .border_1()
+            .border_color(rgba(theme::subtle_border()))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(theme::elevated())))
+            .tooltip(tooltip_text(label.to_string()))
+            .child(
+                icon(icon_kind)
+                    .size(px(13.0))
+                    .text_color(rgb(theme::text_muted())),
+            ),
+    )
+}
+
 impl AppView {
-    pub(crate) fn render_discover_result_card(
+    /// Concise single-row Discover result item. Keeps the previous debug and
+    /// accessibility ids so actions and tests remain stable.
+    pub(crate) fn render_discover_result_row(
         &mut self,
         entry: &DiscoverEntry,
         busy: bool,
-        image_height: f32,
+        compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let index = entry.index;
@@ -283,7 +288,7 @@ impl AppView {
         let state_id = format!("search.result.{index}.state");
         let accessibility_id = state_id.clone();
         let debug_id = state_id.clone();
-        let (image_status, confirmed_badge) = if confirmed {
+        let (state_badge, confirmed_badge) = if confirmed {
             let tick = div()
                 .id(state_id)
                 .role(Role::Status)
@@ -305,9 +310,7 @@ impl AppView {
                 .aria_label(state_full.clone())
                 .accessibility_id(accessibility_id)
                 .debug_selector(move || debug_id.clone())
-                .absolute()
-                .top(px(8.0))
-                .right(px(8.0))
+                .flex_none()
                 .px_2()
                 .py_0p5()
                 .rounded(px(5.0))
@@ -367,6 +370,9 @@ impl AppView {
             None
         };
 
+        let thumb_width = if compact { 64.0 } else { 96.0 };
+        let thumb_height = if compact { 40.0 } else { 54.0 };
+        let monogram_size = if compact { 26.0 } else { 34.0 };
         let artwork: AnyElement = match &entry.poster {
             Some(path) => img(path.clone())
                 .size_full()
@@ -388,23 +394,23 @@ impl AppView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .size(px(66.0))
-                        .rounded(px(20.0))
+                        .size(px(monogram_size))
+                        .rounded(px(9.0))
                         .bg(rgba(theme::accent_alpha(0x1F)))
                         .border_1()
                         .border_color(rgba(theme::accent_alpha(0x4D)))
                         .child(
                             div()
-                                .text_3xl()
+                                .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(theme::text()))
                                 .child(monogram),
                         ),
                 )
                 .child(
-                    div().absolute().right(px(10.0)).bottom(px(9.0)).child(
+                    div().absolute().right(px(5.0)).bottom(px(4.0)).child(
                         icon(LucideIcon::Clapperboard)
-                            .size(px(15.0))
+                            .size(px(11.0))
                             .text_color(rgba(theme::text_alpha(0x33))),
                     ),
                 )
@@ -418,6 +424,12 @@ impl AppView {
         if let Some(category) = category_text {
             meta_parts.push(category);
         }
+        if let Some(resolution) = resolution.clone() {
+            meta_parts.push(resolution);
+        }
+        if size_text != "—" {
+            meta_parts.push(size_text);
+        }
         let meta_text = if meta_parts.is_empty() {
             "—".to_string()
         } else {
@@ -425,16 +437,15 @@ impl AppView {
         };
 
         let details_id = format!("search.result.{index}.details");
-        let details_button = image_action(details_id, "View details", LucideIcon::Info).on_click(
-            cx.listener(move |view, _, _, cx| {
+        let details_button = row_icon_button(details_id, "View details", LucideIcon::Info)
+            .on_click(cx.listener(move |view, _, _, cx| {
                 view.coordinator.state_mut().search.details_key = Some(key_details.clone());
                 cx.notify();
-            }),
-        );
+            }));
         let description_button = desc_link.as_ref().map(|desc| {
             let id = format!("search.result.{index}.desc");
             let desc = desc.clone();
-            image_action(id, "Open source page", LucideIcon::ExternalLink).on_click(cx.listener(
+            row_icon_button(id, "Open source page", LucideIcon::ExternalLink).on_click(cx.listener(
                 move |view, _, _, cx| {
                     if let Err(error) = open_in_browser(&desc) {
                         view.coordinator.report_error(error);
@@ -443,20 +454,6 @@ impl AppView {
                 },
             ))
         });
-        let overlay_actions = {
-            let mut actions = div()
-                .absolute()
-                .bottom(px(8.0))
-                .right(px(8.0))
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .child(details_button);
-            if let Some(description_button) = description_button {
-                actions = actions.child(description_button);
-            }
-            actions
-        };
         let check_action = if matches!(entry.inspection, ResultInspection::Deferred) {
             let check_id = format!("search.result.{index}.check");
             let debug_id = check_id.clone();
@@ -470,6 +467,7 @@ impl AppView {
                         .debug_selector(move || debug_id.clone())
                         .flex()
                         .items_center()
+                        .flex_none()
                         .gap(px(4.0))
                         .text_xs()
                         .text_color(rgb(theme::accent()))
@@ -480,7 +478,7 @@ impl AppView {
                                 .size(px(11.0))
                                 .text_color(rgb(theme::accent())),
                         )
-                        .child("Check contents")
+                        .when(!compact, |el| el.child("Check contents"))
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.coordinator.execute(Command::SearchInspectResult {
                                 link: link_check.clone(),
@@ -512,10 +510,11 @@ impl AppView {
             .flex()
             .items_center()
             .justify_center()
+            .flex_none()
             .gap_1()
-            .flex_1()
-            .h(px(34.0))
-            .rounded(px(8.0))
+            .h(px(30.0))
+            .px(px(10.0))
+            .rounded(px(7.0))
             .bg(if play_enabled {
                 rgb(theme::accent())
             } else {
@@ -531,10 +530,10 @@ impl AppView {
             .tooltip(tooltip_text("Play now: start watching right away"))
             .child(
                 icon(LucideIcon::Play)
-                    .size(px(12.0))
+                    .size(px(11.0))
                     .text_color(rgb(play_fg)),
             )
-            .child("Play now")
+            .child(if compact { "Play" } else { "Play now" })
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.coordinator.execute(Command::SearchOpenResult {
                     link: link.clone(),
@@ -563,10 +562,11 @@ impl AppView {
             .flex()
             .items_center()
             .justify_center()
+            .flex_none()
             .gap(px(5.0))
-            .h(px(34.0))
-            .px(px(12.0))
-            .rounded(px(8.0))
+            .h(px(30.0))
+            .px(px(10.0))
+            .rounded(px(7.0))
             .bg(rgb(theme::elevated()))
             .border_1()
             .border_color(rgba(theme::subtle_border()))
@@ -582,7 +582,7 @@ impl AppView {
                     .hover(|style| style.bg(rgb(theme::surface())))
             })
             .tooltip(tooltip_text("Add to library: download without playing"))
-            .child("Add to library")
+            .child(if compact { "Add" } else { "Add to library" })
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.coordinator.execute(Command::SearchOpenResult {
                     link: link_library.clone(),
@@ -597,6 +597,39 @@ impl AppView {
             add_button
         };
 
+        let source_id = format!("search.result.{index}.source");
+        let source_debug_id = source_id.clone();
+        let source_el = div()
+            .id(source_id.clone())
+            .role(Role::Group)
+            .aria_label(format!("Source: {provider_text}"))
+            .accessibility_id(source_id)
+            .debug_selector(move || source_debug_id.clone())
+            .flex()
+            .items_center()
+            .flex_none()
+            .gap(px(4.0))
+            .min_w_0()
+            .when(!compact, |el| el.max_w(px(210.0)))
+            .tooltip(tooltip_text(format!("Source: {provider_text}")))
+            .child(
+                icon(LucideIcon::Globe)
+                    .size(px(11.0))
+                    .flex_none()
+                    .text_color(rgb(theme::accent())),
+            )
+            .when(!compact, |el| {
+                el.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(rgb(theme::text_muted()))
+                        .truncate()
+                        .child(provider_text.clone()),
+                )
+            });
+
         let card_id = format!("search.result.{index}");
         let card_debug = card_id.clone();
         let card_accessibility = card_id.clone();
@@ -610,9 +643,13 @@ impl AppView {
             .accessibility_id(card_accessibility)
             .debug_selector(move || card_debug.clone())
             .w_full()
+            .h(px(70.0))
             .flex()
-            .flex_col()
-            .rounded(px(12.0))
+            .items_center()
+            .gap(px(if compact { 8.0 } else { 12.0 }))
+            .px(px(8.0))
+            .py(px(7.0))
+            .rounded(px(10.0))
             .overflow_hidden()
             .bg(rgb(theme::surface()))
             .border_1()
@@ -626,31 +663,13 @@ impl AppView {
             .child(
                 div()
                     .relative()
-                    .w_full()
-                    .h(px(image_height))
-                    .bg(rgb(theme::bg()))
+                    .flex_none()
+                    .w(px(thumb_width))
+                    .h(px(thumb_height))
+                    .rounded(px(7.0))
                     .overflow_hidden()
-                    .child(artwork)
-                    .when_some(resolution, |el, resolution| {
-                        el.child(
-                            div()
-                                .absolute()
-                                .top(px(8.0))
-                                .left(px(8.0))
-                                .px_2()
-                                .py_0p5()
-                                .rounded(px(5.0))
-                                .bg(rgba(theme::media_scrim(0xCC)))
-                                .border_1()
-                                .border_color(rgba(theme::media_alpha(0x33)))
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(theme::MEDIA_TEXT))
-                                .child(resolution),
-                        )
-                    })
-                    .when_some(image_status, |el, status| el.child(status))
-                    .child(overlay_actions),
+                    .bg(rgb(theme::bg()))
+                    .child(artwork),
             )
             .child(
                 div()
@@ -658,113 +677,33 @@ impl AppView {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .gap_2()
-                    .p_3()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::text()))
-                            .truncate()
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .min_h(px(14.0))
-                            .text_xs()
-                            .text_color(rgb(theme::text_muted()))
-                            .truncate()
-                            .child(meta_text),
-                    )
+                    .gap(px(4.0))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_family(theme::FONT_MONO)
-                                    .text_color(rgb(theme::text_muted()))
-                                    .child(size_text),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .flex_none()
-                                    .child(
-                                        div()
-                                            .id(seeders_id)
-                                            .flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .tooltip(tooltip_text("People sharing this torrent"))
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(rgb(theme::text_muted()))
-                                                    .child("Seeders"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_family(theme::FONT_MONO)
-                                                    .text_color(rgb(theme::success()))
-                                                    .child(seeds_text),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .id(leechers_id)
-                                            .flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .tooltip(tooltip_text(
-                                                "People downloading this torrent",
-                                            ))
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(rgb(theme::text_muted()))
-                                                    .child("Leechers"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_family(theme::FONT_MONO)
-                                                    .text_color(rgb(theme::text_muted()))
-                                                    .child(leech_text),
-                                            ),
-                                    ),
-                            ),
-                    )
-                    .child({
-                        // The globe and the provider name are the only content on
-                        // this row; the `Source · ` prefix was eating the width
-                        // the name needs next to the confirmed / duplicate
-                        // badges, truncating it to "Demo En…". The full sentence
-                        // stays in the accessible label.
-                        let source_id = format!("search.result.{index}.source");
-                        let source_debug_id = source_id.clone();
-                        div()
-                            .id(source_id.clone())
-                            .role(Role::Group)
-                            .aria_label(format!("Source: {provider_text}"))
-                            .accessibility_id(source_id)
-                            .debug_selector(move || source_debug_id.clone())
-                            .flex()
-                            .items_center()
-                            .gap_2()
+                            .gap(px(6.0))
                             .min_w_0()
                             .child(
-                                icon(LucideIcon::Globe)
-                                    .size(px(11.0))
-                                    .flex_none()
-                                    .text_color(rgb(theme::accent())),
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::text()))
+                                    .truncate()
+                                    .child(title),
                             )
+                            .when_some(confirmed_badge, |el, tick| el.child(tick))
+                            .when_some(duplicate_badge, |el, badge| el.child(badge))
+                            .when_some(state_badge, |el, badge| el.child(badge)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .min_w_0()
                             .child(
                                 div()
                                     .flex_1()
@@ -772,21 +711,66 @@ impl AppView {
                                     .text_xs()
                                     .text_color(rgb(theme::text_muted()))
                                     .truncate()
-                                    .child(provider_text),
+                                    .child(meta_text),
                             )
-                            .when_some(confirmed_badge, |el, tick| el.child(tick))
-                            .when_some(duplicate_badge, |el, badge| el.child(badge))
-                    })
-                    .when_some(check_action, |el, action| el.child(action))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .pt(px(2.0))
-                            .child(stream_button)
-                            .child(add_button),
+                            .child(source_el)
+                            .child(
+                                div()
+                                    .id(seeders_id)
+                                    .flex()
+                                    .items_center()
+                                    .flex_none()
+                                    .gap_1()
+                                    .tooltip(tooltip_text("People sharing this torrent"))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(theme::text_muted()))
+                                            .child("Seeders"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_family(theme::FONT_MONO)
+                                            .text_color(rgb(theme::success()))
+                                            .child(seeds_text),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id(leechers_id)
+                                    .flex()
+                                    .items_center()
+                                    .flex_none()
+                                    .gap_1()
+                                    .tooltip(tooltip_text("People downloading this torrent"))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(theme::text_muted()))
+                                            .child("Leechers"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_family(theme::FONT_MONO)
+                                            .text_color(rgb(theme::text_muted()))
+                                            .child(leech_text),
+                                    ),
+                            )
+                            .when_some(check_action, |el, action| el.child(action)),
                     ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_none()
+                    .gap(px(if compact { 4.0 } else { 6.0 }))
+                    .child(details_button)
+                    .when_some(description_button, |el, button| el.child(button))
+                    .child(stream_button)
+                    .child(add_button),
             )
             .into_any_element()
     }

@@ -743,6 +743,36 @@ time)** — was picked as the next step and implemented:
 - Covered by the Add Video dialog UI test at desktop and 600 px widths; no
   other screen changed, so existing screenshot baselines are unchanged.
 
-Remaining non-blocking observations (icon-only compact secondary actions,
-fixed-width Discover card grid for small result sets, intentional Discover
-hint text, fixture notification banners) stay as documented residuals.
+Remaining non-blocking observations: icon-only compact secondary actions and
+fixture notification banners stay as documented residuals; the fixed-width
+Discover card grid and standalone action-hint line were resolved by the
+Discover list redesign below.
+
+
+## Discover list redesign (2026-12-23, after `a146c2f`)
+
+Real use with 90+ plugins showed the Discover page spending too much vertical
+space on result cards and stacked status lines, and the source filter not
+scaling to large plugin lists. Planned in
+[`.scratch/discover-list-redesign/spec.md`](../.scratch/discover-list-redesign/spec.md)
+and implemented:
+
+- Results are concise single-row list items (~70 px) with a small thumbnail,
+  one title line, one metadata/source/seeders line, inline state/duplicate
+  badges and compact actions; the virtualized list still pages as before.
+- The failed-sources sentence, long summary and full-width action hint are one
+  compact status strip: shortened summary (`44 video torrents found · 31
+  unavailable · 240 adult hidden · 3,807 not checked`), a `N sources didn’t
+  respond` chip whose tooltip/accessible label carries the source names and
+  app-log note, and a small info icon for the Play/Add hint.
+- Minimum seeders defaults to **10+** (`DEFAULT_MIN_SEEDERS`); Reset restores
+  10+ and `Any` stays available.
+- When more than 8 sources are enabled, the filter drawer shows
+  `Find a source...` (`search.source_filter_input`) and a bounded scrollable
+  chip list with a matching count, so 90+ plugins remain usable.
+- The separate centered `Show more results` footer bar is replaced by a
+  compact `Show 20 more` action inside the status strip (full count and tooltip
+  keep the accessible label), freeing the bottom space for result rows.
+- Discover and compact screenshot baselines were re-seeded; UI tests cover row
+  compactness/overflow, status-strip layout, default seeders and a 10-source
+  filter search.

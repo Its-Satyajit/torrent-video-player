@@ -1224,14 +1224,49 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "search.results_grid",
         component_type: "container",
         screen: "search",
-        description: "Responsive Discover result card grid",
+        description: "Virtualized Discover result list",
         shortcut: None,
     },
     ComponentSpec {
         id: "search.skeleton_grid",
         component_type: "container",
         screen: "search",
-        description: "Loading skeleton card grid while a search runs",
+        description: "Loading skeleton rows while a search runs",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.status_bar",
+        component_type: "container",
+        screen: "search",
+        description: "Compact Discover summary, failed sources and action hint row",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.source_filter_input",
+        component_type: "text_input",
+        screen: "search",
+        description: "Filter installed search sources when many plugins are enabled",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.source_filter_count",
+        component_type: "status",
+        screen: "search",
+        description: "Count of sources matching the source filter",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.engine.list",
+        component_type: "container",
+        screen: "search",
+        description: "Bounded scrollable list of matching search sources",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.engine.no_match",
+        component_type: "status",
+        screen: "search",
+        description: "No search sources match the source filter",
         shortcut: None,
     },
     ComponentSpec {
@@ -1483,7 +1518,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "search.show_more",
         component_type: "button",
         screen: "search",
-        description: "Reveal and check the next page of Discover results",
+        description: "Compact action in the status strip to reveal the next page of Discover results",
         shortcut: None,
     },
     ComponentSpec {
@@ -2606,7 +2641,7 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "button", "search", "Discover file size filter")
     } else if let Some(rest) = suffix_after(&id, "search.skeleton.", "") {
         rest.parse::<usize>().ok()?;
-        dynamic(&id, "skeleton", "search", "Discover loading skeleton card")
+        dynamic(&id, "skeleton", "search", "Discover loading skeleton row")
     } else if let Some(rest) = suffix_after(&id, "search.result.", ".play") {
         rest.parse::<usize>().ok()?;
         dynamic(

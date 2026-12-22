@@ -2286,13 +2286,17 @@ fn discover_filters_media_library_and_content_settings_ui() {
     assert!(!has_component(&snap, "search.content.adult"));
     assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "True");
     assert_eq!(component(&snap, "search.video_only")["toggled"], "True");
-    assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "True");
+    assert_eq!(component(&snap, "search.min_seeders.10")["toggled"], "True");
+    assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "False");
     assert_eq!(component(&snap, "search.size.any")["toggled"], "True");
     assert_eq!(component(&snap, "search.engine.all")["toggled"], "True");
     assert!(component(&snap, "search.engine.discover").is_object());
 
     click(&mut vcx, "search.video_only");
     click(&mut vcx, "search.sort.size");
+    click(&mut vcx, "search.min_seeders.0");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "True");
     click(&mut vcx, "search.min_seeders.10");
     click(&mut vcx, "search.size.500mb_2gb");
     click(&mut vcx, "search.content.movie");
@@ -2329,7 +2333,8 @@ fn discover_filters_media_library_and_content_settings_ui() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.video_only")["toggled"], "True");
     assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "True");
-    assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "True");
+    assert_eq!(component(&snap, "search.min_seeders.10")["toggled"], "True");
+    assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "False");
     assert_eq!(component(&snap, "search.size.any")["toggled"], "True");
     assert_eq!(component(&snap, "search.content.all")["toggled"], "True");
     assert_eq!(component(&snap, "search.engine.all")["toggled"], "True");
@@ -3736,7 +3741,7 @@ fn discover_filters_and_one_reveal_action_stay_truthful_while_unchecked() {
     let summary = component(&snap, "search.inspect_progress");
     assert_eq!(
         summary["label"],
-        "No video torrents yet · 20 without video · 5 more results not checked yet"
+        "No video torrents yet · 20 without video · 5 not checked"
     );
     let not_checked = component(&snap, "search.not_checked");
     assert_eq!(not_checked["label"], "Results not checked yet");
@@ -3744,6 +3749,12 @@ fn discover_filters_and_one_reveal_action_stay_truthful_while_unchecked() {
     assert_eq!(
         component(&snap, "search.show_more")["label"],
         "Show more results (5 results left)"
+    );
+    let (_, status_y, _, _) = component_bounds(&snap, "search.status_bar");
+    let (_, show_y, _, show_h) = component_bounds(&snap, "search.show_more");
+    assert!(
+        show_h <= 26.0 && (show_y - status_y).abs() <= 12.0,
+        "Show more should be a compact status-strip action, not a footer bar: y={show_y} h={show_h} status_y={status_y}"
     );
     assert!(!has_component(&snap, "search.inspect_more"));
 
@@ -3941,6 +3952,271 @@ fn discover_renders_only_the_visible_rows_of_a_large_result_set() {
             "result {far} is off screen and must not be built"
         );
     }
+}
+
+/// Discover results are compact single-line rows and the old three-line status
+/// block is one compact strip; long details live in tooltips/accessible labels.
+#[test]
+fn discover_list_and_status_strip_are_compact_with_details_in_tooltips() {
+    use std::collections::HashMap;
+    use torrent_video_player::core::state::{ResultInspection, Screen};
+    use torrent_video_player::media::MediaFile;
+    use torrent_video_player::media::inspect::Inspection;
+    use torrent_video_player::media::kinds::MediaRules;
+    use torrent_video_player::search::organize::result_key;
+    use torrent_video_player::search::{EngineReport, SearchResult};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+    let make_result = |index: usize, name: &str| SearchResult {
+        link: format!("magnet:?xt=urn:btih:{:040x}&dn={name}", index + 1),
+        name: name.to_string(),
+        size_bytes: 2_000_000_000,
+        seeds: 42,
+        leech: 4,
+        engine_url: "https://discover.example/".to_string(),
+        desc_link: Some("https://discover.example/p/1".to_string()),
+        pub_date: None,
+        engine: "discover".to_string(),
+        engine_name: "Discover Test Engine".to_string(),
+        extra_sources: Vec::new(),
+    };
+    root.update(&mut vcx, |view, cx| {
+        let state = view.coordinator_mut().state_mut();
+        state.search.results = vec![
+            make_result(0, "Demo.Movie.2020.1080p"),
+            make_result(1, "Other.Movie.2021.1080p"),
+            make_result(2, "Notes.2020"),
+            make_result(3, "Dead.Link.2020"),
+            make_result(4, "Deferred.Movie.2020"),
+        ];
+        let confirmed = |hash: &str, name: &str| {
+            ResultInspection::Confirmed(std::sync::Arc::new(Inspection::from_files(
+                hash,
+                name,
+                &[MediaFile::new(0, "Movie.mkv", 20_000)],
+                &MediaRules::default(),
+            )))
+        };
+        state.search.inspections = HashMap::from([
+            (
+                result_key(&state.search.results[0]),
+                confirmed(&"a".repeat(40), "Demo.Movie.2020.1080p"),
+            ),
+            (
+                result_key(&state.search.results[1]),
+                confirmed(&"b".repeat(40), "Other.Movie.2021.1080p"),
+            ),
+            (
+                result_key(&state.search.results[2]),
+                ResultInspection::NoVideo(std::sync::Arc::new(Inspection::from_files(
+                    &"c".repeat(40),
+                    "Notes.2020",
+                    &[MediaFile::new(0, "readme.txt", 10)],
+                    &MediaRules::default(),
+                ))),
+            ),
+            (
+                result_key(&state.search.results[3]),
+                ResultInspection::Unavailable("timeout".to_string()),
+            ),
+            (
+                result_key(&state.search.results[4]),
+                ResultInspection::Deferred,
+            ),
+        ]);
+        state.search.show_all = true;
+        state.search.results_visible = 10;
+        state.search.running = false;
+        state.search.last_query = Some("movies".to_string());
+        state.search.reports = vec![
+            EngineReport {
+                engine: "cpasbien".to_string(),
+                engine_name: "Cpasbien (french)".to_string(),
+                error: Some("timed out".to_string()),
+                ..Default::default()
+            },
+            EngineReport {
+                engine: "rarbg".to_string(),
+                engine_name: "The RarBG AP".to_string(),
+                error: Some("timed out".to_string()),
+                ..Default::default()
+            },
+            EngineReport {
+                engine: "torrent9".to_string(),
+                engine_name: "Torrent9 (french)".to_string(),
+                error: Some("timed out".to_string()),
+                ..Default::default()
+            },
+            EngineReport {
+                engine: "discover".to_string(),
+                engine_name: "Discover Test Engine".to_string(),
+                ..Default::default()
+            },
+        ];
+        view.coordinator_mut().navigate(Screen::Search);
+        cx.notify();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+
+    // Compact row height and actions inside the row.
+    let (card_x, card_y, card_w, card_h) = component_bounds(&snap, "search.result.0");
+    assert!(
+        card_h <= 80.0,
+        "result rows must stay concise, got height {card_h}"
+    );
+    assert!(card_w > 500.0, "result rows span the content width");
+    for id in [
+        "search.result.0.play",
+        "search.result.0.library",
+        "search.result.0.details",
+        "search.result.0.desc",
+    ] {
+        let (x, y, width, height) = component_bounds(&snap, id);
+        assert!(
+            x >= card_x - 0.5 && x + width <= card_x + card_w + 0.5,
+            "{id} is clipped horizontally by its row"
+        );
+        assert!(
+            y >= card_y - 0.5 && y + height <= card_y + card_h + 0.5,
+            "{id} is clipped vertically by its row"
+        );
+    }
+
+    // Summary + failed-sources chip + hint icon share one compact status row.
+    let (_, status_y, _, status_h) = component_bounds(&snap, "search.status_bar");
+    assert!(status_h <= 30.0, "status row is too tall: {status_h}");
+    let (_, summary_y, _, summary_h) = component_bounds(&snap, "search.inspect_progress");
+    assert!(
+        summary_h <= 24.0,
+        "summary grew back into a block: {summary_h}"
+    );
+    assert_eq!(
+        component(&snap, "search.inspect_progress")["label"],
+        "2 video torrents found · 1 without video · 1 unavailable · 1 not checked"
+    );
+    let failed = component(&snap, "search.sources_failed");
+    let failed_label = failed["label"].as_str().unwrap_or_default();
+    assert!(
+        failed_label.contains("3 sources didn’t respond")
+            && failed_label.contains("Cpasbien (french)")
+            && failed_label.contains("The RarBG AP")
+            && failed_label.contains("Torrent9 (french)")
+            && failed_label.contains("app log"),
+        "failed sources detail belongs in the accessible tooltip/label: {failed_label}"
+    );
+    let (_, failed_y, _, failed_h) = component_bounds(&snap, "search.sources_failed");
+    assert!(failed_h <= 30.0, "failed chip is too tall: {failed_h}");
+    let hint = component(&snap, "search.results_hint");
+    assert_eq!(
+        hint["label"],
+        "Play now starts playback right away. Add to library downloads without playing."
+    );
+    let (_, hint_y, hint_w, hint_h) = component_bounds(&snap, "search.results_hint");
+    assert!(
+        hint_w <= 24.0 && hint_h <= 24.0,
+        "hint should be a small info icon, not a full-width line: {hint_w}x{hint_h}"
+    );
+    for (name, y) in [
+        ("summary", summary_y),
+        ("failed", failed_y),
+        ("hint", hint_y),
+    ] {
+        assert!(
+            (y - status_y).abs() <= 12.0,
+            "{name} is not on the compact status row: {y} vs {status_y}"
+        );
+    }
+}
+
+/// With 90+ (tested with 10) enabled plugins the source filter becomes a
+/// searchable, bounded list instead of an unbounded chip wall.
+#[test]
+fn discover_source_filter_scales_to_many_plugins() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let engines_dir = data_dir.join("search/nova3/engines");
+    std::fs::create_dir_all(&engines_dir).unwrap();
+    let names = [
+        ("cpasbien", "Cpasbien (french)"),
+        ("rarbg", "The RarBG AP"),
+        ("torrent9", "Torrent9 (french)"),
+        ("source4", "Source Four"),
+        ("source5", "Source Five"),
+        ("source6", "Source Six"),
+        ("source7", "Source Seven"),
+        ("source8", "Source Eight"),
+        ("source9", "Source Nine"),
+        ("source10", "Source Ten"),
+    ];
+    for (engine, name) in names {
+        let source = format!(
+            "# VERSION: 1.0\nfrom novaprinter import prettyPrinter\n\nclass {engine}:\n    name = \"{name}\"\n    url = \"https://example.org/\"\n    supported_categories = {{'all': 'all'}}\n\n    def search(self, what, cat='all'):\n        pass\n"
+        );
+        std::fs::write(engines_dir.join(format!("{engine}.py")), source).unwrap();
+    }
+    let (root, mut vcx) = open_app_with_dirs(data_dir, download_dir);
+    wait_for(&root, &mut vcx, "10 sources to refresh", |vcx| {
+        root.read_with(vcx, |view, _| {
+            let plugins = view.coordinator().search_plugins();
+            plugins.len() == 10
+                && plugins.iter().all(|plugin| plugin.last_error.is_none())
+                && plugins
+                    .iter()
+                    .any(|plugin| plugin.name == "Cpasbien (french)")
+        })
+    });
+
+    click(&mut vcx, "nav.search");
+    click(&mut vcx, "search.filters_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "search.source_filter_input").is_object());
+    assert!(component(&snap, "search.engine.list").is_object());
+    assert_eq!(
+        component(&snap, "search.source_filter_count")["label"],
+        "10 sources enabled"
+    );
+    let (_, _, _, list_h) = component_bounds(&snap, "search.engine.list");
+    assert!(
+        list_h <= 140.0,
+        "the source list must stay bounded with many plugins: {list_h}"
+    );
+
+    replace_text(&mut vcx, "search.source_filter_input", "french");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "search.source_filter_count")["label"],
+        "2 of 10 sources"
+    );
+    assert!(has_component(&snap, "search.engine.cpasbien"));
+    assert!(has_component(&snap, "search.engine.torrent9"));
+    assert!(!has_component(&snap, "search.engine.rarbg"));
+
+    replace_text(&mut vcx, "search.source_filter_input", "zzzz");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "search.source_filter_count")["label"],
+        "0 of 10 sources"
+    );
+    assert!(component(&snap, "search.engine.no_match").is_object());
+
+    click(&mut vcx, "search.filters_reset");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.source_filter_input")["value"], "");
+    assert_eq!(
+        component(&snap, "search.source_filter_count")["label"],
+        "10 sources enabled"
+    );
+    assert!(component(&snap, "search.engine.cpasbien").is_object());
+    assert_eq!(component(&snap, "search.engine.all")["toggled"], "True");
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
 }
 
 /// A failing engine is logged and named in one muted note instead of a full
