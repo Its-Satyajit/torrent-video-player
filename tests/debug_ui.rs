@@ -4425,10 +4425,163 @@ fn debug_gpui_discover_warns_about_likely_duplicate_releases() {
     assert_eq!(snap["screen"], "search");
     for index in 0..2 {
         let badge = component(&snap, &format!("search.result.{index}.duplicate"));
-        assert_eq!(badge["label"], "Likely the same release as 1 other result");
+        assert_eq!(
+            badge["label"],
+            "2 uploads — likely the same release as 1 other result"
+        );
         assert!(
             component(&snap, &format!("search.result.{index}.play")).is_object(),
             "both results stay playable, nothing is merged"
+        );
+    }
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+#[test]
+fn discover_summary_actions_and_duplicate_badges_are_plain_and_explained() {
+    use std::collections::HashMap;
+    use torrent_video_player::core::state::{ResultInspection, Screen};
+    use torrent_video_player::media::MediaFile;
+    use torrent_video_player::media::inspect::Inspection;
+    use torrent_video_player::media::kinds::MediaRules;
+    use torrent_video_player::search::SearchResult;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+    let hash_a = "a".repeat(40);
+    let hash_b = "b".repeat(40);
+    let hash_novideo = "d".repeat(40);
+    let make_result = |hash: &str, name: &str, engine: &str| SearchResult {
+        link: format!("magnet:?xt=urn:btih:{hash}&dn={name}"),
+        name: name.into(),
+        size_bytes: 10_000,
+        seeds: 10,
+        leech: 1,
+        engine_url: "https://example.org/".into(),
+        desc_link: Some("https://example.org/release".into()),
+        pub_date: None,
+        engine: engine.into(),
+        engine_name: engine.into(),
+        extra_sources: Vec::new(),
+    };
+    let confirmed = |hash: &str| {
+        let files = vec![MediaFile::new(0, "Movie.2020.1080p.mkv", 10_000)];
+        ResultInspection::Confirmed(std::sync::Arc::new(Inspection::from_files(
+            hash,
+            "Movie.2020.1080p",
+            &files,
+            &MediaRules::default(),
+        )))
+    };
+    root.update(&mut vcx, |view, cx| {
+        let state = view.coordinator_mut().state_mut();
+        state.search.results = vec![
+            make_result(&hash_a, "Movie.2020.1080p", "engine-one"),
+            make_result(&hash_b, "Movie.2020.1080p", "engine-two"),
+            make_result(&hash_novideo, "Notes.2020", "engine-one"),
+        ];
+        state.search.inspections = HashMap::from([
+            (format!("btih:{hash_a}"), confirmed(&hash_a)),
+            (format!("btih:{hash_b}"), confirmed(&hash_b)),
+            (
+                format!("btih:{hash_novideo}"),
+                ResultInspection::NoVideo(std::sync::Arc::new(Inspection::from_files(
+                    &hash_novideo,
+                    "Notes.2020",
+                    &[MediaFile::new(0, "readme.txt", 100)],
+                    &MediaRules::default(),
+                ))),
+            ),
+        ]);
+        // No EngineReport entries: the summary must still not claim "0 sources".
+        state.search.reports.clear();
+        state.search.elapsed_ms = 420;
+        state.search.results_visible = 10;
+        view.coordinator_mut().navigate(Screen::Search);
+        cx.notify();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+
+    let summary = component(&snap, "search.inspect_progress");
+    let summary_label = summary["label"].as_str().unwrap();
+    assert!(
+        summary_label.starts_with("2 video torrents found"),
+        "unexpected summary: {summary_label}"
+    );
+    assert!(summary_label.contains("1 without video"), "{summary_label}");
+    assert!(!summary_label.contains("source"), "{summary_label}");
+    assert!(!summary_label.contains(" ms"), "{summary_label}");
+    assert!(
+        !summary_label.contains("confirmed video"),
+        "{summary_label}"
+    );
+    assert_eq!(
+        component(&snap, "search.source_count")["label"],
+        "1 source enabled"
+    );
+
+    let hint = component(&snap, "search.results_hint");
+    assert_eq!(
+        hint["label"],
+        "Play now starts playback right away. Add to library downloads without playing."
+    );
+
+    assert_eq!(
+        component(&snap, "search.result.0.play")["label"],
+        "Play now"
+    );
+    assert_eq!(
+        component(&snap, "search.result.0.library")["label"],
+        "Add to library"
+    );
+    assert_eq!(
+        component(&snap, "search.result.0.details")["label"],
+        "View details"
+    );
+    assert_eq!(
+        component(&snap, "search.result.0.desc")["label"],
+        "Open source page"
+    );
+    assert_eq!(
+        component(&snap, "search.result.0.duplicate")["label"],
+        "2 uploads — likely the same release as 1 other result"
+    );
+
+    // At 600x900 the renamed actions still fit inside each card.
+    resize_window(&mut vcx, 600.0, 900.0);
+    let snap = ui_snapshot(&root, &mut vcx);
+    let (card_x, _card_y, card_w, _card_h) = component_bounds(&snap, "search.result.0");
+    for id in [
+        "search.result.0.play",
+        "search.result.0.library",
+        "search.result.0.details",
+        "search.result.0.desc",
+    ] {
+        let (x, _y, width, _height) = component_bounds(&snap, id);
+        assert!(
+            x >= card_x - 0.5,
+            "{id} starts outside the card: {x} < {card_x}"
+        );
+        assert!(
+            x + width <= card_x + card_w + 0.5,
+            "{id} overflows the card: {x}+{width} > {}+{card_w}",
+            card_x
+        );
+        assert!(x + width <= 600.5, "{id} clipped by window: {x}+{width}");
+    }
+    for id in [
+        "search.source_count",
+        "search.inspect_progress",
+        "search.results_hint",
+    ] {
+        let (x, _y, width, _height) = component_bounds(&snap, id);
+        assert!(
+            x >= 0.0 && x + width <= 600.5,
+            "{id} clipped at narrow width"
         );
     }
     root.update(&mut vcx, |view, _| {

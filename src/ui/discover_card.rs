@@ -8,7 +8,7 @@ use crate::search::DiscoverEntry;
 use crate::ui::components;
 use crate::ui::search::open_in_browser;
 use crate::ui::theme;
-use crate::ui::widgets::icon;
+use crate::ui::widgets::{icon, tooltip_text};
 use gpui::{
     Animation, AnimationExt, AnyElement, Context, Div, FontWeight, ObjectFit, Role, Stateful, div,
     img, linear_color_stop, linear_gradient, prelude::*, pulsating_between, px, rgb, rgba,
@@ -60,6 +60,7 @@ fn image_action(id: String, label: &'static str, icon_kind: LucideIcon) -> State
             .border_color(rgba(theme::media_alpha(0x33)))
             .cursor_pointer()
             .hover(|style| style.bg(rgba(theme::media_scrim(0xF2))))
+            .tooltip(tooltip_text(label.to_string()))
             .child(
                 icon(icon_kind)
                     .size(px(13.0))
@@ -324,8 +325,9 @@ impl AppView {
         // certainly the same release re-uploaded; warn, never merge.
         let duplicate_badge: Option<AnyElement> = if entry.same_content > 1 && confirmed {
             let duplicate_id = format!("search.result.{index}.duplicate");
+            let label = format!("{} uploads", entry.same_content);
             let aria = format!(
-                "Likely the same release as {} other result{}",
+                "{label} — likely the same release as {} other result{}",
                 entry.same_content - 1,
                 if entry.same_content == 2 { "" } else { "s" }
             );
@@ -346,6 +348,7 @@ impl AppView {
                     .rounded(px(5.0))
                     .border_1()
                     .border_color(rgba(theme::subtle_border()))
+                    .tooltip(tooltip_text(aria))
                     .child(
                         icon(LucideIcon::Copy)
                             .size(px(12.0))
@@ -356,7 +359,7 @@ impl AppView {
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(theme::warning()))
-                            .child(format!("×{}", entry.same_content)),
+                            .child(label),
                     )
                     .into_any_element(),
             )
@@ -431,7 +434,7 @@ impl AppView {
         let description_button = desc_link.as_ref().map(|desc| {
             let id = format!("search.result.{index}.desc");
             let desc = desc.clone();
-            image_action(id, "Open description", LucideIcon::ExternalLink).on_click(cx.listener(
+            image_action(id, "Open source page", LucideIcon::ExternalLink).on_click(cx.listener(
                 move |view, _, _, cx| {
                     if let Err(error) = open_in_browser(&desc) {
                         view.coordinator.report_error(error);
@@ -502,7 +505,7 @@ impl AppView {
         let stream_button = div()
             .id(play_id.clone())
             .role(Role::Button)
-            .aria_label("Stream")
+            .aria_label("Play now")
             .aria_disabled(!play_enabled)
             .accessibility_id(play_id)
             .debug_selector(move || play_debug.clone())
@@ -525,12 +528,13 @@ impl AppView {
                 el.cursor_pointer()
                     .hover(|style| style.bg(rgb(theme::accent_hover())))
             })
+            .tooltip(tooltip_text("Play now: start watching right away"))
             .child(
                 icon(LucideIcon::Play)
                     .size(px(12.0))
                     .text_color(rgb(play_fg)),
             )
-            .child("Stream")
+            .child("Play now")
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.coordinator.execute(Command::SearchOpenResult {
                     link: link.clone(),
@@ -547,10 +551,12 @@ impl AppView {
 
         let add_id = format!("search.result.{index}.library");
         let add_debug = add_id.clone();
+        let seeders_id = format!("search.result.{index}.seeders");
+        let leechers_id = format!("search.result.{index}.leechers");
         let add_button = div()
             .id(add_id.clone())
             .role(Role::Button)
-            .aria_label("Add to Library")
+            .aria_label("Add to library")
             .aria_disabled(!play_enabled)
             .accessibility_id(add_id)
             .debug_selector(move || add_debug.clone())
@@ -559,7 +565,7 @@ impl AppView {
             .justify_center()
             .gap(px(5.0))
             .h(px(34.0))
-            .px(px(14.0))
+            .px(px(12.0))
             .rounded(px(8.0))
             .bg(rgb(theme::elevated()))
             .border_1()
@@ -575,7 +581,8 @@ impl AppView {
                 el.cursor_pointer()
                     .hover(|style| style.bg(rgb(theme::surface())))
             })
-            .child("Add")
+            .tooltip(tooltip_text("Add to library: download without playing"))
+            .child("Add to library")
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.coordinator.execute(Command::SearchOpenResult {
                     link: link_library.clone(),
@@ -690,14 +697,16 @@ impl AppView {
                                     .flex_none()
                                     .child(
                                         div()
+                                            .id(seeders_id)
                                             .flex()
                                             .items_center()
                                             .gap_1()
+                                            .tooltip(tooltip_text("People sharing this torrent"))
                                             .child(
                                                 div()
                                                     .text_xs()
                                                     .text_color(rgb(theme::text_muted()))
-                                                    .child("Seeds"),
+                                                    .child("Seeders"),
                                             )
                                             .child(
                                                 div()
@@ -709,14 +718,18 @@ impl AppView {
                                     )
                                     .child(
                                         div()
+                                            .id(leechers_id)
                                             .flex()
                                             .items_center()
                                             .gap_1()
+                                            .tooltip(tooltip_text(
+                                                "People downloading this torrent",
+                                            ))
                                             .child(
                                                 div()
                                                     .text_xs()
                                                     .text_color(rgb(theme::text_muted()))
-                                                    .child("Leech"),
+                                                    .child("Leechers"),
                                             )
                                             .child(
                                                 div()

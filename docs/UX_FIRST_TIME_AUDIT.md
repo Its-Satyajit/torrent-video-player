@@ -567,5 +567,13 @@ across nav/pages (F2, F20).
   their own section; the first-run Library shows one empty state with Add
   Video and Browse Discover, and source empty panels appear only when that
   source is selected.
-- **Remaining P1 and P2 (F2, F7–F9, F11–F15, F17, F20, F21, F24, F26, F27):**
+- **P1 item 10 (F7, F8):** planned in
+  [`.scratch/discover-clarity/spec.md`](../.scratch/discover-clarity/spec.md)
+  and implemented: Discover's summary states the plain video-torrent count and
+  diagnostic clauses without engine counts or milliseconds; the toolbar shows
+  a consistent enabled-source label; duplicate badges read `N uploads` with a
+  tooltip, poster icon buttons carry tooltips, Stream/Add are now `Play now` /
+  `Add to library` with tooltips and a results hint, and Seeds/Leech are
+  `Seeders`/`Leechers` with explanatory tooltips.
+- **Remaining P1 and P2 (F2, F9, F11–F15, F17, F20, F21, F24, F26, F27):**
   open.

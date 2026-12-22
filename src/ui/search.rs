@@ -59,7 +59,61 @@ fn result_count_label(count: usize) -> String {
 
 fn source_count_label(enabled: usize, total: usize) -> String {
     let noun = if total == 1 { "source" } else { "sources" };
-    format!("{enabled} of {total} {noun} enabled")
+    if enabled == total {
+        format!("{enabled} {noun} enabled")
+    } else {
+        format!("{enabled} of {total} {noun} enabled")
+    }
+}
+
+/// Plain-language status for the results summary. Never includes an engine
+/// count or elapsed time, and never contradicts the enabled-source label.
+fn discover_summary_line(search: &SearchChrome, summary: &DiscoverSummary) -> String {
+    let torrent_word = if summary.confirmed == 1 {
+        "torrent"
+    } else {
+        "torrents"
+    };
+    let mut line = if search.cancelled {
+        if summary.confirmed > 0 {
+            format!(
+                "Search cancelled · {} video {} found",
+                summary.confirmed, torrent_word
+            )
+        } else {
+            "Search cancelled".to_string()
+        }
+    } else if summary.confirmed > 0 {
+        format!("{} video {} found", summary.confirmed, torrent_word)
+    } else if summary.checking > 0 {
+        "No video torrents yet".to_string()
+    } else {
+        "No video torrents found".to_string()
+    };
+    let mut clauses: Vec<String> = Vec::new();
+    if summary.checking > 0 {
+        clauses.push(format!(
+            "checking video contents ({}/{})",
+            search.inspect_done, search.inspect_total
+        ));
+    }
+    if summary.no_video > 0 {
+        clauses.push(format!("{} without video", summary.no_video));
+    }
+    if summary.unavailable > 0 {
+        clauses.push(format!("{} metadata unavailable", summary.unavailable));
+    }
+    if summary.hidden_adult > 0 {
+        clauses.push(format!("{} adult results hidden", summary.hidden_adult));
+    }
+    if summary.deferred > 0 {
+        clauses.push(format!("{} not checked yet", summary.deferred));
+    }
+    if !clauses.is_empty() {
+        line.push_str(" · ");
+        line.push_str(&clauses.join(" · "));
+    }
+    line
 }
 
 /// Number of advanced filters differing from their defaults, used for the
@@ -971,6 +1025,7 @@ impl AppView {
             .cloned()
             .collect();
         let enabled_count = plugins.iter().filter(|plugin| plugin.enabled).count();
+        let source_label = source_count_label(enabled_count, plugins.len());
         let runtime_error = self.coordinator.search_runtime_status().err();
         // Only the revealed page is rendered: a 1000-result search keeps 20
         // cards on screen until the user scrolls or asks for more.
@@ -1053,9 +1108,14 @@ impl AppView {
             .gap(px(12.0))
             .child(
                 div()
+                    .id("search.source_count")
+                    .role(Role::Status)
+                    .aria_label(source_label.clone())
+                    .accessibility_id("search.source_count")
+                    .debug_selector(|| "search.source_count".to_string())
                     .text_xs()
                     .text_color(rgb(theme::text_muted()))
-                    .child(source_count_label(enabled_count, plugins.len())),
+                    .child(source_label),
             )
             .child(components::focusable(
                 div()
@@ -1343,45 +1403,7 @@ impl AppView {
         }
 
         if entry_count > 0 {
-            let ok_reports = search.ok_engines;
-            let torrent_word = if summary.confirmed == 1 {
-                "torrent"
-            } else {
-                "torrents"
-            };
-            let source_word = if ok_reports == 1 { "source" } else { "sources" };
-            let mut line = if search.cancelled {
-                format!(
-                    "{} confirmed video {} — search cancelled",
-                    summary.confirmed, torrent_word
-                )
-            } else {
-                format!(
-                    "{} confirmed video {} from {} {} in {} ms",
-                    summary.confirmed, torrent_word, ok_reports, source_word, search.elapsed_ms
-                )
-            };
-            if summary.checking > 0 {
-                line.push_str(&format!(
-                    "  •  checking video contents ({}/{})",
-                    search.inspect_done, search.inspect_total
-                ));
-            }
-            if summary.no_video > 0 {
-                line.push_str(&format!("  •  {} without video", summary.no_video));
-            }
-            if summary.unavailable > 0 {
-                line.push_str(&format!(
-                    "  •  {} metadata unavailable",
-                    summary.unavailable
-                ));
-            }
-            if summary.hidden_adult > 0 {
-                line.push_str(&format!("  •  {} adult hidden", summary.hidden_adult));
-            }
-            if summary.deferred > 0 {
-                line.push_str(&format!("  •  {} not checked yet", summary.deferred));
-            }
+            let line = discover_summary_line(&search, &summary);
             let summary_row = div()
                 .flex()
                 .items_center()
@@ -1416,6 +1438,22 @@ impl AppView {
                     )
                 });
             content = content.child(summary_row);
+            content = content.child(
+                div()
+                    .id("search.results_hint")
+                    .role(Role::Group)
+                    .aria_label(
+                        "Play now starts playback right away. Add to library downloads without playing.",
+                    )
+                    .accessibility_id("search.results_hint")
+                    .debug_selector(|| "search.results_hint".to_string())
+                    .w_full()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child(
+                        "Play now starts playback right away · Add to library downloads without playing.",
+                    ),
+            );
             // Only the card rows in view are built: a long result list keeps a
             // screenful of cards alive instead of every revealed result. The
             // cached summary is shared by reference instead of cloning every
@@ -1745,6 +1783,55 @@ mod tests {
         state.sort = SearchSort::Size;
         state.show_all = true;
         assert_eq!(active_filter_count(&state.chrome()), 6);
+    }
+
+    #[test]
+    fn source_count_copy_is_plain_and_never_static_when_disabled() {
+        assert_eq!(source_count_label(1, 1), "1 source enabled");
+        assert_eq!(source_count_label(3, 3), "3 sources enabled");
+        assert_eq!(source_count_label(1, 2), "1 of 2 sources enabled");
+        assert_eq!(source_count_label(0, 3), "0 of 3 sources enabled");
+    }
+
+    #[test]
+    fn summary_line_is_plain_and_omits_sources_and_timing() {
+        let mut state = crate::core::state::SearchState {
+            elapsed_ms: 1234,
+            inspect_done: 2,
+            inspect_total: 5,
+            ..Default::default()
+        };
+        let mut summary = DiscoverSummary {
+            confirmed: 2,
+            checking: 3,
+            no_video: 1,
+            unavailable: 2,
+            hidden_adult: 4,
+            deferred: 6,
+            ..Default::default()
+        };
+        let line = discover_summary_line(&state.chrome(), &summary);
+        assert_eq!(
+            line,
+            "2 video torrents found · checking video contents (2/5) · 1 without video · 2 metadata unavailable · 4 adult results hidden · 6 not checked yet"
+        );
+        assert!(!line.contains("source"));
+        assert!(!line.contains(" ms"));
+        assert!(!line.contains("confirmed video"));
+        assert_eq!(
+            discover_summary_line(&state.chrome(), &DiscoverSummary::default()),
+            "No video torrents found"
+        );
+        summary.confirmed = 0;
+        assert!(
+            discover_summary_line(&state.chrome(), &summary).starts_with("No video torrents yet")
+        );
+        state.cancelled = true;
+        summary.confirmed = 1;
+        assert!(
+            discover_summary_line(&state.chrome(), &summary)
+                .starts_with("Search cancelled · 1 video torrent found")
+        );
     }
 
     #[test]

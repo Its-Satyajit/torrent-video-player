@@ -1333,10 +1333,24 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "search.source_count",
+        component_type: "status",
+        screen: "search",
+        description: "Enabled Discover source count in plain language",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "search.inspect_progress",
         component_type: "status",
         screen: "search",
-        description: "Discover video inspection progress summary",
+        description: "Plain-language Discover search and video inspection summary",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search.results_hint",
+        component_type: "status",
+        screen: "search",
+        description: "Explains the difference between Play now and Add to library",
         shortcut: None,
     },
     ComponentSpec {
@@ -2375,13 +2389,23 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
         dynamic(&id, "skeleton", "search", "Discover loading skeleton card")
     } else if let Some(rest) = suffix_after(&id, "search.result.", ".play") {
         rest.parse::<usize>().ok()?;
-        dynamic(&id, "button", "search", "Play or stream this result")
+        dynamic(
+            &id,
+            "button",
+            "search",
+            "Play now: start watching this result",
+        )
     } else if let Some(rest) = suffix_after(&id, "search.result.", ".library") {
         rest.parse::<usize>().ok()?;
-        dynamic(&id, "button", "search", "Add this result to the library")
+        dynamic(
+            &id,
+            "button",
+            "search",
+            "Add to library: download this result without playing",
+        )
     } else if let Some(rest) = suffix_after(&id, "search.result.", ".desc") {
         rest.parse::<usize>().ok()?;
-        dynamic(&id, "button", "search", "Open the result description page")
+        dynamic(&id, "button", "search", "Open the result source page")
     } else if let Some(rest) = suffix_after(&id, "search.result.", ".source") {
         rest.parse::<usize>().ok()?;
         dynamic(&id, "group", "search", "Result source provider and badges")
