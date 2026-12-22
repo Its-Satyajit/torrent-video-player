@@ -278,22 +278,25 @@ fn re(pattern: &'static str) -> &'static Regex {
 }
 
 fn season_episode_re() -> &'static Regex {
-    re(r"(?i)(?:^|[^a-z0-9])s(\d{1,2})[\s._-]?e(\d{1,3})(?:[^0-9]|$)")
+    re(r"(?i)(?:^|[^a-z0-9])s(\d{1,2})[\s._-]?e(\d{1,4})(?:[^0-9]|$)")
 }
 fn x_episode_re() -> &'static Regex {
-    re(r"(?i)(?:^|[^a-z0-9])(\d{1,2})x(\d{1,3})(?:[^0-9]|$)")
+    re(r"(?i)(?:^|[^a-z0-9])(\d{1,2})x(\d{1,4})(?:[^0-9]|$)")
 }
 fn season_episode_words_re() -> &'static Regex {
-    re(r"(?i)\bseason[\s._-]*(\d{1,2})[\s._-]*episode[\s._-]*(\d{1,3})\b")
+    re(r"(?i)\bseason[\s._-]*(\d{1,2})[\s._-]*episode[\s._-]*(\d{1,4})\b")
 }
 fn episode_word_re() -> &'static Regex {
-    re(r"(?i)\b(?:episode|ep)[\s._-]*(\d{1,3})\b")
+    re(r"(?i)(?:^|[^a-z0-9])(?:episode|ep)[\s._-]*(\d{1,4})(?:[^0-9]|$)")
+}
+fn cjk_episode_re() -> &'static Regex {
+    re(r"第\s*(\d{1,4})\s*[集话話回]")
 }
 fn anime_group_re() -> &'static Regex {
     re(r"^\s*\[[^\]]+\]")
 }
 fn anime_number_re() -> &'static Regex {
-    re(r"(?:^|\s)-\s*(\d{1,3})(?:v\d)?(?:\s|\[|\(|$)")
+    re(r"(?:^|\s)-\s*(\d{1,4})(?:v\d)?(?:\s|\[|\(|$)")
 }
 fn season_folder_re() -> &'static Regex {
     re(r"(?i)^season[\s._-]*(\d{1,2})$")
@@ -309,6 +312,23 @@ fn bracket_group_re() -> &'static Regex {
 }
 fn separators_re() -> &'static Regex {
     re(r"[._]+")
+}
+
+fn is_cjk(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF
+    )
+}
+
+fn has_cjk(text: &str) -> bool {
+    text.chars().any(is_cjk)
+}
+
+/// Episode numbers that are not release years. Used only for ambiguous
+/// patterns such as `Title - 2049` or a trailing number.
+fn plausible_episode_number(episode: u32) -> bool {
+    (1..=9999).contains(&episode) && !(1900..=2035).contains(&episode)
 }
 
 /// Parse an episode marker from a filename or path.
@@ -329,20 +349,36 @@ pub fn parse_episode(text: &str) -> Option<EpisodeTag> {
         // Avoid matching a year range or resolution such as 1920x1080.
         let season: u32 = caps.get(1)?.as_str().parse().ok()?;
         let episode: u32 = caps.get(2)?.as_str().parse().ok()?;
-        if season <= 50 && episode <= 500 {
+        if season <= 50 && episode <= 2000 {
             return Some(EpisodeTag {
                 season: Some(season),
                 episode,
             });
         }
     }
-    if anime_group_re().is_match(text)
-        && let Some(caps) = anime_number_re().captures(text)
-    {
+    if let Some(caps) = cjk_episode_re().captures(text) {
         return Some(EpisodeTag {
             season: None,
             episode: caps.get(1)?.as_str().parse().ok()?,
         });
+    }
+    if let Some(caps) = anime_number_re().captures(text) {
+        // Accept `Title - 001` with or without a leading `[Group]`, but only
+        // when a real title precedes the separator and the number is not a
+        // release year like `Movie - 2020`.
+        let prefix_end = caps.get(0).map(|m| m.start()).unwrap_or(0);
+        let has_title = text[..prefix_end]
+            .chars()
+            .any(|ch| ch.is_alphanumeric() || is_cjk(ch));
+        if has_title
+            && let Some(episode) = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok())
+            && plausible_episode_number(episode)
+        {
+            return Some(EpisodeTag {
+                season: None,
+                episode,
+            });
+        }
     }
     if let Some(caps) = episode_word_re().captures(text) {
         return Some(EpisodeTag {
@@ -351,6 +387,43 @@ pub fn parse_episode(text: &str) -> Option<EpisodeTag> {
         });
     }
     None
+}
+
+/// A bare or trailing number in a multi-file collection, such as `001.mp4`,
+/// `001 [1080p].mkv` or `One Piece 001.mp4`. Only used when several sibling
+/// videos look like this, so standalone films like `300.mkv` stay films.
+fn loose_episode_number(text: &str) -> Option<u32> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(caps) = re(r"^\s*(\d{1,4})(?:v\d)?(?:\s|$|[\[\(\-_.])").captures(trimmed)
+        && let Some(episode) = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok())
+        && plausible_episode_number(episode)
+    {
+        return Some(episode);
+    }
+    let without_groups = bracket_group_re().replace_all(trimmed, " ");
+    let without_groups = without_groups.trim();
+    if let Some(caps) = re(r"(?:^|[\s._\-])(\d{1,4})(?:v\d)?\s*$").captures(without_groups)
+        && let Some(episode) = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok())
+        && plausible_episode_number(episode)
+    {
+        return Some(episode);
+    }
+    None
+}
+
+fn is_extra_stem(stem: &str) -> bool {
+    let lower = stem.to_ascii_lowercase();
+    [
+        "special", "ova", "oad", "movie", "recap", "ncop", "nced", "preview",
+    ]
+    .iter()
+    .any(|word| lower.contains(word))
+        || ["特别", "特別", "剧场", "劇場", "番外"]
+            .iter()
+            .any(|word| stem.contains(word))
 }
 
 /// Season number from a folder name such as `Season 01`.
@@ -729,9 +802,12 @@ fn detect_anime(text: &str, tokens: &[String], lower: &str, anime_episode_shape:
     score.min(1.0)
 }
 
-/// True for `[Group] Title - 01 [1080p]` style release names.
-fn anime_episode_shape(stem: &str) -> bool {
-    anime_group_re().is_match(stem) && anime_number_re().is_match(stem)
+/// True for `[Group] Title - 01 [1080p]`, CJK-numbered and similar absolute
+/// anime release names.
+fn anime_episode_shape(stem: &str, loose: Option<u32>) -> bool {
+    let styled = anime_group_re().is_match(stem) || has_cjk(stem);
+    styled
+        && (anime_number_re().is_match(stem) || cjk_episode_re().is_match(stem) || loose.is_some())
 }
 
 /// True when the last extension of a name is a media-related extension, so
@@ -761,10 +837,11 @@ pub fn clean_title(name: &str) -> Option<String> {
     text = text.replace(['.', '_'], " ");
     // Cut at the release year or resolution/episode marker.
     let cut_patterns = [
-        r"(?i)(?:^|\s)(?:s\d{1,2}[\s._-]?e\d{1,3})(?:\s|$)",
+        r"(?i)(?:^|\s)(?:s\d{1,2}[\s._-]?e\d{1,4})(?:\s|$)",
         r"(?i)(?:^|\s)(?:season[\s._-]*\d{1,2})(?:\s|$)",
-        r"(?i)(?:^|\s)(?:\d{1,2}x\d{1,3})(?:\s|$)",
-        r"(?:^|\s)-\s*\d{1,3}(?:v\d)?(?:\s|$)",
+        r"(?i)(?:^|\s)(?:\d{1,2}x\d{1,4})(?:\s|$)",
+        r"(?i)(?:^|\s)\(?(?:episode|ep)\s*\d{1,4}",
+        r"(?:^|\s)-\s*\d{1,4}(?:v\d)?(?:\s|$)",
         r"(?i)(?:^|\s)(?:2160p|1440p|1080p|720p|576p|480p|360p|4k)(?:\s|$)",
         r"(?i)(?:^|\s)(?:bluray|blu-ray|brrip|bdrip|webrip|web-dl|webdl|hdtv|dvdrip|remux|x264|x265|h264|h265|hevc|aac|dts)(?:\s|$)",
         r"(?:^|\s)(?:19|20)\d{2}(?:\s|$)",
@@ -802,11 +879,23 @@ pub fn classify_torrent(
         .collect();
     let mut candidates: Vec<VideoCandidate> = Vec::new();
     let mut episode_tags: Vec<Option<EpisodeTag>> = Vec::new();
-    for file in &video_files {
+    let loose_numbers: Vec<Option<u32>> = video_files
+        .iter()
+        .map(|file| loose_episode_number(file_stem_of(&file.path)))
+        .collect();
+    let loose_count = loose_numbers.iter().flatten().count();
+    let loose_context = loose_count >= 2 && loose_count * 2 >= video_files.len().max(1);
+    for (position, file) in video_files.iter().enumerate() {
         let dir = parent_dir_of(&file.path);
         let folder_season = season_from_folder(&dir);
         let stem = file_stem_of(&file.path);
         let mut tag = parse_episode(stem).or_else(|| parse_episode(&dir));
+        if tag.is_none() && loose_context && !is_extra_stem(stem) {
+            tag = loose_numbers[position].map(|episode| EpisodeTag {
+                season: None,
+                episode,
+            });
+        }
         if let Some(tag) = &mut tag
             && tag.season.is_none()
         {
@@ -851,14 +940,32 @@ pub fn classify_torrent(
     });
     let anime_shapes = video_files
         .iter()
-        .filter(|f| anime_episode_shape(file_stem_of(&f.path)))
+        .enumerate()
+        .filter(|(position, file)| {
+            anime_episode_shape(file_stem_of(&file.path), loose_numbers[*position])
+        })
         .count();
-    let anime_score = detect_anime(
+    let any_season = candidates
+        .iter()
+        .any(|candidate| candidate.season.is_some());
+    let max_episode = candidates
+        .iter()
+        .filter_map(|candidate| candidate.episode)
+        .max()
+        .unwrap_or(0);
+    let long_absolute_series = !any_season && max_episode > 50;
+    let mut anime_score = detect_anime(
         torrent_name,
         &tokens,
         &lower,
         anime_shapes > 0 && anime_shapes * 2 >= main_count.max(1),
-    ) + if folder_anime { 0.3 } else { 0.0 };
+    );
+    if anime_shapes > 0 && anime_shapes * 2 >= main_count.max(1) && long_absolute_series {
+        anime_score = (anime_score + 0.35).min(1.0);
+    }
+    if folder_anime {
+        anime_score = (anime_score + 0.3).min(1.0);
+    }
 
     let adult_score = detect_adult(&tokens, &lower);
     let documentary_score = detect_documentary(&tokens, &lower);
@@ -877,7 +984,11 @@ pub fn classify_torrent(
 
     // Structure
     let has_episodes = tagged_count > 0 && tagged_count * 2 >= main_count.max(1);
-    let series_collection = tagged_count >= 2 || main_count > 1 && has_episodes;
+    // A torrent with many videos is a collection even when the filenames are
+    // too unusual to parse; grouping it as one series is far better than
+    // flooding Library with hundreds of separate cards.
+    let large_collection = main_count >= 10;
+    let series_collection = tagged_count >= 2 || main_count > 1 && has_episodes || large_collection;
     let tv_score = if series_collection {
         0.85
     } else if tagged_count == 1 {
@@ -1018,7 +1129,13 @@ pub fn classify_torrent(
                 VideoFormat::FeatureFilm
             }
         }
-        VideoCategory::Other => VideoFormat::Compilation,
+        VideoCategory::Other => {
+            if series_collection {
+                VideoFormat::SeriesCollection
+            } else {
+                VideoFormat::Compilation
+            }
+        }
         VideoCategory::Unknown => {
             if series_collection {
                 VideoFormat::SeriesCollection
@@ -1396,6 +1513,81 @@ mod tests {
     }
 
     #[test]
+    fn parses_long_anime_and_cjk_episode_patterns() {
+        assert_eq!(
+            parse_episode("One Piece - 1000 (1080p).mkv"),
+            Some(EpisodeTag {
+                season: None,
+                episode: 1000
+            })
+        );
+        assert_eq!(
+            parse_episode("海贼王 第1155集.mp4"),
+            Some(EpisodeTag {
+                season: None,
+                episode: 1155
+            })
+        );
+        assert_eq!(
+            parse_episode("Show.S01E1000.mkv"),
+            Some(EpisodeTag {
+                season: Some(1),
+                episode: 1000
+            })
+        );
+        assert_eq!(parse_episode("Movie - 2020.mkv"), None);
+        assert_eq!(parse_episode("Movie.Title.2020.mkv"), None);
+    }
+
+    #[test]
+    fn classifies_long_running_anime_batch_as_series() {
+        let name = "[台配] 海贼王 (One Piece) (Episode 1-1155 + Specials + Movie) (Taiwanese Mandarin Chinese Dub) (Matching Soft Subs) [国语][中文配音] (航海王) (海賊王)";
+        let paths: Vec<String> = (1..=30)
+            .map(|episode| format!("[台配] 海贼王 - {episode:04}.mp4"))
+            .chain((1000..=1005).map(|episode| format!("[台配] 海贼王 - {episode:04}.mp4")))
+            .collect();
+        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let (collection, candidates) = classify(name, &refs);
+        assert_eq!(collection.primary_category, VideoCategory::Anime);
+        assert_eq!(collection.format, VideoFormat::SeriesCollection);
+        assert_eq!(
+            collection.series_title.as_deref(),
+            Some("海贼王 (One Piece)")
+        );
+        assert!(candidates.iter().any(|c| c.episode == Some(1005)));
+        assert!(candidates.iter().any(|c| c.episode == Some(1000)));
+    }
+
+    #[test]
+    fn contextual_bare_and_trailing_numbers_group_as_a_series() {
+        let paths: Vec<String> = (1..=12)
+            .map(|episode| format!("One Piece {episode:03}.mp4"))
+            .collect();
+        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let (collection, candidates) = classify("One Piece Batch", &refs);
+        assert_eq!(collection.format, VideoFormat::SeriesCollection);
+        assert!(candidates.iter().all(|c| c.episode.is_some()));
+        assert_eq!(candidates[0].episode, Some(1));
+        assert_eq!(candidates[11].episode, Some(12));
+
+        let bare_paths = ["海贼王/001.mp4", "海贼王/002.mp4", "海贼王/003.mp4"];
+        let (bare, bare_candidates) = classify("海贼王 Batch", &bare_paths);
+        assert_eq!(bare.format, VideoFormat::SeriesCollection);
+        assert_eq!(bare_candidates[2].episode, Some(3));
+    }
+
+    #[test]
+    fn large_opaque_collections_group_as_one_series() {
+        let paths: Vec<String> = (0..12)
+            .map(|index| format!("video-{index:02}.mkv"))
+            .collect();
+        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let (collection, _) = classify("Opaque Batch", &refs);
+        assert_eq!(collection.format, VideoFormat::SeriesCollection);
+        assert!(collection.series_title.is_some());
+    }
+
+    #[test]
     fn cleaning_titles_keeps_words_and_drops_release_tags() {
         assert_eq!(
             clean_title("My_Great_Film.2018.1080p.BluRay.x264-GROUP.mkv").as_deref(),
@@ -1404,6 +1596,13 @@ mod tests {
         assert_eq!(
             clean_title("[Group] Anime Name - 03 [1080p].mkv").as_deref(),
             Some("Anime Name")
+        );
+        assert_eq!(
+            clean_title(
+                "[台配] 海贼王 (One Piece) (Episode 1-1155 + Specials + Movie) (Taiwanese Mandarin Chinese Dub) (Matching Soft Subs) [国语][中文配音] (航海王) (海賊王)"
+            )
+            .as_deref(),
+            Some("海贼王 (One Piece)")
         );
     }
 }

@@ -502,8 +502,16 @@ impl MediaItem {
                     .resolution
                     .clone()
                     .or_else(|| inspection.classification.resolution.clone()),
-                season: video.season.or(inspection.classification.season),
-                episode: video.episode.or(inspection.classification.episode),
+                season: if is_series {
+                    video.season
+                } else {
+                    video.season.or(inspection.classification.season)
+                },
+                episode: if is_series {
+                    video.episode
+                } else {
+                    video.episode.or(inspection.classification.episode)
+                },
                 user_corrected: false,
                 poster_path: None,
                 poster_torrent_file_index: None,
@@ -958,6 +966,36 @@ mod tests {
         item.artwork[0].validated = true;
         item.apply_automatic_poster();
         assert_eq!(item.poster_path.as_deref(), Some(path.to_str().unwrap()));
+    }
+
+    #[test]
+    fn groups_a_long_anime_batch_as_one_series_instead_of_thousands_of_cards() {
+        let name = "[台配] 海贼王 (One Piece) (Episode 1-1155 + Specials + Movie) (Taiwanese Mandarin Chinese Dub) (Matching Soft Subs) [国语][中文配音] (航海王) (海賊王)";
+        let mut paths: Vec<String> = (1..=1155)
+            .map(|episode| format!("[台配] 海贼王 - {episode:04}.mp4"))
+            .collect();
+        paths.push("Special 01.mp4".to_string());
+        paths.push("One Piece Movie 2020.mp4".to_string());
+        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let batch = inspection(&refs, name);
+        assert_eq!(batch.classification.format, VideoFormat::SeriesCollection);
+        assert_eq!(
+            batch.classification.series_title.as_deref(),
+            Some("海贼王 (One Piece)")
+        );
+        let items = MediaItem::from_inspection(&batch, "t1");
+        assert_eq!(items.len(), 1157);
+        assert_eq!(
+            items.iter().filter(|item| item.episode.is_some()).count(),
+            1155
+        );
+        let view = group_media_items(&items, true);
+        assert_eq!(view.series.len(), 1, "one series card, not 1157 cards");
+        assert!(view.movies.is_empty(), "no episode becomes a movie card");
+        assert!(view.other.is_empty(), "no episode lands in Other");
+        assert_eq!(view.series[0].title, "海贼王 (One Piece)");
+        assert_eq!(view.series[0].seasons.len(), 1);
+        assert_eq!(view.series[0].episode_count, 1157);
     }
 
     #[test]

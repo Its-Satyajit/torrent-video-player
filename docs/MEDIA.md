@@ -73,8 +73,12 @@ structure. Signals are matched deterministically (no AI per result, no network
 lookups during classification):
 
 - Episode markers: `S01E12`, `1x12`, `Season 1 Episode 12`, `Episode 12`,
-  `[Group] Title - 07` (anime release shape); folder `Season 01` supplies the
-  season number.
+  `Title - 07` / `[Group] Title - 07` (anime release shape), Chinese
+  `第12集/话/話/回`, and contextual bare/trailing numbers (`001.mp4`,
+  `Title 001.mp4`) in multi-file collections; folder `Season 01` supplies the
+  season number. Numbers up to 4 digits are accepted while year-like numbers
+  (1900–2035) are rejected outside explicit episode markers; obvious
+  specials/OVA/movie stems never get invented episode numbers.
 - Resolution tokens (`2160p`/`4k`, `1440p`, `1080p`, `720p`, `576p`, `480p`,
   `360p`) and release years (1900–2035).
 - Keyword families: anime (`anime`, `ova`, `ona`, `fansub`, release groups,
@@ -97,6 +101,10 @@ lookups during classification):
   `Documentary`, `Educational`, `Adult`, `Other`, `Unknown`. Formats:
   `FeatureFilm`, `TvEpisode`, `SeriesCollection`, `ShortFilm`,
   `MusicPerformance`, `LiveEvent`, `Tutorial`, `Compilation`, `Unknown`.
+- A batch of 10+ non-sample video files with no stronger structure falls back
+  to `SeriesCollection` (never one Library card per file), and long
+  absolute-numbered anime batches without season tags are preferred as
+  **Anime** when anime episode shapes dominate.
 - Overlaps are modelled with tags/genres instead of contradictions: a sports
   documentary is `Documentary` with genre `Sports` and tag
   `sports-documentary`; anime keeps its `TvEpisode`/`SeriesCollection`/
@@ -112,6 +120,9 @@ lookups during classification):
 - Source: `filename`, `torrent_metadata`, `external_metadata`,
   `user_correction`. User corrections are persisted and never overwritten by
   later refreshes.
+- Batch markers such as `(Episode 1-1155 + Specials + Movie)` and release
+  tags are removed from `clean_title`, so `[台配] 海贼王 (One Piece) (Episode
+  1-1155 + Specials + Movie)` reads `海贼王 (One Piece)`.
 - Duration is not used for classification.
 
 ## Search organization
