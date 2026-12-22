@@ -236,21 +236,20 @@ fn debug_actions_click_by_id_and_coordinates_trigger_handlers() {
         actions::type_text(window, cx, Some("add_video.input"), "dummy").unwrap()
     });
     refresh(&mut vcx);
-    // Invalid torrent input triggers a user-visible error banner.
+    // Invalid torrent input keeps the dialog open with an inline error.
     click(&mut vcx, "add_video.submit");
     let snap = ui_snapshot(&root, &mut vcx);
-    assert!(component(&snap, "notification.banner").is_object());
-    vcx.read_entity(&root, |view, _| {
-        assert!(view.coordinator().state().notification.is_some());
-        assert!(
-            view.coordinator()
-                .state()
-                .notification
-                .as_ref()
-                .unwrap()
-                .is_error
-        );
+    assert!(component(&snap, "add_video.dialog").is_object());
+    assert!(component(&snap, "add_video.error").is_object());
+    assert!(!has_component(&snap, "notification.banner"));
+    click(&mut vcx, "add_video.close");
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().report_error("Test error banner");
+        cx.notify();
     });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "notification.banner").is_object());
 
     // Coordinate click hits the Dismiss button's center.
     let snap = ui_snapshot(&root, &mut vcx);
@@ -2086,7 +2085,11 @@ fn top_navigation_profile_and_compact_menus_work() {
     assert_eq!(component(&snap, "nav.search")["label"], "Discover");
     assert_eq!(component(&snap, "nav.library")["label"], "Library");
     assert_eq!(component(&snap, "nav.downloads")["label"], "Downloads");
+    assert_eq!(component(&snap, "nav.history")["label"], "History");
+    assert_eq!(component(&snap, "nav.plugins")["label"], "Plugins");
+    assert_eq!(component(&snap, "nav.settings")["label"], "Settings");
     assert_eq!(component(&snap, "nav.home")["toggled"], "True");
+    assert_eq!(component(&snap, "nav.history")["toggled"], "False");
     // Content uses the full window width with the shared gutters.
     let window_width = snap["window"]["width"].as_f64().unwrap() as f32;
     let app_bounds = &component(&snap, "app.root")["bounds"];
@@ -2097,17 +2100,20 @@ fn top_navigation_profile_and_compact_menus_work() {
     assert!((home_width - window_width).abs() < 2.0);
     assert!(home_x.abs() < 2.0);
 
-    // Profile menu exposes History, Search plugins and Settings.
+    // Profile menu exposes Search plugins and Settings; History lives in the
+    // primary navigation instead of being duplicated here.
     click(&mut vcx, "topnav.profile");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "topnav.profile_menu").is_object());
-    assert!(component(&snap, "topnav.profile.history").is_object());
+    assert!(!has_component(&snap, "topnav.profile.history"));
     assert!(component(&snap, "topnav.profile.plugins").is_object());
     assert!(component(&snap, "topnav.profile.settings").is_object());
-    click(&mut vcx, "topnav.profile.history");
+    click(&mut vcx, "nav.history");
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(snap["screen"], "history");
     assert!(!has_component(&snap, "topnav.profile_menu"));
+    assert_eq!(component(&snap, "nav.history")["toggled"], "True");
+    assert_eq!(component(&snap, "nav.home")["toggled"], "False");
 
     // Right-side search and settings actions navigate without a sidebar.
     click(&mut vcx, "topnav.search");
@@ -2138,12 +2144,14 @@ fn top_navigation_profile_and_compact_menus_work() {
         "nav.search",
         "nav.library",
         "nav.downloads",
-        "topnav.menu.history",
-        "topnav.menu.settings",
-        "topnav.menu.plugins",
+        "nav.history",
+        "nav.plugins",
+        "nav.settings",
     ] {
         assert!(has_component(&snap, id), "missing compact menu item {id}");
     }
+    assert_eq!(component(&snap, "nav.settings")["toggled"], "True");
+    assert_eq!(component(&snap, "nav.history")["toggled"], "False");
     click(&mut vcx, "nav.home");
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(snap["screen"], "home");
@@ -2159,6 +2167,189 @@ fn top_navigation_profile_and_compact_menus_work() {
             .unwrap(),
         600.0
     );
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+fn component_bounds(snap: &Value, id: &str) -> (f64, f64, f64, f64) {
+    let bounds = &component(snap, id)["bounds"];
+    (
+        bounds["x"].as_f64().unwrap(),
+        bounds["y"].as_f64().unwrap(),
+        bounds["width"].as_f64().unwrap(),
+        bounds["height"].as_f64().unwrap(),
+    )
+}
+
+fn resize_window(vcx: &mut VisualTestContext, width: f32, height: f32) {
+    vcx.update(|window, cx| {
+        window.resize(gpui::size(gpui::px(width), gpui::px(height)));
+        window.bounds_changed(cx);
+    });
+    refresh(vcx);
+}
+
+#[test]
+fn history_navigation_is_primary_and_consistent_across_layouts() {
+    let expected_nav = [
+        ("nav.home", "Home"),
+        ("nav.search", "Discover"),
+        ("nav.library", "Library"),
+        ("nav.downloads", "Downloads"),
+        ("nav.history", "History"),
+        ("nav.plugins", "Plugins"),
+        ("nav.settings", "Settings"),
+    ];
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+
+    // Desktop layouts from 1280 px up show the full seven-item top navigation,
+    // with no overlap and no clipping of the right-side actions.
+    for width in [1920.0f32, 1440.0, 1280.0] {
+        resize_window(&mut vcx, width, 900.0);
+        let snap = ui_snapshot(&root, &mut vcx);
+        assert!(!has_component(&snap, "topnav.menu"), "desktop at {width}");
+        assert!(!has_component(&snap, "topnav.menu_panel"));
+        let (add_x, _, _, _) = component_bounds(&snap, "shell.add_video");
+        let mut previous_right: f64 = 0.0;
+        let mut previous_y: Option<f64> = None;
+        for (id, label) in expected_nav {
+            let c = component(&snap, id);
+            assert_eq!(c["label"], label, "{id} label at {width}");
+            let (x, y, w, h) = component_bounds(&snap, id);
+            assert!(x >= 0.0, "{id} starts off-screen at {width}");
+            assert!(
+                x + w <= width as f64 + 0.5,
+                "{id} clips the window at {width}: {x}+{w}"
+            );
+            assert!(
+                x >= previous_right - 0.5,
+                "{id} overlaps the previous link at {width}"
+            );
+            if let Some(py) = previous_y {
+                assert!((y - py).abs() < 1.0, "{id} left the top bar row at {width}");
+            }
+            previous_y = Some(y);
+            assert!(h > 0.0);
+            previous_right = x + w;
+        }
+        let (settings_x, _, settings_w, _) = component_bounds(&snap, "nav.settings");
+        assert!(
+            settings_x + settings_w <= add_x - 8.0,
+            "nav ends at {} but Add Video starts at {add_x} at {width}",
+            settings_x + settings_w
+        );
+        assert!(
+            add_x + 120.0 <= width as f64,
+            "right actions clipped at {width}"
+        );
+        assert_eq!(component(&snap, "nav.home")["toggled"], "True");
+        assert_eq!(component(&snap, "nav.history")["toggled"], "False");
+    }
+
+    // History is reachable directly from the top bar and only History is
+    // highlighted; Plugins behaves the same (Discover is not highlighted).
+    click(&mut vcx, "nav.history");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "history");
+    assert_eq!(component(&snap, "nav.history")["toggled"], "True");
+    assert_eq!(component(&snap, "nav.home")["toggled"], "False");
+    click(&mut vcx, "nav.plugins");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "search_plugins");
+    assert_eq!(component(&snap, "nav.plugins")["toggled"], "True");
+    assert_eq!(component(&snap, "nav.search")["toggled"], "False");
+
+    // The Local profile menu no longer duplicates History on desktop or
+    // compact.
+    click(&mut vcx, "topnav.profile");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "topnav.profile_menu").is_object());
+    assert!(!has_component(&snap, "topnav.profile.history"));
+    click(&mut vcx, "topnav.profile");
+    click(&mut vcx, "nav.home");
+
+    // Narrow layouts collapse into the hamburger menu but keep the same seven
+    // destinations in the same order with the same ids, inside the viewport.
+    for (width, height) in [(1279.0f32, 800.0f32), (600.0, 900.0)] {
+        resize_window(&mut vcx, width, height);
+        let snap = ui_snapshot(&root, &mut vcx);
+        for (id, _) in expected_nav {
+            assert!(
+                !has_component(&snap, id),
+                "{id} should not be in the compact top bar at {width}"
+            );
+        }
+        assert!(component(&snap, "topnav.menu").is_object());
+        click(&mut vcx, "topnav.menu");
+        let snap = ui_snapshot(&root, &mut vcx);
+        assert!(component(&snap, "topnav.menu_panel").is_object());
+        let mut previous_bottom: f64 = 0.0;
+        let mut previous_x: Option<f64> = None;
+        for (id, label) in expected_nav {
+            let c = component(&snap, id);
+            assert_eq!(c["label"], label, "compact {id} label at {width}");
+            let (x, y, w, h) = component_bounds(&snap, id);
+            assert!(
+                x >= 0.0 && x + w <= width as f64 + 0.5,
+                "{id} x clipped at {width}"
+            );
+            assert!(
+                y >= 0.0 && y + h <= height as f64 + 0.5,
+                "{id} y clipped at {width}"
+            );
+            if let Some(px) = previous_x {
+                assert!(
+                    (x - px).abs() < 1.0,
+                    "{id} not vertically stacked at {width}"
+                );
+            }
+            previous_x = Some(x);
+            assert!(
+                y >= previous_bottom - 0.5,
+                "{id} overlaps the item above at {width}"
+            );
+            previous_bottom = y + h;
+        }
+        assert_eq!(component(&snap, "nav.home")["toggled"], "True");
+        assert_eq!(component(&snap, "nav.history")["toggled"], "False");
+
+        // History is a direct item; selecting it closes the menu, and the
+        // reopened menu highlights History rather than Home (same as desktop).
+        click(&mut vcx, "nav.history");
+        let snap = ui_snapshot(&root, &mut vcx);
+        assert_eq!(snap["screen"], "history");
+        assert!(!has_component(&snap, "topnav.menu_panel"));
+        click(&mut vcx, "topnav.menu");
+        let snap = ui_snapshot(&root, &mut vcx);
+        assert_eq!(component(&snap, "nav.history")["toggled"], "True");
+        assert_eq!(component(&snap, "nav.home")["toggled"], "False");
+        // Plugins highlights Plugins only, matching desktop semantics.
+        click(&mut vcx, "nav.plugins");
+        let snap = ui_snapshot(&root, &mut vcx);
+        assert_eq!(snap["screen"], "search_plugins");
+        click(&mut vcx, "topnav.menu");
+        let snap = ui_snapshot(&root, &mut vcx);
+        assert_eq!(component(&snap, "nav.plugins")["toggled"], "True");
+        assert_eq!(component(&snap, "nav.search")["toggled"], "False");
+
+        // Compact profile menu also has no History entry.
+        click(&mut vcx, "topnav.profile");
+        let snap = ui_snapshot(&root, &mut vcx);
+        assert!(component(&snap, "topnav.profile_menu").is_object());
+        assert!(!has_component(&snap, "topnav.profile.history"));
+        // Close both panels before moving to the next width.
+        click(&mut vcx, "topnav.profile");
+        click(&mut vcx, "topnav.menu");
+        click(&mut vcx, "nav.home");
+        let snap = ui_snapshot(&root, &mut vcx);
+        assert_eq!(snap["screen"], "home");
+        assert!(!has_component(&snap, "topnav.menu_panel"));
+    }
+
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
             .execute(torrent_video_player::core::commands::Command::Shutdown);
@@ -4360,4 +4551,527 @@ fn destructive_actions_require_confirmation_and_typed_acknowledgement() {
         root.read_with(&vcx, |view, _| view.coordinator().state().torrents.len()),
         0
     );
+}
+
+#[test]
+fn debug_notification_banner_reserves_space_and_never_covers_the_page() {
+    use gpui::{px, size};
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.search");
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().state_mut().notify(
+            "Auto-disabled 2 unreliable plugins: One (all: 0/5 succeeded); Two (movies: 1/6 succeeded). Re-enable them on the Plugins page.",
+        );
+        cx.notify();
+    });
+
+    let check = |snap: &Value, width: f64| {
+        let banner = component(snap, "notification.banner")["bounds"].clone();
+        let heading = component(snap, "search.heading")["bounds"].clone();
+        let input = component(snap, "search.query_input")["bounds"].clone();
+        let (bx, by, bw, bh) = (
+            banner["x"].as_f64().unwrap(),
+            banner["y"].as_f64().unwrap(),
+            banner["width"].as_f64().unwrap(),
+            banner["height"].as_f64().unwrap(),
+        );
+        assert!(
+            bx >= 0.0 && bx + bw <= width + 1.0,
+            "banner clipped: {banner:?}"
+        );
+        assert!(bw <= 720.0 + 1.0, "banner wider than its cap: {banner:?}");
+        assert!(
+            by + bh <= heading["y"].as_f64().unwrap() + 1.0,
+            "banner must sit above the page heading: {banner:?} vs {heading:?}"
+        );
+        assert!(
+            by + bh <= input["y"].as_f64().unwrap() + 1.0,
+            "banner must not cover the search field: {banner:?} vs {input:?}"
+        );
+        assert!(
+            bh > 40.0,
+            "long notification should wrap instead of clipping: {banner:?}"
+        );
+    };
+
+    let snap = ui_snapshot(&root, &mut vcx);
+    let width = snap["window"]["width"].as_f64().unwrap();
+    check(&snap, width);
+
+    vcx.update(|window, cx| {
+        window.resize(size(px(600.0), px(900.0)));
+        window.bounds_changed(cx);
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["window"]["width"].as_f64().unwrap(), 600.0);
+    check(&snap, 600.0);
+
+    click(&mut vcx, "notification.dismiss");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "notification.banner"));
+    assert!(!has_component(&snap, "notification.band"));
+}
+
+#[test]
+fn add_video_validation_keeps_dialog_and_text_until_fixed() {
+    use common::create_torrent_fixture;
+    use gpui::{px, size};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "shell.add_video");
+
+    // Empty submit -> inline error, dialog stays, no notification toast.
+    click(&mut vcx, "add_video.submit");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "add_video.dialog").is_object());
+    let error = component(&snap, "add_video.error");
+    assert!(
+        error["label"]
+            .as_str()
+            .unwrap()
+            .contains("Enter a magnet link"),
+        "unexpected empty-input error: {error:?}"
+    );
+    assert!(!has_component(&snap, "notification.banner"));
+
+    // Invalid text -> dialog stays open, typed text is preserved inline.
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("add_video.input"), "dummy").unwrap()
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        !has_component(&snap, "add_video.error"),
+        "editing the input clears the previous inline error"
+    );
+    click(&mut vcx, "add_video.submit");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "add_video.dialog").is_object());
+    let error = component(&snap, "add_video.error");
+    assert!(
+        error["label"]
+            .as_str()
+            .unwrap()
+            .contains("That doesn't look right"),
+        "unexpected invalid-input error: {error:?}"
+    );
+    assert_eq!(component(&snap, "add_video.input")["value"], "dummy");
+    assert!(!has_component(&snap, "notification.banner"));
+
+    // The inline error wraps inside the dialog at compact widths.
+    let original = (
+        snap["window"]["width"].as_f64().unwrap(),
+        snap["window"]["height"].as_f64().unwrap(),
+    );
+    vcx.update(|window, cx| {
+        window.resize(size(px(600.0), px(900.0)));
+        window.bounds_changed(cx);
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    let error_bounds = &component(&snap, "add_video.error")["bounds"];
+    let dialog_bounds = &component(&snap, "add_video.dialog")["bounds"];
+    let width = snap["window"]["width"].as_f64().unwrap();
+    let (ex, ey, ew, eh) = (
+        error_bounds["x"].as_f64().unwrap(),
+        error_bounds["y"].as_f64().unwrap(),
+        error_bounds["width"].as_f64().unwrap(),
+        error_bounds["height"].as_f64().unwrap(),
+    );
+    let (dx, dy, dw, dh) = (
+        dialog_bounds["x"].as_f64().unwrap(),
+        dialog_bounds["y"].as_f64().unwrap(),
+        dialog_bounds["width"].as_f64().unwrap(),
+        dialog_bounds["height"].as_f64().unwrap(),
+    );
+    assert!(
+        ex >= dx - 0.5 && ex + ew <= dx + dw + 0.5 && ey >= dy - 0.5 && ey + eh <= dy + dh + 0.5,
+        "inline error escapes the dialog at 600px: {error_bounds:?} in {dialog_bounds:?}"
+    );
+    assert!(
+        ex + ew <= width + 1.0,
+        "inline error clipped: {error_bounds:?}"
+    );
+    vcx.update(|window, cx| {
+        window.resize(size(px(original.0 as f32), px(original.1 as f32)));
+        window.bounds_changed(cx);
+    });
+    refresh(&mut vcx);
+
+    // Typing again clears the error immediately.
+    vcx.update(|window, cx| actions::type_text(window, cx, Some("add_video.input"), "x").unwrap());
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "add_video.error"));
+
+    // A valid .torrent path closes the dialog and starts resolving as before.
+    let source_dir = tmp.path().join("source");
+    std::fs::create_dir_all(&source_dir).unwrap();
+    std::fs::write(source_dir.join("clip.mkv"), vec![0x5Au8; 32 * 1024]).unwrap();
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("one.torrent"),
+        Some(16 * 1024),
+    );
+    click(&mut vcx, "add_video.close");
+    click(&mut vcx, "shell.add_video");
+    let torrent_path = fixture.torrent_path.to_string_lossy().to_string();
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("add_video.input"), &torrent_path).unwrap()
+    });
+    refresh(&mut vcx);
+    click(&mut vcx, "add_video.submit");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "add_video.dialog"));
+    assert!(!has_component(&snap, "add_video.error"));
+    assert_eq!(snap["screen"], "torrent_details");
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+#[test]
+fn multi_video_torrent_offers_guidance_and_download_all() {
+    use common::create_torrent_fixture;
+    use torrent_video_player::core::commands::Command;
+    use torrent_video_player::core::state::TorrentStatus;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let source_dir = tmp.path().join("source");
+    std::fs::create_dir_all(&source_dir).unwrap();
+    std::fs::write(source_dir.join("ep1.mkv"), vec![0x5Au8; 32 * 1024]).unwrap();
+    std::fs::write(source_dir.join("ep2.mkv"), vec![0x5Bu8; 48 * 1024]).unwrap();
+    std::fs::write(source_dir.join("notes.txt"), b"notes").unwrap();
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("season.torrent"),
+        Some(16 * 1024),
+    );
+    let (root, mut vcx) = open_app(&tmp);
+    let torrent_ref = fixture.torrent_path.to_string_lossy().to_string();
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::AddTorrent {
+            reference: torrent_ref,
+            download_dir: Some(tmp.path().join("dl")),
+        });
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        root.update(&mut vcx, |view, cx| {
+            view.coordinator_mut().process_events();
+            cx.notify();
+        });
+        let ready = root.read_with(&vcx, |view, _| {
+            view.coordinator()
+                .state()
+                .torrents
+                .iter()
+                .any(|t| t.files.len() == 3 && t.status == TorrentStatus::AwaitingSelection)
+        });
+        if ready {
+            break;
+        }
+        assert!(Instant::now() < deadline, "timed out resolving metadata");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let (torrent_id, video_index) = root.read_with(&vcx, |view, _| {
+        let torrent = &view.coordinator().state().torrents[0];
+        let index = torrent
+            .files
+            .iter()
+            .find(|f| f.is_video)
+            .unwrap()
+            .file_index;
+        (torrent.id.clone(), index)
+    });
+    refresh(&mut vcx);
+
+    // Arrival: nothing selected, guided with a one-click Download all action.
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "torrent_details");
+    let hint = component(&snap, "details.selection_hint");
+    assert!(
+        hint["label"]
+            .as_str()
+            .unwrap()
+            .contains("Choose the videos you want to download"),
+        "expected the awaiting-selection guidance: {hint:?}"
+    );
+    assert!(component(&snap, "details.download_all").is_object());
+    assert!(!has_component(&snap, "details.deselect_all_videos"));
+    assert!(!has_component(&snap, "details.start"));
+    assert!(!has_component(&snap, "details.play"));
+
+    // Manual selection keeps the awaiting state but explains the next step.
+    click(&mut vcx, &format!("details.file.{video_index}.select"));
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "details.start").is_object());
+    assert!(component(&snap, "details.deselect_all_videos").is_object());
+    assert!(!has_component(&snap, "details.download_all"));
+    let hint = component(&snap, "details.selection_hint");
+    assert!(
+        hint["label"]
+            .as_str()
+            .unwrap()
+            .contains("Selected videos download together"),
+        "expected selected guidance: {hint:?}"
+    );
+    root.read_with(&vcx, |view, _| {
+        assert_eq!(
+            view.coordinator()
+                .state()
+                .torrent(&torrent_id)
+                .unwrap()
+                .status,
+            TorrentStatus::AwaitingSelection
+        );
+    });
+
+    // Deselecting everything returns to the guided awaiting state.
+    click(&mut vcx, "details.deselect_all_videos");
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "details.download_all").is_object());
+    assert!(!has_component(&snap, "details.deselect_all_videos"));
+
+    // Download all videos selects every video and starts the transfer.
+    click(&mut vcx, "details.download_all");
+    root.read_with(&vcx, |view, _| {
+        let torrent = view.coordinator().state().torrent(&torrent_id).unwrap();
+        assert!(matches!(
+            torrent.status,
+            TorrentStatus::Queued | TorrentStatus::Downloading
+        ));
+        let videos: Vec<_> = torrent.files.iter().filter(|f| f.is_video).collect();
+        assert_eq!(videos.len(), 2);
+        assert!(videos.iter().all(|f| f.selected));
+        assert!(!torrent.files.iter().find(|f| !f.is_video).unwrap().selected);
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "details.download_all"));
+    assert!(!has_component(&snap, "details.selection_hint"));
+    assert!(component(&snap, "details.play").is_object());
+    assert!(component(&snap, "details.deselect_all_videos").is_object());
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::Shutdown);
+    });
+}
+
+#[test]
+fn discover_and_plugins_stay_plugin_free_and_explain_where_plugins_come_from() {
+    use torrent_video_player::ui::search::{PLUGIN_SOURCE_NOTE, PYTHON_SETUP_BODY};
+
+    // No plugin directory or example plugin URL is offered in the UI copy.
+    for copy in [PLUGIN_SOURCE_NOTE, PYTHON_SETUP_BODY] {
+        assert!(
+            !copy.contains("http") && !copy.contains("github") && !copy.contains("wiki"),
+            "plugin guidance must not link to plugins: {copy}"
+        );
+    }
+    assert!(PLUGIN_SOURCE_NOTE.contains("does not include"));
+    assert!(PLUGIN_SOURCE_NOTE.contains("Find a plugin you trust yourself"));
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+
+    // Discover with no sources explains the plugin-free default and points at
+    // the Plugins page, with no plugin link or example.
+    click(&mut vcx, "nav.search");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "search.empty_plugins").is_object());
+    assert!(component(&snap, "search.empty_manage_plugins").is_object());
+    assert!(!has_component(&snap, "search.empty_help"));
+
+    // Plugins page: no installed plugin, no bundled engine and no example URL.
+    click(&mut vcx, "nav.plugins");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "search_plugins");
+    assert!(component(&snap, "plugins.install_panel").is_object());
+    assert!(component(&snap, "plugins.empty").is_object());
+    assert!(component(&snap, "plugins.empty_discover").is_object());
+    assert!(!has_component(&snap, "plugins.install_help"));
+    assert!(!has_component(&snap, "plugins.install_example"));
+    assert!(!has_component(&snap, "plugins.empty_help"));
+    assert_eq!(component(&snap, "plugins.url_input")["value"], "");
+    root.read_with(&vcx, |view, _| {
+        assert!(view.coordinator().search_plugins().is_empty());
+    });
+}
+
+#[test]
+fn search_recheck_runtime_command_reports_python_status() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    let expected = root.read_with(&vcx, |view, _| view.coordinator().search_runtime_status());
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::SearchRecheckRuntime);
+    });
+    root.read_with(&vcx, |view, _| {
+        let message = view
+            .coordinator()
+            .state()
+            .search
+            .plugin_message
+            .clone()
+            .expect("runtime recheck reports a message");
+        match expected {
+            Ok(version) => {
+                assert_eq!(view.coordinator().search_runtime_status(), Ok(version));
+                assert!(
+                    message.0.contains("Python"),
+                    "unexpected success message: {:?}",
+                    message
+                );
+                assert!(!message.1);
+            }
+            Err(_) => {
+                assert!(view.coordinator().search_runtime_status().is_err());
+                assert!(
+                    message.0.contains("still unavailable"),
+                    "unexpected failure message: {:?}",
+                    message
+                );
+                assert!(message.1);
+            }
+        }
+    });
+}
+
+#[test]
+fn player_back_returns_to_origin_pauses_and_keeps_stream() {
+    use common::generate_video;
+    use gpui::{px, size};
+    use torrent_video_player::core::commands::Command;
+    use torrent_video_player::core::state::PlaybackStatus;
+
+    if !common::ffmpeg_available() {
+        eprintln!("skipping: ffmpeg unavailable");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let video = generate_video(tmp.path(), "clip.mp4", "mp4", 4.0, None);
+    let (root, mut vcx) = open_app(&tmp);
+    // Open the player from Library so Back must return there.
+    click(&mut vcx, "nav.library");
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .ensure_headless_player_for_test()
+            .unwrap();
+        view.coordinator_mut().execute(Command::OpenLocalFile {
+            path: video.clone(),
+        });
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        root.update(&mut vcx, |view, cx| {
+            view.coordinator_mut().process_events();
+            cx.notify();
+        });
+        let status = root.read_with(&vcx, |view, _| view.coordinator().state().player.status);
+        if status == PlaybackStatus::Playing {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out starting local playback: {status:?}"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "player");
+    assert_eq!(
+        component(&snap, "player.back")["label"],
+        "Back (keeps your place)"
+    );
+
+    // Back returns to Library, pauses and keeps the stream loaded.
+    click(&mut vcx, "player.back");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "library");
+    root.read_with(&vcx, |view, _| {
+        let state = view.coordinator().state();
+        assert_eq!(state.player.status, PlaybackStatus::Paused);
+        assert!(
+            state.player.source_label.is_some(),
+            "stream must stay loaded after Back"
+        );
+        assert_eq!(state.player.local_path.as_deref(), Some(video.as_path()));
+        assert_eq!(view.coordinator().player_return_screen(), Screen::Library);
+    });
+    assert!(component(&snap, "player.return_bar").is_object());
+    assert_eq!(
+        component(&snap, "player.return_bar")["label"],
+        "Return to player"
+    );
+
+    // At compact width the chip stays inside the viewport.
+    vcx.update(|window, cx| {
+        window.resize(size(px(600.0), px(900.0)));
+        window.bounds_changed(cx);
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    let bar = component(&snap, "player.return_bar")["bounds"].clone();
+    let (bx, by, bw, bh) = (
+        bar["x"].as_f64().unwrap(),
+        bar["y"].as_f64().unwrap(),
+        bar["width"].as_f64().unwrap(),
+        bar["height"].as_f64().unwrap(),
+    );
+    assert!(
+        bx >= 0.0 && bx + bw <= 600.0 + 1.0 && by + bh <= 900.0 + 1.0,
+        "return bar clipped at 600px: {bar:?}"
+    );
+
+    // The chip returns to the same paused stream.
+    click(&mut vcx, "player.return_bar");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "player");
+    let status_label = component(&snap, "player.status")["label"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        status_label == "Paused" || status_label.starts_with("Seeking"),
+        "unexpected status after returning: {status_label:?}"
+    );
+    root.read_with(&vcx, |view, _| {
+        assert!(
+            view.coordinator().state().player.source_label.is_some(),
+            "the same stream must still be loaded after returning"
+        );
+    });
+
+    // Leaving again from the screen the chip was clicked on returns there.
+    click(&mut vcx, "player.back");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "library");
+    assert!(component(&snap, "player.return_bar").is_object());
+
+    // Stop playback still stops and returns Home, clearing the stream.
+    click(&mut vcx, "player.return_bar");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "player");
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::StopPlayback);
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "home");
+    assert!(!has_component(&snap, "player.return_bar"));
+    root.read_with(&vcx, |view, _| {
+        assert_eq!(
+            view.coordinator().state().player.status,
+            PlaybackStatus::Idle
+        );
+    });
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().execute(Command::Shutdown);
+    });
 }

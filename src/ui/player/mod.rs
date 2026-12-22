@@ -621,7 +621,10 @@ impl AppView {
         let now = Instant::now();
         self.player_controls.record_activity(now);
         match action {
-            PlayerAction::Back | PlayerAction::StopPlayback => {
+            PlayerAction::Back => {
+                self.handle_command(Command::LeavePlayer, cx);
+            }
+            PlayerAction::StopPlayback => {
                 self.handle_command(Command::StopPlayback, cx);
             }
             PlayerAction::More => self.open_player_menu(PlayerMenu::More, window, cx),

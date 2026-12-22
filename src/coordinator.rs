@@ -115,6 +115,8 @@ pub struct AppCoordinator {
     last_stats_poll: Instant,
     last_position_save: Instant,
     playback_identity: Option<PlaybackIdentity>,
+    /// Screen to return to when the user presses Back in the player.
+    player_return_screen: Screen,
     /// Playback-aware download priority and pause bookkeeping.
     playback_downloads: playback_downloads::PlaybackDownloads,
     pending_play_position: Option<f64>,
@@ -262,6 +264,7 @@ impl AppCoordinator {
             last_stats_poll: Instant::now() - Duration::from_secs(10),
             last_position_save: Instant::now() - Duration::from_secs(10),
             playback_identity: None,
+            player_return_screen: Screen::Home,
             playback_downloads: playback_downloads::PlaybackDownloads::default(),
             pending_play_position: None,
             last_saved_error: None,
@@ -339,6 +342,7 @@ impl AppCoordinator {
             last_stats_poll: Instant::now() - Duration::from_secs(10),
             last_position_save: Instant::now() - Duration::from_secs(10),
             playback_identity: None,
+            player_return_screen: Screen::Home,
             playback_downloads: playback_downloads::PlaybackDownloads::default(),
             pending_play_position: None,
             last_saved_error: None,
@@ -510,11 +514,94 @@ impl AppCoordinator {
     pub fn navigate(&mut self, screen: Screen) {
         log("ui", format!("navigate screen={screen:?}"));
         let was_player = self.state.screen == Screen::Player;
+        if screen == Screen::Player && !was_player {
+            // Remember where the user came from so Back can return there.
+            self.player_return_screen = self.state.screen;
+        }
         self.state.screen = screen;
         if was_player && screen != Screen::Player {
             // Leaving the player is leaving playback: give the bandwidth and
             // the paused downloads back.
             self.playback_downloads_stopped();
+        }
+        if screen == Screen::Player && !was_player {
+            self.resume_playback_downloads_for_loaded_stream();
+        }
+    }
+
+    /// Screen Back in the player returns to.
+    pub fn player_return_screen(&self) -> Screen {
+        self.player_return_screen
+    }
+
+    /// Switch to the Player screen while remembering the origin screen.
+    fn enter_player_screen(&mut self) {
+        if self.state.screen != Screen::Player {
+            self.player_return_screen = self.state.screen;
+        }
+        self.state.screen = Screen::Player;
+    }
+
+    /// When the Player screen is re-entered for a stream that is still loaded
+    /// (paused or playing), restore playback-download priority for it.
+    fn resume_playback_downloads_for_loaded_stream(&mut self) {
+        if !matches!(
+            self.state.player.status,
+            PlaybackStatus::Playing | PlaybackStatus::Paused
+        ) {
+            return;
+        }
+        if let (Some(torrent_id), Some(file_index)) = (
+            self.state.player.torrent_id.clone(),
+            self.state.player.file_index,
+        ) {
+            self.playback_downloads_started(&torrent_id, file_index);
+        }
+    }
+
+    /// Back in the player: keep your place. Saves the position, pauses a
+    /// playing stream (the stream stays loaded), restores download limits and
+    /// returns to the screen the player was opened from. `StopPlayback`
+    /// remains the explicit stop-and-go-Home action.
+    fn leave_player(&mut self) {
+        let status = self.state.player.status;
+        self.save_playback_position(true);
+        let target = self.player_return_screen;
+        match status {
+            PlaybackStatus::Playing
+            | PlaybackStatus::Buffering
+            | PlaybackStatus::Seeking
+            | PlaybackStatus::Opening => {
+                if let Err(e) = self.player.pause() {
+                    self.state.error(e.to_string());
+                }
+                self.sync_player_state();
+                self.save_playback_position(true);
+                self.playback_downloads_stopped();
+                self.state.screen = target;
+                log(
+                    "ui",
+                    format!("screen -> {target:?} (player left paused, stream kept)"),
+                );
+            }
+            PlaybackStatus::Paused => {
+                self.playback_downloads_stopped();
+                self.state.screen = target;
+                log(
+                    "ui",
+                    format!("screen -> {target:?} (player left paused, stream kept)"),
+                );
+            }
+            _ => {
+                if let Err(e) = self.player.stop() {
+                    self.state.error(e.to_string());
+                }
+                self.playback_identity = None;
+                self.playback_downloads_stopped();
+                self.sync_player_state();
+                self.state.screen = target;
+                log("ui", format!("screen -> {target:?} (player closed)"));
+            }
         }
     }
 
@@ -1039,6 +1126,7 @@ impl AppCoordinator {
                     }
                     self.sync_player_state();
                 }
+                Command::LeavePlayer => self.leave_player(),
                 Command::StopPlayback => {
                     self.save_playback_position(true);
                     if let Err(e) = self.player.stop() {
@@ -1249,6 +1337,7 @@ impl AppCoordinator {
                     self.spawn_plugin_test(engine);
                 }
                 Command::SearchRefreshPlugins => self.spawn_search_plugin_refresh_notifying(),
+                Command::SearchRecheckRuntime => self.recheck_search_runtime(),
                 Command::SearchUpdatePlugin { engine } => {
                     self.state.search.plugin_message =
                         Some((format!("Updating plugin '{engine}'..."), false));
@@ -1439,7 +1528,7 @@ impl AppCoordinator {
                     let _ = self.player.pause();
                 }
                 self.sync_player_state();
-                self.state.screen = Screen::Player;
+                self.enter_player_screen();
                 log("ui", "screen -> Player (local file)");
                 log(
                     "player",
@@ -1934,6 +2023,24 @@ impl AppCoordinator {
                 message: String::new(),
             });
         });
+    }
+
+    /// Re-detect Python for the search runtime (after the user installed it)
+    /// and refresh plugin status when it becomes available.
+    fn recheck_search_runtime(&mut self) {
+        match self.search.recheck_python() {
+            Ok(version) => {
+                log("search", format!("runtime recheck ok: {version}"));
+                self.state.search.plugin_message =
+                    Some((format!("{version} detected — reloading plugins…"), false));
+                self.spawn_search_plugin_refresh_notifying();
+            }
+            Err(error) => {
+                log("search", format!("runtime recheck failed: {error}"));
+                self.state.search.plugin_message =
+                    Some((format!("Python runtime still unavailable: {error}"), true));
+            }
+        }
     }
 
     /// Explicit refresh from the plugin screen; reports the result.
@@ -2990,7 +3097,7 @@ impl AppCoordinator {
                             title: label,
                         });
                         self.sync_player_state();
-                        self.state.screen = Screen::Player;
+                        self.enter_player_screen();
                         log("ui", "screen -> Player (torrent stream)");
                         self.playback_downloads_started(&torrent_id, file_index);
                         self.maybe_auto_select_subtitles(&torrent_id, file_index);

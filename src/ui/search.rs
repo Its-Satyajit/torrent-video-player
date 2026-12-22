@@ -26,6 +26,14 @@ const DISCOVER_CATEGORIES: [(&str, &str); 5] = [
     ("music", "Music"),
 ];
 
+/// Explains the plugin-free default: the app ships no search engine, does not
+/// recommend one and does not link to any plugin directory. Users supply
+/// their own trusted plugin URL or file.
+pub const PLUGIN_SOURCE_NOTE: &str = "Search plugins are small .py search engines supplied by you: the app does not include, recommend or link to any. Find a plugin you trust yourself, then install it from its direct URL or a file you downloaded.";
+pub const PYTHON_DOWNLOAD_URL: &str = "https://www.python.org/downloads/";
+pub const PYTHON_SETUP_TITLE: &str = "Search needs Python 3.13 or newer";
+pub const PYTHON_SETUP_BODY: &str = "Search plugins are small Python engines you choose and install yourself — none come bundled with the app. Install Python 3.13 or newer from python.org or your package manager (for example: sudo apt install python3.13), then choose Re-check.";
+
 /// Minimum seeder preset options shown in the advanced filter drawer.
 const MIN_SEEDER_OPTIONS: [(i64, &str); 7] = [
     (0, "Any"),
@@ -332,50 +340,56 @@ fn discover_empty_state(
         .into_any_element()
 }
 
-fn discover_alert(id: Option<String>, title: String, body: String) -> AnyElement {
+fn discover_alert(
+    id: Option<String>,
+    title: String,
+    body: String,
+    detail: Option<String>,
+    action: Option<AnyElement>,
+) -> AnyElement {
     let title_row = div()
         .text_sm()
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgb(theme::danger_text()))
         .child(title.clone());
-    let body_row = div()
-        .text_xs()
-        .text_color(rgb(theme::text_muted()))
-        .child(body);
-    if let Some(id) = id {
-        let debug_id = id.clone();
-        return div()
-            .id(id.clone())
-            .role(Role::Status)
-            .aria_label(title)
-            .accessibility_id(id)
-            .debug_selector(move || debug_id.clone())
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .w_full()
-            .p(px(14.0))
-            .rounded(px(10.0))
-            .bg(rgb(theme::danger_bg()))
-            .border_1()
-            .border_color(rgba(theme::danger_alpha(0x33)))
-            .child(title_row)
-            .child(body_row)
-            .into_any_element();
+    let body_row = div().text_xs().text_color(rgb(theme::text())).child(body);
+    let mut rows: Vec<AnyElement> = vec![title_row.into_any_element(), body_row.into_any_element()];
+    if let Some(detail) = detail {
+        rows.push(
+            div()
+                .text_xs()
+                .font_family(theme::FONT_MONO)
+                .text_color(rgb(theme::text_muted()))
+                .child(detail)
+                .into_any_element(),
+        );
     }
-    div()
+    if let Some(action) = action {
+        rows.push(div().pt(px(2.0)).child(action).into_any_element());
+    }
+    let base = div()
         .flex()
         .flex_col()
-        .gap(px(4.0))
+        .gap(px(6.0))
         .w_full()
         .p(px(14.0))
         .rounded(px(10.0))
         .bg(rgb(theme::danger_bg()))
         .border_1()
         .border_color(rgba(theme::danger_alpha(0x33)))
-        .child(title_row)
-        .child(body_row)
-        .into_any_element()
+        .children(rows);
+    match id {
+        Some(id) => {
+            let debug_id = id.clone();
+            base.id(id.clone())
+                .role(Role::Status)
+                .aria_label(title)
+                .accessibility_id(id)
+                .debug_selector(move || debug_id.clone())
+                .into_any_element()
+        }
+        None => base.into_any_element(),
+    }
 }
 
 fn render_discover_skeleton_grid(metrics: DiscoverGridMetrics) -> AnyElement {
@@ -1174,10 +1188,33 @@ impl AppView {
         }
 
         if let Some(error) = runtime_error.clone() {
+            let actions = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    button_with_icon("search.python_help", "Get Python", LucideIcon::ExternalLink)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            if let Err(error) = open_in_browser(PYTHON_DOWNLOAD_URL) {
+                                view.coordinator.report_error(error);
+                                cx.notify();
+                            }
+                        })),
+                )
+                .child(
+                    button_with_icon("search.python_recheck", "Re-check", LucideIcon::RefreshCw)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.coordinator.execute(Command::SearchRecheckRuntime);
+                            cx.notify();
+                        })),
+                );
             content = content.child(discover_alert(
                 Some("search.runtime_error".to_string()),
-                "Search plugins are unavailable".to_string(),
-                error,
+                PYTHON_SETUP_TITLE.to_string(),
+                PYTHON_SETUP_BODY.to_string(),
+                Some(format!("Detail: {error}")),
+                Some(actions.into_any_element()),
             ));
         }
 
@@ -1211,7 +1248,7 @@ impl AppView {
             content = content.child(discover_empty_state(
                 "search.empty_plugins",
                 "No sources connected",
-                "Search plugins are qBittorrent-compatible .py engines. Install one from a URL or a file, then search across your enabled sources.",
+                "Search plugins are small .py search engines you choose and install yourself — none come bundled with the app. Find a plugin you trust yourself, install it from its direct URL or a file, then search across your enabled sources.",
                 Some(install),
                 LucideIcon::Search,
             ));
@@ -1273,7 +1310,13 @@ impl AppView {
         // banner; one engine failing does not. Engine errors are logged and
         // named in a single muted note instead of a card per engine.
         if let Some(error) = &search.whole_search_error {
-            content = content.child(discover_alert(None, "Search".to_string(), error.clone()));
+            content = content.child(discover_alert(
+                None,
+                "Search".to_string(),
+                error.clone(),
+                None,
+                None,
+            ));
         }
         let failed_engines: Vec<&str> = search.failed_engines.iter().map(String::as_str).collect();
         if !failed_engines.is_empty() {

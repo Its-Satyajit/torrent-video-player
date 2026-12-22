@@ -205,8 +205,38 @@ impl AppView {
                 TorrentStatus::ResolvingMetadata | TorrentStatus::Failed
             );
         let can_retry = view.status == TorrentStatus::Failed;
-        if can_play || can_start || can_pause || can_resume || can_retry {
+        // A fresh multi-video torrent arrives with nothing selected; offer a
+        // one-click path to download everything instead of an empty action row.
+        let can_download_all = has_videos
+            && selected_indices.is_empty()
+            && matches!(view.status, TorrentStatus::AwaitingSelection);
+        if can_play || can_start || can_pause || can_resume || can_retry || can_download_all {
             let mut actions = div().flex().flex_wrap().items_center().gap_2();
+            if can_download_all {
+                let id_all_select = id.clone();
+                let id_all_start = id.clone();
+                actions = actions.child(
+                    primary_button_with_icon(
+                        "details.download_all".to_string(),
+                        "Download all videos",
+                        LucideIcon::Download,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.handle_command(
+                            Command::SelectAllVideos {
+                                torrent_id: id_all_select.clone(),
+                            },
+                            cx,
+                        );
+                        view.handle_command(
+                            Command::StartDownload {
+                                torrent_id: id_all_start.clone(),
+                            },
+                            cx,
+                        );
+                    })),
+                );
+            }
             if can_play {
                 let file_index = view.selected_file.unwrap_or(0);
                 actions = actions.child(
@@ -313,9 +343,6 @@ impl AppView {
 
         // --- Videos ------------------------------------------------------------------
         if has_videos {
-            let all_selected = video_files
-                .iter()
-                .all(|f| selected_indices.contains(&f.file_index));
             let id_select_all = id.clone();
             let id_deselect_all = id.clone();
             let mut videos_card = card().child(section_header(
@@ -341,7 +368,7 @@ impl AppView {
                                 }),
                             ),
                         )
-                        .when(!all_selected || !selected_indices.is_empty(), |el| {
+                        .when(!selected_indices.is_empty(), |el| {
                             let id_deselect_all = id_deselect_all.clone();
                             el.child(
                                 ghost_button("details.deselect_all_videos", "Deselect all")
@@ -358,6 +385,26 @@ impl AppView {
                         .into_any_element(),
                 ),
             ));
+            if view.status == TorrentStatus::AwaitingSelection {
+                let hint = if selected_indices.is_empty() {
+                    "Choose the videos you want to download, then press Download selected — or press Download all videos to get every video at once."
+                } else {
+                    "Selected videos download together. Press Download selected to start, or Play to stream a video right away."
+                };
+                videos_card = videos_card.child(
+                    div()
+                        .id("details.selection_hint")
+                        .role(gpui::Role::Status)
+                        .aria_label(hint)
+                        .accessibility_id("details.selection_hint")
+                        .debug_selector(|| "details.selection_hint".to_string())
+                        .px_3()
+                        .pb_2()
+                        .text_sm()
+                        .text_color(rgb(theme::text_muted()))
+                        .child(hint),
+                );
+            }
             for row in self.render_file_tree("video", &video_files, &view, &selected_indices, cx) {
                 videos_card = videos_card.child(row);
             }

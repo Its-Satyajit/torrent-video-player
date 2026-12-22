@@ -415,6 +415,9 @@ pub struct AppView {
     pub(crate) coordinator: AppCoordinator,
     pub(crate) torrent_input: Entity<TextInput>,
     pub(crate) add_video_open: bool,
+    /// Inline validation message for the Add Video dialog. Kept here so the
+    /// dialog stays open with the user's text on an invalid link or path.
+    pub(crate) add_video_error: Option<String>,
     pub(crate) search_input: Entity<TextInput>,
     pub(crate) library_search_input: Entity<TextInput>,
     pub(crate) plugins_search_input: Entity<TextInput>,
@@ -613,6 +616,12 @@ impl AppView {
         });
         let confirm_input =
             cx.new(|cx| TextInput::new(cx, "confirm.input", "Type the confirmation word"));
+        let torrent_input_sub = cx.observe(&torrent_input, |view, _, cx| {
+            if view.add_video_error.is_some() {
+                view.add_video_error = None;
+            }
+            cx.notify();
+        });
         let library_search_sub = cx.observe(&library_search_input, |_, _, cx| cx.notify());
         let plugins_search_sub = cx.observe(&plugins_search_input, |_, _, cx| cx.notify());
         let settings_search_sub = cx.observe(&settings_search_input, |_, _, cx| cx.notify());
@@ -866,6 +875,7 @@ impl AppView {
             coordinator,
             torrent_input,
             add_video_open: false,
+            add_video_error: None,
             search_input,
             library_search_input,
             plugins_search_input,
@@ -950,6 +960,7 @@ impl AppView {
             _subscriptions: vec![
                 quit_subscription,
                 appearance_subscription,
+                torrent_input_sub,
                 library_search_sub,
                 plugins_search_sub,
                 settings_search_sub,
@@ -1161,11 +1172,27 @@ impl AppView {
     pub(crate) fn submit_torrent_input(&mut self, cx: &mut Context<Self>) {
         let reference = self.torrent_input.read(cx).text().trim().to_string();
         if reference.is_empty() {
-            self.coordinator
-                .report_error("Enter a magnet link, .torrent path or HTTP(S) URL");
+            self.add_video_error =
+                Some("Enter a magnet link, .torrent path or HTTP(S) URL.".to_string());
             cx.notify();
             return;
         }
+        // Validate before closing so a typo or truncated paste keeps the
+        // dialog open with the user's text intact.
+        if let Err(error) = crate::torrent::parse_torrent_input(&reference) {
+            let detail = match &error {
+                crate::core::errors::AppError::InvalidInput(message) => message.clone(),
+                other => other.to_string(),
+            };
+            self.add_video_error = Some(format!("That doesn't look right: {detail}"));
+            log(
+                "ui",
+                format!("submit torrent input rejected reference={reference} error={detail}"),
+            );
+            cx.notify();
+            return;
+        }
+        self.add_video_error = None;
         log("ui", format!("submit torrent input reference={reference}"));
         self.torrent_input
             .update(cx, |input, cx| input.set_text("", cx));
@@ -1564,6 +1591,28 @@ impl AppView {
                                 ),
                             ),
                     )
+                    .when_some(self.add_video_error.clone(), |dialog, error| {
+                        dialog.child(
+                            div()
+                                .id("add_video.error")
+                                .role(gpui::Role::Status)
+                                .aria_label(error.clone())
+                                .accessibility_id("add_video.error")
+                                .debug_selector(|| "add_video.error".to_string())
+                                .flex()
+                                .items_start()
+                                .gap_2()
+                                .w_full()
+                                .text_sm()
+                                .text_color(rgb(theme::danger_text()))
+                                .child(
+                                    widgets::icon(LucideIcon::CircleAlert)
+                                        .size(px(15.0))
+                                        .text_color(rgb(theme::danger_text())),
+                                )
+                                .child(div().flex_1().min_w_0().child(error)),
+                        )
+                    })
                     .child(
                         div()
                             .flex()
@@ -1844,6 +1893,7 @@ impl AppView {
     /// Open the global Add Video dialog and focus its input.
     pub fn open_add_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.add_video_open = true;
+        self.add_video_error = None;
         self.torrent_input
             .update(cx, |input, cx| input.set_text("", cx));
         self.torrent_input
@@ -1854,6 +1904,7 @@ impl AppView {
     /// Close the Add Video dialog without adding anything.
     pub fn close_add_video(&mut self, cx: &mut Context<Self>) {
         self.add_video_open = false;
+        self.add_video_error = None;
         cx.notify();
     }
 
@@ -2118,8 +2169,11 @@ impl AppView {
         }
     }
 
-    fn render_notification(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let notification = self.coordinator.state().notification.clone()?;
+    /// Shared visual for the current notification (message + Dismiss).
+    fn notification_card(
+        notification: &crate::core::state::Notification,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         use crate::ui::theme;
         let bg = if notification.is_error {
             rgb(theme::danger_bg())
@@ -2131,50 +2185,184 @@ impl AppView {
         } else {
             rgb(theme::accent())
         };
-        Some(
-            div()
-                .id("notification.banner")
-                .role(gpui::Role::Status)
-                .aria_label(notification.message.clone())
-                .accessibility_id("notification.banner")
-                .debug_selector(|| "notification.banner".to_string())
-                .absolute()
-                .top(px(if self.coordinator.state().screen == Screen::Player {
-                    20.0
-                } else {
-                    crate::ui::layout::TOP_NAV_HEIGHT + 12.0
-                }))
-                .right(px(20.0))
-                .w(px(420.0))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .p_3()
-                .rounded(px(theme::RADIUS_LG))
-                .bg(bg)
-                .border_1()
-                .border_color(border)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_color(rgb(theme::text()))
-                        .text_sm()
-                        .child(notification.message),
-                )
-                .child(
-                    widgets::ghost_button_with_icon(
-                        "notification.dismiss",
-                        "Dismiss",
-                        LucideIcon::X,
-                    )
+        div()
+            .id("notification.banner")
+            .role(gpui::Role::Status)
+            .aria_label(notification.message.clone())
+            .accessibility_id("notification.banner")
+            .debug_selector(|| "notification.banner".to_string())
+            .w_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .p_3()
+            .rounded(px(theme::RADIUS_LG))
+            .bg(bg)
+            .border_1()
+            .border_color(border)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(rgb(theme::text()))
+                    .text_sm()
+                    .child(notification.message.clone()),
+            )
+            .child(
+                widgets::ghost_button_with_icon("notification.dismiss", "Dismiss", LucideIcon::X)
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.coordinator.clear_notification();
                         view.notification_seen = None;
                         cx.notify();
                     })),
+            )
+            .into_any_element()
+    }
+
+    /// Compact "return to player" chip shown on non-player screens while a
+    /// stream is still loaded (Back pauses it and keeps it open).
+    fn render_player_return_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::ui::theme;
+        let player = &self.coordinator.state().player;
+        let paused = match player.status {
+            crate::core::state::PlaybackStatus::Paused => true,
+            crate::core::state::PlaybackStatus::Playing => false,
+            _ => return None,
+        };
+        let title = player
+            .source_label
+            .clone()
+            .filter(|label| !label.trim().is_empty())
+            .unwrap_or_else(|| "Current video".to_string());
+        let text = if paused {
+            format!("Paused · {title}")
+        } else {
+            format!("Playing · {title}")
+        };
+        let bar = div()
+            .id("player.return_bar")
+            .role(gpui::Role::Button)
+            .aria_label("Return to player")
+            .accessibility_id("player.return_bar")
+            .debug_selector(|| "player.return_bar".to_string())
+            .flex()
+            .items_center()
+            .gap_2()
+            .max_w(px(520.0))
+            .min_w_0()
+            .h(px(46.0))
+            .pl(px(8.0))
+            .pr(px(16.0))
+            .rounded_full()
+            .bg(rgb(theme::surface()))
+            .border_1()
+            .border_color(gpui::rgba(theme::accent_alpha(0x80)))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(theme::surface_elevated())))
+            .tooltip(crate::ui::widgets::tooltip_text("Return to player"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(30.0))
+                    .flex_none()
+                    .rounded_full()
+                    .bg(rgb(theme::accent()))
+                    .child(
+                        widgets::icon(if paused {
+                            LucideIcon::Pause
+                        } else {
+                            LucideIcon::Play
+                        })
+                        .size(px(14.0))
+                        .text_color(rgb(theme::ink())),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .max_w(px(440.0))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(rgb(theme::text()))
+                            .truncate()
+                            .child(text),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::text_muted()))
+                            .child("Return to player"),
+                    ),
+            )
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.coordinator.navigate(Screen::Player);
+                cx.notify();
+            }));
+        Some(
+            div()
+                .absolute()
+                .bottom(px(18.0))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .px(px(16.0))
+                .child(crate::ui::components::focusable(bar))
+                .into_any_element(),
+        )
+    }
+
+    /// Non-player screens reserve a band under the top nav for the current
+    /// notification so it never covers the page heading, search field or
+    /// primary actions. Width is capped and content shifts down while shown.
+    fn render_notification_banner(
+        &self,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let notification = self.coordinator.state().notification.clone()?;
+        Some(
+            div()
+                .id("notification.band")
+                .w_full()
+                .flex_shrink_0()
+                .flex()
+                .justify_center()
+                .px(px(if compact { 14.0 } else { 20.0 }))
+                .pt(px(12.0))
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(720.0))
+                        .child(Self::notification_card(&notification, cx)),
                 )
+                .into_any_element(),
+        )
+    }
+
+    /// The player keeps its full-window video surface, so the notification is
+    /// an overlay there; its width is clamped to the viewport.
+    fn render_notification_overlay(
+        &self,
+        viewport_width: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let notification = self.coordinator.state().notification.clone()?;
+        let width = (viewport_width - 32.0).clamp(240.0, 420.0);
+        Some(
+            div()
+                .absolute()
+                .top(px(20.0))
+                .right(px(16.0))
+                .w(px(width))
+                .child(Self::notification_card(&notification, cx))
                 .into_any_element(),
         )
     }
@@ -2229,7 +2417,23 @@ impl Render for AppView {
         } else {
             None
         };
-        let notification = self.render_notification(cx);
+        let viewport_width = window.viewport_size().width.as_f32();
+        let compact = viewport_width < 720.0;
+        let notification_banner = if current == Screen::Player {
+            None
+        } else {
+            self.render_notification_banner(compact, cx)
+        };
+        let notification_overlay = if current == Screen::Player {
+            self.render_notification_overlay(viewport_width, cx)
+        } else {
+            None
+        };
+        let player_return_bar = if current == Screen::Player {
+            None
+        } else {
+            self.render_player_return_bar(cx)
+        };
         let content: AnyElement = match current {
             Screen::Home => self.render_home(window, cx),
             Screen::Search => self.render_search(window, cx),
@@ -2423,6 +2627,7 @@ impl Render for AppView {
             .text_color(rgb(crate::ui::theme::text()))
             .font_family(crate::ui::theme::FONT_UI)
             .when_some(top_nav, |root, nav| root.child(nav))
+            .when_some(notification_banner, |root, banner| root.child(banner))
             .child(
                 div()
                     .flex()
@@ -2442,7 +2647,8 @@ impl Render for AppView {
                             .child(div().flex_1().min_h_0().w_full().child(content)),
                     ),
             )
-            .when_some(notification, |root, notif| root.child(notif));
+            .when_some(notification_overlay, |root, notif| root.child(notif))
+            .when_some(player_return_bar, |root, bar| root.child(bar));
         if self.profile_menu_open {
             root = root.child(self.render_profile_menu(cx));
         }

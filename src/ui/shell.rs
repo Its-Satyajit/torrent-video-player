@@ -10,7 +10,52 @@ use gpui::{
 };
 use gpui_icons::LucideIcon;
 
-const COMPACT_NAV_BREAKPOINT: f32 = 720.0;
+/// Below this width the primary navigation collapses into the hamburger menu.
+/// Measured: seven text links with the brand and right-side actions fit from
+/// 1280 px up; narrower widths would clip the right-side controls.
+const COMPACT_NAV_BREAKPOINT: f32 = 1280.0;
+
+/// Primary navigation destinations shared by the desktop top bar and the
+/// compact menu, in display order: `(screen, label, component id, icon)`.
+const PRIMARY_NAV: [(Screen, &str, &str, LucideIcon); 7] = [
+    (Screen::Home, "Home", "nav.home", LucideIcon::House),
+    (
+        Screen::Search,
+        "Discover",
+        "nav.search",
+        LucideIcon::Compass,
+    ),
+    (
+        Screen::Library,
+        "Library",
+        "nav.library",
+        LucideIcon::Library,
+    ),
+    (
+        Screen::Downloads,
+        "Downloads",
+        "nav.downloads",
+        LucideIcon::Download,
+    ),
+    (
+        Screen::History,
+        "History",
+        "nav.history",
+        LucideIcon::RotateCcwClock,
+    ),
+    (
+        Screen::SearchPlugins,
+        "Plugins",
+        "nav.plugins",
+        LucideIcon::Plug,
+    ),
+    (
+        Screen::Settings,
+        "Settings",
+        "nav.settings",
+        LucideIcon::Settings,
+    ),
+];
 
 impl AppView {
     pub(crate) fn render_top_nav(
@@ -20,39 +65,6 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let compact = window.viewport_size().width.as_f32() < COMPACT_NAV_BREAKPOINT;
-        let nav_items = [
-            (Screen::Home, "Home", "nav.home", LucideIcon::House),
-            (
-                Screen::Search,
-                "Discover",
-                "nav.search",
-                LucideIcon::Compass,
-            ),
-            (
-                Screen::Library,
-                "Library",
-                "nav.library",
-                LucideIcon::Library,
-            ),
-            (
-                Screen::Downloads,
-                "Downloads",
-                "nav.downloads",
-                LucideIcon::Download,
-            ),
-            (
-                Screen::SearchPlugins,
-                "Plugins",
-                "nav.plugins",
-                LucideIcon::Plug,
-            ),
-            (
-                Screen::Settings,
-                "Settings",
-                "nav.settings",
-                LucideIcon::Settings,
-            ),
-        ];
 
         let brand = div()
             .flex()
@@ -94,9 +106,13 @@ impl AppView {
                 .items_center()
                 .justify_center()
                 .gap(px(2.0))
-                .children(nav_items.into_iter().map(|(screen, label, id, icon_kind)| {
-                    self.top_nav_link(screen, label, id, icon_kind, current, cx)
-                }))
+                .children(
+                    PRIMARY_NAV
+                        .into_iter()
+                        .map(|(screen, label, id, icon_kind)| {
+                            self.top_nav_link(screen, label, id, icon_kind, current, cx)
+                        }),
+                )
         };
 
         let add_video = div()
@@ -232,7 +248,7 @@ impl AppView {
         current: Screen,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let selected = current == screen || (screen == Screen::Home && current == Screen::History);
+        let selected = current == screen;
         let fg = if selected {
             theme::text()
         } else {
@@ -250,7 +266,7 @@ impl AppView {
             .items_center()
             .gap(px(7.0))
             .h(px(36.0))
-            .px(px(11.0))
+            .px(px(9.0))
             .rounded(px(theme::RADIUS_MD))
             .border_1()
             .border_color(if selected {
@@ -397,12 +413,6 @@ impl AppView {
             );
         for (label, id, screen, menu_icon) in [
             (
-                "History",
-                "topnav.profile.history",
-                Screen::History,
-                LucideIcon::RotateCcwClock,
-            ),
-            (
                 "Search plugins",
                 "topnav.profile.plugins",
                 Screen::SearchPlugins,
@@ -447,45 +457,6 @@ impl AppView {
         current: Screen,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let nav_items = [
-            (Screen::Home, "Home", "nav.home", LucideIcon::House),
-            (
-                Screen::Search,
-                "Discover",
-                "nav.search",
-                LucideIcon::Compass,
-            ),
-            (
-                Screen::Library,
-                "Library",
-                "nav.library",
-                LucideIcon::Library,
-            ),
-            (
-                Screen::Downloads,
-                "Downloads",
-                "nav.downloads",
-                LucideIcon::Download,
-            ),
-            (
-                Screen::History,
-                "History",
-                "topnav.menu.history",
-                LucideIcon::RotateCcwClock,
-            ),
-            (
-                Screen::Settings,
-                "Settings",
-                "topnav.menu.settings",
-                LucideIcon::Settings,
-            ),
-            (
-                Screen::SearchPlugins,
-                "Plugins",
-                "topnav.menu.plugins",
-                LucideIcon::Plug,
-            ),
-        ];
         div()
             .id("topnav.menu_panel")
             .role(Role::Menu)
@@ -504,50 +475,52 @@ impl AppView {
             .border_b_1()
             .border_color(rgba(theme::subtle_border()))
             .occlude()
-            .children(nav_items.into_iter().map(|(screen, label, id, icon_kind)| {
-                let selected = current == screen
-                    || (screen == Screen::Home && current == Screen::History)
-                    || (screen == Screen::Search && current == Screen::SearchPlugins);
-                let el = div()
-                    .id(id)
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .aria_selected(selected)
-                    .aria_toggled(Toggled::from(selected))
-                    .accessibility_id(id)
-                    .debug_selector(move || id.to_string())
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .w_full()
-                    .px_3()
-                    .py_2()
-                    .rounded(px(theme::RADIUS_MD))
-                    .border_1()
-                    .border_color(if selected {
-                        rgba(theme::accent_alpha(0x66))
-                    } else {
-                        rgba(0x00000000)
-                    })
-                    .text_sm()
-                    .text_color(rgb(theme::text()))
-                    .when(selected, |el| el.bg(rgba(theme::accent_alpha(0x24))))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme::surface_elevated())))
-                    .child(icon(icon_kind).size(px(16.0)).text_color(rgb(if selected {
-                        theme::accent_soft()
-                    } else {
-                        theme::text_muted()
-                    })))
-                    .child(label)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.topnav_menu_open = false;
-                        view.profile_menu_open = false;
-                        view.coordinator.navigate(screen);
-                        cx.notify();
-                    }));
-                components::focusable(el)
-            }))
+            .children(
+                PRIMARY_NAV
+                    .into_iter()
+                    .map(|(screen, label, id, icon_kind)| {
+                        let selected = current == screen;
+                        let el = div()
+                            .id(id)
+                            .role(Role::Button)
+                            .aria_label(label)
+                            .aria_selected(selected)
+                            .aria_toggled(Toggled::from(selected))
+                            .accessibility_id(id)
+                            .debug_selector(move || id.to_string())
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .w_full()
+                            .px_3()
+                            .py_2()
+                            .rounded(px(theme::RADIUS_MD))
+                            .border_1()
+                            .border_color(if selected {
+                                rgba(theme::accent_alpha(0x66))
+                            } else {
+                                rgba(0x00000000)
+                            })
+                            .text_sm()
+                            .text_color(rgb(theme::text()))
+                            .when(selected, |el| el.bg(rgba(theme::accent_alpha(0x24))))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(rgb(theme::surface_elevated())))
+                            .child(icon(icon_kind).size(px(16.0)).text_color(rgb(if selected {
+                                theme::accent_soft()
+                            } else {
+                                theme::text_muted()
+                            })))
+                            .child(label)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.topnav_menu_open = false;
+                                view.profile_menu_open = false;
+                                view.coordinator.navigate(screen);
+                                cx.notify();
+                            }));
+                        components::focusable(el)
+                    }),
+            )
             .into_any_element()
     }
 }

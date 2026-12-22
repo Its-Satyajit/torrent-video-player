@@ -76,14 +76,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "topnav.profile_menu",
         component_type: "menu",
         screen: "*",
-        description: "Local profile menu with History, Search plugins and Settings",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "topnav.profile.history",
-        component_type: "button",
-        screen: "*",
-        description: "Open History from the profile menu",
+        description: "Local profile menu with Search plugins and Settings",
         shortcut: None,
     },
     ComponentSpec {
@@ -112,27 +105,6 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "menu",
         screen: "*",
         description: "Compact navigation menu panel",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "topnav.menu.history",
-        component_type: "button",
-        screen: "*",
-        description: "Open History from the compact menu",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "topnav.menu.settings",
-        component_type: "button",
-        screen: "*",
-        description: "Open Settings from the compact menu",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "topnav.menu.plugins",
-        component_type: "button",
-        screen: "*",
-        description: "Open Search plugins from the compact menu",
         shortcut: None,
     },
     ComponentSpec {
@@ -210,6 +182,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "button",
         screen: "*",
         description: "Open a .torrent file from the Add Video dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "nav.history",
+        component_type: "nav_item",
+        screen: "*",
+        description: "Navigate to History",
         shortcut: None,
     },
     ComponentSpec {
@@ -2062,9 +2041,9 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
     },
     ComponentSpec {
         id: "nav.plugins",
-        component_type: "button",
+        component_type: "nav_item",
         screen: "*",
-        description: "Open Plugins from the top navigation",
+        description: "Navigate to Plugins",
         shortcut: None,
     },
     ComponentSpec {

@@ -427,6 +427,19 @@ impl SearchPluginManager {
         self.runtime_error.as_deref()
     }
 
+    /// Re-detect the Python runtime after the user installed or changed it.
+    /// Returns the runtime description (`Python 3.x.y`) or the error message.
+    /// Does not run any plugin code; the caller can trigger a normal refresh.
+    pub fn recheck_python(&mut self) -> std::result::Result<String, String> {
+        if self.runtime_error.is_none() {
+            self.python = nova::detect_python();
+        }
+        match &self.python {
+            Ok(runtime) => Ok(format!("Python {}", runtime.version)),
+            Err(error) => Err(error.clone()),
+        }
+    }
+
     pub fn plugins(&self) -> &[InstalledPlugin] {
         &self.plugins
     }

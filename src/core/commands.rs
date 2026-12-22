@@ -81,6 +81,9 @@ pub enum Command {
     },
     ToggleMute,
     StopPlayback,
+    /// Leave the player the way Back does: pause and keep the stream, restore
+    /// download limits and return to the screen the player was opened from.
+    LeavePlayer,
     SaveSettings {
         settings: crate::core::state::AppSettings,
     },
@@ -131,6 +134,8 @@ pub enum Command {
         enabled: bool,
     },
     SearchRefreshPlugins,
+    /// Re-detect the Python runtime after it was installed or updated.
+    SearchRecheckRuntime,
     /// Re-fetch one installed plugin from its saved source URL.
     SearchUpdatePlugin {
         engine: String,

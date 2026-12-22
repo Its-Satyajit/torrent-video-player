@@ -5,6 +5,9 @@ use crate::search::Reliability;
 use crate::search::reliability::MIN_TRUSTED_SAMPLES;
 use crate::ui::components;
 use crate::ui::layout;
+use crate::ui::search::{
+    PLUGIN_SOURCE_NOTE, PYTHON_DOWNLOAD_URL, PYTHON_SETUP_BODY, PYTHON_SETUP_TITLE, open_in_browser,
+};
 use crate::ui::theme;
 use crate::ui::widgets::{
     button, button_with_icon, danger_button_with_icon, empty_state, ghost_button_with_icon, icon,
@@ -703,46 +706,89 @@ impl AppView {
                 );
             }
             Err(error) => {
-                content = content.child(
-                    div()
-                        .id("plugins.runtime_error")
-                        .role(gpui::Role::Status)
-                        .aria_label("Search runtime unavailable")
-                        .accessibility_id("plugins.runtime_error")
-                        .flex()
-                        .items_start()
-                        .gap_3()
-                        .p_4()
-                        .rounded(px(theme::RADIUS_LG))
-                        .bg(rgb(theme::danger_bg()))
-                        .border_1()
-                        .border_color(rgba(theme::danger_alpha(0x33)))
-                        .child(
-                            icon(LucideIcon::CircleAlert)
-                                .size(px(18.0))
-                                .text_color(rgb(theme::danger_text())),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(theme::danger_text()))
-                                        .child("Search plugins are unavailable"),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(theme::text_muted()))
-                                        .child(error.clone()),
-                                ),
-                        ),
-                );
+                content =
+                    content.child(
+                        div()
+                            .id("plugins.runtime_error")
+                            .role(gpui::Role::Status)
+                            .aria_label(PYTHON_SETUP_TITLE)
+                            .accessibility_id("plugins.runtime_error")
+                            .flex()
+                            .items_start()
+                            .gap_3()
+                            .p_4()
+                            .rounded(px(theme::RADIUS_LG))
+                            .bg(rgb(theme::danger_bg()))
+                            .border_1()
+                            .border_color(rgba(theme::danger_alpha(0x33)))
+                            .child(
+                                icon(LucideIcon::CircleAlert)
+                                    .size(px(18.0))
+                                    .text_color(rgb(theme::danger_text())),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_2()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(theme::danger_text()))
+                                            .child(PYTHON_SETUP_TITLE),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(theme::text()))
+                                            .child(PYTHON_SETUP_BODY),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_family(theme::FONT_MONO)
+                                            .text_color(rgb(theme::text_muted()))
+                                            .child(format!("Detail: {error}")),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                button_with_icon(
+                                                    "plugins.python_help",
+                                                    "Get Python",
+                                                    LucideIcon::ExternalLink,
+                                                )
+                                                .on_click(cx.listener(|view, _, _, cx| {
+                                                    if let Err(error) =
+                                                        open_in_browser(PYTHON_DOWNLOAD_URL)
+                                                    {
+                                                        view.coordinator.report_error(error);
+                                                        cx.notify();
+                                                    }
+                                                })),
+                                            )
+                                            .child(
+                                                button_with_icon(
+                                                    "plugins.python_recheck",
+                                                    "Re-check",
+                                                    LucideIcon::RefreshCw,
+                                                )
+                                                .on_click(cx.listener(|view, _, _, cx| {
+                                                    view.coordinator
+                                                        .execute(Command::SearchRecheckRuntime);
+                                                    cx.notify();
+                                                })),
+                                            ),
+                                    ),
+                            ),
+                    );
             }
         }
 
@@ -815,6 +861,12 @@ impl AppView {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(theme::text()))
                                 .child("Install a plugin"),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(theme::text_muted()))
+                                .child(PLUGIN_SOURCE_NOTE),
                         )
                         .child(
                             div()
@@ -983,18 +1035,18 @@ impl AppView {
             content = content.child(empty_state(
                 "plugins.empty",
                 "No plugins installed",
-                "Install a qBittorrent-compatible search plugin (.py) from a URL or from a file to start discovering results from more sources.",
+                "Search plugins are not bundled: find a .py search engine you trust yourself, then install it from its direct URL or a file to start discovering results.",
                 Some(
                     ghost_button_with_icon(
                         "plugins.empty_discover",
                         "Browse Discover",
                         LucideIcon::Compass,
                     )
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.coordinator.navigate(Screen::Search);
-                            cx.notify();
-                        }))
-                        .into_any_element(),
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.coordinator.navigate(Screen::Search);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
                 ),
             ));
             return plugins_scroll(content);

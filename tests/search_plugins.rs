@@ -1873,3 +1873,14 @@ fn coordinator_bulk_plugin_actions_enable_disable_and_remove() {
     assert!(!engines_dir.join("multcat.py").exists());
     assert!(engines_dir.join("discover.py").exists());
 }
+
+#[test]
+fn recheck_python_redetects_the_runtime() {
+    let mut h = Harness::new();
+    let expected = h.manager.python().unwrap().version.clone();
+    let rechecked = h.manager.recheck_python().expect("python available");
+    assert_eq!(rechecked, format!("Python {expected}"));
+    // Detection is idempotent and leaves the manager usable.
+    assert_eq!(h.manager.recheck_python().unwrap(), rechecked);
+    assert!(h.manager.python().is_ok());
+}

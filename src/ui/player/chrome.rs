@@ -262,7 +262,7 @@ impl AppView {
             self,
             cx,
             "player.back",
-            "Back",
+            "Back (keeps your place)",
             LucideIcon::ChevronLeft,
             PlayerButtonSize::Lg,
             false,
