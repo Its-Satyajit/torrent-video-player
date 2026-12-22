@@ -6666,6 +6666,15 @@ fn add_video_leads_with_local_video_and_home_keeps_it_available() {
     );
     assert!(component(&snap, "add_video.paste").is_object());
     assert!(component(&snap, "add_video.submit").is_object());
+    let download_dir = root.read_with(&vcx, |view, _| {
+        view.coordinator().state().settings.download_dir.clone()
+    });
+    let destination = component(&snap, "add_video.download_dir");
+    assert_eq!(
+        destination["label"],
+        format!("Torrent downloads go to {}", download_dir.display())
+    );
+    assert_eq!(destination["registered"], true);
     let open_y = open_local["bounds"]["y"].as_f64().unwrap();
     let input_y = component(&snap, "add_video.input")["bounds"]["y"]
         .as_f64()

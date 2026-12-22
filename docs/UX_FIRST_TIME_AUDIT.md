@@ -668,6 +668,13 @@ across nav/pages (F2, F20).
     cancels pending resolutions and stops playback, keeps downloaded files on
     disk, and is discoverable from Settings search (`clear`, `cleanup`,
     `reset`, `episodes`).
+- **Next recommended step (discoverability follow-up, 2026-12-23):** planned
+  in
+  [`.scratch/add-video-download-location/spec.md`](../.scratch/add-video-download-location/spec.md)
+  and implemented: the audit's remaining discoverability note "where downloads
+  are saved (only in Settings, never shown at add time)" is fixed with a
+  muted `Torrent downloads go to <path>` line (`add_video.download_dir`) in the
+  Add Video dialog that reads the live Settings download folder.
 - **Prioritized audit items:** all implemented.
 
 ## Re-audit (2026-12-22, after `ef48681`)
@@ -720,3 +727,22 @@ Two usability issues surfaced after the re-audit and were fixed:
 
 Local test gate after both changes: `cargo fmt --check`, `cargo clippy --tests`,
 full `cargo test --no-fail-fast`, and the screenshot gate all pass.
+
+
+## Next recommended step (2026-12-23, after `71f233e`)
+
+The prioritized findings F1–F27 remain implemented and the post-audit fixes
+hold. The one remaining unaddressed discoverability note from the original
+audit — **where downloads are saved (only in Settings, never shown at add
+time)** — was picked as the next step and implemented:
+
+- Add Video now shows `Torrent downloads go to <download_dir>` below the
+  torrent input (`add_video.download_dir`, folder icon, label role), reading
+  the live Settings download folder so edits in Settings are reflected
+  immediately.
+- Covered by the Add Video dialog UI test at desktop and 600 px widths; no
+  other screen changed, so existing screenshot baselines are unchanged.
+
+Remaining non-blocking observations (icon-only compact secondary actions,
+fixed-width Discover card grid for small result sets, intentional Discover
+hint text, fixture notification banners) stay as documented residuals.

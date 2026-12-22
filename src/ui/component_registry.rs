@@ -178,6 +178,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "add_video.download_dir",
+        component_type: "label",
+        screen: "*",
+        description: "Shows where torrent downloads will be saved",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "nav.history",
         component_type: "nav_item",
         screen: "*",
@@ -2977,6 +2984,7 @@ mod tests {
             "plugins.check_updates",
             "settings.low_limit_input",
             "add_video.paste",
+            "add_video.download_dir",
             "history.clear",
             "settings.clear_library",
             "downloads.density.compact",

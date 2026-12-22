@@ -1596,6 +1596,10 @@ impl AppView {
 
     fn render_add_video_dialog(&mut self, cx: &mut Context<Self>) -> AnyElement {
         use crate::ui::theme;
+        let download_dir_label = format!(
+            "Torrent downloads go to {}",
+            self.coordinator.state().settings.download_dir.display()
+        );
         div()
             .id("add_video.overlay")
             .absolute()
@@ -1725,6 +1729,22 @@ impl AppView {
                                     cx.listener(|view, _, _, cx| view.submit_torrent_input(cx)),
                                 ),
                             ),
+                    )
+                    .child(
+                        div()
+                            .id("add_video.download_dir")
+                            .role(gpui::Role::Label)
+                            .aria_label(download_dir_label.clone())
+                            .accessibility_id("add_video.download_dir")
+                            .debug_selector(|| "add_video.download_dir".to_string())
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .w_full()
+                            .text_xs()
+                            .text_color(rgb(theme::text_muted()))
+                            .child(widgets::icon(LucideIcon::Folder).size(px(14.0)))
+                            .child(div().flex_1().min_w_0().child(download_dir_label)),
                     )
                     .when_some(self.add_video_error.clone(), |dialog, error| {
                         dialog.child(
