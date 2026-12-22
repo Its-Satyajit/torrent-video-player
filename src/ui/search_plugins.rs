@@ -66,8 +66,9 @@ fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElem
         .debug_selector(move || debug_id.clone())
         .flex()
         .flex_col()
-        .gap(px(7.0))
-        .p_3()
+        .gap(px(4.0))
+        .px(px(10.0))
+        .py(px(8.0))
         .rounded(px(theme::RADIUS_MD))
         .bg(rgb(theme::elevated()))
         .border_1()
@@ -176,8 +177,8 @@ fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElem
         .flex()
         .flex_wrap()
         .items_center()
-        .gap_x(px(10.0))
-        .gap_y(px(2.0))
+        .gap_x(px(8.0))
+        .gap_y(px(1.0))
         .text_xs()
         .child(div().text_color(rgb(theme::text_muted())).child(searches));
     if has_breakdown {
@@ -201,8 +202,8 @@ fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElem
         .flex()
         .flex_wrap()
         .items_center()
-        .gap_x(px(10.0))
-        .gap_y(px(2.0))
+        .gap_x(px(8.0))
+        .gap_y(px(1.0))
         .text_xs()
         .text_color(rgb(theme::text_muted()));
     if let Some(avg) = avg_label {
@@ -263,7 +264,7 @@ fn render_reliability(engine: &str, reliability: Option<Reliability>) -> AnyElem
         )
         .child(
             div()
-                .h(px(5.0))
+                .h(px(4.0))
                 .w_full()
                 .rounded_full()
                 .bg(rgb(theme::surface_elevated()))
@@ -1025,7 +1026,8 @@ impl AppView {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap_3()
+            .gap_x(px(10.0))
+            .gap_y(px(1.0))
             .text_xs()
             .text_color(rgb(theme::text_muted()));
         if let Some(author) = &plugin.author {
@@ -1058,24 +1060,43 @@ impl AppView {
             );
         }
 
+        let mut secondary = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(10.0))
+            .gap_y(px(1.0))
+            .min_w_0()
+            .child(
+                div()
+                    .text_xs()
+                    .font_family(theme::FONT_MONO)
+                    .text_color(rgb(theme::text_muted()))
+                    .truncate()
+                    .child(plugin.engine.clone()),
+            );
+        if !plugin.site_url.is_empty() || plugin.version.is_some() || plugin.author.is_some() {
+            secondary = secondary.child(meta);
+        }
+
         let header = div()
             .flex()
             .items_start()
             .justify_between()
-            .gap_3()
+            .gap_2()
             .w_full()
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_3()
+                    .gap_2()
                     .min_w_0()
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .size(px(34.0))
+                            .size(px(26.0))
                             .flex_shrink_0()
                             .rounded(px(theme::RADIUS_MD))
                             .bg(rgb(theme::selected_bg()))
@@ -1083,7 +1104,7 @@ impl AppView {
                             .border_color(rgba(theme::accent_alpha(0x4D)))
                             .child(
                                 icon(LucideIcon::Plug)
-                                    .size(px(16.0))
+                                    .size(px(14.0))
                                     .text_color(rgb(theme::accent_soft())),
                             ),
                     )
@@ -1095,27 +1116,20 @@ impl AppView {
                             .min_w_0()
                             .child(
                                 div()
-                                    .text_base()
+                                    .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(theme::text()))
                                     .truncate()
                                     .child(plugin.name.clone()),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_family(theme::FONT_MONO)
-                                    .text_color(rgb(theme::text_muted()))
-                                    .truncate()
-                                    .child(plugin.engine.clone()),
-                            ),
+                            .child(secondary),
                     ),
             )
             .child(
                 div()
                     .flex_shrink_0()
-                    .px(px(8.0))
-                    .py(px(3.0))
+                    .px(px(7.0))
+                    .py(px(2.0))
                     .rounded(px(theme::RADIUS_SM))
                     .bg(if !healthy {
                         rgb(theme::danger_bg())
@@ -1148,11 +1162,11 @@ impl AppView {
             .debug_selector(move || updated_debug.clone())
             .flex()
             .items_center()
-            .gap_2()
+            .gap_1()
             .text_xs()
             .child(
                 icon(LucideIcon::Clock)
-                    .size(px(13.0))
+                    .size(px(12.0))
                     .flex_none()
                     .text_color(rgb(theme::accent())),
             )
@@ -1175,11 +1189,11 @@ impl AppView {
             .debug_selector(move || installed_debug.clone())
             .flex()
             .items_center()
-            .gap_2()
+            .gap_1()
             .text_xs()
             .child(
                 icon(LucideIcon::Calendar)
-                    .size(px(13.0))
+                    .size(px(12.0))
                     .flex_none()
                     .text_color(rgb(theme::accent())),
             )
@@ -1209,13 +1223,13 @@ impl AppView {
             .debug_selector(move || source_debug.clone())
             .flex()
             .items_center()
-            .gap_2()
+            .gap_1()
             .w_full()
             .min_w_0()
             .text_xs()
             .child(
                 icon(LucideIcon::RefreshCw)
-                    .size(px(13.0))
+                    .size(px(12.0))
                     .flex_none()
                     .text_color(rgb(theme::accent())),
             );
@@ -1249,7 +1263,7 @@ impl AppView {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap_2()
+            .gap_1()
             .text_xs()
             .child(
                 div()
@@ -1273,8 +1287,8 @@ impl AppView {
                         .aria_label(category.clone())
                         .accessibility_id(id)
                         .debug_selector(move || debug_id.clone())
-                        .px(px(8.0))
-                        .py(px(3.0))
+                        .px(px(6.0))
+                        .py(px(1.0))
                         .rounded(px(theme::RADIUS_SM))
                         .bg(rgb(theme::elevated()))
                         .text_xs()
@@ -1286,39 +1300,37 @@ impl AppView {
         let details = div()
             .flex()
             .flex_col()
-            .gap_2()
+            .gap_1()
             .w_full()
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap_x(px(18.0))
-                    .gap_y(px(6.0))
+                    .gap_x(px(12.0))
+                    .gap_y(px(2.0))
                     .child(updated_row)
-                    .child(installed_row),
+                    .child(installed_row)
+                    .child(categories_block),
             )
-            .child(source_row)
-            .child(categories_block);
+            .child(source_row);
 
         let mut info = div()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap(px(6.0))
             .flex_1()
             .min_w_0()
-            .child(header);
-        if !plugin.site_url.is_empty() || plugin.version.is_some() || plugin.author.is_some() {
-            info = info.child(meta);
-        }
-        info = info.child(details);
+            .child(header)
+            .child(details);
         if let Some(error) = &plugin.last_error {
             info = info.child(
                 div()
                     .flex()
                     .items_start()
                     .gap_2()
-                    .p_2()
+                    .px(px(8.0))
+                    .py(px(4.0))
                     .rounded(px(theme::RADIUS_SM))
                     .bg(rgb(theme::danger_bg()))
                     .text_xs()
@@ -1338,8 +1350,8 @@ impl AppView {
 
         let top = div()
             .flex()
-            .when(compact, |el| el.flex_col().items_start().gap_3())
-            .when(!compact, |el| el.items_start().gap_5())
+            .when(compact, |el| el.flex_col().items_start().gap_2())
+            .when(!compact, |el| el.items_start().gap_3())
             .w_full()
             .child(info)
             .child(reliability_column);
@@ -1435,7 +1447,7 @@ impl AppView {
             .when(!compact, |el| el.justify_end())
             .gap_2()
             .w_full()
-            .pt_3()
+            .pt_2()
             .border_t_1()
             .border_color(rgba(theme::subtle_border()))
             .child(actions);
@@ -1448,9 +1460,10 @@ impl AppView {
             .debug_selector(move || debug_id.clone())
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_2()
             .w_full()
-            .p_4()
+            .px(px(12.0))
+            .py(px(8.0))
             .when(!last, |el| {
                 el.border_b_1().border_color(rgba(theme::subtle_border()))
             })

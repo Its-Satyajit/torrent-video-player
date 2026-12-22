@@ -846,6 +846,23 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
     // Every part of the list row, including all actions, stays inside the
     // row container even with Update + Disable + Reset score + Remove.
     let card_bounds = &component(&snap, "plugins.discover.row")["bounds"];
+    assert!(
+        card_bounds["height"].as_f64().unwrap() <= 175.0,
+        "plugin rows stay compact without dropping details: {card_bounds:?}"
+    );
+    for id in [
+        "plugins.discover.reliability",
+        "plugins.discover.updated",
+        "plugins.discover.installed",
+        "plugins.discover.source",
+        "plugins.discover.toggle",
+        "plugins.discover.remove",
+    ] {
+        assert!(
+            component(&snap, id).is_object(),
+            "{id} stays visible in the compact plugin row"
+        );
+    }
     let card_left = card_bounds["x"].as_f64().unwrap();
     let card_right = card_left + card_bounds["width"].as_f64().unwrap();
     for child in snap["components"].as_array().unwrap() {
