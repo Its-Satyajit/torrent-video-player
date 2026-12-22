@@ -2,9 +2,13 @@ use crate::ui::theme;
 use gpui::{
     AnyElement, App, Bounds, Context, Div, ElementInputHandler, EntityInputHandler, FocusHandle,
     FontWeight, IntoElement, ObjectFit, Pixels, Point, Render, Role, SharedString, Stateful,
-    Styled, UTF16Selection, Window, actions, canvas, div, img, prelude::*, px, relative, rgb, rgba,
-    svg, utf8_to_utf16_offset, utf16_to_utf8_offset,
+    Styled, Task, UTF16Selection, Window, actions, canvas, div, img, prelude::*, px, relative, rgb,
+    rgba, svg, utf8_to_utf16_offset, utf16_to_utf8_offset,
 };
+use std::time::Duration;
+
+/// Caret blink half-period, in milliseconds.
+const CARET_BLINK_MS: u64 = 530;
 use gpui_icons::LucideIcon;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -41,6 +45,12 @@ pub struct TextInput {
     /// Masked inputs show bullets and never expose their value to
     /// accessibility or IME; used for API keys.
     masked: bool,
+    /// Whether the field was focused on the last render.
+    focused: bool,
+    /// Current caret blink phase while focused.
+    caret_on: bool,
+    /// Focused-only blink loop; dropped on blur to stop ticking.
+    blink_task: Option<Task<()>>,
 }
 
 /// Render one Lucide icon through the embedded gpui-icons asset source.
@@ -50,6 +60,21 @@ pub fn icon(icon: LucideIcon) -> gpui::Svg {
 
 fn sanitize_single_line(text: &str) -> String {
     text.chars().filter(|ch| !ch.is_control()).collect()
+}
+
+/// Displayed text before and after the caret at a UTF-8 byte offset.
+fn split_display_at_caret(text: &str, cursor: usize, masked: bool) -> (String, String) {
+    let cursor = cursor.min(text.len());
+    let cursor_chars = text[..cursor].chars().count();
+    let total_chars = text.chars().count();
+    if masked {
+        (
+            "\u{2022}".repeat(cursor_chars),
+            "\u{2022}".repeat(total_chars.saturating_sub(cursor_chars)),
+        )
+    } else {
+        (text[..cursor].to_string(), text[cursor..].to_string())
+    }
 }
 
 impl TextInput {
@@ -65,6 +90,9 @@ impl TextInput {
             large: false,
             trailing_hint: None,
             masked: false,
+            focused: false,
+            caret_on: true,
+            blink_task: None,
         }
     }
 
@@ -110,7 +138,39 @@ impl TextInput {
         self.text = sanitize_single_line(&text.into());
         self.cursor = self.text.len();
         self.selection_anchor = None;
+        self.caret_on = true;
         cx.notify();
+    }
+
+    /// Split the displayed value at the caret so the render can place the
+    /// caret between the two halves. Masked values split as bullets.
+    fn caret_segments(&self) -> (String, String) {
+        split_display_at_caret(&self.text, self.cursor, self.masked)
+    }
+
+    /// Restart the caret blink loop while the field is focused.
+    fn start_blink_task(&mut self, cx: &mut Context<Self>) {
+        if self.blink_task.is_some() {
+            return;
+        }
+        self.blink_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(CARET_BLINK_MS))
+                    .await;
+                let keep_going = this.update(cx, |input, cx| {
+                    if !input.focused {
+                        return false;
+                    }
+                    input.caret_on = !input.caret_on;
+                    cx.notify();
+                    true
+                });
+                if !matches!(keep_going, Ok(true)) {
+                    break;
+                }
+            }
+        }));
     }
 
     pub fn focus_handle(&self) -> &FocusHandle {
@@ -162,6 +222,7 @@ impl TextInput {
         self.text.replace_range(start..end, &text);
         self.cursor = start + text.len();
         self.selection_anchor = None;
+        self.caret_on = true;
     }
 
     fn replace_utf16_range(&mut self, range: Range<usize>, text: &str) {
@@ -193,9 +254,11 @@ impl TextInput {
     fn collapse_selection_to(&mut self, offset: usize) {
         self.cursor = offset;
         self.selection_anchor = None;
+        self.caret_on = true;
     }
 
     fn move_cursor(&mut self, target: usize, extend_selection: bool) {
+        self.caret_on = true;
         if extend_selection {
             if self.selection_anchor.is_none() {
                 self.selection_anchor = Some(self.cursor);
@@ -276,6 +339,7 @@ impl TextInput {
     fn handle_select_all(&mut self, _: &SelectAll, _window: &mut Window, cx: &mut Context<Self>) {
         self.selection_anchor = Some(0);
         self.cursor = self.text.len();
+        self.caret_on = true;
         cx.notify();
     }
 
@@ -411,10 +475,22 @@ impl EntityInputHandler for TextInput {
 }
 
 impl Render for TextInput {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity();
         let focus_handle = self.focus_handle.clone();
         let focus_for_paint = focus_handle.clone();
+        let focused = focus_handle.is_focused(window);
+        if focused != self.focused {
+            self.focused = focused;
+            self.caret_on = true;
+            if !focused {
+                self.blink_task = None;
+            }
+        }
+        if focused {
+            self.start_blink_task(cx);
+        }
+        let show_caret = focused && self.caret_on;
         let is_empty = self.text.is_empty();
         let display_text = if is_empty {
             self.placeholder.to_string()
@@ -509,13 +585,40 @@ impl Render for TextInput {
                     .text_color(rgb(theme::text_muted())),
             );
         }
+        let caret_height = if large { 24.0 } else { 18.0 };
+        let caret = || {
+            div()
+                .flex_none()
+                .w(px(2.0))
+                .h(px(caret_height))
+                .rounded_full()
+                .bg(rgb(theme::text()))
+        };
         let mut text = div()
             .flex_1()
             .min_w_0()
+            .flex()
+            .items_center()
             .text_color(text_color)
             .whitespace_nowrap()
-            .overflow_hidden()
-            .child(display_text);
+            .overflow_hidden();
+        if is_empty {
+            if show_caret {
+                text = text.child(caret());
+            }
+            text = text.child(self.placeholder);
+        } else if show_caret {
+            let (before, after) = self.caret_segments();
+            if !before.is_empty() {
+                text = text.child(div().flex_none().whitespace_nowrap().child(before));
+            }
+            text = text.child(caret());
+            if !after.is_empty() {
+                text = text.child(div().flex_none().whitespace_nowrap().child(after));
+            }
+        } else {
+            text = text.child(display_text);
+        }
         if large {
             text = text.text_base();
         }
@@ -1109,4 +1212,44 @@ pub fn chip(
             });
     }
     crate::ui::components::focusable(el)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caret_segments_split_at_utf8_offsets() {
+        // Cursor before, inside and after a multi-byte string.
+        assert_eq!(
+            split_display_at_caret("aé😀z", 0, false),
+            (String::new(), "aé😀z".to_string())
+        );
+        assert_eq!(
+            split_display_at_caret("aé😀z", 1, false),
+            ("a".to_string(), "é😀z".to_string())
+        );
+        // "é" is 2 bytes and "😀" is 4 bytes.
+        assert_eq!(
+            split_display_at_caret("aé😀z", 3, false),
+            ("aé".to_string(), "😀z".to_string())
+        );
+        assert_eq!(
+            split_display_at_caret("aé😀z", "aé😀z".len(), false),
+            ("aé😀z".to_string(), String::new())
+        );
+    }
+
+    #[test]
+    fn masked_caret_segments_keep_one_bullet_per_character() {
+        let text = "aé😀";
+        let (before, after) = split_display_at_caret(text, 3, true);
+        assert_eq!(before, "\u{2022}\u{2022}");
+        assert_eq!(after, "\u{2022}");
+        assert!(!before.contains('a') && !after.contains('é'));
+        assert_eq!(
+            split_display_at_caret("", 0, true),
+            (String::new(), String::new())
+        );
+    }
 }

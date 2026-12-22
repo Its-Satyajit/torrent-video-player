@@ -737,6 +737,53 @@ fn text_input_editing_navigation_and_clipboard_paste() {
     assert_eq!(component(&snap, "add_video.input")["value"], "PasteXYZ");
 }
 
+#[test]
+fn enter_submits_discover_search() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+    click(&mut vcx, "nav.search");
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("search.query_input"), "fixture").unwrap();
+    });
+    // The query field keeps focus after typing, so Enter should submit.
+    vcx.simulate_keystrokes("enter");
+    wait_for(&root, &mut vcx, "Enter to start the search", |vcx| {
+        root.read_with(vcx, |view, _| {
+            let search = &view.coordinator().state().search;
+            search.last_query.as_deref() == Some("fixture")
+                && !search.running
+                && !search.results.is_empty()
+        })
+    });
+    vcx.read_entity(&root, |view, _| {
+        let state = view.coordinator().state();
+        assert_eq!(state.search.query, "fixture");
+        assert_eq!(state.search.last_query.as_deref(), Some("fixture"));
+    });
+    // The results list keeps the same horizontal gutter as the header.
+    let snap = ui_snapshot(&root, &mut vcx);
+    let heading = &component(&snap, "search.heading")["bounds"];
+    let first_card = &component(&snap, "search.result.0")["bounds"];
+    assert_eq!(
+        first_card["x"], heading["x"],
+        "result cards share the page gutter"
+    );
+    let width = snap["window"]["width"].as_f64().unwrap();
+    let height = snap["window"]["height"].as_f64().unwrap();
+    let gutter = heading["x"].as_f64().unwrap();
+    let grid = &component(&snap, "search.results_grid")["bounds"];
+    let grid_right = grid["x"].as_f64().unwrap() + grid["width"].as_f64().unwrap();
+    let grid_bottom = grid["y"].as_f64().unwrap() + grid["height"].as_f64().unwrap();
+    assert!(
+        (grid_right - (width - gutter)).abs() < 0.5,
+        "results grid ends at the right gutter: {grid:?} in {width}"
+    );
+    assert!(
+        height - grid_bottom >= 20.0,
+        "results grid keeps the page's bottom padding: {grid_bottom} of {height}"
+    );
+}
+
 fn has_component(snap: &Value, id: &str) -> bool {
     snap["components"]
         .as_array()
@@ -2016,6 +2063,50 @@ fn discover_pages_results_and_reveals_more() {
         "the grid renders the visible rows only, got {first_page_cards} cards"
     );
     assert!(has_component(&snap, "search.show_more"));
+    // Result rows keep the grid gap as bottom padding, so stacked cards are
+    // separated vertically as well as horizontally.
+    let mut rows: Vec<(f64, f64)> = snap["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| {
+            let id = c["id"].as_str()?;
+            let index = id.strip_prefix("search.result.")?;
+            if index.contains('.') {
+                return None;
+            }
+            let bounds = &c["bounds"];
+            Some((bounds["y"].as_f64()?, bounds["height"].as_f64()?))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let first_row_top = rows[0].0;
+    let first_row_bottom = rows
+        .iter()
+        .take_while(|(y, _)| *y == first_row_top)
+        .map(|(y, h)| y + h)
+        .fold(0.0, f64::max);
+    let next_row_top = rows
+        .iter()
+        .find(|(y, _)| *y > first_row_top)
+        .expect("at least two result rows are visible")
+        .0;
+    assert!(
+        next_row_top - first_row_bottom >= 8.0,
+        "result rows need vertical breathing room: {rows:?}"
+    );
+    // The footer keeps the page's bottom padding.
+    let window_height = snap["window"]["height"].as_f64().unwrap();
+    let footer_bottom = component(&snap, "search.show_more")["bounds"]["y"]
+        .as_f64()
+        .unwrap()
+        + component(&snap, "search.show_more")["bounds"]["height"]
+            .as_f64()
+            .unwrap();
+    assert!(
+        window_height - footer_bottom >= 20.0,
+        "show-more footer needs bottom padding: {footer_bottom} of {window_height}"
+    );
 
     // Scrolling to the bottom of the list reveals the next page.
     for _ in 0..14 {

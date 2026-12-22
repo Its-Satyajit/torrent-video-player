@@ -1,4 +1,4 @@
-use crate::app::AppView;
+use crate::app::{AppView, SearchSubmit};
 use crate::core::commands::Command;
 use crate::core::state::RESULT_PAGE_SIZE;
 use crate::core::state::{DiscoverSizeFilter, Screen, SearchChrome, SearchSort};
@@ -1092,6 +1092,10 @@ impl AppView {
         // --- Search section -------------------------------------------------
         let running = search.running;
         let mut query_row = div()
+            .key_context("DiscoverSearch")
+            .on_action(cx.listener(|view, _: &SearchSubmit, _window, cx| {
+                view.run_discover_search(cx);
+            }))
             .flex()
             .items_center()
             .gap(px(12.0))
@@ -1429,6 +1433,7 @@ impl AppView {
                                     .flex()
                                     .items_start()
                                     .gap(px(row_metrics.gap))
+                                    .pb(px(row_metrics.gap))
                                     .w_full()
                                     .children(cells)
                                     .into_any_element(),
@@ -1580,16 +1585,29 @@ impl AppView {
         }
 
         if let Some(pane) = results_pane {
-            let mut page = div()
+            let results = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .when(compact, |el| {
+                    el.px(px(layout::CONTENT_PADDING_COMPACT))
+                        .pb(px(layout::CONTENT_PADDING_COMPACT))
+                })
+                .when(!compact, |el| {
+                    el.px(px(layout::CONTENT_PADDING_X))
+                        .pb(px(layout::CONTENT_PADDING_Y))
+                })
+                .child(pane)
+                .when_some(results_footer, |el, footer| el.child(footer));
+            let page = div()
                 .flex()
                 .flex_col()
                 .size_full()
                 .w_full()
                 .child(content)
-                .child(pane);
-            if let Some(footer) = results_footer {
-                page = page.child(footer);
-            }
+                .child(results);
             return search_page(page);
         }
         search_scroll(content, &scroll_handle, on_wheel)
