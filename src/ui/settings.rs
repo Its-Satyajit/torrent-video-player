@@ -598,30 +598,22 @@ impl AppView {
         let mut search_rows: Vec<AnyElement> = Vec::new();
         {
             let label = "Default search category";
-            let desc = "Pre-selected category on the Discover screen.";
+            let desc = "The category Discover starts on when the app restarts.";
             if search_section_match || matches_query(&query, &[label, desc]) {
                 let mut category_chips = div().flex().flex_wrap().items_center().gap_2();
-                for cat in crate::search::DISCOVER_CATEGORIES {
-                    let active = draft.search_default_category == cat;
-                    let display = match cat {
-                        "all" => "All",
-                        "anime" => "Anime",
-                        "books" => "Books",
-                        "games" => "Games",
-                        "movies" => "Movies",
-                        "music" => "Music",
-                        "pictures" => "Pictures",
-                        "software" => "Software",
-                        "tv" => "TV",
-                        other => other,
-                    };
+                for option in crate::search::DISCOVER_CATEGORIES {
+                    let id = option.id;
+                    let active = draft.search_default_category == id;
                     category_chips = category_chips.child(
-                        chip(format!("settings.search_category.{cat}"), display, active).on_click(
-                            cx.listener(move |view, _, _, cx| {
-                                view.settings_draft.search_default_category = cat.to_string();
-                                cx.notify();
-                            }),
-                        ),
+                        chip(
+                            format!("settings.search_category.{id}"),
+                            option.label,
+                            active,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.settings_draft.search_default_category = id.to_string();
+                            cx.notify();
+                        })),
                     );
                 }
                 search_rows.push(setting_row(label, desc, category_chips.into_any_element()));

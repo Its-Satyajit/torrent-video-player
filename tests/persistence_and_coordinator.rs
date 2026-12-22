@@ -1239,3 +1239,183 @@ fn replaying_a_finished_local_video_starts_from_the_beginning() {
     );
     coordinator.execute(Command::Shutdown);
 }
+
+#[test]
+fn saved_default_search_category_applies_after_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&download_dir).unwrap();
+
+    let mut coordinator =
+        AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+    let mut settings = coordinator.state().settings.clone();
+    settings.search_default_category = "tv".to_string();
+    coordinator.execute(Command::SaveSettings { settings });
+    coordinator.process_events();
+    assert_eq!(coordinator.state().settings.search_default_category, "tv");
+    assert!(
+        coordinator
+            .state()
+            .notification
+            .as_ref()
+            .is_some_and(|notice| !notice.is_error),
+        "saving a valid category should report success"
+    );
+    coordinator.execute(Command::Shutdown);
+    drop(coordinator);
+
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        assert_eq!(
+            db.get_setting("search_default_category")
+                .unwrap()
+                .as_deref(),
+            Some("tv")
+        );
+    }
+
+    let mut restarted =
+        AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+    assert_eq!(
+        restarted.state().settings.search_default_category,
+        "tv",
+        "the saved category must load back into settings"
+    );
+    assert_eq!(
+        restarted.state().search.category,
+        "tv",
+        "Discover must start on the saved category after restart"
+    );
+    assert!(
+        restarted.state().notification.is_none(),
+        "a supported saved category must not raise a startup notice"
+    );
+    restarted.execute(Command::Shutdown);
+}
+
+#[test]
+fn unsupported_search_category_is_reported_repaired_and_rejected() {
+    use torrent_video_player::core::state::AppSettings;
+
+    // Manager boundary: loading a legacy unsupported value reports it, repairs
+    // the stored value, and rejects saving another unsupported value.
+    let tmp = tempfile::tempdir().unwrap();
+    let manager_data = tmp.path().join("manager-data");
+    std::fs::create_dir_all(&manager_data).unwrap();
+    {
+        let db = Database::open(&manager_data.join("library.sqlite3")).unwrap();
+        db.set_setting("search_default_category", "books").unwrap();
+        let library = LibraryManager::new(Some(Arc::new(db)));
+        let (loaded, issues) = library.load_settings_report();
+        assert_eq!(loaded.search_default_category, "all");
+        assert_eq!(
+            issues.len(),
+            1,
+            "one notice for the repaired value: {issues:?}"
+        );
+        assert!(
+            issues[0].contains("books") && issues[0].contains("Discover"),
+            "unexpected load notice: {}",
+            issues[0]
+        );
+        let repaired = Database::open(&manager_data.join("library.sqlite3")).unwrap();
+        assert_eq!(
+            repaired
+                .get_setting("search_default_category")
+                .unwrap()
+                .as_deref(),
+            Some("all"),
+            "the unsupported persisted value is repaired to All"
+        );
+        let error = library
+            .save_settings(&AppSettings {
+                search_default_category: "games".to_string(),
+                ..Default::default()
+            })
+            .expect_err("unsupported category must not be saved");
+        assert!(
+            error.to_string().contains("games")
+                && error.to_string().contains("not offered by Discover"),
+            "unexpected save error: {error}"
+        );
+    }
+
+    // Coordinator startup: legacy value raises a visible notice, normalizes
+    // Discover to All and repairs the database.
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&download_dir).unwrap();
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        db.set_setting("search_default_category", "books").unwrap();
+    }
+    let mut coordinator =
+        AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+    assert_eq!(coordinator.state().search.category, "all");
+    assert_eq!(coordinator.state().settings.search_default_category, "all");
+    let notice = coordinator
+        .state()
+        .notification
+        .clone()
+        .expect("legacy category must be reported at startup");
+    assert!(notice.is_error);
+    assert!(
+        notice.message.contains("books")
+            && notice.message.contains("Discover")
+            && notice.message.contains("reset to All"),
+        "unexpected startup notice: {}",
+        notice.message
+    );
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        assert_eq!(
+            db.get_setting("search_default_category")
+                .unwrap()
+                .as_deref(),
+            Some("all")
+        );
+    }
+
+    // Saving an unsupported category is rejected: previous state, discover
+    // selection and stored preference stay untouched.
+    let mut invalid = coordinator.state().settings.clone();
+    invalid.search_default_category = "games".to_string();
+    coordinator.execute(Command::SaveSettings { settings: invalid });
+    coordinator.process_events();
+    assert_eq!(coordinator.state().settings.search_default_category, "all");
+    assert_eq!(coordinator.state().search.category, "all");
+    let save_notice = coordinator
+        .state()
+        .notification
+        .clone()
+        .expect("rejected save must show an error");
+    assert!(save_notice.is_error);
+    assert!(
+        save_notice.message.contains("games")
+            && save_notice.message.contains("TV Shows")
+            && save_notice.message.contains("not offered by Discover"),
+        "unexpected save notice: {}",
+        save_notice.message
+    );
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        assert_eq!(
+            db.get_setting("search_default_category")
+                .unwrap()
+                .as_deref(),
+            Some("all")
+        );
+    }
+    coordinator.execute(Command::Shutdown);
+    drop(coordinator);
+
+    // After the repair, the next restart is clean.
+    let mut clean = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
+    assert_eq!(clean.state().search.category, "all");
+    assert!(clean.state().notification.is_none());
+    clean.execute(Command::Shutdown);
+}

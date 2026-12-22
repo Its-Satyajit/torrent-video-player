@@ -5,10 +5,39 @@ pub const CATEGORIES: [&str; 9] = [
     "all", "anime", "books", "games", "movies", "music", "pictures", "software", "tv",
 ];
 
-/// Categories Discover exposes: `all` plus the video-related Nova categories.
-/// Non-video categories (books, games, pictures, software) stay valid for
-/// plugin metadata but are not searchable from Discover.
-pub const DISCOVER_CATEGORIES: [&str; 5] = ["all", "anime", "movies", "tv", "music"];
+/// One category option Discover exposes: the Nova category id and the label
+/// shown on both the Discover tabs and the Settings default-category chips.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiscoverCategory {
+    pub id: &'static str,
+    pub label: &'static str,
+}
+
+/// Categories Discover exposes, in display order: `all` plus the video-related
+/// Nova categories. Non-video categories (books, games, pictures, software)
+/// stay valid for plugin metadata but are not searchable from Discover.
+pub const DISCOVER_CATEGORIES: [DiscoverCategory; 5] = [
+    DiscoverCategory {
+        id: "all",
+        label: "All",
+    },
+    DiscoverCategory {
+        id: "anime",
+        label: "Anime",
+    },
+    DiscoverCategory {
+        id: "movies",
+        label: "Movies",
+    },
+    DiscoverCategory {
+        id: "tv",
+        label: "TV Shows",
+    },
+    DiscoverCategory {
+        id: "music",
+        label: "Music",
+    },
+];
 
 /// Files that already live in the Nova runtime directory; a plugin may not
 /// use their names.
@@ -25,9 +54,50 @@ pub fn is_known_category(category: &str) -> bool {
     CATEGORIES.contains(&category)
 }
 
+/// The Discover category definition for a Nova category id, if offered.
+pub fn discover_category(category: &str) -> Option<DiscoverCategory> {
+    DISCOVER_CATEGORIES
+        .iter()
+        .copied()
+        .find(|option| option.id == category)
+}
+
 /// Whether Discover offers this Nova category.
 pub fn is_discover_category(category: &str) -> bool {
-    DISCOVER_CATEGORIES.contains(&category)
+    discover_category(category).is_some()
+}
+
+/// Validate a default search category before it is stored or applied.
+pub fn validate_discover_category(category: &str) -> Result<(), String> {
+    if is_discover_category(category) {
+        return Ok(());
+    }
+    let shown = if category.trim().is_empty() {
+        "(empty)".to_string()
+    } else {
+        format!("\"{category}\"")
+    };
+    let supported = DISCOVER_CATEGORIES
+        .iter()
+        .map(|option| option.label)
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(format!(
+        "Default search category {shown} is not offered by Discover. Choose one of: {supported}."
+    ))
+}
+
+/// User-facing notice when a persisted default category is no longer offered
+/// by Discover and is repaired to All instead of being replaced silently.
+pub fn unsupported_default_category_message(value: &str) -> String {
+    let shown = if value.trim().is_empty() {
+        "(empty)".to_string()
+    } else {
+        format!("\"{value}\"")
+    };
+    format!(
+        "Saved default search category {shown} is not offered by Discover; reset to All. Choose a supported category in Settings."
+    )
 }
 
 /// File stem of a plugin as Nova discovers it: a Python identifier, not
@@ -274,6 +344,38 @@ mod tests {
     fn name_listing_parses_comma_separated_names() {
         assert_eq!(parse_engine_names("a,b_2,c\n"), vec!["a", "b_2", "c"]);
         assert!(parse_engine_names("\n").is_empty());
+    }
+
+    #[test]
+    fn discover_categories_are_shared_and_validate_default_choice() {
+        let ids: Vec<&str> = DISCOVER_CATEGORIES.iter().map(|option| option.id).collect();
+        let labels: Vec<&str> = DISCOVER_CATEGORIES
+            .iter()
+            .map(|option| option.label)
+            .collect();
+        assert_eq!(ids, vec!["all", "anime", "movies", "tv", "music"]);
+        assert_eq!(labels, vec!["All", "Anime", "Movies", "TV Shows", "Music"]);
+        for option in DISCOVER_CATEGORIES {
+            assert_eq!(discover_category(option.id), Some(option));
+            assert!(is_discover_category(option.id));
+            assert!(validate_discover_category(option.id).is_ok());
+        }
+        for hidden in ["books", "games", "pictures", "software", "TV", ""] {
+            assert!(!is_discover_category(hidden));
+            assert_eq!(discover_category(hidden), None);
+            let error = validate_discover_category(hidden).unwrap_err();
+            assert!(
+                error.contains("not offered by Discover") && error.contains("TV Shows"),
+                "unexpected validation error: {error}"
+            );
+        }
+        let notice = unsupported_default_category_message("books");
+        assert!(
+            notice.contains("books")
+                && notice.contains("Discover")
+                && notice.contains("reset to All"),
+            "unexpected notice: {notice}"
+        );
     }
 
     #[test]

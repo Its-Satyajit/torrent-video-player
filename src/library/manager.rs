@@ -1,4 +1,4 @@
-use crate::core::errors::Result;
+use crate::core::errors::{AppError, Result};
 use crate::core::state::{AppSettings, HistoryEntry, TorrentStatus, TorrentView, now_unix};
 use crate::persistence::Database;
 use crate::persistence::torrents::SavedTorrent;
@@ -21,9 +21,18 @@ impl LibraryManager {
     }
 
     pub fn load_settings(&self) -> AppSettings {
+        self.load_settings_report().0
+    }
+
+    /// Load persisted settings and report values that were not supported
+    /// (currently a legacy/unknown default search category). Unsupported
+    /// values are repaired to their safe default and reported to the caller so
+    /// the UI can tell the user instead of silently switching to All.
+    pub fn load_settings_report(&self) -> (AppSettings, Vec<String>) {
         let mut settings = AppSettings::default();
+        let mut issues = Vec::new();
         let Some(db) = &self.db else {
-            return settings;
+            return (settings, issues);
         };
         let get = |key: &str| db.get_setting(key).ok().flatten();
         if let Some(dir) = get("download_dir")
@@ -58,10 +67,18 @@ impl LibraryManager {
         if let Some(v) = get("volume").and_then(|v| v.parse().ok()) {
             settings.volume = v;
         }
-        if let Some(v) = get("search_default_category")
-            && crate::search::is_discover_category(&v)
-        {
-            settings.search_default_category = v;
+        if let Some(v) = get("search_default_category") {
+            if crate::search::is_discover_category(&v) {
+                settings.search_default_category = v;
+            } else {
+                issues.push(crate::search::unsupported_default_category_message(&v));
+                settings.search_default_category = "all".to_string();
+                if let Err(error) = db.set_setting("search_default_category", "all") {
+                    issues.push(format!(
+                        "Could not repair the saved default search category: {error}"
+                    ));
+                }
+            }
         }
         if let Some(v) = get("plugin_auto_update").and_then(|v| v.parse().ok()) {
             settings.plugin_auto_update = v;
@@ -115,10 +132,12 @@ impl LibraryManager {
         {
             settings.theme = v;
         }
-        settings
+        (settings, issues)
     }
 
     pub fn save_settings(&self, settings: &AppSettings) -> Result<()> {
+        crate::search::validate_discover_category(&settings.search_default_category)
+            .map_err(AppError::InvalidInput)?;
         let Some(db) = &self.db else {
             return Ok(());
         };

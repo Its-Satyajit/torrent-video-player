@@ -9,8 +9,13 @@ use torrent_video_player::core::state::Screen;
 use torrent_video_player::debug::{actions, snapshot};
 
 fn open_app(tmp: &tempfile::TempDir) -> (Entity<AppView>, VisualTestContext) {
-    let data_dir = tmp.path().join("data");
-    let download_dir = tmp.path().join("downloads");
+    open_app_with_dirs(tmp.path().join("data"), tmp.path().join("downloads"))
+}
+
+fn open_app_with_dirs(
+    data_dir: std::path::PathBuf,
+    download_dir: std::path::PathBuf,
+) -> (Entity<AppView>, VisualTestContext) {
     let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
     let mut cx = TestAppContext::single();
     cx.update(register_keybindings);
@@ -23,8 +28,13 @@ fn open_app(tmp: &tempfile::TempDir) -> (Entity<AppView>, VisualTestContext) {
 }
 
 fn open_app_with_plugin(tmp: &tempfile::TempDir) -> (Entity<AppView>, VisualTestContext) {
-    let data_dir = tmp.path().join("data");
-    let download_dir = tmp.path().join("downloads");
+    open_app_with_plugin_dirs(tmp.path().join("data"), tmp.path().join("downloads"))
+}
+
+fn open_app_with_plugin_dirs(
+    data_dir: std::path::PathBuf,
+    download_dir: std::path::PathBuf,
+) -> (Entity<AppView>, VisualTestContext) {
     let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
     let plugin =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugins/discover.py");
@@ -1724,6 +1734,149 @@ fn discover_filters_media_library_and_content_settings_ui() {
     assert!(component(&snap, "search.content.adult").is_object());
     assert_eq!(component(&snap, "search.sort.size")["toggled"], "True");
     assert_eq!(component(&snap, "search.video_only")["toggled"], "False");
+}
+
+#[test]
+fn settings_and_discover_share_categories_and_save_default() {
+    let expected: Vec<(&str, &str)> = torrent_video_player::search::DISCOVER_CATEGORIES
+        .iter()
+        .map(|option| (option.id, option.label))
+        .collect();
+    assert_eq!(
+        expected,
+        vec![
+            ("all", "All"),
+            ("anime", "Anime"),
+            ("movies", "Movies"),
+            ("tv", "TV Shows"),
+            ("music", "Music"),
+        ]
+    );
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+
+    // Discover renders exactly the shared categories with their shared labels.
+    click(&mut vcx, "nav.search");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let mut previous_x = 0.0;
+    for (id, label) in &expected {
+        let component_id = format!("search.category.{id}");
+        let category = component(&snap, &component_id);
+        assert_eq!(category["label"], *label, "Discover label for {id}");
+        let x = category["bounds"]["x"].as_f64().unwrap();
+        assert!(x >= previous_x, "Discover categories out of order at {id}");
+        previous_x = x;
+    }
+    for hidden in ["books", "games", "pictures", "software"] {
+        assert!(
+            !has_component(&snap, &format!("search.category.{hidden}")),
+            "Discover must not offer {hidden}"
+        );
+    }
+
+    // Settings -> Search offers the same ids and labels (TV Shows, not TV) and
+    // none of the non-video leftovers.
+    click(&mut vcx, "nav.settings");
+    click(&mut vcx, "settings.category.search");
+    let snap = ui_snapshot(&root, &mut vcx);
+    for (id, label) in &expected {
+        let component_id = format!("settings.search_category.{id}");
+        let chip = component(&snap, &component_id);
+        assert_eq!(chip["label"], *label, "Settings label for {id}");
+        assert_eq!(
+            chip["toggled"],
+            if *id == "all" { "True" } else { "False" },
+            "initial Settings selection for {id}"
+        );
+    }
+    assert_eq!(
+        component(&snap, "settings.search_category.tv")["label"],
+        "TV Shows"
+    );
+    for hidden in ["books", "games", "pictures", "software"] {
+        assert!(
+            !has_component(&snap, &format!("settings.search_category.{hidden}")),
+            "Settings must not offer {hidden}"
+        );
+    }
+
+    // Choosing TV Shows, saving, and checking Discover's shared definitions.
+    click(&mut vcx, "settings.search_category.tv");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.search_category.tv")["toggled"],
+        "True"
+    );
+    assert_eq!(
+        component(&snap, "settings.search_category.all")["toggled"],
+        "False"
+    );
+    click(&mut vcx, "settings.save");
+    vcx.read_entity(&root, |view, _| {
+        assert_eq!(
+            view.coordinator().state().settings.search_default_category,
+            "tv"
+        );
+    });
+    click(&mut vcx, "nav.search");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.category.tv")["label"], "TV Shows");
+
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+#[test]
+fn saved_default_category_selects_discover_and_settings_after_ui_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&download_dir).unwrap();
+
+    // First run: save the default category.
+    {
+        let mut coordinator =
+            AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+        let mut settings = coordinator.state().settings.clone();
+        settings.search_default_category = "tv".to_string();
+        coordinator
+            .execute(torrent_video_player::core::commands::Command::SaveSettings { settings });
+        coordinator.execute(torrent_video_player::core::commands::Command::Shutdown);
+    }
+
+    // Restarted UI: Discover opens on TV Shows and Settings shows TV Shows
+    // selected, with the shared label on both screens.
+    let (root, mut vcx) = open_app_with_plugin_dirs(data_dir, download_dir);
+    click(&mut vcx, "nav.search");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.category.tv")["label"], "TV Shows");
+    assert_eq!(component(&snap, "search.category.tv")["toggled"], "True");
+    assert_eq!(component(&snap, "search.category.all")["toggled"], "False");
+
+    click(&mut vcx, "nav.settings");
+    click(&mut vcx, "settings.category.search");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.search_category.tv")["label"],
+        "TV Shows"
+    );
+    assert_eq!(
+        component(&snap, "settings.search_category.tv")["toggled"],
+        "True"
+    );
+    assert_eq!(
+        component(&snap, "settings.search_category.all")["toggled"],
+        "False"
+    );
+
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
 }
 
 #[test]

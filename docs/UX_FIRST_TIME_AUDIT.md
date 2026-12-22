@@ -544,5 +544,12 @@ across nav/pages (F2, F20).
   `nav.*` ids, selection state is the current screen only, and the Local
   profile menu no longer duplicates History. The compact breakpoint is 1280 px
   so the seven-link top bar never clips the right-side actions.
-- **Remaining P1 and P2 (F2, F7–F9, F11–F15, F17–F24, F26, F27):**
+- **P1 item 7 (F22):** planned in
+  [`.scratch/discover-category-consistency/spec.md`](../.scratch/discover-category-consistency/spec.md)
+  and implemented: Settings → Search and Discover both render one shared
+  `DISCOVER_CATEGORIES` definition (All, Anime, Movies, TV Shows, Music) with
+  consistent labels; saved defaults persist across restart; unsupported
+  persisted categories are reported and repaired instead of silently falling
+  back, and unsupported saves are rejected.
+- **Remaining P1 and P2 (F2, F7–F9, F11–F15, F17–F21, F23, F24, F26, F27):**
   open.

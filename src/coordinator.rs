@@ -199,7 +199,7 @@ impl AppCoordinator {
         };
         let library = LibraryManager::new(db.clone());
         let search_db = db.clone();
-        let mut settings = library.load_settings();
+        let (mut settings, settings_issues) = library.load_settings_report();
         if settings.download_dir.as_os_str().is_empty() {
             settings.download_dir = paths.default_download_dir.clone();
         }
@@ -240,6 +240,9 @@ impl AppCoordinator {
             "coordinator",
             format!("loaded {} playback history entries", state.history.len()),
         );
+        for issue in settings_issues {
+            state.error(issue);
+        }
         if let Some(err) = startup_error {
             state.error(err);
         }
@@ -314,7 +317,7 @@ impl AppCoordinator {
         let search_db = db.clone();
         let provider_db = db.clone();
         let library = LibraryManager::new(db);
-        let settings = library.load_settings();
+        let (settings, settings_issues) = library.load_settings_report();
         let session_config =
             SessionConfig::local_test(download_dir, Some(([127, 0, 0, 1], 0).into()));
         let manager = TorrentManager::new(session_config)?;
@@ -322,6 +325,9 @@ impl AppCoordinator {
         let player = PlayerController::new();
         let mut state = AppState::new(settings);
         state.history = library.history(100);
+        for issue in settings_issues {
+            state.error(issue);
+        }
         let rules = MediaRules::from_settings(state.settings.video_extensions.as_deref());
         let provider_service = Arc::new(ProviderService::new(
             &paths.data_dir,
@@ -2550,6 +2556,12 @@ impl AppCoordinator {
 
     fn save_settings(&mut self, settings: AppSettings) {
         let mut settings = settings;
+        if let Err(error) =
+            crate::search::validate_discover_category(&settings.search_default_category)
+        {
+            self.state.error(error);
+            return;
+        }
         settings.volume = settings.volume.clamp(0.0, 100.0);
         settings.max_concurrent_downloads = settings.max_concurrent_downloads.max(1);
         log(

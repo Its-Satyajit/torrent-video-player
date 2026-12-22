@@ -15,17 +15,6 @@ use gpui::{
 };
 use gpui_icons::LucideIcon;
 
-/// Primary Discover category navigation, in display order. The ids are the
-/// upstream qBittorrent Nova category names; non-video categories (books,
-/// games, pictures, software) are deliberately not exposed here.
-const DISCOVER_CATEGORIES: [(&str, &str); 5] = [
-    ("all", "All"),
-    ("anime", "Anime"),
-    ("movies", "Movies"),
-    ("tv", "TV Shows"),
-    ("music", "Music"),
-];
-
 /// Explains the plugin-free default: the app ships no search engine, does not
 /// recommend one and does not link to any plugin directory. Users supply
 /// their own trusted plugin URL or file.
@@ -45,18 +34,17 @@ const MIN_SEEDER_OPTIONS: [(i64, &str); 7] = [
     (100, "100+"),
 ];
 
-/// Nova category labels; the ids stay the Nova names.
+/// Nova category labels; the ids stay the Nova names. Discover categories use
+/// the shared definition so Settings and Discover can never disagree.
 fn category_label(category: &str) -> &'static str {
+    if let Some(option) = crate::search::discover_category(category) {
+        return option.label;
+    }
     match category {
-        "all" => "All",
-        "anime" => "Anime",
         "books" => "Books",
         "games" => "Games",
-        "movies" => "Movies",
-        "music" => "Music",
         "pictures" => "Pictures",
         "software" => "Software",
-        "tv" => "TV Shows",
         _ => "All",
     }
 }
@@ -471,7 +459,9 @@ impl AppView {
             .restrict_scroll_to_axis()
             .border_b_1()
             .border_color(rgba(theme::subtle_border()));
-        for (name, label) in DISCOVER_CATEGORIES {
+        for option in crate::search::DISCOVER_CATEGORIES {
+            let name = option.id;
+            let label = option.label;
             let active = category == name;
             let id = format!("search.category.{name}");
             let debug_id = id.clone();
@@ -1701,14 +1691,15 @@ mod tests {
 
     #[test]
     fn discover_navigation_uses_video_categories_only() {
-        let labels: Vec<&str> = DISCOVER_CATEGORIES
+        let labels: Vec<&str> = crate::search::DISCOVER_CATEGORIES
             .iter()
-            .map(|(_, label)| *label)
+            .map(|option| option.label)
             .collect();
         assert_eq!(labels, vec!["All", "Anime", "Movies", "TV Shows", "Music"]);
-        for (id, _) in DISCOVER_CATEGORIES {
-            assert!(crate::search::is_known_category(id));
-            assert!(crate::search::is_discover_category(id));
+        for option in crate::search::DISCOVER_CATEGORIES {
+            assert!(crate::search::is_known_category(option.id));
+            assert!(crate::search::is_discover_category(option.id));
+            assert_eq!(category_label(option.id), option.label);
         }
         for hidden in ["books", "games", "pictures", "software"] {
             assert!(!crate::search::is_discover_category(hidden));

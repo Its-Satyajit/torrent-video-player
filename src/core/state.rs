@@ -800,15 +800,19 @@ impl AppState {
             sort: SearchSort::parse(&settings.search_sort).unwrap_or(SearchSort::Seeds),
             ..Default::default()
         };
-        if !crate::search::is_discover_category(&search.category) {
+        let invalid_default_category = if crate::search::is_discover_category(&search.category) {
+            None
+        } else {
+            let value = search.category.clone();
             search.category = "all".to_string();
-        }
+            Some(value)
+        };
         if search.content_category != "all"
             && VideoCategory::parse(&search.content_category).is_none()
         {
             search.content_category = "all".to_string();
         }
-        Self {
+        let mut state = Self {
             screen: Screen::Home,
             torrents: Vec::new(),
             selected_torrent: None,
@@ -825,7 +829,11 @@ impl AppState {
             media_rules,
             providers: Vec::new(),
             provider_testing: None,
+        };
+        if let Some(value) = invalid_default_category {
+            state.error(crate::search::unsupported_default_category_message(&value));
         }
+        state
     }
 
     pub fn torrent(&self, id: &str) -> Option<&TorrentView> {
@@ -969,18 +977,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn non_video_default_search_category_falls_back_to_all() {
+    fn unsupported_default_search_category_is_reported_not_silently_ignored() {
         let state = AppState::new(AppSettings {
             search_default_category: "games".to_string(),
             ..Default::default()
         });
         assert_eq!(state.search.category, "all");
-        for category in ["all", "anime", "movies", "tv", "music"] {
+        let notification = state
+            .notification
+            .expect("unsupported saved category must be reported");
+        assert!(notification.is_error);
+        assert!(
+            notification.message.contains("games")
+                && notification.message.contains("Discover")
+                && notification.message.contains("reset to All"),
+            "unexpected notice: {}",
+            notification.message
+        );
+        for option in crate::search::DISCOVER_CATEGORIES {
             let state = AppState::new(AppSettings {
-                search_default_category: category.to_string(),
+                search_default_category: option.id.to_string(),
                 ..Default::default()
             });
-            assert_eq!(state.search.category, category);
+            assert_eq!(state.search.category, option.id);
+            assert!(
+                state.notification.is_none(),
+                "supported category {} should not raise a notice",
+                option.id
+            );
         }
     }
 

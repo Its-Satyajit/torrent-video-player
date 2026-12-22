@@ -18,8 +18,9 @@ pub use manager::{
 };
 pub use organize::{DiscoverEntry, DiscoverFilters, DiscoverSummary, organize_results};
 pub use plugin::{
-    CATEGORIES, DISCOVER_CATEGORIES, engine_supports_category, is_discover_category,
-    is_known_category,
+    CATEGORIES, DISCOVER_CATEGORIES, DiscoverCategory, discover_category, engine_supports_category,
+    is_discover_category, is_known_category, unsupported_default_category_message,
+    validate_discover_category,
 };
 pub use reliability::{EngineOutcome, Reliability};
 pub use results::{DuplicateSource, SearchResult, is_magnet};
