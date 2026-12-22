@@ -161,7 +161,12 @@ impl AppView {
         // with the query field focused (the same thing `Ctrl K` does), so it
         // never shows a selected state next to the Discover nav link.
         let search_action = self
-            .top_nav_icon_button("topnav.search", "Search", LucideIcon::Search, false)
+            .top_nav_icon_button(
+                "topnav.search",
+                "Open Discover search",
+                LucideIcon::Search,
+                false,
+            )
             .on_click(cx.listener(|view, _, window, cx| {
                 view.focus_discover_search(window, cx);
             }));
@@ -319,42 +324,8 @@ impl AppView {
             .debug_selector(move || id.to_string())
     }
 
-    pub(crate) fn render_profile_menu(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let item = |label: &'static str, id: &'static str, icon_kind: LucideIcon| {
-            let el = div()
-                .id(id)
-                .role(Role::Button)
-                .aria_label(label)
-                .accessibility_id(id)
-                .debug_selector(move || id.to_string())
-                .flex()
-                .items_center()
-                .justify_between()
-                .w_full()
-                .px_3()
-                .py_2()
-                .rounded(px(theme::RADIUS_MD))
-                .border_1()
-                .border_color(rgba(0x00000000))
-                .text_sm()
-                .text_color(rgb(theme::text()))
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::surface_elevated())))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .child(
-                            icon(icon_kind)
-                                .size(px(15.0))
-                                .text_color(rgb(theme::text_muted())),
-                        )
-                        .child(label),
-                );
-            components::focusable(el)
-        };
-        let mut panel = div()
+    pub(crate) fn render_profile_menu(&mut self, _cx: &mut Context<Self>) -> AnyElement {
+        let panel = div()
             .id("topnav.profile_menu")
             .role(Role::Menu)
             .aria_label("Local profile")
@@ -416,28 +387,6 @@ impl AppView {
                             ),
                     ),
             );
-        for (label, id, screen, menu_icon) in [
-            (
-                "Search plugins",
-                "topnav.profile.plugins",
-                Screen::SearchPlugins,
-                LucideIcon::Plug,
-            ),
-            (
-                "Settings",
-                "topnav.profile.settings",
-                Screen::Settings,
-                LucideIcon::Settings,
-            ),
-        ] {
-            panel = panel.child(item(label, id, menu_icon).on_click(cx.listener(
-                move |view, _, _, cx| {
-                    view.profile_menu_open = false;
-                    view.topnav_menu_open = false;
-                    view.navigate(screen, cx);
-                },
-            )));
-        }
         panel
             .child(
                 div()

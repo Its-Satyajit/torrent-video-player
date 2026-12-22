@@ -322,7 +322,7 @@ impl AppView {
             .flex_shrink_0()
             .child(components::page_header(
                 "library.heading",
-                "Your Library",
+                "Library",
                 "Your media collection, all in one place.",
                 Some(header_action),
             ));

@@ -321,8 +321,8 @@ impl AppView {
                     .gap_3()
                     .child(components::section_heading(
                         "home.section.library",
-                        "Recently added",
-                        Some("Freshly organized media and files from your library."),
+                        "In your library",
+                        Some("Movies, shows and files from your library."),
                         Some(
                             ghost_button_with_icon(
                                 "home.go_library",

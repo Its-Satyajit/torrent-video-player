@@ -241,8 +241,8 @@ plugins on the list were not tested and are not claimed as compatible.
   seeds/leechers, date (when the plugin provides one), whether the link is a
   magnet or goes through the plugin's download handler, and **Play / Stream**,
   **Add to Library**, and **Description** (opens the default browser).
-  **Manage plugins** opens the plugin screen.
-- **Search plugins** screen: runtime status (`Python 3.x.y`), the
+  **Manage plugins** opens the Plugins screen.
+- **Plugins** screen: runtime status (`Python 3.x.y`), the
   third-party-code warning, **Install URLs** (accepts one or more direct `.py`
   URLs separated by commas or new lines, including pasted multi-line lists;
   one trust confirmation covers the whole list, duplicate URLs are removed,

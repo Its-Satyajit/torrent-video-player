@@ -76,21 +76,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "topnav.profile_menu",
         component_type: "menu",
         screen: "*",
-        description: "Local profile menu with Search plugins and Settings",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "topnav.profile.plugins",
-        component_type: "button",
-        screen: "*",
-        description: "Open Search plugins from the profile menu",
-        shortcut: None,
-    },
-    ComponentSpec {
-        id: "topnav.profile.settings",
-        component_type: "button",
-        screen: "*",
-        description: "Open Settings from the profile menu",
+        description: "Local profile menu with local account info and app version",
         shortcut: None,
     },
     ComponentSpec {
@@ -279,7 +265,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "home.section.library",
         component_type: "section",
         screen: "home",
-        description: "Your Library section",
+        description: "In your library section",
         shortcut: None,
     },
     ComponentSpec {
@@ -293,7 +279,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "home.shelf.library",
         component_type: "container",
         screen: "home",
-        description: "Horizontally scrollable Your Library carousel",
+        description: "Horizontally scrollable In your library carousel",
         shortcut: None,
     },
     ComponentSpec {
@@ -560,6 +546,20 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "screen",
         screen: "history",
         description: "History screen root",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "history.heading",
+        component_type: "heading",
+        screen: "history",
+        description: "History page title",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "history.list_heading",
+        component_type: "heading",
+        screen: "history",
+        description: "Watch history list heading",
         shortcut: None,
     },
     ComponentSpec {
@@ -888,7 +888,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "settings.section.data",
         component_type: "section",
         screen: "settings",
-        description: "Data section (back up and restore the library)",
+        description: "Backup & Restore section (back up and restore the library)",
         shortcut: None,
     },
     ComponentSpec {
@@ -1518,7 +1518,7 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "settings.section.services",
         component_type: "section",
         screen: "settings",
-        description: "Third-party metadata services section",
+        description: "Services section (metadata providers, streaming availability, cache)",
         shortcut: None,
     },
     ComponentSpec {
@@ -2169,14 +2169,14 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "settings.category.services",
         component_type: "tab",
         screen: "settings",
-        description: "Third-party services settings tab",
+        description: "Show services settings",
         shortcut: None,
     },
     ComponentSpec {
         id: "settings.category.data",
         component_type: "button",
         screen: "settings",
-        description: "Show data backup and restore settings",
+        description: "Show backup and restore settings",
         shortcut: None,
     },
     ComponentSpec {

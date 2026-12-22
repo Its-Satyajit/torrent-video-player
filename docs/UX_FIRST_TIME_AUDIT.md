@@ -583,5 +583,14 @@ across nav/pages (F2, F20).
   target is labelled `Play button uses this`; `Download selected` is primary
   while awaiting selection, header `Play now` streams immediately and the row
   action is `Play this`, each with explanatory tooltips and updated hints.
-- **Remaining P1 and P2 (F2, F9, F14, F15, F17, F20, F21, F24, F26, F27):**
-  open.
+- **P1 item 12 (F2, F20, F24):** planned in
+  [`.scratch/terminology-pass/spec.md`](../.scratch/terminology-pass/spec.md)
+  and implemented: Plugins is the single destination name (Settings row and
+  nav), the Local profile menu no longer duplicates Plugins/Settings and only
+  shows local profile info plus the app version, the top-bar magnifier reads
+  `Open Discover search`, Library and History page headings match their nav
+  labels, History's list is `Watch history` and Home's library shelf is `In
+  your library`, Settings tabs and section headings both read `Services` and
+  `Backup & Restore`, and the auto-disable description says completed searches
+  with under 30% success.
+- **Remaining P2 (F9, F14, F15, F17, F21, F26, F27):** open.

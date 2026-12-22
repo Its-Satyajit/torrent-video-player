@@ -243,7 +243,7 @@ torrent and local-file cards remain available below the media sections.
 See [`docs/INTEGRATIONS.md`](INTEGRATIONS.md) for the full capability model,
 attribution/terms review list and deferred integrations. Optional and disabled
 by default; the app works normally with no provider, no key or an unreachable
-provider. Settings → **Services** (Third-Party Services) holds the master
+provider. Settings → **Services** holds the master
 *External metadata* toggle and one row per provider (status, usage,
 capabilities, **Test**; keyed providers have a masked key field, **Save** and
 **Remove**; keyless providers have **Enable/Disable**):

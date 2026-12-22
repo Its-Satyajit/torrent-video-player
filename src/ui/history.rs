@@ -39,10 +39,15 @@ impl AppView {
                             .gap_1()
                             .child(
                                 div()
+                                    .id("history.heading")
+                                    .role(gpui::Role::Heading)
+                                    .aria_label("History")
+                                    .accessibility_id("history.heading")
+                                    .debug_selector(|| "history.heading".to_string())
                                     .text_3xl()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(theme::text()))
-                                    .child("Recently watched"),
+                                    .child("History"),
                             )
                             .child(
                                 div()
@@ -107,10 +112,15 @@ impl AppView {
                 .justify_between()
                 .child(
                     div()
+                        .id("history.list_heading")
+                        .role(gpui::Role::Heading)
+                        .aria_label("Watch history")
+                        .accessibility_id("history.list_heading")
+                        .debug_selector(|| "history.list_heading".to_string())
                         .text_lg()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgb(theme::text()))
-                        .child("Continue watching"),
+                        .child("Watch history"),
                 )
                 .child(
                     div()

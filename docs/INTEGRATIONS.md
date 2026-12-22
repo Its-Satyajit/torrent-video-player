@@ -32,7 +32,7 @@ Metadata lookup order:
 - **Anime** category: TMDB → AniList → TVmaze → OMDb
 - **Everything else**: TMDB → TVmaze → OMDb
 
-Every provider row in **Settings → Services → Third-Party Services** shows
+Every provider row in **Settings → Services** shows
 status, usage, capabilities and **Test**; keyed providers also have a masked
 key field, **Save** and **Remove**; keyless providers have **Enable/Disable**.
 Disabled, unconfigured, rejected, cooling-down and daily-limit-reached

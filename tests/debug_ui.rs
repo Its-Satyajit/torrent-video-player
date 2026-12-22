@@ -957,6 +957,10 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
         "True",
         "auto-disable unreliable plugins is on by default"
     );
+    assert_eq!(
+        component(&snap, "settings.manage_plugins")["label"],
+        "Manage plugins"
+    );
     click(&mut vcx, "settings.plugin_auto_disable_toggle");
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(
@@ -1743,6 +1747,7 @@ fn library_filter_chips_and_grouped_settings_sections() {
     click(&mut vcx, "nav.library");
     let snap = ui_snapshot(&root, &mut vcx);
     // A new library shows one empty state, not empty source sections.
+    assert_eq!(component(&snap, "library.heading")["label"], "Library");
     assert!(component(&snap, "library.section.media").is_object());
     assert!(component(&snap, "library.empty_add_video").is_object());
     assert!(component(&snap, "library.empty_discover").is_object());
@@ -2443,6 +2448,11 @@ fn add_video_paste_history_remove_and_clear() {
     click(&mut vcx, "home.history_see_all");
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(snap["screen"], "history");
+    assert_eq!(component(&snap, "history.heading")["label"], "History");
+    assert_eq!(
+        component(&snap, "history.list_heading")["label"],
+        "Watch history"
+    );
     assert!(component(&snap, "history.clear").is_object());
     let entries = root.read_with(&vcx, |view, _| view.coordinator().state().history.clone());
     assert_eq!(entries.len(), 2);
@@ -2556,6 +2566,10 @@ fn redesigned_home_and_library_shelves_do_not_overlap() {
     // Home: the Continue watching hero is laid out above the recently watched
     // shelf, and history cards in the wrapped shelf occupy distinct rows.
     let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "home.section.library")["label"],
+        "In your library"
+    );
     let hero = bounds(&snap, "home.continue_hero");
     let recent_heading = bounds(&snap, "home.section.recent");
     assert!(hero.1 + hero.3 <= recent_heading.1);
@@ -2634,6 +2648,10 @@ fn top_navigation_profile_and_compact_menus_work() {
     assert_eq!(component(&snap, "nav.history")["label"], "History");
     assert_eq!(component(&snap, "nav.plugins")["label"], "Plugins");
     assert_eq!(component(&snap, "nav.settings")["label"], "Settings");
+    assert_eq!(
+        component(&snap, "topnav.search")["label"],
+        "Open Discover search"
+    );
     assert_eq!(component(&snap, "nav.home")["toggled"], "True");
     assert_eq!(component(&snap, "nav.history")["toggled"], "False");
     // Content uses the full window width with the shared gutters.
@@ -2646,14 +2664,14 @@ fn top_navigation_profile_and_compact_menus_work() {
     assert!((home_width - window_width).abs() < 2.0);
     assert!(home_x.abs() < 2.0);
 
-    // Profile menu exposes Search plugins and Settings; History lives in the
-    // primary navigation instead of being duplicated here.
+    // The Local profile menu shows local profile info and version only;
+    // navigation lives in the primary navigation instead of being duplicated.
     click(&mut vcx, "topnav.profile");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "topnav.profile_menu").is_object());
     assert!(!has_component(&snap, "topnav.profile.history"));
-    assert!(component(&snap, "topnav.profile.plugins").is_object());
-    assert!(component(&snap, "topnav.profile.settings").is_object());
+    assert!(!has_component(&snap, "topnav.profile.plugins"));
+    assert!(!has_component(&snap, "topnav.profile.settings"));
     click(&mut vcx, "nav.history");
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(snap["screen"], "history");
@@ -2809,12 +2827,14 @@ fn history_navigation_is_primary_and_consistent_across_layouts() {
     assert_eq!(component(&snap, "nav.plugins")["toggled"], "True");
     assert_eq!(component(&snap, "nav.search")["toggled"], "False");
 
-    // The Local profile menu no longer duplicates History on desktop or
-    // compact.
+    // The Local profile menu duplicates no navigation destination on desktop
+    // or compact.
     click(&mut vcx, "topnav.profile");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "topnav.profile_menu").is_object());
     assert!(!has_component(&snap, "topnav.profile.history"));
+    assert!(!has_component(&snap, "topnav.profile.plugins"));
+    assert!(!has_component(&snap, "topnav.profile.settings"));
     click(&mut vcx, "topnav.profile");
     click(&mut vcx, "nav.home");
 
@@ -2882,11 +2902,13 @@ fn history_navigation_is_primary_and_consistent_across_layouts() {
         assert_eq!(component(&snap, "nav.plugins")["toggled"], "True");
         assert_eq!(component(&snap, "nav.search")["toggled"], "False");
 
-        // Compact profile menu also has no History entry.
+        // Compact profile menu also has no navigation entries.
         click(&mut vcx, "topnav.profile");
         let snap = ui_snapshot(&root, &mut vcx);
         assert!(component(&snap, "topnav.profile_menu").is_object());
         assert!(!has_component(&snap, "topnav.profile.history"));
+        assert!(!has_component(&snap, "topnav.profile.plugins"));
+        assert!(!has_component(&snap, "topnav.profile.settings"));
         // Close both panels before moving to the next width.
         click(&mut vcx, "topnav.profile");
         click(&mut vcx, "topnav.menu");
@@ -3858,7 +3880,7 @@ fn plugins_page_bulk_selection_persists_across_search_and_actions_apply_to_all()
     });
 }
 
-/// Settings → Data offers backup and restore, with stable ids.
+/// Settings → Backup & Restore offers backup and restore, with stable ids.
 #[test]
 fn settings_data_section_offers_backup_and_restore() {
     let tmp = tempfile::tempdir().unwrap();
@@ -3867,6 +3889,14 @@ fn settings_data_section_offers_backup_and_restore() {
     click(&mut vcx, "settings.category.data");
 
     let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.category.data")["label"],
+        "Backup & Restore"
+    );
+    assert_eq!(
+        component(&snap, "settings.section.data")["label"],
+        "Backup & Restore"
+    );
     assert!(component(&snap, "settings.section.data").is_object());
     let create = component(&snap, "settings.backup.create");
     assert_eq!(create["role"], "Button");
@@ -4670,6 +4700,14 @@ fn settings_services_manages_provider_keys_without_exposing_them() {
     click(&mut vcx, "settings.category.services");
 
     let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.category.services")["label"],
+        "Services"
+    );
+    assert_eq!(
+        component(&snap, "settings.section.services")["label"],
+        "Services"
+    );
     assert!(component(&snap, "settings.section.services").is_object());
     assert_eq!(
         component(&snap, "settings.provider.tmdb.status")["label"],

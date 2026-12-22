@@ -39,7 +39,7 @@ impl SettingsCategory {
                 "Content & Subtitles",
             ),
             (Self::Services, "settings.category.services", "Services"),
-            (Self::Data, "settings.category.data", "Data"),
+            (Self::Data, "settings.category.data", "Backup & Restore"),
             (Self::About, "settings.category.about", "About"),
         ]
     }
@@ -990,7 +990,7 @@ impl AppView {
                 ));
             }
             let label = "Auto-disable unreliable plugins";
-            let desc = "Disable enabled plugins automatically after at least 5 failed-search samples with under 30% success. Only the categories a plugin supports are considered, so a category-specific plugin stays enabled when its category works. Disabled plugins remain listed and can be re-enabled.";
+            let desc = "Disable enabled plugins automatically after at least 5 completed searches with under 30% success. Only the categories a plugin supports are considered, so a category-specific plugin stays enabled when its category works. Disabled plugins remain listed and can be re-enabled.";
             if search_section_match
                 || matches_query(&query, &[label, desc, "plugin reliability auto disable"])
             {
@@ -1008,8 +1008,8 @@ impl AppView {
                         .into_any_element(),
                 ));
             }
-            let label = "Search plugins";
-            let desc = "Install, enable, update and remove qBittorrent-compatible search plugins.";
+            let label = "Plugins";
+            let desc = "Install, enable, update and remove search plugins that supply results for Discover.";
             if search_section_match || matches_query(&query, &[label, desc]) {
                 search_rows.push(setting_row(
                     label,
@@ -1122,9 +1122,9 @@ impl AppView {
             }
         }
 
-        // --- Third-Party Services --------------------------------------------------
+        // --- Services --------------------------------------------------------------
         let services_desc = "Optional metadata providers. Keys are stored locally and never logged or backed up; quotas are treated as scarce.";
-        let services_section_match = include_section_all("Third-Party Services", services_desc);
+        let services_section_match = include_section_all("Services", services_desc);
         let mut services_rows: Vec<AnyElement> = Vec::new();
         {
             let label = "External metadata";
@@ -1275,10 +1275,9 @@ impl AppView {
             }
         }
 
-        // --- Data (backup & restore) ------------------------------------------------
-        // --- Data (backup & restore) ------------------------------------------------
+        // --- Backup & Restore ------------------------------------------------------
         let data_desc = "Back up or restore your library, plugins and torrent state.";
-        let data_section_match = include_section_all("Data", data_desc);
+        let data_section_match = include_section_all("Backup & Restore", data_desc);
         let mut data_rows: Vec<AnyElement> = Vec::new();
         {
             let label = "Back up library and plugins";
@@ -1518,7 +1517,7 @@ impl AppView {
         if show_category(SettingsCategory::Services) && !services_rows.is_empty() {
             sections.push(section_panel(
                 "settings.section.services",
-                "Third-Party Services",
+                "Services",
                 services_desc,
                 services_rows,
             ));
@@ -1526,7 +1525,7 @@ impl AppView {
         if show_category(SettingsCategory::Data) && !data_rows.is_empty() {
             sections.push(section_panel(
                 "settings.section.data",
-                "Data",
+                "Backup & Restore",
                 data_desc,
                 data_rows,
             ));

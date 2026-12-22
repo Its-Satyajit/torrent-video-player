@@ -14,7 +14,7 @@ dark palettes, clear typographic hierarchy, generous whitespace,
 subtle separators and elevation, and a compact horizontal top navigation bar.
 No permanent sidebar. Each page has its own composition:
 
-- **Home** feels welcoming: hero, Continue Watching, Recently Added, Recent
+- **Home** feels welcoming: hero, Continue Watching, In your library, Recent
   Activity and a compact Active Downloads summary.
 - **Discover** feels exploratory: large search, compact underline categories,
   collapsed advanced filters and cinematic result cards.
@@ -142,20 +142,22 @@ debug/accessibility IDs.
 
 - Compact horizontal top bar (`topnav`, 56 px) spanning the window, subtly
   elevated background with a hairline bottom border; not visually dominant.
-- Left: brand mark/name. Center: Home, Discover, Library, Downloads, Plugins,
-  Settings with Lucide icons. Right: primary **Add Video**, Search and profile
-  actions. Profile menu exposes History, Search plugins and Settings plus the
-  app version.
-- The Search action is a shortcut, not a destination: it opens Discover with
-  the query field focused (the same behaviour as `Ctrl K`), so it never
-  competes with the Discover nav link for a selected state.
+- Left: brand mark/name. Center: Home, Discover, Library, Downloads, History,
+  Plugins, Settings with Lucide icons. Right: primary **Add Video**, search,
+  theme toggle and local profile actions. The Local profile menu shows the
+  local profile header and app version only; it duplicates no navigation
+  destination.
+- The search action is a shortcut, not a destination: its tooltip/aria label
+  is `Open Discover search` and it opens Discover with the query field focused
+  (the same behaviour as `Ctrl K`), so it never competes with the Discover nav
+  link for a selected state.
 - Active route: accent text/icon plus restrained selected pill and
-  `aria_toggled`. Exactly one destination is selected at a time (History is the
-  only page that lights up Home, because it is reached from Home). Hover uses
-  `SURFACE`; keyboard focus uses a visible focus ring.
-- Responsive: below 720 px the center links move into a compact menu
-  (`topnav.menu` / `topnav.menu_panel`) with all destinations; brand shortens
-  to `TVP`.
+  `aria_toggled`. Exactly one destination is selected at a time (Torrent
+  details keeps Downloads selected). Hover uses `SURFACE`; keyboard focus uses
+  a visible focus ring.
+- Responsive: below 1280 px the center links move into a compact menu
+  (`topnav.menu` / `topnav.menu_panel`) with the same seven destinations in
+  the same order; brand shortens to `TVP`.
 - Content spans the full window width with the shared 36 px gutters (16 px
   compact) below the top bar; the Player uses the full window and has no global
   top bar.
@@ -188,13 +190,13 @@ Keyboard accessibility uses actual GPUI-CE focus APIs:
 
 | Screen | Composition |
 |---|---|
-| Home | Welcome header; cinematic Continue Watching hero (or guided empty state; without artwork the hero uses a wide banner backdrop with a quiet watermark, never a centred poster monogram); Recently Added shelf with posters/placeholders; Recurrent watched shelf/activity; compact Active Downloads summary with Open Downloads; all actions keyboard accessible. |
+| Home | Welcome header; cinematic Continue Watching hero (or guided empty state; without artwork the hero uses a wide banner backdrop with a quiet watermark, never a centred poster monogram); In your library shelf with posters/placeholders; Recently watched shelf/activity; compact Active Downloads summary with Open Downloads; all actions keyboard accessible. |
 | Discover | Header + subtitle, large search with `Ctrl K`, underline category tabs, collapsed advanced filter drawer, cinematic 16:9 result cards (poster or monogram placeholder, title/year/quality/size/seeders/leechers/source, Play now / Add to library actions with a results hint and tooltips), plain-language result summary and enabled-source count, skeleton/empty/error states. |
-| Library | "Your Library" header/subtitle, search field, media category tabs (All, Movies, TV Shows, Anime, Other), separate Source filter (All sources, Torrents, Local files), sort control and grid/list toggle; poster cards or rows with year/quality/type/status and visible Play/Details actions; each item shown once with represented torrents' raw rows behind a collapsed Raw torrents disclosure and a single first-run empty state. |
+| Library | "Library" header/subtitle, search field, media category tabs (All, Movies, TV Shows, Anime, Other), separate Source filter (All sources, Torrents, Local files), sort control and grid/list toggle; poster cards or rows with year/quality/type/status and visible Play/Details actions; each item shown once with represented torrents' raw rows behind a collapsed Raw torrents disclosure and a single first-run empty state. |
 | Downloads | Header + Add Video; status tabs All/Downloading/Queued/Completed/Paused/Failed; active transfers prioritized with title, progress, speeds, size, seeds/peers, ETA/state and primary pause/resume/play; cleaner completed rows; advanced actions in a disclosure (priority, remove, remove + delete); density toggle; per-filter empty states. |
 | Plugins | Marketplace-style header; trust warning preserved; install from URL/file with a scrolling trust confirmation list; search + All/Enabled/Disabled filters + sort (Name/Updated/Reliability); installed plugins as a compact single-column list (not cards) with name, engine, metadata, categories, status, source, updated/installed dates, reliability, enable/disable/update/reset/remove (remove and reset confirmed); honest state (no invented marketplace availability or configuration). |
-| Settings | "Settings" header/subtitle + Save changes/dirty indicator; search field; category tabs (All plus Playback, Downloads, Network, Search, Content & Subtitles, About); grouped rows with switches/inputs/chips; all existing settings and persistence preserved. |
-| History | Existing history list with progress, Continue/Remove/Clear and library link. |
+| Settings | "Settings" header/subtitle + Save changes/dirty indicator; search field; category tabs (All plus Playback, Downloads, Network, Search, Content & Subtitles, Services, Backup & Restore, About); grouped rows with switches/inputs/chips; all existing settings and persistence preserved. |
+| History | "History" header, "Watch history" list with progress, Continue/Remove/Clear and library link. |
 | Torrent details / media details | Torrent details has a Back to Downloads action (Downloads stays active in navigation), plain selection summary, file/folder checkboxes, a marked Play target, and clear Play now / Download selected / Play this actions with explanatory hints and tooltips. Media details keeps existing metadata, playback/download actions and management dialogs. |
 | Player | Cinematic shell per `.scratch/player-redesign/spec.md`: video canvas, top/bottom overlays, Subtitles/Audio/Speed/Settings/More menus, Diagnostics, auto-hide, keyboard/focus. |
 
@@ -204,8 +206,8 @@ Keyboard accessibility uses actual GPUI-CE focus APIs:
   `.overflow_y_scroll().restrict_scroll_to_axis()`, wrapping a non-shrinking
   content column (`w_full().flex_shrink_0()`). Page content stacks naturally
   and never shrinks inside the scroll viewport.
-- Horizontally wrapping shelves (Home continue/recently watched/recently
-  added, Library card grids, Discover results) use
+- Horizontally wrapping shelves (Home continue/recently watched/in your
+  library, Library card grids, Discover results) use
   `flex().flex_wrap()` with fixed-width `flex_none()` children instead of CSS
   grid or nested horizontal/vertical scroll containers.
 - Discover's category strip is the only horizontal scroll region and is
