@@ -1979,6 +1979,11 @@ impl AppCoordinator {
         self.search.plugins()
     }
 
+    /// Directory holding installed search plugin `.py` files.
+    pub fn search_plugins_dir(&self) -> &std::path::Path {
+        &self.search.paths().engines_dir
+    }
+
     /// Per `(engine, category)` reliability scores the search queue is ordered by.
     pub fn search_reliability(&self) -> Vec<(String, String, crate::search::Reliability)> {
         self.search.reliability_snapshot()

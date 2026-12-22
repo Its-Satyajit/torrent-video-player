@@ -262,6 +262,8 @@ plugins on the list were not tested and are not claimed as compatible.
   or "Local file — no update source") and categories, and a reliability panel
   with score bar, Trusted/Learning badge, searches, ok/failed/timed-out
   counts, average and last latency, last-run results, plus **Test**,
+  **Open folder** (opens `<data_dir>/search/nova3/engines/` in the system file
+  manager so you can edit a plugin's `.py` or add its JSON config),
   **Update** (only for plugins installed from a URL), enable / disable, reset
   score and remove. The bulk-selection bar offers **Select all results**,
   **Clear selection**, the selected count and **Enable / Disable / Remove

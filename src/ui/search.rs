@@ -1710,6 +1710,28 @@ pub fn open_in_browser(url: &str) -> Result<(), String> {
         .map_err(|e| format!("cannot open the description page: {e}"))
 }
 
+/// Open a local directory in the user's default file manager.
+///
+/// The path must already be an existing directory; no shell is involved.
+pub fn open_in_file_manager(path: &std::path::Path) -> Result<(), String> {
+    if !path.is_dir() {
+        return Err(format!("plugin folder not found: {}", path.display()));
+    }
+    #[cfg(target_os = "linux")]
+    let opener = "xdg-open";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(target_os = "windows")]
+    let opener = "explorer";
+    std::process::Command::new(opener)
+        .arg(path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("cannot open the plugin folder: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1832,6 +1854,14 @@ mod tests {
             discover_summary_line(&state.chrome(), &summary)
                 .starts_with("Search cancelled · 1 video torrent found")
         );
+    }
+
+    #[test]
+    fn file_manager_opener_rejects_missing_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let missing = tmp.path().join("missing-folder");
+        let error = open_in_file_manager(&missing).unwrap_err();
+        assert!(error.contains("plugin folder not found"), "{error}");
     }
 
     #[test]

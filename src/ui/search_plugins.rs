@@ -6,12 +6,13 @@ use crate::search::reliability::MIN_TRUSTED_SAMPLES;
 use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::search::{
-    PLUGIN_SOURCE_NOTE, PYTHON_DOWNLOAD_URL, PYTHON_SETUP_BODY, PYTHON_SETUP_TITLE, open_in_browser,
+    PLUGIN_SOURCE_NOTE, PYTHON_DOWNLOAD_URL, PYTHON_SETUP_BODY, PYTHON_SETUP_TITLE,
+    open_in_browser, open_in_file_manager,
 };
 use crate::ui::theme;
 use crate::ui::widgets::{
     button, button_with_icon, danger_button_with_icon, empty_state, ghost_button_with_icon, icon,
-    primary_button_with_icon, progress_bar,
+    primary_button_with_icon, progress_bar, tooltip_text,
 };
 use gpui::{
     AnyElement, Context, FontWeight, Role, Toggled, Window, div, prelude::*, px, relative, rgb,
@@ -1846,6 +1847,24 @@ impl AppView {
                     view.coordinator.execute(Command::SearchTestPlugin {
                         engine: engine_test.clone(),
                     });
+                    cx.notify();
+                })),
+            )
+            .child(
+                ghost_button_with_icon(
+                    format!("plugins.{}.folder", plugin.engine),
+                    "Open folder",
+                    LucideIcon::FolderOpen,
+                )
+                .aria_label(format!("Open plugin folder for {}", plugin.name))
+                .tooltip(tooltip_text(
+                    "Open the plugin folder to edit files or add a JSON config",
+                ))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    let folder = view.coordinator.search_plugins_dir().to_path_buf();
+                    if let Err(error) = open_in_file_manager(&folder) {
+                        view.coordinator.report_error(error);
+                    }
                     cx.notify();
                 })),
             )

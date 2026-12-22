@@ -868,6 +868,7 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
         "plugins.discover.updated",
         "plugins.discover.installed",
         "plugins.discover.source",
+        "plugins.discover.folder",
         "plugins.discover.toggle",
         "plugins.discover.remove",
     ] {
@@ -952,6 +953,63 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
     vcx.read_entity(&root, |view, _| {
         assert!(!view.coordinator().state().settings.plugin_auto_update);
         assert!(!view.coordinator().state().settings.plugin_auto_disable);
+    });
+}
+
+#[test]
+fn plugin_row_opens_its_folder_and_reports_missing_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app_with_plugin(&tmp);
+    click(&mut vcx, "nav.plugins");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let folder = component(&snap, "plugins.discover.folder");
+    assert_eq!(
+        folder["label"],
+        "Open plugin folder for Discover Test Engine"
+    );
+    assert_eq!(folder["metadata"]["component_type"], "button");
+    assert_eq!(folder["enabled"], true);
+    let row = component(&snap, "plugins.discover.row")["bounds"].clone();
+    let row_left = row["x"].as_f64().unwrap();
+    let row_right = row_left + row["width"].as_f64().unwrap();
+    let (x, _y, width, _height) = component_bounds(&snap, "plugins.discover.folder");
+    assert!(x >= row_left - 0.5 && x + width <= row_right + 0.5);
+
+    // If the plugin folder disappeared, clicking reports an error instead of
+    // spawning a file manager.
+    let engine_dir = root.read_with(&vcx, |view, _| {
+        view.coordinator().search_plugins_dir().to_path_buf()
+    });
+    std::fs::remove_dir_all(&engine_dir).unwrap();
+    click(&mut vcx, "plugins.discover.folder");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "notification.banner").is_object());
+    let message = root.read_with(&vcx, |view, _| {
+        view.coordinator()
+            .state()
+            .notification
+            .as_ref()
+            .map(|n| n.message.clone())
+            .unwrap_or_default()
+    });
+    assert!(
+        message.contains("plugin folder not found"),
+        "unexpected error message: {message}"
+    );
+    click(&mut vcx, "notification.dismiss");
+
+    // Compact width keeps the button visible and inside the window.
+    resize_window(&mut vcx, 600.0, 900.0);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "plugins.discover.folder").is_object());
+    let (x, _y, width, _height) = component_bounds(&snap, "plugins.discover.folder");
+    assert!(
+        x >= 0.0 && x + width <= 600.5,
+        "folder button clipped: {x}+{width}"
+    );
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
     });
 }
 

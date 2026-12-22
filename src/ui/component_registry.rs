@@ -2431,6 +2431,14 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
             "search_plugins",
             "Plugin update source URL or local-file status",
         )
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".folder") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(
+            &id,
+            "button",
+            "search_plugins",
+            "Open the plugin folder in the file manager",
+        )
     } else if let Some(rest) = suffix_after(&id, "plugins.", ".update") {
         crate::search::plugin::validate_engine_name(rest).ok()?;
         dynamic(
@@ -2647,6 +2655,12 @@ mod tests {
         assert_eq!(
             lookup("details.folder.video.Show/Season 1.select")
                 .expect("folder select")
+                .component_type,
+            "button"
+        );
+        assert_eq!(
+            lookup("plugins.minimal.folder")
+                .expect("plugin folder")
                 .component_type,
             "button"
         );
