@@ -23,7 +23,9 @@ This directory is the design record for Torrent Video Player. Start here.
 | [`UI_DESIGN.md`](UI_DESIGN.md) | Redirect to `design/` (kept so existing links resolve) |
 | [`getting-started/first-run.md`](getting-started/first-run.md) | What a new user sees on a fresh install |
 | [`UX_REDESIGN.md`](UX_REDESIGN.md) | Product UX redesign and the specs it produced |
-| [`MEDIA.md`](MEDIA.md) | Media discovery, classification, subtitles and artwork |
+| [`product/features/media.md`](product/features/media.md) | Media discovery, classification, subtitles and artwork (`MEDIA.md` redirects here) |
+| [`engineering/media-architecture.md`](engineering/media-architecture.md) | Media service structure and resource behaviour |
+| [`engineering/testing.md`](engineering/testing.md) | Test strategy, commands and the media pipeline suite |
 | [`SEARCH_PLUGINS.md`](SEARCH_PLUGINS.md) | qBittorrent Nova search plugins |
 | [`INTEGRATIONS.md`](INTEGRATIONS.md) | External metadata providers and services |
 | [`DOWNLOAD_PRIORITY.md`](DOWNLOAD_PRIORITY.md) | Playback-aware ordering and bandwidth |
