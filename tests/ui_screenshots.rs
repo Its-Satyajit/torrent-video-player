@@ -648,3 +648,20 @@ fn wait_for(harness: &mut Harness, what: &str, mut done: impl FnMut(&mut Harness
         std::thread::sleep(Duration::from_millis(25));
     }
 }
+
+/// Settings has no other baseline scene, and its page is the heaviest one to
+/// lay out (ticket 06), so a layout change there would otherwise go unseen.
+#[test]
+#[ignore]
+fn render_settings_layout() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    let mut harness = Harness::new(data_dir, download_dir);
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::Settings));
+    harness.shot("11-settings");
+
+    harness.resize(600.0, 900.0);
+    harness.shot("12-settings-compact");
+}
