@@ -7,10 +7,10 @@ pub const TOP_NAV_HEIGHT: f32 = 56.0;
 /// Horizontal padding on either side of full-width page content. Every page
 /// shares it so the left edge of the content column does not shift when the
 /// user switches screens.
-pub const CONTENT_PADDING_X: f32 = 36.0;
+pub const CONTENT_PADDING_X: f32 = 32.0;
 
 /// Vertical padding above and below full-width page content.
-pub const CONTENT_PADDING_Y: f32 = 30.0;
+pub const CONTENT_PADDING_Y: f32 = 28.0;
 
 /// Page padding in the compact (narrow window) layout, applied on both axes.
 pub const CONTENT_PADDING_COMPACT: f32 = 16.0;
@@ -99,7 +99,7 @@ mod tests {
         // 236 px items with 16 px gaps fit five to a row across the content
         // width once the shared gutters are removed.
         let available = 1400.0 - CONTENT_PADDING_X * 2.0;
-        assert_eq!(available, 1328.0);
+        assert_eq!(available, 1400.0 - 32.0 * 2.0);
         assert_eq!(responsive_columns(1400.0, 236.0, 16.0, 8), 5);
     }
 
