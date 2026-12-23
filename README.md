@@ -9,7 +9,7 @@ launched.
 Stack: Rust · [GPUI-CE](https://docs.rs/gpui-ce/0.3.0/gpui/) · [librqbit](https://docs.rs/librqbit/9.1.0/librqbit/) · libmpv.
 The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md). The premium streaming UX redesign (audit, design system, implemented screens) is documented in [`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md); the first-time user usability audit and its prioritized plan live in [`docs/UX_FIRST_TIME_AUDIT.md`](docs/UX_FIRST_TIME_AUDIT.md). qBittorrent Nova 3 search plugin support is documented in [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md); video-only Discover, classification, subtitles and artwork are documented in [`docs/MEDIA.md`](docs/MEDIA.md).
 
-## Prerequisites (Linux, current supported platform)
+## Prerequisites (Linux)
 
 - Rust toolchain with edition 2024 support (`cargo`, `rustc`).
 - Native `libmpv` development/runtime library (`libmpv.so` / `libmpv.so.2`).
@@ -37,12 +37,46 @@ The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs
   the app works and the Search screen explains what to install.
 - `ffmpeg` is only needed to generate media fixtures for tests, not at runtime.
 
+## Prerequisites (Windows)
+
+Windows 10/11 x86_64 is a supported release target alongside Linux.
+
+- Rust toolchain with the MSVC target (Visual Studio Build Tools with the C++
+  workload — they also provide the `dumpbin`/`lib` tools used to build
+  `mpv.lib`).
+- libmpv, provisioned once per clone (downloads the Windows mpv-dev archive
+  from shinchiro's mpv builds into `target/mpv/`, extracts `libmpv-2.dll` and
+  generates the MSVC import library `mpv.lib`):
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts/fetch-mpv-windows.ps1
+  ```
+
+  `build.rs` links `target/mpv/mpv.lib` (or `MPV_LIBS`) and copies
+  `libmpv-2.dll` next to the built exe so `cargo run` and `cargo test` work.
+- Python **3.13+** (CPython) for qBittorrent search plugins. The app detects
+  `TVP_PYTHON`, then `python`, `python3`, `python3.14`, `python3.13` and the
+  `py` launcher (resolved to an absolute path); without one the rest of the app
+  works and the Search screen explains what to install.
+- `ffmpeg` is only needed to generate media fixtures for tests.
+
 ## Build and run
 
 ```sh
 cargo build --release --locked
 ./target/release/torrent-video-player
 ```
+
+On Windows:
+
+```powershell
+cargo build --release --locked
+.\target\release\torrent-video-player.exe
+```
+
+Package a release archive with `./scripts/package-linux.sh` (Linux) or
+`powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1`
+(Windows); see [`docs/PACKAGING.md`](docs/PACKAGING.md).
 
 For UI work, the dev profile is also usable for frame-time checks (app code
 `opt-level = 1`, dependencies `opt-level = 2`):
@@ -58,7 +92,8 @@ Open a local file directly:
 ```
 
 Lifecycle log: every launch writes `<data dir>/app.log`
-(`~/.local/share/torrent-video-player/app.log` by default), truncating the
+(`~/.local/share/torrent-video-player/app.log` by default on Linux,
+`%APPDATA%\torrent-video-player\app.log` on Windows), truncating the
 previous file. Entries are structured with UTC timestamp (milliseconds),
 severity, component and correlation ID (`cmd-N`, `evt-N`, `ui-N`), recording
 boot/platform info, commands, backend events, torrent/download/playback

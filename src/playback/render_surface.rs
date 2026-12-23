@@ -135,6 +135,8 @@ impl EmbeddedSurface {
         if let Some(x11) = &mut self.x11 {
             x11.set_bounds(x, y, width, height);
         }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (x, y, width, height);
     }
 
     pub fn set_visible(&mut self, visible: bool) {
@@ -142,6 +144,8 @@ impl EmbeddedSurface {
         if let Some(x11) = &mut self.x11 {
             x11.set_visible(visible);
         }
+        #[cfg(not(target_os = "linux"))]
+        let _ = visible;
     }
 
     /// True when the pointer moved inside the embedded X11 child window since

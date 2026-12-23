@@ -71,21 +71,26 @@ Work:
 
 ## 3. Windows and macOS packaging
 
-Status: open — explicitly future work in
+Status: Windows done 2026-12-23 (`.scratch/windows-release/`); macOS stays
+open — explicitly future work in
 `docs/roadmap/slices/slice-07-release.md`; Linux is complete.
 
 - [x] Portable data/config paths — already true via the `dirs` crate
       (`AppPaths::app_default`), the debug-bridge runtime-dir fallback and the
       per-target `xdg-open`/`open`/`explorer` opener; audited 2026-12-20 and
       recorded under "Portability status" in `docs/PACKAGING.md`.
-- [ ] Bundle libmpv and the GPUI/wgpu backend; document per-OS install steps.
-- [x] Added sibling scripts `scripts/package-macos.sh` (`.app` bundle plus a
-      tarball, ad-hoc signature, rpath/libmpv warning) and
-      `scripts/package-windows.ps1` (zip with `mpv-2.dll`, GUI subsystem
-      release), and documented both in `docs/PACKAGING.md`. Drafts only: never
-      run on those platforms.
-- [ ] Validate on real hardware — no Windows/macOS runner here, so building and
-      launching both packages needs access before this can be called done.
+- [x] Windows: `scripts/fetch-mpv-windows.ps1` provisions `mpv.lib` +
+      `libmpv-2.dll`, `scripts/package-windows.ps1` builds and zips the release
+      (validated on Windows 11 x86_64), `build.rs` copies the DLL next to the
+      binary, CI gained a `checks-windows` job and `.github/workflows/release.yml`
+      publishes Linux + Windows archives on a `v*` tag. `mpv-NOTICE.txt` ships
+      in the zip for the bundled GPLv2+ libmpv.
+- [x] Added sibling script `scripts/package-macos.sh` (`.app` bundle plus a
+      tarball, ad-hoc signature, rpath/libmpv warning) and documented it and
+      the Windows flow in `docs/PACKAGING.md`. macOS remains a draft: never
+      run on that platform.
+- [ ] Validate macOS on real hardware — no macOS runner here, so building and
+      launching the bundle needs access before this can be called done.
 
 ## 4. Optional polish
 

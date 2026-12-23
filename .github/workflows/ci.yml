@@ -66,6 +66,46 @@ jobs:
           RUST_TEST_THREADS: 1
         run: cargo test --locked
 
+  checks-windows:
+    name: clippy and tests (Windows)
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      # The search-plugin runtime needs CPython 3.13+ (Nova 3 pins it).
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      # ffmpeg only generates the media fixtures for the integration tests.
+      - name: Install ffmpeg
+        run: choco install ffmpeg -y --no-progress
+
+      # Downloads mpv-dev, extracts libmpv-2.dll and generates mpv.lib with
+      # the VS build tools that are already on the runner.
+      - name: Provision libmpv
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/fetch-mpv-windows.ps1
+
+      - run: cargo clippy --locked --tests -- -D warnings
+
+      # Same serialisation as Linux: GPUI test windows and libmpv instances
+      # share the runner's software graphics stack.
+      - name: Test
+        env:
+          RUST_TEST_THREADS: 1
+        run: cargo test --locked
+
   # Opt-in: enable with the repository variable TVP_VISUAL_GATE=1 once somebody
   # has confirmed the headless wgpu renderer works on this runner (the baseline
   # pixels are driver-specific). See docs/CI.md.

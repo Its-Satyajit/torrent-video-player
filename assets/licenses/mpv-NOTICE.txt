@@ -1,0 +1,60 @@
+mpv / libmpv — licence notice for the bundled Windows binary
+=============================================================
+
+The Windows release package ships `libmpv-2.dll` next to
+`torrent-video-player.exe`. libmpv is the media playback library of the mpv
+project (https://mpv.io).
+
+Licence
+-------
+
+mpv as a whole is licensed under the GNU General Public License, version 2 or
+later (GPLv2+). The library form, libmpv, is licensed under the GNU Lesser
+General Public License, version 2.1 or later (LGPLv2.1+), only when mpv is
+built with `-Dgpl=false`. A default mpv build is GPLv2+.
+
+This application is itself distributed under GPL-2.0-or-later (see the
+`LICENSE` file of this package), so the combined work complies with the
+GPLv2+ terms of the bundled mpv build.
+
+The full licence text of the GPL version 2 is the `LICENSE` file in this
+package. mpv's own licence overview, including the list of files that are
+GPL-only and the third-party libraries compiled into the binary, is at
+https://github.com/mpv-player/mpv/blob/master/Copyright (and in the `Copyright`
+file shipped with the mpv source).
+
+Which build is bundled
+----------------------
+
+The `libmpv-2.dll` in this package was taken unmodified from the
+`mpv-dev-x86_64-*` archive of the Windows mpv builds published at
+
+    https://github.com/shinchiro/mpv-winbuild-cmake/releases
+
+That project builds mpv, FFmpeg and their codec/third-party libraries from
+upstream sources; the exact build date is recorded in the archive name printed
+by `scripts/fetch-mpv-windows.ps1` when it provisions the DLL.
+
+Corresponding source code
+-------------------------
+
+The complete corresponding source for the bundled binary is available from:
+
+- mpv:                https://github.com/mpv-player/mpv
+- FFmpeg:             https://ffmpeg.org/download.html
+- the Windows build:  https://github.com/shinchiro/mpv-winbuild-cmake
+  (its `build` scripts fetch the pinned upstream revisions and list every
+  bundled third-party library)
+
+Written offer: the distributor of this package will provide the corresponding
+source code for the bundled mpv build on request. Contact the distributor via
+the project's issue tracker at
+
+    https://github.com/Its-Satyajit/torrent-video-player/issues
+
+No warranty
+-----------
+
+libmpv and mpv are distributed WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+General Public License for details.

@@ -15,15 +15,22 @@ and was chosen on 2026-12-17 to satisfy option 2 below for the first release.
 | `libmpv-sys` Rust crate | LGPL-2.1 | Raw FFI binding only (`libmpv2` was evaluated but is not used). |
 | mpv binary/library | GPLv2+ by default | Upstream offers an LGPL build with `-Dgpl=false`, disabling some features; linked codec libraries must also be checked. |
 
-Decision for the first release: **link the system-installed mpv** and do not
-redistribute an mpv binary (the packaging script does not bundle it), with the
-combined work released under GPL-2.0-or-later (option 2). Before shipping an
-installer that bundles mpv, either:
+Decision: the project is released under **GPL-2.0-or-later**, and the combined
+work is distributed under those terms (option 2 below).
 
-1. build mpv with `-Dgpl=false` and audit codec/third-party libraries for LGPL
-   compatibility, or
-2. keep distributing under GPLv2+ compatible terms and include the relevant
-   source/notice obligations for the bundled mpv build.
+- **Linux package**: links the system-installed `libmpv.so` and does not
+  redistribute mpv; the user's distribution provides it.
+- **Windows package** (since 2026-12-23): bundles `libmpv-2.dll` unmodified from
+  the `mpv-dev-x86_64` archive of shinchiro's Windows mpv builds
+  (https://github.com/shinchiro/mpv-winbuild-cmake), which is a default
+  GPLv2+ mpv/FFmpeg build. GPLv2+ is compatible with the project's
+  GPL-2.0-or-later licence, so the zip ships `licenses/mpv-NOTICE.txt` with
+  the licence statement and corresponding-source information (mpv, FFmpeg and
+  the build scripts, plus a written offer via the issue tracker), keeps the
+  GPLv2 text in `LICENSE`, and does not modify the DLL.
+
+Before switching the Windows DLL to an LGPL build (`-Dgpl=false`), audit the
+codec/third-party libraries it links for LGPL compatibility.
 
 Reference: https://github.com/mpv-player/mpv/blob/master/Copyright
 

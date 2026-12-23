@@ -98,6 +98,7 @@ fn main() {
 
 /// Windowing preference. Wayland first (native), X11 as the fallback for X11
 /// sessions and Wayland compositors that cannot be scripted/driven reliably.
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Windowing {
     WaylandFirst,
@@ -109,6 +110,7 @@ enum Windowing {
 ///
 /// `TVP_WINDOWING=wayland|x11` forces one backend; `TVP_FORCE_X11=1` and
 /// `TVP_FORCE_WAYLAND=1` are kept as aliases for the same overrides.
+#[cfg(target_os = "linux")]
 fn windowing_preference() -> Windowing {
     let explicit = std::env::var("TVP_WINDOWING")
         .ok()

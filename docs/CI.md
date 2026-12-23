@@ -21,9 +21,9 @@
 > screenshot gate below).
 
 `.github/workflows/ci.yml` — when enabled — runs on every push to `master`, on
-pull requests, and on demand (`workflow_dispatch`). It has two jobs.
+pull requests, and on demand (`workflow_dispatch`). It has three jobs.
 
-## `checks` — always on
+## `checks` — always on (Linux)
 
 1. Install system packages: `libmpv-dev` (the binary links `-lmpv`), `mpv`,
    SQLite and OpenSSL development headers (pkg-config), `libxkbcommon-dev` and
@@ -38,6 +38,16 @@ pull requests, and on demand (`workflow_dispatch`). It has two jobs.
    parallel run crashed with SIGSEGV (see below).
 
 `Swatinem/rust-cache` caches `target/`, so only changed crates rebuild.
+
+## `checks-windows` — clippy and tests (Windows)
+
+Runs on `windows-2022` with `pwsh`. Steps: CPython 3.13, Rust stable with
+clippy, `choco install ffmpeg` for the media fixtures, then
+`./scripts/fetch-mpv-windows.ps1` to download the shinchiro mpv-dev archive,
+extract `libmpv-2.dll` and generate `mpv.lib` with the runner's VS build tools
+(`build.rs` copies the DLL next to the binaries). Then
+`cargo clippy --locked --tests -- -D warnings` and `cargo test --locked` with
+`RUST_TEST_THREADS: 1`.
 
 ## `visual` — the screenshot gate
 
@@ -76,9 +86,19 @@ TVP_UPDATE_SCREENSHOTS=1 cargo test --test ui_screenshots -- --ignored --nocaptu
 - The Discover shot needs the plugin runtime; the job installs CPython 3.13 for
   it. Without it, the shot times out waiting for the test plugin.
 
+## `Release` workflow (`.github/workflows/release.yml`)
+
+Tag-driven and independent of whether the `CI` workflow is enabled. On a `v*`
+tag push (or a manual `workflow_dispatch` with a tag name) it runs
+`scripts/package-linux.sh` on `ubuntu-24.04` (installing the same apt packages
+as `checks`) and `scripts/package-windows.ps1` on `windows-2022` (which
+provisions libmpv itself), then uploads the resulting `dist/*.tar.gz` and
+`dist/*.zip` to the GitHub Release for that tag with `gh release create/upload`.
+The Windows archive is unsigned (SmartScreen warns on first launch).
+
 ## What CI does not cover
 
-- Windows and macOS builds: no runner is configured, and both packaging scripts
-  are untested drafts (see [PACKAGING.md](PACKAGING.md)).
+- macOS builds: no runner is configured and `scripts/package-macos.sh` is an
+  untested draft (see [PACKAGING.md](PACKAGING.md)).
 - Live GUI checks that need a real display server, GPU code path or audio
   device; those stay manual. `docs/DEBUG_BRIDGE.md` describes the tooling.

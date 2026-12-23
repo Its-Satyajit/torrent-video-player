@@ -105,7 +105,7 @@ impl Limits {
     }
 }
 
-fn probe_version(program: &str) -> Option<String> {
+fn probe_version(program: &Path) -> Option<String> {
     let output = Command::new(program)
         .args([
             "-I",
@@ -135,6 +135,57 @@ fn version_supported(version: &str) -> bool {
     major == 3 && minor >= MIN_PYTHON_MINOR
 }
 
+/// Resolve a program name against `PATH` (and `PATHEXT` on Windows) the way
+/// the OS would.
+///
+/// Detection must store an absolute path: `base_command` clears the child
+/// environment and replaces `PATH` with a minimal one, and Windows resolves a
+/// bare program name against the child's `PATH`, so a bare `python` would stop
+/// resolving at spawn time.
+fn resolve_program(program: &str) -> Option<PathBuf> {
+    let path = Path::new(program);
+    if path.is_absolute() || program.contains('/') || program.contains('\\') {
+        return path.is_file().then(|| path.to_path_buf());
+    }
+    let dirs = std::env::var_os("PATH")?;
+    find_in_dirs(program, std::env::split_paths(&dirs))
+}
+
+fn find_in_dirs(program: &str, dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let extensions: Vec<String> = {
+        let pathext =
+            std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
+        std::iter::once(String::new())
+            .chain(
+                pathext
+                    .split(';')
+                    .filter(|ext| !ext.is_empty())
+                    .map(str::to_string),
+            )
+            .collect()
+    };
+    for dir in dirs {
+        #[cfg(windows)]
+        {
+            for ext in &extensions {
+                let candidate = dir.join(format!("{program}{ext}"));
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let candidate = dir.join(program);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
 /// Find a Python interpreter that can run the Nova runtime.
 ///
 /// `TVP_PYTHON` overrides the search. Candidates whose version is too old are
@@ -146,25 +197,32 @@ pub fn detect_python() -> Result<PythonRuntime, String> {
     {
         candidates.push(explicit.trim().to_string());
     }
-    for name in ["python3", "python3.14", "python3.13"] {
+    #[cfg(windows)]
+    let names: &[&str] = &["python", "python3", "python3.14", "python3.13", "py"];
+    #[cfg(not(windows))]
+    let names: &[&str] = &["python3", "python3.14", "python3.13"];
+    for name in names {
         candidates.push(name.to_string());
     }
     let mut too_old: Vec<String> = Vec::new();
     for candidate in candidates {
-        let Some(version) = probe_version(&candidate) else {
+        let Some(program) = resolve_program(&candidate) else {
+            continue;
+        };
+        let Some(version) = probe_version(&program) else {
             continue;
         };
         if version_supported(&version) {
             return Ok(PythonRuntime {
-                path: PathBuf::from(&candidate),
+                path: program,
                 version,
             });
         }
-        too_old.push(format!("{candidate} {version}"));
+        too_old.push(format!("{} {version}", program.display()));
     }
     if too_old.is_empty() {
         Err(format!(
-            "no Python 3.{MIN_PYTHON_MINOR}+ interpreter found; install python3.{MIN_PYTHON_MINOR} or newer, or set TVP_PYTHON"
+            "no Python 3.{MIN_PYTHON_MINOR}+ interpreter found; install Python 3.{MIN_PYTHON_MINOR} or newer, or set TVP_PYTHON"
         ))
     } else {
         Err(format!(
@@ -273,15 +331,20 @@ fn base_command(python: &Path, workspace: Workspace<'_>, memory_bytes: Option<u6
         let system_root = std::env::var_os("SystemRoot")
             .unwrap_or_else(|| std::ffi::OsString::from("C:\\Windows"));
         let system32 = Path::new(&system_root).join("System32");
-        let system_drive = std::env::var_os("SystemDrive")
-            .unwrap_or_else(|| std::ffi::OsString::from("C:"));
+        let system_drive =
+            std::env::var_os("SystemDrive").unwrap_or_else(|| std::ffi::OsString::from("C:"));
+        // CPython on Windows reads USERPROFILE/APPDATA (not HOME/XDG_*), so
+        // point them at the plugin home as well to keep caches inside it.
         command
             .env("SystemRoot", &system_root)
             .env("windir", &system_root)
             .env("SystemDrive", system_drive)
             .env("PATH", system32)
             .env("TEMP", workspace.workdir)
-            .env("TMP", workspace.workdir);
+            .env("TMP", workspace.workdir)
+            .env("USERPROFILE", workspace.home)
+            .env("APPDATA", workspace.home.join("AppData").join("Roaming"))
+            .env("LOCALAPPDATA", workspace.home.join("AppData").join("Local"));
     }
     #[cfg(unix)]
     {
@@ -444,6 +507,29 @@ mod tests {
     }
 
     #[test]
+    fn python_is_resolved_to_an_absolute_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let name = if cfg!(windows) {
+            "fakepython.exe"
+        } else {
+            "fakepython"
+        };
+        let file = tmp.path().join(name);
+        std::fs::write(&file, b"").unwrap();
+        let found = find_in_dirs("fakepython", [tmp.path().to_path_buf()])
+            .expect("program on PATH resolves");
+        assert!(found.is_absolute());
+        assert_eq!(found, file);
+        assert!(find_in_dirs("missing", [tmp.path().to_path_buf()]).is_none());
+        // An explicit path is accepted as-is only when it exists.
+        assert_eq!(resolve_program(file.to_str().unwrap()), Some(file.clone()));
+        assert!(
+            resolve_program(tmp.path().join("absent").to_str().unwrap()).is_none(),
+            "missing explicit path must not resolve"
+        );
+    }
+
+    #[test]
     fn version_check_requires_python_3_13() {
         assert!(version_supported("3.13.0"));
         assert!(version_supported("3.14.10"));
@@ -528,6 +614,9 @@ mod tests {
                 "TEMP",
                 "TMP",
                 "PYTHONUSERBASE",
+                "USERPROFILE",
+                "APPDATA",
+                "LOCALAPPDATA",
             ]);
         }
         for entry in outcome.stdout.split('|').filter(|e| !e.trim().is_empty()) {
