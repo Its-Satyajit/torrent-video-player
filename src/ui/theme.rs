@@ -564,6 +564,30 @@ mod tests {
         }
     }
 
+    /// The player is an immersive surface: its chrome stays dark over video in
+    /// both app themes (spec §5.7, §8.10), so no player or media-overlay token
+    /// may vary with the app theme.
+    #[test]
+    fn player_surface_tokens_do_not_follow_the_app_theme() {
+        let (light, dark) = (Palette::light(), Palette::dark());
+        assert_eq!(light.player_bg, dark.player_bg, "player canvas");
+        assert_eq!(light.player_elevated, dark.player_elevated, "player menu");
+        assert_eq!(light.player_surface, dark.player_surface, "player surface");
+        assert_eq!(light.player_text, dark.player_text);
+        assert_eq!(light.player_text_muted, dark.player_text_muted);
+        assert_eq!(light.player_accent, dark.player_accent);
+        assert_eq!(light.player_progress_track, dark.player_progress_track);
+        assert_eq!(light.player_progress_fill, dark.player_progress_fill);
+        assert_eq!(
+            light.player_progress_buffered,
+            dark.player_progress_buffered
+        );
+        assert_eq!(light.player_focus, dark.player_focus);
+        assert_eq!(light.player_border, dark.player_border);
+        assert_eq!(light.player_hover, dark.player_hover);
+        assert_eq!(light.player_selected, dark.player_selected);
+    }
+
     #[test]
     fn media_overlay_tokens_stay_legible() {
         assert!(contrast(MEDIA_TEXT, MEDIA_SCRIM_RGB) >= 7.0);
