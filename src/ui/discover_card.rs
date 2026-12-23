@@ -134,6 +134,83 @@ pub(crate) fn render_discover_skeleton_row(index: usize) -> AnyElement {
         .into_any_element()
 }
 
+/// Tone of a result state chip. Each inspection state maps to exactly one
+/// tone so two states can never share a treatment (spec §7.7, §8.3).
+type ChipTone = (u32, u32, u32);
+
+fn info_chip() -> ChipTone {
+    (theme::elevated(), theme::subtle_border(), theme::accent())
+}
+
+fn quiet_chip() -> ChipTone {
+    (
+        theme::elevated(),
+        theme::subtle_border(),
+        theme::text_muted(),
+    )
+}
+
+fn danger_chip() -> ChipTone {
+    (
+        theme::danger_bg(),
+        theme::danger_alpha(0x33),
+        theme::danger_text(),
+    )
+}
+
+/// One right-aligned numeric cell of the result row. The fixed width keeps the
+/// digits in a column across rows so sizes, seeders and leechers can be
+/// compared by scanning a single edge (spec §8.3).
+fn numeric_cell(
+    id: String,
+    label: Option<&'static str>,
+    icon_kind: Option<LucideIcon>,
+    value: String,
+    value_color: u32,
+    width: f32,
+    tooltip: &'static str,
+) -> AnyElement {
+    let debug_id = id.clone();
+    let mut cell = div()
+        .id(id.clone())
+        .accessibility_id(id)
+        .debug_selector(move || debug_id.clone())
+        .flex()
+        .items_center()
+        .justify_end()
+        .flex_none()
+        .gap(px(4.0))
+        .w(px(width))
+        .overflow_hidden()
+        .tooltip(tooltip_text(tooltip));
+    if let Some(icon_kind) = icon_kind {
+        cell = cell.child(
+            icon(icon_kind)
+                .size(px(11.0))
+                .flex_none()
+                .text_color(rgb(theme::text_muted())),
+        );
+    }
+    if let Some(label) = label {
+        cell = cell.child(
+            div()
+                .flex_none()
+                .text_xs()
+                .text_color(rgb(theme::text_muted()))
+                .child(label),
+        );
+    }
+    cell.child(
+        div()
+            .flex_none()
+            .text_xs()
+            .font_family(theme::FONT_MONO)
+            .text_color(rgb(value_color))
+            .child(value),
+    )
+    .into_any_element()
+}
+
 fn row_icon_button(id: String, label: &'static str, icon_kind: LucideIcon) -> Stateful<Div> {
     let debug_id = id.clone();
     components::focusable(
@@ -234,47 +311,56 @@ impl AppView {
             result.engine_name.clone()
         };
 
-        let (state_short, state_full, state_color, state_is_error, confirmed) =
+        // One-to-one mapping from the real inspection state to its chip tone:
+        // queued and checking are informational, deferred is quiet, and both
+        // failure states are destructive. No two states share a treatment.
+        let (state_short, state_full, chip_tone, chip_icon, state_is_error, confirmed) =
             match &entry.inspection {
                 ResultInspection::Confirmed(_) => (
                     "",
                     "Verified: video detected".to_string(),
-                    theme::MEDIA_SUCCESS,
+                    info_chip(),
+                    Some(LucideIcon::CircleCheck),
                     false,
                     true,
                 ),
                 ResultInspection::Pending => (
                     "Queued",
                     "Queued for checking…".to_string(),
-                    theme::MEDIA_ACCENT,
+                    quiet_chip(),
+                    Some(LucideIcon::Clock),
                     false,
                     false,
                 ),
                 ResultInspection::Resolving => (
                     "Checking…",
                     "Resolving magnet metadata and checking video contents…".to_string(),
-                    theme::MEDIA_ACCENT,
+                    info_chip(),
+                    Some(LucideIcon::Loader),
                     false,
                     false,
                 ),
                 ResultInspection::Deferred => (
                     "Not checked",
                     "Not checked yet".to_string(),
-                    theme::MEDIA_TEXT_MUTED,
+                    quiet_chip(),
+                    None,
                     false,
                     false,
                 ),
                 ResultInspection::NoVideo(_) => (
                     "No video",
                     "No supported video found".to_string(),
-                    theme::MEDIA_DANGER,
+                    danger_chip(),
+                    Some(LucideIcon::CircleSlash),
                     true,
                     false,
                 ),
                 ResultInspection::Unavailable(message) => (
                     "Unavailable",
                     format!("Metadata unavailable: {message}"),
-                    theme::MEDIA_DANGER,
+                    danger_chip(),
+                    Some(LucideIcon::CircleAlert),
                     true,
                     false,
                 ),
@@ -315,23 +401,34 @@ impl AppView {
                 .into_any_element();
             (None, Some(tick))
         } else {
-            let badge = div()
+            let (chip_bg, chip_border, chip_fg) = chip_tone;
+            let mut badge = div()
                 .id(state_id)
                 .role(Role::Status)
                 .aria_label(state_full.clone())
                 .accessibility_id(accessibility_id)
                 .debug_selector(move || debug_id.clone())
+                .flex()
+                .items_center()
+                .gap(px(4.0))
                 .flex_none()
                 .px_2()
                 .py_0p5()
-                .rounded(px(5.0))
-                .bg(rgba(theme::media_scrim(0xE6)))
+                .rounded(px(theme::RADIUS_XS))
+                .bg(rgb(chip_bg))
                 .border_1()
-                .border_color(rgba(theme::media_alpha(0x33)))
+                .border_color(rgba(chip_border))
                 .text_xs()
-                .text_color(rgb(state_color))
-                .child(state_short)
-                .into_any_element();
+                .text_color(rgb(chip_fg));
+            if let Some(chip_icon) = chip_icon {
+                badge = badge.child(
+                    icon(chip_icon)
+                        .size(px(11.0))
+                        .flex_none()
+                        .text_color(rgb(chip_fg)),
+                );
+            }
+            let badge = badge.child(state_short).into_any_element();
             (Some(badge), None)
         };
 
@@ -428,18 +525,19 @@ impl AppView {
                 .into_any_element(),
         };
 
+        // Descriptive metadata stays on the left of the row; size, seeders and
+        // leechers are numeric columns so they line up under one another. A
+        // narrow row keeps the year and the quality, which are what tells two
+        // releases of the same title apart, and drops the category.
         let mut meta_parts: Vec<String> = Vec::new();
         if let Some(year) = year {
             meta_parts.push(year.to_string());
         }
-        if let Some(category) = category_text {
+        if !compact && let Some(category) = category_text {
             meta_parts.push(category);
         }
         if let Some(resolution) = resolution.clone() {
             meta_parts.push(resolution);
-        }
-        if size_text != "—" {
-            meta_parts.push(size_text);
         }
         let meta_text = if meta_parts.is_empty() {
             "—".to_string()
@@ -465,40 +563,21 @@ impl AppView {
                 },
             ))
         });
+        // Checking a deferred result is one of the row's icon actions so the
+        // action group keeps a constant width and the numeric columns stay
+        // aligned across rows.
         let check_action = if matches!(entry.inspection, ResultInspection::Deferred) {
             let check_id = format!("search.result.{index}.check");
-            let debug_id = check_id.clone();
             Some(
-                components::focusable(
-                    div()
-                        .id(check_id.clone())
-                        .role(Role::Button)
-                        .aria_label("Check contents")
-                        .accessibility_id(check_id)
-                        .debug_selector(move || debug_id.clone())
-                        .flex()
-                        .items_center()
-                        .flex_none()
-                        .gap(px(4.0))
-                        .text_xs()
-                        .text_color(rgb(theme::accent()))
-                        .cursor_pointer()
-                        .hover(|style| style.text_color(rgb(theme::text())))
-                        .child(
-                            icon(LucideIcon::RefreshCw)
-                                .size(px(11.0))
-                                .text_color(rgb(theme::accent())),
-                        )
-                        .when(!compact, |el| el.child("Check contents"))
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.coordinator.execute(Command::SearchInspectResult {
-                                link: link_check.clone(),
-                                engine: engine_check.clone(),
-                            });
-                            cx.notify();
-                        })),
-                )
-                .into_any_element(),
+                row_icon_button(check_id, "Check contents", LucideIcon::RefreshCw)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.coordinator.execute(Command::SearchInspectResult {
+                            link: link_check.clone(),
+                            engine: engine_check.clone(),
+                        });
+                        cx.notify();
+                    }))
+                    .into_any_element(),
             )
         } else {
             None
@@ -561,8 +640,6 @@ impl AppView {
 
         let add_id = format!("search.result.{index}.library");
         let add_debug = add_id.clone();
-        let seeders_id = format!("search.result.{index}.seeders");
-        let leechers_id = format!("search.result.{index}.leechers");
         let add_button = div()
             .id(add_id.clone())
             .role(Role::Button)
@@ -610,6 +687,9 @@ impl AppView {
 
         let source_id = format!("search.result.{index}.source");
         let source_debug_id = source_id.clone();
+        // The source column has a fixed width so a long provider name cannot
+        // push the numeric columns out of alignment.
+        let source_width = 132.0;
         let source_el = div()
             .id(source_id.clone())
             .role(Role::Group)
@@ -621,7 +701,7 @@ impl AppView {
             .flex_none()
             .gap(px(4.0))
             .min_w_0()
-            .when(!compact, |el| el.max_w(px(210.0)))
+            .when(!compact, |el| el.w(px(source_width)))
             .tooltip(tooltip_text(format!("Source: {provider_text}")))
             .child(
                 icon(LucideIcon::Globe)
@@ -640,6 +720,37 @@ impl AppView {
                         .child(provider_text.clone()),
                 )
             });
+
+        // Numeric columns: fixed widths, right-aligned monospace digits.
+        let seeders_id = format!("search.result.{index}.seeders");
+        let leechers_id = format!("search.result.{index}.leechers");
+        let size_cell = numeric_cell(
+            format!("search.result.{index}.size"),
+            None,
+            None,
+            size_text.clone(),
+            theme::text(),
+            if compact { 62.0 } else { 72.0 },
+            "Total size of this torrent",
+        );
+        let seeders_cell = numeric_cell(
+            seeders_id.clone(),
+            if compact { None } else { Some("Seeders") },
+            compact.then_some(LucideIcon::ArrowUp),
+            seeds_text.clone(),
+            theme::success(),
+            if compact { 52.0 } else { 100.0 },
+            "People sharing this torrent",
+        );
+        let leechers_cell = numeric_cell(
+            leechers_id.clone(),
+            if compact { None } else { Some("Leechers") },
+            compact.then_some(LucideIcon::ArrowDown),
+            leech_text.clone(),
+            theme::text_muted(),
+            if compact { 52.0 } else { 104.0 },
+            "People downloading this torrent",
+        );
 
         let card_id = format!("search.result.{index}");
         let card_debug = card_id.clone();
@@ -699,7 +810,7 @@ impl AppView {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_sm()
+                                    .text_size(px(theme::TYPE_CARD_TITLE))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(theme::text()))
                                     .truncate()
@@ -713,7 +824,8 @@ impl AppView {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(px(if compact { 6.0 } else { 10.0 }))
+                            .w_full()
                             .min_w_0()
                             .child(
                                 div()
@@ -724,60 +836,23 @@ impl AppView {
                                     .truncate()
                                     .child(meta_text),
                             )
-                            .child(source_el)
-                            .child(
-                                div()
-                                    .id(seeders_id)
-                                    .flex()
-                                    .items_center()
-                                    .flex_none()
-                                    .gap_1()
-                                    .tooltip(tooltip_text("People sharing this torrent"))
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(theme::text_muted()))
-                                            .child("Seeders"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_family(theme::FONT_MONO)
-                                            .text_color(rgb(theme::success()))
-                                            .child(seeds_text),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .id(leechers_id)
-                                    .flex()
-                                    .items_center()
-                                    .flex_none()
-                                    .gap_1()
-                                    .tooltip(tooltip_text("People downloading this torrent"))
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(theme::text_muted()))
-                                            .child("Leechers"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_family(theme::FONT_MONO)
-                                            .text_color(rgb(theme::text_muted()))
-                                            .child(leech_text),
-                                    ),
-                            )
-                            .when_some(check_action, |el, action| el.child(action)),
+                            .when(!compact, |el| el.child(source_el))
+                            .child(size_cell)
+                            .child(seeders_cell)
+                            .child(leechers_cell),
                     ),
             )
+            // Fixed-width action group: rows with fewer actions (no description
+            // page, no pending check) keep the numeric columns in one column.
             .child(
                 div()
                     .flex()
                     .items_center()
+                    .justify_end()
                     .flex_none()
                     .gap(px(if compact { 4.0 } else { 6.0 }))
+                    .w(px(if compact { 216.0 } else { 324.0 }))
+                    .when_some(check_action, |el, action| el.child(action))
                     .child(details_button)
                     .when_some(description_button, |el, button| el.child(button))
                     .child(stream_button)

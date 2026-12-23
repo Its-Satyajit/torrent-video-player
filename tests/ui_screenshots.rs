@@ -666,6 +666,124 @@ fn render_settings_layout() {
     harness.shot("12-settings-compact");
 }
 
+/// Writes one Discover result row per inspection state into the coordinator so a
+/// state-colour change cannot land without a pixel to review.
+fn seed_discover_states(harness: &mut Harness) {
+    use torrent_video_player::core::state::ResultInspection;
+
+    let plugin = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugins/discover.py");
+    harness.update(|view, _| {
+        view.coordinator_mut()
+            .execute(Command::SearchInstallPluginFromFile { path: plugin })
+    });
+    wait_for(harness, "test plugin installed", |harness| {
+        harness.read(|view| {
+            view.coordinator()
+                .search_plugins()
+                .iter()
+                .any(|plugin| plugin.last_error.is_none() && plugin.name == "Discover Test Engine")
+        })
+    });
+
+    let states: [(&str, &str, i64, i64); 6] = [
+        ("a", "Confirmed.Show.2020.1080p", 4_294_967_296, 1_204),
+        ("b", "Queued.Show.2019.720p", 1_073_741_824, 87),
+        ("c", "Checking.Show.2018.2160p", 8_589_934_592, 12),
+        ("d", "Deferred.Show.2017.1080p", 734_003_200, 15),
+        ("e", "NoVideo.Show.2016.mkv", 512_000_000, 20),
+        ("f", "Unavailable.Show.2015.1080p", 0, 25),
+    ];
+    harness.update(|view, _| {
+        let state = view.coordinator_mut().state_mut();
+        state.search.results = states
+            .iter()
+            .map(|(hash, name, size, seeds)| SearchResult {
+                link: format!("magnet:?xt=urn:btih:{}&dn={name}", hash.repeat(40)),
+                name: name.to_string(),
+                size_bytes: *size,
+                seeds: *seeds,
+                leech: *seeds / 8,
+                engine_url: "https://example.org/".into(),
+                desc_link: Some(format!("https://example.org/{hash}")),
+                pub_date: None,
+                engine: "discover".into(),
+                engine_name: "Discover Test Engine".into(),
+                extra_sources: Vec::new(),
+            })
+            .collect();
+        let rules = MediaRules::default();
+        let inspection = |hash: &str| {
+            std::sync::Arc::new(Inspection::from_files(
+                &hash.repeat(40),
+                "Fixture",
+                &[MediaFile::new(0, "Fixture.1080p.mkv", 1_048_576)],
+                &rules,
+            ))
+        };
+        state.search.inspections = HashMap::from([
+            (
+                format!("btih:{}", "a".repeat(40)),
+                ResultInspection::Confirmed(inspection("a")),
+            ),
+            (
+                format!("btih:{}", "b".repeat(40)),
+                ResultInspection::Pending,
+            ),
+            (
+                format!("btih:{}", "c".repeat(40)),
+                ResultInspection::Resolving,
+            ),
+            (
+                format!("btih:{}", "d".repeat(40)),
+                ResultInspection::Deferred,
+            ),
+            (
+                format!("btih:{}", "e".repeat(40)),
+                ResultInspection::NoVideo(inspection("e")),
+            ),
+            (
+                format!("btih:{}", "f".repeat(40)),
+                ResultInspection::Unavailable("metadata timeout".to_string()),
+            ),
+        ]);
+        // Show every state, including the rows the default video-only filter
+        // would hide (no video, unavailable, not checked).
+        state.search.show_all = true;
+        state.search.results_visible = 10;
+        state.search.inspect_total = 0;
+        state.search.inspect_done = 0;
+        view.coordinator_mut().navigate(Screen::Search);
+    });
+}
+
+/// Every Discover inspection state in both themes: the state chips carry the
+/// one-to-one state mapping (spec §7.7/§8.3) and are theme-coloured, so a
+/// change there must show up in the pixel gate.
+#[test]
+#[ignore]
+fn render_discover_states_in_both_themes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    let mut harness = Harness::new(data_dir, download_dir);
+    // Tall enough that every state row is visible in one shot.
+    harness.resize(1280.0, 1000.0);
+    seed_discover_states(&mut harness);
+    harness.shot("16-discover-states");
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+    db.set_setting("theme", "dark").unwrap();
+    let mut harness = Harness::new(data_dir, download_dir);
+    harness.resize(1280.0, 1000.0);
+    seed_discover_states(&mut harness);
+    harness.shot("17-discover-states-dark");
+}
+
 /// Dark-theme baselines: the palette is independent of the platform appearance,
 /// so the redesign needs a scene that forces the dark tokens.
 #[test]
