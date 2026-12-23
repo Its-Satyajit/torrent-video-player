@@ -23,17 +23,17 @@ All documentation is indexed in [`docs/README.md`](docs/README.md). The roadmap 
     inside the window, which also allows state overlays on the video. The
     software path is CPU-bound and capped at 960 px on the longest side.
   - X11/XWayland: native mpv `wid` embedding into a dedicated child window.
-  - `TVP_WINDOWING=wayland|x11` (or `TVP_FORCE_WAYLAND=1` / `TVP_FORCE_X11=1`) forces one backend.
-  - `TVP_VIDEO_EXTENSIONS=mkv,mp4,...` overrides the video extension list
-    (the persisted Settings value takes precedence when set)
-  - `TVP_TMDB_API_KEY`, `TVP_OMDB_API_KEY`, `TVP_TMDB_BASE_URL`,
-    `TVP_TMDB_IMAGE_BASE`, `TVP_OMDB_BASE_URL`, `TVP_TVMAZE_BASE_URL` and
-    `TVP_ANILIST_BASE_URL` configure the optional external metadata providers
-    and streaming availability (off unless enabled in Settings; see
-    [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md))
+  - `TVP_WINDOWING=wayland|x11` forces a backend (aliases: `TVP_FORCE_WAYLAND=1`,
+    `TVP_FORCE_X11=1`); `TVP_VIDEO_EXTENSIONS` overrides the video extension
+    list; the `TVP_TMDB_*` / `TVP_OMDB_*` / `TVP_TVMAZE_*` / `TVP_ANILIST_*`
+    variables configure the optional metadata providers (off unless enabled in
+    Settings). Every variable, with defaults and consumers, is listed in the
+    [configuration reference](docs/engineering/configuration.md); provider
+    behaviour is in [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md)
 - Python **3.13+** (CPython) for qBittorrent search plugins. Upstream Nova 3
-  declares `requires-python = ">=3.13"`; the app detects `TVP_PYTHON`, then
-  `python3`, `python3.14`, `python3.13`. Without a suitable Python the rest of
+  declares `requires-python = ">=3.13"`; the app checks `TVP_PYTHON` first,
+  then `python3`, `python3.14`, `python3.13` (see the
+  [configuration reference](docs/engineering/configuration.md)). Without a suitable Python the rest of
   the app works and the Search screen explains what to install.
 - `ffmpeg` is only needed to generate media fixtures for tests, not at runtime.
 
