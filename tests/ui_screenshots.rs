@@ -799,6 +799,122 @@ fn render_discover_states_in_both_themes() {
     harness.shot("17-discover-states-dark");
 }
 
+/// One Downloads row per engine state so the state-to-badge mapping (spec
+/// §8.6) is pinned by pixels in both themes.
+fn seed_download_states(harness: &mut Harness) {
+    use torrent_video_player::core::state::{
+        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
+    };
+
+    let statuses = [
+        (
+            TorrentStatus::Downloading,
+            "Downloading.Show.2020.1080p.mkv",
+            42,
+        ),
+        (
+            TorrentStatus::ResolvingMetadata,
+            "Resolving.Show.2019.720p.mkv",
+            0,
+        ),
+        (TorrentStatus::Queued, "Queued.Show.2018.2160p.mkv", 0),
+        (
+            TorrentStatus::AwaitingSelection,
+            "Awaiting.Show.2017.mkv",
+            0,
+        ),
+        (TorrentStatus::Paused, "Paused.Show.2016.1080p.mkv", 63),
+        (TorrentStatus::Failed, "Failed.Show.2015.1080p.mkv", 8),
+        (
+            TorrentStatus::Completed,
+            "Completed.Show.2014.1080p.mkv",
+            100,
+        ),
+    ];
+    harness.update(|view, _| {
+        let state = view.coordinator_mut().state_mut();
+        state.torrents = statuses
+            .iter()
+            .enumerate()
+            .map(|(index, (status, name, percent))| TorrentView {
+                id: format!("state-{index}"),
+                info_hash: format!("{:040x}", index + 1),
+                name: name.to_string(),
+                source_reference: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
+                source_engine: Some("Demo Engine".to_string()),
+                download_dir: std::path::PathBuf::from("/tmp/downloads"),
+                status: *status,
+                priority: 5,
+                files: vec![TorrentFileEntry {
+                    file_index: 0,
+                    relative_path: name.to_string(),
+                    size: 2_147_483_648,
+                    selected: true,
+                    is_video: true,
+                }],
+                selected_file: Some(0),
+                stats: DownloadStats {
+                    progress_bytes: 2_147_483_648 / 100 * *percent,
+                    total_bytes: 2_147_483_648,
+                    download_bps: if *status == TorrentStatus::Downloading {
+                        4_718_592
+                    } else {
+                        0
+                    },
+                    upload_bps: if *status == TorrentStatus::Downloading {
+                        131_072
+                    } else {
+                        0
+                    },
+                    peers: 7,
+                    peers_known: 12,
+                    finished: *status == TorrentStatus::Completed,
+                    engine_state: "fixture".to_string(),
+                    error: if *status == TorrentStatus::Failed {
+                        Some("tracker refused the connection".to_string())
+                    } else {
+                        None
+                    },
+                },
+                error: if *status == TorrentStatus::Failed {
+                    Some("tracker refused the connection".to_string())
+                } else {
+                    None
+                },
+                added_at: 1_700_000_000,
+                updated_at: 1_700_000_000 + index as i64,
+            })
+            .collect();
+        view.coordinator_mut().navigate(Screen::Downloads);
+    });
+}
+
+#[test]
+#[ignore]
+fn render_download_states_in_both_themes() {
+    let _serial = screenshot_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    let mut harness = Harness::new(data_dir, download_dir);
+    // Tall enough that every state row is in one frame.
+    harness.resize(1280.0, 1700.0);
+    seed_download_states(&mut harness);
+    harness.shot("18-download-states");
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+    db.set_setting("theme", "dark").unwrap();
+    let mut harness = Harness::new(data_dir, download_dir);
+    harness.resize(1280.0, 1700.0);
+    seed_download_states(&mut harness);
+    harness.shot("19-download-states-dark");
+}
+
 /// Dark-theme baselines: the palette is independent of the platform appearance,
 /// so the redesign needs a scene that forces the dark tokens.
 #[test]

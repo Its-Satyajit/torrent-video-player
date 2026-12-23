@@ -106,6 +106,92 @@ fn format_eta(remaining_bytes: u64, bytes_per_sec: u64) -> Option<String> {
     }
 }
 
+/// One-to-one presentation of the engine's download states (spec §8.6): no two
+/// states share a badge, and every badge carries its wording plus its own icon,
+/// so the mapping survives colour blindness and a greyscale screenshot.
+fn status_badge_style(status: TorrentStatus) -> (u32, u32, u32, LucideIcon) {
+    // Every value is packed `0xRRGGBBAA`: the chip paints them through
+    // `rgba()`, and a six-digit token would be read as a colour with an alpha
+    // byte taken from its last two digits.
+    let solid = |color: u32| theme::with_alpha(color, 0xFF);
+    let clear = theme::with_alpha(theme::surface(), 0x00);
+    match status {
+        TorrentStatus::Downloading => (
+            theme::accent_tint(),
+            theme::accent_alpha(0x4D),
+            theme::accent(),
+            LucideIcon::ArrowDown,
+        ),
+        TorrentStatus::ResolvingMetadata => (
+            clear,
+            theme::accent_alpha(0x66),
+            theme::accent(),
+            LucideIcon::RefreshCw,
+        ),
+        TorrentStatus::Queued => (
+            clear,
+            theme::subtle_border(),
+            theme::text_muted(),
+            LucideIcon::Clock,
+        ),
+        TorrentStatus::AwaitingSelection => (
+            solid(theme::warning_bg()),
+            theme::warning_alpha(0x4D),
+            theme::warning(),
+            LucideIcon::ListChecks,
+        ),
+        // Paused is neither waiting (Queued) nor in progress: it takes the
+        // `status.info` family of the palette so it never reads as the same
+        // neutral chip as Queued in either theme.
+        TorrentStatus::Paused => (
+            theme::with_alpha(theme::info(), 0x26),
+            theme::with_alpha(theme::info(), 0x66),
+            theme::info(),
+            LucideIcon::Pause,
+        ),
+        TorrentStatus::Failed => (
+            solid(theme::danger_bg()),
+            theme::danger_alpha(0x4D),
+            theme::danger_text(),
+            LucideIcon::CircleAlert,
+        ),
+        TorrentStatus::Completed => (
+            solid(theme::success_bg()),
+            theme::with_alpha(theme::success(), 0x4D),
+            theme::success(),
+            LucideIcon::CircleCheck,
+        ),
+    }
+}
+
+/// The chip itself: fill, boundary, text colour and icon from
+/// [`status_badge_style`], always with the state's own wording.
+fn status_badge(status: TorrentStatus, text: &str) -> AnyElement {
+    let (bg, border, fg, icon_kind) = status_badge_style(status);
+    div()
+        .flex()
+        .items_center()
+        .gap(px(4.0))
+        .flex_shrink_0()
+        .px(px(7.0))
+        .py(px(2.0))
+        .rounded(px(theme::RADIUS_SM))
+        .bg(rgba(bg))
+        .border_1()
+        .border_color(rgba(border))
+        .text_xs()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(fg))
+        .child(
+            icon(icon_kind)
+                .size(px(11.0))
+                .flex_none()
+                .text_color(rgb(fg)),
+        )
+        .child(text.to_string())
+        .into_any_element()
+}
+
 fn downloads_scroll(content: impl IntoElement) -> AnyElement {
     div()
         .id("downloads.screen")
@@ -868,30 +954,7 @@ impl AppView {
                                             .truncate()
                                             .child(t.name.clone()),
                                     )
-                                    .child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .px(px(7.0))
-                                            .py(px(2.0))
-                                            .rounded(px(theme::RADIUS_SM))
-                                            .bg(match t.status {
-                                                TorrentStatus::Completed => {
-                                                    rgb(theme::success_bg())
-                                                }
-                                                TorrentStatus::Failed => rgb(theme::danger_bg()),
-                                                TorrentStatus::Paused => rgb(theme::warning_bg()),
-                                                _ => rgb(theme::elevated()),
-                                            })
-                                            .text_xs()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(match t.status {
-                                                TorrentStatus::Completed => rgb(theme::success()),
-                                                TorrentStatus::Failed => rgb(theme::danger_text()),
-                                                TorrentStatus::Paused => rgb(theme::warning()),
-                                                _ => rgb(theme::text_muted()),
-                                            })
-                                            .child(status_text),
-                                    )
+                                    .child(status_badge(t.status, &status_text))
                                     .when_some(t.source_engine.clone(), |el, engine| {
                                         let source_id =
                                             format!("downloads.torrent.{}.source", t.id);
@@ -962,11 +1025,14 @@ impl AppView {
                         .text_xs()
                         .font_family(theme::FONT_MONO)
                         .text_color(rgb(theme::text_muted()))
+                        // Fixed cells: a speed that grows a digit must not push
+                        // its neighbours along (spec §8.6, no row jitter).
                         .child(
                             div()
                                 .flex()
                                 .items_center()
                                 .gap_1()
+                                .min_w(px(92.0))
                                 .child(
                                     icon(LucideIcon::ArrowDown)
                                         .size(px(13.0))
@@ -979,6 +1045,7 @@ impl AppView {
                                 .flex()
                                 .items_center()
                                 .gap_1()
+                                .min_w(px(92.0))
                                 .child(
                                     icon(LucideIcon::ArrowUp)
                                         .size(px(13.0))
@@ -991,6 +1058,7 @@ impl AppView {
                                 .flex()
                                 .items_center()
                                 .gap_1()
+                                .min_w(px(84.0))
                                 .child(icon(LucideIcon::Users).size(px(13.0)))
                                 .child(format!("{} peers", t.stats.peers)),
                         )
@@ -1000,6 +1068,7 @@ impl AppView {
                                     .flex()
                                     .items_center()
                                     .gap_1()
+                                    .min_w(px(96.0))
                                     .child(icon(LucideIcon::Clock).size(px(13.0)))
                                     .child(format!("{eta} left")),
                             )
@@ -1077,11 +1146,15 @@ impl AppView {
                             )),
                         )
                     })
+                    // Secondary row actions are icon actions: the row keeps
+                    // one line of actions and its progress column stays put,
+                    // whatever state the torrent is in (spec §8.6).
                     .child(
-                        ghost_button_with_icon(
+                        components::card_icon_action(
                             format!("downloads.torrent.{}.details", t.id),
                             "Details",
                             LucideIcon::Info,
+                            false,
                         )
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.coordinator.select_torrent(id_details.clone());
@@ -1090,7 +1163,7 @@ impl AppView {
                     ),
             )
             .child(
-                ghost_button_with_icon(
+                components::card_icon_action(
                     format!("downloads.torrent.{}.advanced", t.id),
                     if advanced { "Hide options" } else { "More" },
                     if advanced {
@@ -1098,7 +1171,9 @@ impl AppView {
                     } else {
                         LucideIcon::ChevronDown
                     },
+                    false,
                 )
+                .when(advanced, |el| el.bg(rgb(theme::selected_bg())))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if !view.downloads_advanced.remove(&id_advanced) {
                         view.downloads_advanced.insert(id_advanced.clone());
@@ -1120,7 +1195,17 @@ impl AppView {
                     .gap_4()
                     .w_full()
                     .child(preview_block)
-                    .child(div().flex_shrink_0().child(actions)),
+                    // Fixed action column: rows with fewer buttons (no Pause,
+                    // no Stream) keep the same content width, so every progress
+                    // bar and percentage lines up down the list (spec §8.6).
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .flex_shrink_0()
+                            .when(!compact, |el| el.w(px(292.0)))
+                            .child(actions),
+                    ),
             );
 
         if advanced {
@@ -1294,6 +1379,37 @@ mod tests {
         );
         assert!(downloads_rows(0, 0).is_empty());
         assert_eq!(downloads_rows(0, 1).len(), 2);
+    }
+
+    #[test]
+    fn every_download_state_has_its_own_badge() {
+        let all = [
+            TorrentStatus::Downloading,
+            TorrentStatus::ResolvingMetadata,
+            TorrentStatus::Queued,
+            TorrentStatus::AwaitingSelection,
+            TorrentStatus::Paused,
+            TorrentStatus::Failed,
+            TorrentStatus::Completed,
+        ];
+        let styles: Vec<(u32, u32, u32, &str)> = all
+            .iter()
+            .map(|status| {
+                let (bg, border, fg, icon_kind) = status_badge_style(*status);
+                (bg, border, fg, icon_kind.asset_path())
+            })
+            .collect();
+        for (index, style) in styles.iter().enumerate() {
+            assert!(
+                !styles[..index].contains(style),
+                "{:?} shares a badge with an earlier download state",
+                all[index]
+            );
+        }
+        let mut labels: Vec<&str> = all.iter().map(|status| status.label()).collect();
+        labels.sort_unstable();
+        labels.dedup();
+        assert_eq!(labels.len(), all.len(), "state labels stay distinct");
     }
 
     #[test]
