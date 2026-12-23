@@ -323,15 +323,12 @@ portability status in `docs/PACKAGING.md`.
 
 ## Architecture
 
-Modular monolith: `src/core` (commands/events/state), `src/torrent`
-(librqbit), `src/streaming` (mpv custom protocol + `VideoSource`),
-`src/playback` (player controller), `src/persistence` (SQLite), `src/library`,
-`src/search` (qBittorrent Nova 3 plugin manager, result parser, isolated
-Python worker runner; vendored runtime in `assets/nova3/`), `src/media` (asset
-rules, classification, subtitles, artwork validation, media items, optional
-external metadata), `src/ui` (including
-component registry and debug overlay), `src/debug` (development-only
-snapshot/bridge/actions/screenshot), coordinated by `src/coordinator.rs`. Feature specs and tickets are tracked in a local, uncommitted `.scratch/`
+Modular monolith coordinated by `src/coordinator.rs` — module boundaries,
+service split and data flow are in
+[`docs/engineering/architecture.md`](docs/engineering/architecture.md); the
+media layer is in
+[`docs/engineering/media-architecture.md`](docs/engineering/media-architecture.md).
+Feature specs and tickets are tracked in a local, uncommitted `.scratch/`
 directory (see [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md));
-any `.scratch/...` paths mentioned in the docs below are internal notes and are
-not part of this repository.
+any `.scratch/...` paths mentioned in the docs are internal notes and are not
+part of this repository.

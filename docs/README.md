@@ -30,6 +30,7 @@ This directory is the design record for Torrent Video Player. Start here.
 | [`INTEGRATIONS.md`](INTEGRATIONS.md) | External metadata providers and services |
 | [`DOWNLOAD_PRIORITY.md`](DOWNLOAD_PRIORITY.md) | Playback-aware ordering and bandwidth |
 | [`BACKUP.md`](BACKUP.md) | Backup and restore |
+| [`engineering/architecture.md`](engineering/architecture.md) | Module boundaries, services, data flow |
 | [`engineering/configuration.md`](engineering/configuration.md) | Every `TVP_*` environment variable, defaults, consumers |
 | [`PERFORMANCE.md`](PERFORMANCE.md) | How performance is measured and the budgets |
 | [`PACKAGING.md`](PACKAGING.md) | Linux packaging; macOS/Windows drafts |
