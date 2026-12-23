@@ -131,3 +131,47 @@ next step is just a clean A/B with `min`; if all 8 render, section-level
 virtualisation cannot pay off and the rows have to become uniform-height items
 (same pattern as the Library rows, which the existing test proves are
 virtualised) — or Settings needs manual windowing from the scroll offset.
+
+## Landed (2026-12-24)
+
+Section-level virtualisation is in, and it does virtualise (the Settings UI test
+that asserts the page's sections now has to scroll to find the later ones):
+
+- `render_settings` builds a `SettingsSection` list (id, category, title, desc,
+  `rows: fn(&mut AppView, &SettingsShared, &mut Context<AppView>) -> Vec<AnyElement>`)
+  and renders it with `list()`: item 0 is the page header (title, save area,
+  search, category tabs), items 1..n are the section cards built on demand.
+  Nothing off screen is constructed.
+- Each section's row code moved verbatim into `settings_<name>_rows`, keeping
+  the original local names through a prologue so the builders did not change;
+  the description strings became module consts. Category and query filtering now
+  happens when the section list is built (`All` + empty query = every section;
+  `All` + a query, or a category tab with no query, = only matching sections),
+  and the no-matches card is item 1 when nothing matches.
+- Focus for a validation error scrolls the list (`scroll_to_reveal_item`) and
+  focuses once `bounds_for_item` reports the row laid out.
+- Row-level `anchor_scroll` handles are still passed to field rows so their
+  shape is unchanged, but they no longer drive scrolling.
+- Tests: `scroll_settings` / `scroll_settings_to` / `scroll_settings_to_top`
+  helpers in `tests/debug_ui.rs`; `library_filter_chips_and_grouped_settings_sections`
+  walks the sections instead of expecting all of them in one snapshot.
+
+### Result
+
+A/B on the same (busy) machine, unmodified vs virtualised, back to back:
+
+| Build | load | min | p50 | p95 |
+|---|---|---|---|---|
+| before | 6.1 | 5.21 | 6.59 | 10.23 ms |
+| after | 11.3 | 4.53 | 4.98 | 7.53 ms |
+
+and once the load eased (3.2):
+
+| Build | min | p50 | p95 |
+|---|---|---|---|
+| **after** | **2.77** | **3.49** | **3.84 ms** |
+
+That meets the acceptance (draw p95 ≤ 4 ms); the earlier quiet baseline was
+min 3.06 / p50 4.11 / p95 5.05 ms. The new `11-settings` / `12-settings-compact`
+baselines are pixel-identical to the old flat column (gate passes at the 0.20%
+limit), so the refactor is invisible.

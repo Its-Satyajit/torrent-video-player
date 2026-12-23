@@ -477,7 +477,12 @@ pub struct AppView {
     /// Two-letter region code for streaming availability offers.
     pub(crate) settings_availability_region: Entity<TextInput>,
     /// Scroll state and per-field anchors for revealing invalid Settings fields.
-    pub(crate) settings_scroll: gpui::ScrollHandle,
+    pub(crate) settings_list_state: gpui::ListState,
+    pub(crate) settings_sections: Vec<crate::ui::settings::SettingsSection>,
+    pub(crate) settings_no_matches: bool,
+    pub(crate) settings_shared: crate::ui::settings::SettingsShared,
+    pub(crate) settings_sections_shape:
+        (usize, String, crate::ui::settings::SettingsCategory, bool),
     pub(crate) settings_anchors:
         std::collections::HashMap<crate::ui::settings::SettingsField, gpui::ScrollAnchor>,
     /// First invalid Settings field to focus/scroll after the next render.
@@ -772,6 +777,8 @@ impl AppView {
             cx.observe(&settings_video_extensions, |_, _, cx| cx.notify());
         let settings_availability_region_sub =
             cx.observe(&settings_availability_region, |_, _, cx| cx.notify());
+        // Row-level `anchor_scroll` handles are kept only so field rows keep
+        // their shape; scrolling to a field now goes through the list state.
         let settings_scroll = gpui::ScrollHandle::new();
         let settings_anchors = crate::ui::settings::SettingsField::ALL
             .iter()
@@ -977,7 +984,16 @@ impl AppView {
             settings_ul_limit,
             settings_video_extensions,
             settings_availability_region,
-            settings_scroll,
+            settings_list_state: gpui::ListState::new(0, gpui::ListAlignment::Top, px(600.0)),
+            settings_sections: Vec::new(),
+            settings_no_matches: false,
+            settings_shared: crate::ui::settings::SettingsShared::default(),
+            settings_sections_shape: (
+                0,
+                String::new(),
+                crate::ui::settings::SettingsCategory::All,
+                false,
+            ),
             settings_anchors,
             settings_pending_focus: None,
             provider_key_inputs,

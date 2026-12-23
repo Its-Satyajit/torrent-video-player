@@ -108,6 +108,41 @@ fn component<'a>(snap: &'a Value, id: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("component {id} not found in snapshot: {snap:#}"))
 }
 
+/// Wheel-scroll the Settings list. Negative `dy` scrolls down.
+fn scroll_settings(vcx: &mut VisualTestContext, dy: f32) {
+    vcx.update(|window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+                position: gpui::point(gpui::px(900.0), gpui::px(400.0)),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(dy))),
+                modifiers: gpui::Modifiers::default(),
+                touch_phase: gpui::TouchPhase::Moved,
+            }),
+            cx,
+        );
+    });
+    refresh(vcx);
+}
+
+/// Settings sections are virtualised: scroll until `id` is on screen and return
+/// the snapshot that has it.
+fn scroll_settings_to(root: &Entity<AppView>, vcx: &mut VisualTestContext, id: &str) -> Value {
+    for _ in 0..24 {
+        let snap = ui_snapshot(root, vcx);
+        if has_component(&snap, id) {
+            return snap;
+        }
+        scroll_settings(vcx, -260.0);
+    }
+    panic!("settings section {id} never came into view");
+}
+
+fn scroll_settings_to_top(vcx: &mut VisualTestContext) {
+    for _ in 0..24 {
+        scroll_settings(vcx, 1200.0);
+    }
+}
+
 fn click(vcx: &mut VisualTestContext, id: &str) {
     let result = vcx.update(|window, cx| actions::click_element(window, cx, id).unwrap());
     assert_eq!(result["action"], "click");
@@ -2056,18 +2091,22 @@ fn library_filter_chips_and_grouped_settings_sections() {
     assert_eq!(component(&snap, "library.sort.size")["toggled"], "True");
 
     click(&mut vcx, "nav.settings");
-    let snap = ui_snapshot(&root, &mut vcx);
+    // Sections are rendered as they scroll into view, so walk the page rather
+    // than expecting every card in one snapshot.
     for id in [
         "settings.section.playback",
         "settings.section.downloads",
         "settings.section.network",
+        "settings.section.services",
         "settings.section.about",
     ] {
+        let snap = scroll_settings_to(&root, &mut vcx, id);
         assert!(
             component(&snap, id)["registered"] == true,
             "missing settings section {id}"
         );
     }
+    scroll_settings_to_top(&mut vcx);
     click(&mut vcx, "settings.resume_toggle");
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(

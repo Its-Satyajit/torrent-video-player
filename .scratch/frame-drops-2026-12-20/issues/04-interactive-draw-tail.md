@@ -1,6 +1,6 @@
 # 04 — Cut the interactive draw tail (Settings and input-driven frames)
 
-Status: open
+Status: done
 
 ## Problem
 
@@ -109,3 +109,13 @@ Next step (the actual fix): make Settings cost less prepaint — virtualise the
 Settings rows or keep unchanged sections out of the tree — then re-measure with
 the same bridge session and the probe. Acceptance unchanged (Settings draw
 p95 ≤ 4 ms, dirty→present p95 ≤ 19 ms, `late` = 0).
+
+## Closed 2026-12-24
+
+Phase readout named prepaint as the hot phase, Settings as the only screen with
+the spike, and the cost as proportional to the number of rows in the element
+tree. Ticket 06 virtualised the Settings sections: interactive Settings draw is
+now min 2.77 / p50 3.49 / p95 3.84 ms (was min 3.06 / p50 4.11 / p95 5.05 ms on a
+quiet box, and 4.53–5.21 ms min under heavy load before the change), meeting the
+p95 ≤ 4 ms target. The probe keeps a load-resistant `min` column so future
+regressions stay measurable on a busy machine.
