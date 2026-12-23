@@ -894,7 +894,7 @@ impl AppView {
             .map(|history| (history.position / history.duration).clamp(0.0, 1.0) as f32);
         let primary = if action == components::MediaItemAction::Playable {
             Some(
-                primary_button_with_icon(
+                components::card_primary_action(
                     format!("home.media.{index}.play"),
                     "Play",
                     LucideIcon::Play,
@@ -912,7 +912,7 @@ impl AppView {
             )
         } else if action == components::MediaItemAction::Restorable {
             Some(
-                primary_button_with_icon(
+                components::card_primary_action(
                     format!("home.media.{index}.restore"),
                     "Re-download",
                     LucideIcon::Download,
@@ -1031,7 +1031,7 @@ impl AppView {
             .map(|f| f.relative_path.clone())
             .unwrap_or_else(|| t.name.clone());
         let primary = file_index.map(|fi| {
-            primary_button_with_icon(
+            components::card_primary_action(
                 format!("home.library.{}.play", t.id),
                 "Play",
                 LucideIcon::Play,
@@ -1084,7 +1084,7 @@ impl AppView {
             .local_path
             .as_ref()
             .and_then(|p| self.coordinator.thumbnail_for_local(p));
-        let play = primary_button_with_icon(
+        let play = components::card_primary_action(
             format!("home.local.{}.play", entry.id),
             "Play",
             LucideIcon::Play,

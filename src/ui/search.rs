@@ -698,8 +698,12 @@ impl AppView {
             }));
         let filters_button = components::focusable(filters_button);
 
+        // The status line shrinks before the buttons do: a long query or a
+        // narrow window truncates the sentence instead of pushing the controls
+        // off the left edge of the page.
         let status = div()
-            .flex_none()
+            .flex_1()
+            .min_w_0()
             .text_xs()
             .text_color(rgb(theme::text_muted()))
             .truncate()
@@ -708,6 +712,8 @@ impl AppView {
             .flex()
             .items_center()
             .gap(px(12.0))
+            .flex_1()
+            .min_w_0()
             .child(status)
             .child(div().flex_none().child(sources))
             .child(div().flex_none().child(filters_button));

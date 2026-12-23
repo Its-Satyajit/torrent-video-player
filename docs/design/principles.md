@@ -63,36 +63,60 @@ Palette roles: `bg`, `elevated`, `surface`, `surface_elevated`, `surface_hover`,
 `accent`, `accent_hover`, `accent_active`, `accent_soft`, `focus`, `text`,
 `text_muted`, `border`, `subtle_border`, `selected_bg`, `accent_tint`, `ink`,
 `success_bg`/`success`, `danger_bg`/`danger_hover`/`danger_text`,
-`warning_bg`/`warning`, `overlay`, `link`, placeholder tints and `player_*`.
+`warning_bg`/`warning`, `info`, `overlay`, `glass`/`glass_strong`, `scrim`,
+`link`, placeholder tints and `player_*`.
 
 | Role | Light | Dark |
 |---|---|---|
-| Background | `#FFFFFF` | `#0B1220` |
-| Elevated | `#F8FAFC` | `#0F1A2E` |
-| Surface | `#F1F5F9` | `#16213A` |
-| Surface elevated / hover | `#E2E8F0` | `#1E2C4A` / `#24345A` |
-| Primary action | `#1D4ED8` | `#60A5FA` |
-| Action hover / active | `#1E40AF` / `#1E3A8A` | `#7CB8FB` / `#3B82F6` |
-| Text on primary action | `#FFFFFF` | `#0B1220` |
-| Link / accent text | `#1D4ED8` | `#93C5FD` |
-| Main text | `#0F172A` | `#F1F5F9` |
-| Muted text | `#475569` | `#A3B1C6` |
-| Border | `#64748B` | `#7C8BA3` |
-| Focus ring | `#1D4ED8` | `#93C5FD` |
-| Selected background | `#DBEAFE` | `#1E3A5F` |
-| Success / bg | `#166534` / `#DCFCE7` | `#6EE7B7` / `#123326` |
-| Danger text / bg | `#991B1B` / `#FEE2E2` | `#FCA5A5` / `#3A1A21` |
-| Warning / bg | `#92400E` / `#FEF3C7` | `#FCD34D` / `#3A2E16` |
+| Canvas | `#F3F5F9` | `#0B0F16` |
+| Canvas raised | `#EAEFF6` | `#101722` |
+| Surface | `#FFFFFF` | `#141C28` |
+| Surface raised / hover | `#FFFFFF` / `#E4EAF3` | `#1B2635` / `#243247` |
+| Primary action | `#4759CC` | `#8297FF` |
+| Action hover / active | `#3F50BE` / `#3646A8` | `#9BACFF` / `#6F83EA` |
+| Text on primary action | `#FFFFFF` | `#0B0F16` |
+| Link / accent text | `#4759CC` | `#9BACFF` |
+| Main text | `#182235` | `#F3F6FB` |
+| Muted text | `#48566D` | `#B8C3D4` |
+| Control border (3:1) | `#788699` | `#667894` |
+| Hairline border | `#E4E9F0` | `#263447` |
+| Focus ring | `#405BCB` | `#A6B5FF` |
+| Selected background | `#E9EDFF` | `#202B49` |
+| Success / bg | `#16764F` / `#DCFCE7` | `#65D6A0` / `#123326` |
+| Danger text / bg | `#B42332` / `#FEE2E2` | `#FF7D86` / `#3A1A21` |
+| Warning / bg | `#96600B` / `#FEF3C7` | `#F1BD70` / `#3A2E16` |
+| Info | `#245D9E` | `#7CB8FF` |
+| Glass / glass strong | `#FFFFFF` at 82% / 93% | `#141E2D` at 82% / `#111926` at 92% |
+| Scrim | `#121B2A` at 38% | `#000000` at 58% |
 
-Hairline dividers use `subtle_border` (12% ink alpha). Media overlays (video,
-artwork scrims, the cinematic player chrome) use the fixed dark `MEDIA_*` /
-`PLAYER_*` tokens in both appearances so light text stays legible over
-arbitrary video and posters; the player canvas remains dark in light mode by
-design.
+The control border keeps 3:1 against every surface (WCAG non-text contrast), so
+it is stronger than the hairline used for dividers. The light accent is
+`#4759CC` rather than a lighter blue so accent text clears 4.5:1 on every
+surface.
+
+Hairline dividers use `subtle_border`. Glass fills (`glass`, `glass_strong`)
+back floating chrome; they ship as tinted translucency with a solid surface
+behind them, never as a blur that depends on the compositor. Media overlays
+(video, artwork scrims, the cinematic player chrome) use the fixed dark
+`MEDIA_*` / `PLAYER_*` tokens in both appearances so light text stays legible
+over arbitrary video and posters; the player canvas remains dark in light mode
+by design, and a unit test pins that.
+
+Scales beside the palette: `SPACE_1..SPACE_12` (4/8/12/16/24/32/48),
+`TYPE_DISPLAY..TYPE_CAPTION` (32/28/20/16/15/14/13/12/11 px),
+`RADIUS_XS/SM/MD/LG/XL` (4/6/10/14/18) and `MOTION_FAST_MS`/`MOTION_BASE_MS`
+(140/180 ms).
+
+Status colours are one-to-one with the state they describe and are never the
+only cue: every state also carries its wording and an icon. Download states use
+accent (downloading), accent outline (resolving metadata), neutral hairline
+(queued), info (paused), warning (awaiting selection), danger (failed) and
+success (completed); Discover inspection states use accent (queued/checking),
+neutral (not checked), danger (no video/unavailable) and success (verified).
 
 Contrast verified in sRGB for both palettes: primary text >= 7:1 on all
-surfaces; muted/accent/status text >= 4.5:1 on all surfaces and tinted status
-backgrounds; primary-action ink, hover and active states >= 4.5:1; borders,
+surfaces; muted/accent/status text >= 4.5:1 on all surfaces and on every tinted
+status chip; primary-action ink, hover and active states >= 4.5:1; borders,
 focus rings and selected accents >= 3:1.
 
 ## Typography and spacing
@@ -103,7 +127,7 @@ focus rings and selected accents >= 3:1.
 - Hierarchy: page titles 28-34 px semibold; section headings 18-22 px; card
   titles 14-16 px medium/semibold; body/supporting 13-14 px; metadata 11-12 px.
 - Spacing: page content uses the shared `layout` tokens
-  (`CONTENT_PADDING_X` 36 px, `CONTENT_PADDING_Y` 30 px,
+  (`CONTENT_PADDING_X` 32 px, `CONTENT_PADDING_Y` 28 px,
   `CONTENT_PADDING_COMPACT` 16 px, `SECTION_GAP` 24 px) so every screen starts
   its content on the same grid and the left edge does not shift between pages;
   `layout::responsive_columns` derives grid fits from the same gutter. Row gaps
@@ -172,23 +196,28 @@ debug/accessibility IDs.
 - Responsive: below 1280 px the center links move into a compact menu
   (`topnav.menu` / `topnav.menu_panel`) with the same seven destinations in
   the same order; brand shortens to `TVP`.
-- Content spans the full window width with the shared 36 px gutters (16 px
+- Content spans the full window width with the shared 32 px gutters (16 px
   compact) below the top bar; the Player uses the full window and has no global
   top bar.
-- A theme toggle (`topnav.theme`, Sun/Moon icon) switches between the light and
-  dark palettes from the top navigation and remembers the choice; until it is
-  used, the app follows the platform appearance.
+- Appearance is a single persisted preference (`system`, `dark`, `light`,
+  default `system`) owned by `AppView::set_theme_preference`. Two controls drive
+  it: the `topnav.theme` Sun/Moon toggle (flips straight to the opposite
+  explicit theme) and the Settings **Appearance** section
+  (`settings.theme.system` / `.dark` / `.light`), which also offers System and
+  hands the window appearance back to the platform so System keeps observing
+  the desktop. Changing the theme never resets navigation, playback, filters or
+  scroll positions.
 
 ## Screens (target state)
 
 | Screen | Composition |
 |---|---|
 | Home | Welcome header with a persistent `Open local video...` action once content exists; cinematic Continue Watching hero (or guided empty state leading with local video and without artwork using a wide banner backdrop with a quiet watermark, never a centred poster monogram) with a darkened `CONTINUE WATCHING` badge, cleaned titles with the raw filename as a secondary line and human-readable `Last played 14 Nov 2023` dates; In your library shelf with posters/placeholders; Recently watched shelf/activity; compact Active Downloads summary with Open Downloads; all actions keyboard accessible. The Add Video dialog leads with a primary `Open local video...` action and local-first copy, then an `Or add a torrent` section with the magnet/.torrent/URL input, Paste, Add, and a `Torrent downloads go to …` destination line (`add_video.download_dir`). |
-| Discover | Header + subtitle, large search with `Ctrl K`, underline category tabs, collapsed advanced filter drawer (including `Video torrents only`, which hides results without video, unavailable metadata and results not checked yet; minimum seeders defaults to 10+; 90+ sources use a searchable bounded source picker `search.source_filter_input` / `search.engine.list`), concise single-row result list (small thumbnail, title/year/quality/size/source/seeders/leechers, inline state (`Verified` with check icon) / duplicate badges, compact details/source-page icons and Play now / Add to library actions), one compact status strip combining the short summary, failed-sources chip (names and app-log note in tooltip/accessible label) and info-icon action hint, enabled-source count, a compact `Show 20 more` status-strip action (full count in tooltip/accessible label) that reveals and checks the next page, honest not-checked states, compact skeleton rows/empty/error states. |
-| Library | "Library" header/subtitle, search field, media category tabs (All, Movies, TV Shows, Anime, Other), separate Source filter (All sources, Torrents, Local files), sort control and grid/list toggle; poster cards or rows with year/quality/type/status and visible Play/Details actions; each item shown once with represented torrents' raw rows behind a collapsed Raw torrents disclosure and a single first-run empty state. |
-| Downloads | Header + Add Video; status tabs All/Downloading/Queued/Completed/Paused/Failed (Queued matches only Queued rows); download slot status (`Max N at once` / `K of N slots used`); active transfers prioritized with title, progress, speeds, size, seeds/peers, ETA/state and primary pause/resume/play; cleaner completed rows; `More`/`Hide options` disclosure with a chevron containing queue priority with a plain-language explanation, a collapsed `Technical details` disclosure for raw engine stats (state, downloaded, peers, priority), remove, remove + delete; density toggle; per-filter empty states. |
+| Discover | Header + subtitle, large search with `Ctrl K`, underline category tabs, collapsed advanced filter drawer (including `Video torrents only`, which hides results without video, unavailable metadata and results not checked yet; minimum seeders defaults to 10+; 90+ sources use a searchable bounded source picker `search.source_filter_input` / `search.engine.list`), concise single-row result list (small thumbnail, title with inline state (`Verified` with check icon) / duplicate badges, a description line with year/quality/source and fixed right-aligned monospace columns for size, seeders and leechers so the numbers line up row to row, compact details/source-page icons and Play now / Add to library actions), one compact status strip combining the short summary, failed-sources chip (names and app-log note in tooltip/accessible label) and info-icon action hint, enabled-source count, a compact `Show 20 more` status-strip action (full count in tooltip/accessible label) that reveals and checks the next page, honest not-checked states, compact skeleton rows/empty/error states. |
+| Library | "Library" header/subtitle, search field, media category tabs (All, Movies, TV Shows, Anime, Other), separate Source filter (All sources, Torrents, Local files), sort control and grid/list toggle; poster cards or rows with year/quality/type/status where the footer is one row — the labelled primary action (Play / Re-download / Episodes) plus quiet icon actions for Details, Pause, Resume and Remove, with a warning boundary on an item whose source is gone; each item shown once with represented torrents' raw rows behind a collapsed Raw torrents disclosure and a single first-run empty state. |
+| Downloads | Header + Add Video; status tabs All/Downloading/Queued/Completed/Paused/Failed (Queued matches only Queued rows); download slot status (`Max N at once` / `K of N slots used`); active transfers prioritized with title, progress, speeds, size, seeds/peers, ETA/state and primary pause/resume/play; each status has its own chip (fill, boundary, icon and wording) and the speed/peers/ETA cells plus the action column have fixed widths so progress bars and numbers line up regardless of which buttons a state has; cleaner completed rows; `More`/`Hide options` disclosure with a chevron containing queue priority with a plain-language explanation, a collapsed `Technical details` disclosure for raw engine stats (state, downloaded, peers, priority), remove, remove + delete; density toggle; per-filter empty states. |
 | Plugins | Header whose subtitle says plugins supply results for Discover, **Reload plugins** and **Check for updates** with distinguishing tooltips, trust warning preserved; install from URL/file with a scrolling trust confirmation list; a 3-step setup hint when empty; search + All/Enabled/Disabled filters + sort (Name/Updated/Reliability); installed plugins as a compact single-column list (not cards) with name, engine, metadata, categories, status, source, updated/installed dates, a compact reliability summary with a Details toggle for the breakdown, enable/disable/update/reset/remove (remove and reset confirmed); honest state (no invented marketplace availability or configuration). |
-| Settings | "Settings" header/subtitle + Save changes/dirty indicator; search field; category tabs (All plus Playback, Downloads, Network, Search, Content & Subtitles, Services, Backup & Restore, About); grouped rows with switches/inputs/chips; Backup & Restore includes `Clear library…` (`settings.clear_library`) which asks for confirmation and clears all media items, history and torrents from Home and Library while keeping downloaded files on disk; all existing settings and persistence preserved. |
+| Settings | "Settings" header/subtitle + Save changes/dirty indicator; search field; category tabs (All plus Appearance, Playback, Downloads, Network, Search, Content & Subtitles, Services, Backup & Restore, About); the Appearance section offers System / Dark / Light theme chips that apply at once and persist through `AppSettings.theme`; grouped rows with switches/inputs/chips; Backup & Restore includes `Clear library…` (`settings.clear_library`) which asks for confirmation and clears all media items, history and torrents from Home and Library while keeping downloaded files on disk; all existing settings and persistence preserved. |
 | History | "History" header, "Watch history" list with cleaned titles, secondary filenames, human-readable last-played dates, progress, Continue/Remove/Clear and library link. |
 | Torrent details / media details | Torrent details has a Back to Downloads action (Downloads stays active in navigation), plain selection summary, a resolving card whose copy explains both single-video auto-start and multi-video selection and offers a visible Cancel action, file/folder checkboxes, a marked Play target, and clear Play now / Download selected / Play this actions with explanatory hints and tooltips. Media details keeps existing metadata, playback/download actions and management dialogs. |
 | Player | Cinematic shell per an internal note: video canvas, top/bottom overlays, Subtitles/Audio/Speed/Settings/More menus, Diagnostics, a top-bar `?` Keyboard shortcuts sheet (also bound to `?`) listing every player shortcut, shortcut hints in control tooltips and More menu trailing labels, labelled network stats (`Peers`, `Down`, `Up`), auto-hide, keyboard/focus. |

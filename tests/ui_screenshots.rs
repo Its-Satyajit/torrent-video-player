@@ -535,6 +535,11 @@ fn render_compact_layouts() {
     });
     harness.shot("10-discover-compact");
 
+    // The smallest window verified: the app declares no minimum size, so this
+    // is the floor the redesign is checked at (spec §16.2).
+    harness.resize(520.0, 700.0);
+    harness.shot("28-discover-smallest");
+
     harness.update(|view, _| {
         view.coordinator_mut()
             .execute(torrent_video_player::core::commands::Command::Shutdown)
@@ -1040,6 +1045,80 @@ fn render_history_screens() {
     let mut harness = Harness::new(data_dir, download_dir);
     harness.update(|view, _| view.coordinator_mut().navigate(Screen::History));
     harness.shot("21-history-dark");
+}
+
+/// Stage 6 checks the long-title and missing-artwork states, both dialogs that
+/// overlay a page, and a wide window, none of which earlier scenes covered.
+#[test]
+#[ignore]
+fn render_long_titles_dialogs_and_wide_window() {
+    let _serial = screenshot_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        let long_name = "The.Extraordinarily.Long.Release.Name.That.Keeps.Going.And.Going.                         Director's.Cut.Remastered.2024.2160p.HDR.TrueHD.Atmos.7.1.x265-GROUP.mkv";
+        for (index, hash) in ["4444444444444444444444444444444444444444".to_string()]
+            .into_iter()
+            .enumerate()
+        {
+            db.save_torrent(
+                &hash,
+                &format!("magnet:?xt=urn:btih:{hash}"),
+                Some("A Source With A Very Long Display Name Indeed"),
+                long_name,
+                download_dir.to_str().unwrap(),
+                "downloading",
+                Some(0),
+                5,
+                &[(0, long_name.to_string(), 8_589_934_592, true, true)],
+                1_700_000_000,
+                1_700_000_000 + index as i64,
+            )
+            .unwrap();
+        }
+    }
+    let mut harness = Harness::new(data_dir, download_dir);
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::Library));
+    harness.shot("24-library-long-titles");
+
+    // A dialog over the page: the Add Video flow in the light theme.
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::Home));
+    harness
+        .cx
+        .update_window(harness.window, |_, window, cx| {
+            actions::click_element(window, cx, "shell.add_video").expect("open add video");
+        })
+        .unwrap();
+    harness.shot("25-add-video-dialog");
+    harness
+        .cx
+        .update_window(harness.window, |_, window, cx| {
+            actions::press_key(window, cx, "escape").ok();
+        })
+        .unwrap();
+
+    // The destructive confirmation over History (seeded playback history).
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::History));
+    harness
+        .cx
+        .update_window(harness.window, |_, window, cx| {
+            actions::click_element(window, cx, "history.clear").expect("open confirmation");
+        })
+        .unwrap();
+    harness.shot("26-confirm-dialog");
+
+    // A wide window: the media grids must keep their column rhythm.
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    let mut harness = Harness::new(data_dir, download_dir);
+    harness.resize(1800.0, 1000.0);
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::Library));
+    harness.shot("27-library-wide");
 }
 
 /// Dark-theme baselines: the palette is independent of the platform appearance,

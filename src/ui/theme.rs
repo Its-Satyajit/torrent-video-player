@@ -564,6 +564,70 @@ mod tests {
         }
     }
 
+    /// Blends an `0xRRGGBBAA` tint over an opaque `0xRRGGBB` surface, the way the
+    /// renderer composites a chip fill over a panel.
+    fn over(tint: u32, surface: u32) -> u32 {
+        // The tint is `0xRRGGBBAA`, the surface `0xRRGGBB`.
+        let alpha = (tint & 0xFF) as f64 / 255.0;
+        let mix = |tint_shift: u32, surface_shift: u32| {
+            let fg = ((tint >> tint_shift) & 0xFF) as f64;
+            let bg = ((surface >> surface_shift) & 0xFF) as f64;
+            (fg * alpha + bg * (1.0 - alpha)).round() as u32
+        };
+        (mix(24, 16) << 16) | (mix(16, 8) << 8) | mix(8, 0)
+    }
+
+    /// Every status chip the app paints (Discover inspection states, Downloads
+    /// torrent states, plugin states) is text on a tinted fill; each pair must
+    /// still meet AA once the tint is composited.
+    #[test]
+    fn status_chip_text_stays_readable_on_its_tint() {
+        for palette in [Palette::light(), Palette::dark()] {
+            let mode = if palette.is_light() { "light" } else { "dark" };
+            for surface in [palette.surface, palette.surface_elevated] {
+                let checks = [
+                    (
+                        "accent on accent tint",
+                        palette.accent_soft,
+                        palette.accent_tint,
+                    ),
+                    (
+                        "info on info tint",
+                        palette.info,
+                        with_alpha(palette.info, 0x26),
+                    ),
+                    (
+                        "success on success fill",
+                        palette.success,
+                        with_alpha(palette.success_bg, 0xFF),
+                    ),
+                    (
+                        "danger on danger fill",
+                        palette.danger_text,
+                        with_alpha(palette.danger_bg, 0xFF),
+                    ),
+                    (
+                        "warning on warning fill",
+                        palette.warning,
+                        with_alpha(palette.warning_bg, 0xFF),
+                    ),
+                    (
+                        "muted on elevated",
+                        palette.text_muted,
+                        with_alpha(palette.elevated, 0xFF),
+                    ),
+                ];
+                for (name, fg, tint) in checks {
+                    let background = over(tint, surface);
+                    assert!(
+                        contrast(fg, background) >= 4.5,
+                        "{mode}: {name} on {background:#x} should meet AA"
+                    );
+                }
+            }
+        }
+    }
+
     /// The player is an immersive surface: its chrome stays dark over video in
     /// both app themes (spec §5.7, §8.10), so no player or media-overlay token
     /// may vary with the app theme.

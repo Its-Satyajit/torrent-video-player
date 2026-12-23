@@ -119,7 +119,9 @@ fn status_badge_style(status: TorrentStatus) -> (u32, u32, u32, LucideIcon) {
         TorrentStatus::Downloading => (
             theme::accent_tint(),
             theme::accent_alpha(0x4D),
-            theme::accent(),
+            // `accent_soft` is the accent tuned for text on a tinted fill: the
+            // plain accent falls just under AA once composited (4.42:1 dark).
+            theme::accent_soft(),
             LucideIcon::ArrowDown,
         ),
         TorrentStatus::ResolvingMetadata => (

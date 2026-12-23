@@ -520,7 +520,7 @@ pub fn card_action_row(primary: Option<AnyElement>, secondary: Vec<AnyElement>) 
         .flex()
         .items_center()
         .justify_between()
-        .gap(px(6.0))
+        .gap(px(4.0))
         .w_full()
         .when_some(primary, |el, primary| el.child(primary))
         .child(
@@ -567,7 +567,7 @@ pub fn card_icon_action(
             .items_center()
             .justify_center()
             .flex_none()
-            .size(px(30.0))
+            .size(px(28.0))
             .rounded(px(theme::RADIUS_MD))
             .border_1()
             .border_color(rgba(theme::subtle_border()))
@@ -579,7 +579,51 @@ pub fn card_icon_action(
                     .border_color(rgba(hover_border))
             })
             .tooltip(tooltip_text(label.to_string()))
-            .child(icon(icon_kind).size(px(15.0)).text_color(rgb(fg))),
+            .child(icon(icon_kind).size(px(14.0)).text_color(rgb(fg))),
+    )
+}
+
+/// The primary action of a poster-card footer. Compactly sized so a card that
+/// also needs three icon actions still fits one row at the narrowest grid width
+/// (spec §9.3); the label and action are the same as the page-level button.
+pub fn card_primary_action(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<SharedString>,
+    icon_kind: LucideIcon,
+) -> Stateful<gpui::Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let label = label.into();
+    let debug_id = id_string.clone();
+    focusable(
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .accessibility_id(id_string)
+            .debug_selector(move || debug_id)
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_none()
+            .gap(px(5.0))
+            .h(px(28.0))
+            .px(px(9.0))
+            .rounded(px(theme::RADIUS_MD))
+            .bg(rgb(theme::accent()))
+            .text_size(px(theme::TYPE_LABEL))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(theme::ink()))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(theme::accent_hover())))
+            .active(|style| style.bg(rgb(theme::accent_active())))
+            .child(
+                icon(icon_kind)
+                    .size(px(12.0))
+                    .flex_none()
+                    .text_color(rgb(theme::ink())),
+            )
+            .child(label),
     )
 }
 

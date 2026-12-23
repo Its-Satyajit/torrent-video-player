@@ -800,7 +800,7 @@ impl AppView {
         let restore_id = item.id.clone();
         let primary = if action == components::MediaItemAction::Playable {
             Some(
-                primary_button_with_icon(
+                components::card_primary_action(
                     format!("library.item.{index}.play"),
                     "Play",
                     LucideIcon::Play,
@@ -818,7 +818,7 @@ impl AppView {
             )
         } else if action == components::MediaItemAction::Restorable {
             Some(
-                primary_button_with_icon(
+                components::card_primary_action(
                     format!("library.item.{index}.restore"),
                     "Re-download",
                     LucideIcon::Download,
@@ -996,7 +996,7 @@ impl AppView {
             )
         };
         let primary = playable.then(|| {
-            primary_button_with_icon(
+            components::card_primary_action(
                 format!("library.torrent.{}.play", entry.id),
                 "Play",
                 LucideIcon::Play,
@@ -1132,7 +1132,7 @@ impl AppView {
             .as_ref()
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| entry.name.clone());
-        let play = primary_button_with_icon(
+        let play = components::card_primary_action(
             format!("library.local.{}.play", entry.id),
             "Play",
             LucideIcon::Play,
