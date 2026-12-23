@@ -134,6 +134,135 @@ sections) — no virtualization — at ~0.2 ms per row. 30 rows ≈ 6 ms; 500 ro
   Library, Downloads, Settings, Discover; input latency p50 ≤ 16.7 ms.
 - Numbers re-recorded in this spec with the same instrumentation.
 
+## Deterministic interactive probe (2026-12-24)
+
+Ticket 04 first asked for a failing number: "reproduce the interactive 9.5 ms
+case deterministically ... so the fix has a failing number". The probe now has
+one — `tests/frame_budget.rs::frame_budget_interactive` (ignored by default;
+`cargo test --release --test frame_budget -- --ignored --nocapture
+--test-threads=1`) — which alternates a pointer move with a navigation (and a
+hover frame straight after it, the way a moving pointer produces it) across
+Home, Library, Settings, Downloads, Discover, History and Plugins, on a
+realistic 30-torrent library and 300 Discover results, timing each
+`Window::draw`.
+
+Run single-threaded (`--test-threads=1`): with the default parallel test
+threads the numbers inflate by 1.5–2x and swing run to run. Two consecutive
+runs:
+
+| Case | draw p50 / p95 / max |
+|---|---|
+| interactive home | 1.99 / 3.65 / 3.65 ms — 1.82 / 2.15 / 2.15 ms |
+| interactive library | 4.27 / 5.79 / 5.79 ms — 4.07 / 4.84 / 4.84 ms |
+| interactive settings | 3.74 / 5.52 / 5.52 ms — 3.83 / 4.87 / 4.87 ms |
+| interactive downloads | 2.40 / 2.90 / 2.90 ms — 2.33 / 2.85 / 2.85 ms |
+| interactive search | 0.53 / 0.58 / 0.58 ms — 0.55 / 0.61 / 0.61 ms |
+| interactive history | 0.40 / 0.42 / 0.42 ms — 0.41 / 0.43 / 0.43 ms |
+| interactive search_plugins | 0.80 / 0.86 / 0.86 ms — 0.83 / 1.00 / 1.00 ms |
+| **interactive nav+hover mix** | **1.99 / 4.73 / 5.79 ms — 1.82 / 4.29 / 4.87 ms** |
+
+Static cases on the same build: home 1.92 / 2.14, library (500 torrents) 4.17 /
+4.71, settings 2.43 / 2.61, downloads 2.49 / 2.64, history 0.35 / 0.36, scroll
+library 4.96 / 5.97, hover settings 2.45 / 3.15, hover home 1.67 / 1.96.
+
+Two things the numbers do say: an invalidated (interactive) Settings frame
+costs ~1.3–1.4 ms more than a cached-layout redraw of the same screen (3.8 vs
+2.45 ms p50), which is the view re-render GPUI does when a frame is dirty, and
+Library is the heaviest screen in both cases (~4.1 ms) because it lays out and
+paints its rows.
+
+**Result: the interactive path does not reproduce the live 9.5 ms p50** (mix
+p50 1.8–2.0 ms), so the headless harness is not where the live tail lives.
+
+Capturing it therefore needs a live release run with real pointer input on the
+desktop session — `cargo run --release --features frame-profiler` with
+`TVP_FRAME_LOG=1` while navigating/hovering Settings and Plugins for ~30 s, then
+reading `[perf] ... draw_ms p50/p95 dirty_to_present input_latency late` lines
+in `app.log`. That needs a pointer-injection tool (`ydotool`, `wtype`, or
+`kdotool`); none is installed on this machine, and the debug bridge cannot
+inject OS input (it is debug-only and drives GPUI dispatch directly).
+
+So ticket 04 stays open. Its deterministic half is done and now has numbers;
+the remaining work is a live profiling session on the user's session with
+`frame-profiler` and the phase histograms GPUI records
+(`request_layout` / `prepaint` / `paint`, from `Window::frame_duration_snapshot`
+and the foreground journal).
+
+## Live bridge-driven interactive session (2026-12-24)
+
+The headless probe cannot present to a compositor, so the live tail was captured
+by driving the real window through the debug bridge (debug build with
+`--features frame-profiler`, opt-level 1 app / 2 deps, 1100x760, scale 1.0,
+`TVP_FRAME_LOG=1`, `TVP_DEBUG_BRIDGE=1`, data dir redirected to a temp
+`XDG_DATA_HOME`). The driver opened the compact menu and clicked a nav
+destination every ~220 ms, matching the live `events_per_frame=2.0` of the
+original session, then read the `[perf]` windows.
+
+Idle Home baseline in the same run: draw p50 1.27 ms.
+
+Per transition (5 s windows, p50 / p95 / max draw; `d2p` = dirty→present):
+
+| Transition | draw p50 / p95 / max | d2p p95 | input latency p50 / p95 |
+|---|---|---|---|
+| Home ↔ History | 2.30 / 3.06 / 4.96 ms | 4.5–5.9 | 4.4 / 6.4 ms |
+| Home ↔ Library | 2.84–3.08 / 5.21–7.35 / 8.40 ms | 6.6–9.4 | 5.7–6.3 / 10.6–11.3 ms |
+| Home ↔ Plugins | 3.05–3.65 / 7.81–8.38 / 18.01 ms | 8.0–8.5 | 6.6–7.1 / 15.8–16.4 ms |
+| **Home ↔ Settings** | **4.52–6.62 / 19.55–31.85 / 35.91 ms** | **18.5–22.0** | **8.1–11.4 / 41.5–44.9 ms** |
+
+So the interactive tail the original session saw *is* reproducible, and it is
+**Settings**: every other destination stays at 3–4 ms p95, while a frame that
+lands on or leaves Settings costs 2–3x the p50 and spikes to 20–32 ms p95 with
+input latency p95 ~44 ms. `late=0` throughout in this run (debug build, no
+presentation pressure).
+
+What is ruled out as the whole cause:
+
+- View build is cheap: `build_ms` p50 0.31 / p95 1.36 ms in the same windows, so
+  `AppView::render` is not the spike.
+- AccessKit is not the spike: the probe's a11y-forced Settings pass is 3.00 /
+  4.02 ms versus 2.43 / 2.61 ms static — about +0.6 ms p50 / +1.4 ms p95.
+- GPUI layout+paint of the Settings page is ~4 ms p50 in both the probe (3.8 ms
+  interactive) and here, so the p50 gap is the whole-page rebuild, and the p95
+  spikes (20–32 ms) are still unexplained by anything measured so far.
+
+Next step for ticket 04: read GPUI's per-view draw phases for Settings frames in
+a **release** `--features frame-profiler` run (`Window::frame_duration_snapshot`
+plus the foreground journal: `request_layout` / `prepaint` / `paint`, and the
+per-view `ViewTiming` entries above `VIEW_TIMING_FLOOR`) to decide between two
+candidates the numbers cannot yet separate: (a) Settings lays out and paints all
+~60 rows every frame — fix by virtualising or caching unchanged sections, or
+(b) the spikes are outside `draw` — text/glyph atlas uploads or scene upload in
+the GPU present path for Settings' large scene.
+
+## Hot phase named for Settings (2026-12-24)
+
+`perf.rs` now reads GPUI's foreground journal and appends the draw-phase split
+and the slowest views to the 5 s `[perf]` line
+(`phases_ms rl=… pre=… paint=…`, `top_views[…]`, documented in
+`docs/PERFORMANCE.md`). Same bridge-driven Home↔Settings session as above:
+
+| Metric (5 s windows) | value |
+|---|---|
+| draw_ms | p50 4.54–4.83, p95 28.6–29.6, max 30.6–39.2 ms |
+| `phases_ms rl` (request_layout) | p50 1.42–1.72, p95 6.3–7.2 ms |
+| `phases_ms pre` (**prepaint**) | p50 1.23–1.46, **p95 18.4–19.3 ms** |
+| `phases_ms paint` | p50 1.14–1.31, p95 5.0–5.3 ms |
+| `top_views` | `AppView:request_layout` ~2.6 ms/frame (94 frames), `AppView:prepaint` ~2.9 ms/frame (69 frames, max 5.6–9.4 ms), `AppView:paint` ~2.0 ms/frame (94 frames) |
+
+**The hot phase is prepaint** — layout plus prepainting of the Settings element
+tree — and it is the only phase whose p95 tracks the draw p95 (18.4–19.3 ms
+against a draw p95 of 28.6–29.6 ms; layout p95 is 6–7 ms and paint p95 5 ms).
+The only view above GPUI's 500 µs floor is `AppView` itself, because the UI is a
+single root view: a screen-wide cost lands in `AppView`, and the part of prepaint
+not attributed to it is element-level work inside GPUI (layout of the ~60
+Settings rows, text shaping, deferred draws). `build_ms` stays at 0.31–1.45 ms,
+so our own element-tree build is not the cost.
+
+Fix direction, now evidenced rather than guessed: cut the amount of Settings
+work prepaint has to do per frame — render only the rows in view (virtualise the
+Settings list) or keep unchanged sections out of the tree — instead of touching
+`AppView::render`. Acceptance unchanged: Settings draw p95 ≤ 4 ms.
+
 ## Results after tickets 01 + 02 (2026-12-21)
 
 Playback frames are now driven by mpv's update callback and event thread

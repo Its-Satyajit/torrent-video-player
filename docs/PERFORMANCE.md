@@ -39,6 +39,14 @@ histograms for the same 5 s window (and cumulative counters):
 - `present_interval_ms` — gap between presented frames while animating.
 - `input_latency_ms`, `events_per_frame` — input to presented frame.
 - `on_time`, `late`, `missed_refreshes` — frames vs the display refresh budget.
+- `phases_ms rl=… pre=… paint=…` — p50/p95 of GPUI's three draw phases
+  (`request_layout`, `prepaint`, `paint`) for the frames in this window, read
+  from the foreground journal.
+- `top_views[…]` — the `AppView`/child-view phases above GPUI's 500 µs floor,
+  sorted by total self time with the per-frame maximum and how many frames they
+  appeared in. The UI is one root view, so a screen-wide cost shows up as
+  `AppView:<phase>`; a phase that spikes without a matching view entry is
+  element-level work inside GPUI (layout, text shaping, deferred draws).
 
 `TVP_DEBUG_BRIDGE=0` turns off the debug bridge and its forced accessibility
 tree, which adds ~0.5–0.9 ms to draw time in debug builds.

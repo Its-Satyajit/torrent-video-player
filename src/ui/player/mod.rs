@@ -907,6 +907,7 @@ mod tests {
             info_hash: "hash".into(),
             torrent_id: "t".into(),
             torrent_name: "t".into(),
+            origin: None,
             title: "Pilot".into(),
             series_title: Some("The Show".into()),
             category: VideoCategory::TvShow,

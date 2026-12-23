@@ -110,6 +110,9 @@ pub struct AppCoordinator {
     event_tx: Sender<AppEvent>,
     event_rx: Receiver<AppEvent>,
     pending: HashMap<String, PendingRequest>,
+    /// Library restores waiting for metadata, keyed by infohash: the file to
+    /// select and download once the torrent resolves again.
+    pending_restores: HashMap<String, usize>,
     cancelled_requests: HashSet<String>,
     next_request_id: u64,
     last_stats_poll: Instant,
@@ -262,6 +265,7 @@ impl AppCoordinator {
             event_tx,
             event_rx,
             pending: HashMap::new(),
+            pending_restores: HashMap::new(),
             cancelled_requests: HashSet::new(),
             next_request_id: 1,
             last_stats_poll: Instant::now() - Duration::from_secs(10),
@@ -343,6 +347,7 @@ impl AppCoordinator {
             event_tx,
             event_rx,
             pending: HashMap::new(),
+            pending_restores: HashMap::new(),
             cancelled_requests: HashSet::new(),
             next_request_id: 1,
             last_stats_poll: Instant::now() - Duration::from_secs(10),
@@ -1021,6 +1026,7 @@ impl AppCoordinator {
                     reference,
                     download_dir,
                 } => self.submit_torrent(reference, download_dir),
+                Command::RestoreMediaSource { item_id } => self.restore_media_source(&item_id),
                 Command::SelectFile {
                     torrent_id,
                     file_index,
@@ -1975,6 +1981,69 @@ impl AppCoordinator {
             }
             Err(e) => self.state.error(e.to_string()),
         }
+    }
+
+    /// Re-add a library item from the source it was added with, then download
+    /// that item's file again. Only an explicit user action reaches this.
+    fn restore_media_source(&mut self, item_id: &str) {
+        let Some(item) = self
+            .state
+            .media_items
+            .iter()
+            .find(|item| item.id == item_id)
+            .cloned()
+        else {
+            self.state.error("That library item no longer exists");
+            return;
+        };
+        let Some(reference) = item.origin_reference().map(str::to_string) else {
+            self.state
+                .error("Source unavailable: this item has no saved magnet link or torrent address");
+            return;
+        };
+        let file_index = item.video.torrent_file_index;
+        if let Some(existing) = self.reusable_torrent(&item.info_hash) {
+            // The torrent is already back (or never left): open the item.
+            self.select_file(&existing.id, file_index);
+            self.play_torrent(&existing.id, file_index, None);
+            return;
+        }
+        log(
+            "library",
+            format!(
+                "restore item_id={item_id} info_hash={} file_index={file_index} reference={reference}",
+                item.info_hash
+            ),
+        );
+        self.pending_restores
+            .insert(item.info_hash.clone(), file_index);
+        self.state.notify(format!("Re-downloading {}", item.title));
+        self.submit_torrent_with(reference, None, Some(false));
+    }
+
+    /// Finish a library restore once the torrent's metadata is back: select the
+    /// item's file and start its download.
+    fn complete_pending_restore(&mut self, torrent_id: &str, info_hash: &str) {
+        let Some(file_index) = self.pending_restores.remove(info_hash) else {
+            return;
+        };
+        let present = self
+            .state
+            .torrent(torrent_id)
+            .is_some_and(|view| view.files.iter().any(|f| f.file_index == file_index));
+        if !present {
+            self.state
+                .error("Restored torrent does not contain the saved file any more");
+            return;
+        }
+        self.select_file(torrent_id, file_index);
+        self.start_download(torrent_id);
+        log(
+            "library",
+            format!("restored torrent_id={torrent_id} file_index={file_index}"),
+        );
+        self.state
+            .notify("Restored from its saved source; downloading");
     }
 
     fn retry_torrent(&mut self, torrent_id: &str) {

@@ -1532,6 +1532,12 @@ impl AppView {
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(rgb(theme::text()))
                             .child(title),
+                    )
+                    .child(
+                        widgets::icon_only_button("confirm.close_x", "Close dialog", LucideIcon::X)
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.cancel_confirmation(window, cx);
+                            })),
                     ),
             )
             .child(
@@ -1914,10 +1920,30 @@ impl AppView {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_xl()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::text()))
-                            .child(title),
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_xl()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::text()))
+                                    .child(title),
+                            )
+                            .child(
+                                widgets::icon_only_button(
+                                    "plugin_trust.close_x",
+                                    "Close install dialog",
+                                    LucideIcon::X,
+                                )
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.pending_plugin_install = None;
+                                    cx.notify();
+                                })),
+                            ),
                     )
                     .child(
                         div()
@@ -2770,7 +2796,7 @@ impl Render for AppView {
             self.coordinator.state().player.status.label(),
             render_started.elapsed(),
         );
-        crate::perf::maybe_report(window);
+        crate::perf::maybe_report(window, cx);
         root
     }
 }

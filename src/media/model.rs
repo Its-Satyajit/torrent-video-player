@@ -137,12 +137,41 @@ pub struct MetadataProvenance {
     pub matched_at: i64,
 }
 
+/// Where a library item's video came from, kept so the item can be re-added
+/// after its torrent row and playback history are gone. Absent on items that
+/// were created before this was recorded.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct MediaOrigin {
+    /// The reference the user supplied: a magnet link, a `.torrent` URL or a
+    /// `.torrent` path.
+    pub reference: String,
+    /// Search plugin that supplied the result, when it is known.
+    #[serde(default)]
+    pub engine: Option<String>,
+}
+
+impl MediaOrigin {
+    pub fn new(reference: &str, engine: Option<&str>) -> Option<Self> {
+        let reference = reference.trim();
+        if reference.is_empty() {
+            return None;
+        }
+        Some(Self {
+            reference: reference.to_string(),
+            engine: engine.map(str::to_string),
+        })
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct MediaItem {
     pub id: String,
     pub info_hash: String,
     pub torrent_id: String,
     pub torrent_name: String,
+    /// How this item can be re-added once its torrent is removed.
+    #[serde(default)]
+    pub origin: Option<MediaOrigin>,
     pub title: String,
     pub series_title: Option<String>,
     pub category: VideoCategory,
@@ -179,6 +208,22 @@ pub struct MediaItem {
 }
 
 impl MediaItem {
+    /// Remember the reference this item came from, so it stays recoverable
+    /// after the torrent or its history entry is removed.
+    pub fn attach_origin(&mut self, reference: &str, engine: Option<&str>) {
+        if let Some(origin) = MediaOrigin::new(reference, engine) {
+            self.origin = Some(origin);
+        }
+    }
+
+    /// The stored add reference, when this item can be restored.
+    pub fn origin_reference(&self) -> Option<&str> {
+        self.origin
+            .as_ref()
+            .map(|origin| origin.reference.as_str())
+            .filter(|reference| !reference.is_empty())
+    }
+
     pub fn id_for(info_hash: &str, file_index: usize) -> String {
         format!("{info_hash}:{file_index}")
     }
@@ -485,6 +530,8 @@ impl MediaItem {
                 info_hash: inspection.info_hash.clone(),
                 torrent_id: torrent_id.to_string(),
                 torrent_name: inspection.name.clone(),
+                // Stamped by the caller that holds the add reference.
+                origin: None,
                 title,
                 series_title: inspection.classification.series_title.clone(),
                 category: inspection.classification.primary_category,
@@ -603,6 +650,11 @@ impl MediaItem {
         fresh.user_poster_path = existing.user_poster_path.clone();
         fresh.user_poster_file_index = existing.user_poster_file_index;
         fresh.backdrop_path = existing.backdrop_path.clone();
+        // A fresh item carries the reference it was just added with; anything
+        // else keeps the stored one so a re-inspection never loses it.
+        if fresh.origin.is_none() {
+            fresh.origin = existing.origin.clone();
+        }
         fresh
     }
 }
@@ -1153,6 +1205,62 @@ mod tests {
         let decoded: MediaItem = serde_json::from_value(value).unwrap();
         assert!(decoded.metadata_provenance.is_none());
         assert_eq!(decoded.id, item.id);
+    }
+
+    #[test]
+    fn legacy_media_item_json_without_an_origin_still_loads() {
+        let inspection = inspection(&["Movie.2020.1080p.mkv"], "Movie.2020.1080p");
+        let item = &MediaItem::from_inspection(&inspection, "t")[0];
+        let mut value = serde_json::to_value(item).unwrap();
+        value.as_object_mut().unwrap().remove("origin");
+        let decoded: MediaItem = serde_json::from_value(value).unwrap();
+        assert!(decoded.origin.is_none());
+        assert!(decoded.origin_reference().is_none());
+        assert_eq!(decoded.id, item.id);
+    }
+
+    #[test]
+    fn origin_round_trips_and_merge_prefers_a_fresh_one() {
+        let inspection = inspection(&["Movie.2020.1080p.mkv"], "Movie.2020.1080p");
+        let mut existing = MediaItem::from_inspection(&inspection, "t").remove(0);
+        existing.attach_origin("magnet:?xt=urn:btih:deadbeef", Some("demo"));
+        let restored: MediaItem =
+            serde_json::from_str(&serde_json::to_string(&existing).unwrap()).unwrap();
+        assert_eq!(
+            restored.origin_reference(),
+            Some("magnet:?xt=urn:btih:deadbeef")
+        );
+        assert_eq!(
+            restored.origin.as_ref().unwrap().engine.as_deref(),
+            Some("demo")
+        );
+
+        // An inspection registered again without a reference keeps the stored
+        // one instead of leaving the item unrecoverable.
+        let fresh = MediaItem::from_inspection(&inspection, "t").remove(0);
+        let merged = MediaItem::merge_with_existing(&existing, fresh);
+        assert_eq!(
+            merged.origin_reference(),
+            Some("magnet:?xt=urn:btih:deadbeef")
+        );
+
+        // A fresh item that knows its reference replaces the stored one.
+        let mut restamped = MediaItem::from_inspection(&inspection, "t").remove(0);
+        restamped.attach_origin("https://example.test/again.torrent", None);
+        let merged = MediaItem::merge_with_existing(&existing, restamped);
+        assert_eq!(
+            merged.origin_reference(),
+            Some("https://example.test/again.torrent")
+        );
+        assert!(merged.origin.as_ref().unwrap().engine.is_none());
+    }
+
+    #[test]
+    fn empty_reference_is_never_stored_as_an_origin() {
+        let inspection = inspection(&["Movie.2020.1080p.mkv"], "Movie.2020.1080p");
+        let mut item = MediaItem::from_inspection(&inspection, "t").remove(0);
+        item.attach_origin("   ", None);
+        assert!(item.origin.is_none());
     }
 
     #[test]

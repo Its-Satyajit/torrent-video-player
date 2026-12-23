@@ -864,6 +864,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: Some("escape"),
     },
     ComponentSpec {
+        id: "player.menu.close",
+        component_type: "button",
+        screen: "player",
+        description: "Close the open player menu",
+        shortcut: Some("escape"),
+    },
+    ComponentSpec {
         id: "player.diagnostics",
         component_type: "group",
         screen: "player",
@@ -1438,6 +1445,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "plugin_trust.close_x",
+        component_type: "button",
+        screen: "*",
+        description: "Close the plugin install dialog from its header",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "plugin_trust.confirm",
         component_type: "button",
         screen: "*",
@@ -1484,6 +1498,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "button",
         screen: "*",
         description: "Cancel the destructive action and close the confirmation dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "confirm.close_x",
+        component_type: "button",
+        screen: "*",
+        description: "Close the confirmation dialog from its header",
         shortcut: None,
     },
     ComponentSpec {
@@ -1578,6 +1599,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "media_details.close_x",
+        component_type: "button",
+        screen: "library",
+        description: "Close the media details dialog from its header",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "media_details.poster.reset",
         component_type: "button",
         screen: "library",
@@ -1596,6 +1624,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "dialog",
         screen: "library",
         description: "Series seasons and episodes dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "series_details.close_x",
+        component_type: "button",
+        screen: "library",
+        description: "Close the series episodes dialog from its header",
         shortcut: None,
     },
     ComponentSpec {
@@ -1631,6 +1666,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "button",
         screen: "search",
         description: "Close the result details dialog",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "search_details.close_x",
+        component_type: "button",
+        screen: "discover",
+        description: "Close the result details dialog from its header",
         shortcut: None,
     },
     ComponentSpec {

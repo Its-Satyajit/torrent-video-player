@@ -677,6 +677,19 @@ across nav/pages (F2, F20).
   Add Video dialog that reads the live Settings download folder.
 - **Prioritized audit items:** all implemented.
 
+- **F5 follow-up (2026-12-24, after `a146c2f`):** planned in
+  [`.scratch/discover-plugin-onboarding/spec.md`](../.scratch/discover-plugin-onboarding/spec.md)
+  and implemented: Discover's "No sources connected" empty state and the Plugins
+  setup panel both show one concrete example of a valid install input — the
+  direct link to a plugin `.py` file (`https://example.org/mysite.py`, the
+  reserved documentation domain) or that file itself — under the sentence "A
+  valid install input is the direct link to a plugin file, or the file itself:".
+  Discover's body copy shrank to two facts (what a plugin is, what it does at
+  runtime). The example is monospace text, never a link, is never prefilled or
+  submitted, and the app still bundles, recommends and links to no plugin
+  source, so the audit's "no catalogue and no example URL" complaint is closed
+  for *what to paste* while *where to obtain one* stays the user's own choice.
+
 ## Re-audit (2026-12-22, after `ef48681`)
 
 Re-checked the current `master` against every finding F1–F27 using fresh

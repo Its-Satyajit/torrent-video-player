@@ -717,6 +717,16 @@ fn setup_steps_panel() -> AnyElement {
             "3",
             "Enable it, then search in Discover.",
         ))
+        .child(
+            div()
+                .id("plugins.setup_example")
+                .flex()
+                .w_full()
+                .pt(px(2.0))
+                .child(crate::ui::search::plugin_install_example(
+                    "plugins.setup_example.example",
+                )),
+        )
         .into_any_element()
 }
 
