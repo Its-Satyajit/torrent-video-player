@@ -64,8 +64,8 @@ non-virtualized list.
 
 ## Measured numbers
 
-Frame-drop investigation 2026-12-21: `.scratch/frame-drops-2026-12-20/spec.md`.
-Earlier CPU-side hot-path audit: `.scratch/performance-audit-2026-12-20/spec.md`.
+Frame-drop investigation 2026-12-21: an internal note.
+Earlier CPU-side hot-path audit: an internal note.
 
 Dev-profile optimization (ticket 05, test platform): with app code at
 `opt-level = 1` and dependencies at `opt-level = 2`, the dev probe measured

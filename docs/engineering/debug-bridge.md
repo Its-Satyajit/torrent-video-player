@@ -94,7 +94,7 @@ Environment overrides:
 Release builds (`cargo build --release`) compile the bridge, protocol,
 snapshot, action and screenshot modules out. No socket is created even if
 `TVP_DEBUG_BRIDGE` or `TVP_DEBUG_SOCKET` is set. Live release verification is
-recorded in `.scratch/gpui-debug-bridge/issues/08-docs-and-live-verification.md`.
+recorded in an internal note.
 
 ## IPC protocol
 

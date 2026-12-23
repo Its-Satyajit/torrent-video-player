@@ -39,7 +39,7 @@ This directory is the design record for Torrent Video Player. Start here.
 | [`LICENSE-AUDIT.md`](LICENSE-AUDIT.md) | Third-party licences |
 | [`adr/`](adr/) | Architecture decision records (0001–0008) |
 | [`agents/`](agents/) | How work is tracked and domain docs are laid out |
-| [`roadmap/`](roadmap/) | Slices, testing strategy, evidence, historical audits |
+| [`roadmap/`](roadmap/) | Slices, testing strategy, evidence |
 
 ## Historical documents
 
@@ -51,7 +51,7 @@ they describe behaviour, the current document above takes precedence.
   here).
 - [`ux/ux-history.md`](ux/ux-history.md) — the 2026-12-18 product UX redesign
   (brief, audit, slice plan, verification; `UX_REDESIGN.md` redirects here).
-- [`roadmap/audits/`](roadmap/audits/) — the 2026-12-17 codebase and
+- `roadmap/audits/` — the 2026-12-17 codebase and
   reconciliation audits.
 
 ## Consolidation in progress

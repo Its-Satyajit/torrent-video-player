@@ -8,18 +8,18 @@
 
 Status as of 2026-12-18. This document holds the redesign brief, the UX audit,
 the design-system rules and the slice plan. Implementation tickets live in
-`.scratch/ux-redesign/`.
+an internal note.
 
 > Top navigation follow-up (2026-12-18): the left sidebar was removed and
 > replaced by a responsive horizontal top navigation bar with centered content,
 > horizontal Home shelves and responsive Library grids; see
-> `.scratch/nav-redesign/spec.md` and `docs/UI_DESIGN.md`.
+> an internal note and `docs/UI_DESIGN.md`.
 >
 > Discover redesign follow-up (2026-12-18): the Discover screen was rebuilt as
 > a cinematic streaming discovery page with Geist typography, gpui-icons
 > Lucide icons, a large search field, underline category tabs, a collapsed
 > advanced filter drawer and a responsive 16:9 result card grid; see
-> `.scratch/discover-redesign/spec.md` and `docs/UI_DESIGN.md`.
+> an internal note and `docs/UI_DESIGN.md`.
 
 ## Brief
 
@@ -255,7 +255,7 @@ Known limitations:
 
 ## 7. Screenshots
 
-Final-state captures live in `.scratch/ux-redesign/live/` (superseded
+Final-state captures live in an internal note (superseded
 iterations were removed):
 
 | File | Screen |
@@ -276,6 +276,6 @@ Home, Discover audit, Library, Downloads, Plugins, Settings and the cinematic
 player. The compatibility audit (GPUI-CE 0.3.0 vs gpuicn's gpui-kit target),
 design tokens, component plan and page briefs are recorded in
 [`UI_DESIGN.md`](../UI_DESIGN.md), [`adr/0008-app-wide-design-system.md`](../adr/0008-app-wide-design-system.md),
-`.scratch/app-wide-redesign/spec.md` and
-`.scratch/player-redesign/spec.md`. All work preserves the existing backend,
+an internal note and
+an internal note. All work preserves the existing backend,
 persistence, plugin runner, playback engine and real-data contracts.

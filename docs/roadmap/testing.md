@@ -105,7 +105,7 @@ The full add-magnet → select → play-before-complete → seek/buffer → clos
 restart UI journey was verified live on X11 on 2026-12-17 using the GPUI debug
 bridge (`docs/DEBUG_BRIDGE.md`) in the debug build against a local tracker and
 throttled seeded torrent (120,000 B/s, 45 s H.264/AAC fixture). Evidence in
-`.scratch/gpui-torrent-journey/` and `/tmp/tvp_journey3/`: clipboard-pasted
+an internal note and `/tmp/tvp_journey3/`: clipboard-pasted
 magnet resolved metadata; selection and throttled download started; playback
 began with 205,592 / 2,925,336 bytes downloaded and animated composited frames
 (frame diff 9.40, 98.9% non-black); seeking +20 s into a missing region showed
@@ -115,7 +115,7 @@ explicit orderly shutdown; restart restored torrent/selection/playback at
 27.08 s, resumed the download and completed 2,925,336 bytes with SHA-256
 matching the source (`a3cdf3ae…`); a follow-up launch autoplayed from the
 restored position to `Ended`. The live X11 smoke pass in
-`.scratch/gui-smoke-verification/` additionally covers the window, local
+an internal note additionally covers the window, local
 playback, embedded video and keyboard controls. Live debug-bridge verification
 on 2026-12-17 (X11, 1100x760 window) also covered UI tree/state/logs/errors, ID
 and coordinate clicks, typing, keyboard toggle, redacted input values,

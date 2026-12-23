@@ -330,5 +330,5 @@ media layer is in
 [`docs/engineering/media-architecture.md`](docs/engineering/media-architecture.md).
 Feature specs and tickets are tracked in a local, uncommitted `.scratch/`
 directory (see [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md));
-any `.scratch/...` paths mentioned in the docs are internal notes and are not
+any an internal note paths mentioned in the docs are internal notes and are not
 part of this repository.

@@ -54,7 +54,7 @@ and the debug bridge in [`DEBUG_BRIDGE.md`](../DEBUG_BRIDGE.md) and
   poster, classification and technical lines fully visible), opened the media
   details dialog (fits the window, Escape closes), category filter, Settings
   content section and Library poster card. Screenshots in
-  `.scratch/media-discovery/live/`: `d1-discover-confirmed.png`,
+  an internal note: `d1-discover-confirmed.png`,
   `d2-discover-details-dialog.png`, `d3-discover-movies-filter.png`,
   `d4-library-media.png`, `d5-settings-content.png`, `d6-player-info.png`,
   `d7-library-poster.png`, `d8-media-details.png`. The fixture poster is a

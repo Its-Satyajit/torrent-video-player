@@ -146,7 +146,7 @@ Adopt option 1 for now:
   `VideoSource`) so a future backend or bridge can be evaluated without
   touching UI or playback code.
 - The prototype gate in
-  `.scratch/webtorrent-feasibility/issues/01-webrtc-prototype.md` is resolved
+  an internal note is resolved
   for the seeding direction. Adoption remains deferred because the published
   crate is not a drop-in dependency (missing WebTorrent link directives,
   unbundled libdatachannel), the native build/packaging cost is high, and
