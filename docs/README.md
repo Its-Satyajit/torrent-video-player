@@ -38,7 +38,7 @@ This directory is the design record for Torrent Video Player. Start here.
 | [`engineering/ci.md`](engineering/ci.md) | Local gate and the (disabled) GitHub workflow |
 | [`engineering/debug-bridge.md`](engineering/debug-bridge.md) | Development-only inspection bridge and its protocol (`DEBUG_BRIDGE.md` redirects here) |
 | [`engineering/license-audit.md`](engineering/license-audit.md) | Third-party licences |
-| [`decisions/`](decisions/) | Architecture decision records (0001–0008) |
+| [`decisions/`](decisions/) | Architecture decision records (0001–0008), index and [`rationale.md`](decisions/rationale.md) |
 | [`agents/`](agents/) | How work is tracked and domain docs are laid out |
 | [`roadmap/`](roadmap/) | Slices, evidence, issue workflow, milestones, risks |
 
@@ -53,10 +53,10 @@ This directory is the design record for Torrent Video Player. Start here.
   `configuration.md`, `performance.md`, `testing.md`, `cross-platform.md`,
   `ci.md`, `license-audit.md`, `debug-bridge.md`
 - `ux/` — `ux-audit.md`, `ux-history.md`
-- `decisions/` — ADRs 0001–0008 ([index](decisions/README.md))
+- `decisions/` — ADRs 0001–0008, [index](decisions/README.md), `rationale.md`
 - `roadmap/` — slices `slice-00`…`slice-07` and `_template.md` (indexed in
   [`ROADMAP.md`](ROADMAP.md)), plus `evidence.md`, `milestones.md`, `risks.md`,
-  `technical-decisions.md`, `issue-workflow.md`
+  `issue-workflow.md`
 - `agents/` — `domain.md`, `issue-tracker.md`
 - `assets/` — [`assets/README.md`](assets/README.md)
 

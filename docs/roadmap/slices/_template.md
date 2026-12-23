@@ -45,7 +45,7 @@ What can go wrong, and what the user sees for each case.
 ## Evidence
 
 Official documentation links and verified API assumptions. See
-[evidence](../evidence.md) and [technical decisions](../technical-decisions.md).
+[evidence](../evidence.md) and [technical decisions](../../decisions/rationale.md).
 
 ## Out of scope
 

@@ -31,7 +31,7 @@ This file is the index. Each slice has its own file under
 
 | Document | What it covers |
 |---|---|
-| [`roadmap/technical-decisions.md`](roadmap/technical-decisions.md) | Stack choices, verified API capability, WebTorrent evaluation, licensing decision |
+| [`decisions/rationale.md`](decisions/rationale.md) | Stack choices, verified API capability, WebTorrent evaluation, licensing decision |
 | [`UI_DESIGN.md`](UI_DESIGN.md) | Design tokens, bundled fonts/icons, shell layout, screens, UI gaps |
 | [`MEDIA.md`](MEDIA.md) | Video-only Discover, content classification, subtitle and artwork management, media library model, external metadata |
 | [`SEARCH_PLUGINS.md`](SEARCH_PLUGINS.md) | qBittorrent Nova 3 search plugin compatibility: pinned upstream, runtime, trust model, tested plugins |
@@ -194,6 +194,6 @@ independently. Full detail and the ordered development priority are in
 4. Implement and test; mark tickets resolved and update the slice's
    **Implementation status** line.
 5. If a technical decision or architecture rule changes, update
-   [`roadmap/technical-decisions.md`](roadmap/technical-decisions.md),
+   [`decisions/rationale.md`](decisions/rationale.md),
    [`roadmap/architecture.md`](roadmap/architecture.md), or add an ADR under
    `docs/decisions/`.
