@@ -8,7 +8,7 @@ use crate::ui::widgets::{self, TextInput};
 use gpui::{
     AnyElement, App, Context, DragMoveEvent, Entity, ExternalPaths, FileDropEvent, FocusHandle,
     KeyBinding, PathPromptOptions, Render, SharedString, Subscription, Task, Window,
-    WindowAppearance, actions, div, prelude::*, px, relative, rgb,
+    WindowAppearance, actions, div, prelude::*, px, relative, rgb, rgba,
 };
 use gpui_icons::LucideIcon;
 use std::path::PathBuf;
@@ -1618,7 +1618,7 @@ impl AppView {
                 .items_center()
                 .justify_center()
                 .p_6()
-                .bg(gpui::rgba(theme::with_alpha(theme::overlay(), 0xE6)))
+                .bg(rgba(theme::scrim()))
                 .occlude()
                 .child(dialog)
                 .into_any_element(),
@@ -1641,7 +1641,7 @@ impl AppView {
             .items_center()
             .justify_center()
             .p_6()
-            .bg(gpui::rgba(theme::with_alpha(theme::overlay(), 0xE6)))
+            .bg(rgba(theme::scrim()))
             .occlude()
             .child(
                 div()
@@ -1660,9 +1660,9 @@ impl AppView {
                     .gap_4()
                     .p_6()
                     .rounded(px(theme::RADIUS_XL))
-                    .bg(rgb(theme::surface()))
+                    .bg(rgba(theme::glass_strong()))
                     .border_1()
-                    .border_color(rgb(theme::elevated()))
+                    .border_color(rgba(theme::subtle_border()))
                     .child(
                         div()
                             .flex()
@@ -1907,7 +1907,7 @@ impl AppView {
             .items_center()
             .justify_center()
             .p_6()
-            .bg(gpui::rgba(theme::with_alpha(theme::overlay(), 0xE6)))
+            .bg(rgba(theme::scrim()))
             .occlude()
             .child(
                 div()
@@ -1930,9 +1930,9 @@ impl AppView {
                     .gap_4()
                     .p_6()
                     .rounded(px(theme::RADIUS_XL))
-                    .bg(rgb(theme::surface()))
+                    .bg(rgba(theme::glass_strong()))
                     .border_1()
-                    .border_color(rgb(theme::elevated()))
+                    .border_color(rgba(theme::subtle_border()))
                     .child(
                         div()
                             .flex_shrink_0()

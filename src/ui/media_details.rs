@@ -12,7 +12,7 @@ use crate::ui::widgets::{
     button, button_with_icon, chip, danger_button_with_icon, icon_only_button,
     primary_button_with_icon, source_unavailable_label, tooltip_text,
 };
-use gpui::{AnyElement, Context, FontWeight, div, img, prelude::*, px, relative, rgb};
+use gpui::{AnyElement, Context, FontWeight, div, img, prelude::*, px, relative, rgb, rgba};
 use gpui_icons::LucideIcon;
 
 /// Shared overlay + dialog frame for every media dialog.
@@ -32,7 +32,7 @@ fn dialog_frame(
         .items_center()
         .justify_center()
         .p_6()
-        .bg(gpui::rgba(theme::with_alpha(theme::overlay(), 0xE6)))
+        .bg(rgba(theme::scrim()))
         .occlude()
         .child(
             div()
