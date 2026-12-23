@@ -42,6 +42,24 @@ This directory is the design record for Torrent Video Player. Start here.
 | [`agents/`](agents/) | How work is tracked and domain docs are laid out |
 | [`roadmap/`](roadmap/) | Slices, evidence, issue workflow, milestones, risks |
 
+## Directory map
+
+- `getting-started/` — `installation.md`, `first-run.md`
+- `product/features/` — `media.md`, `search-plugins.md`, `integrations.md`,
+  `download-priority.md`, `backup.md`
+- `design/` — `principles.md`, `components.md`, `interactions.md`,
+  `accessibility.md`
+- `engineering/` — `architecture.md`, `media-architecture.md`,
+  `configuration.md`, `performance.md`, `testing.md`, `cross-platform.md`,
+  `ci.md`, `license-audit.md`, `debug-bridge.md`
+- `ux/` — `ux-audit.md`, `ux-history.md`
+- `decisions/` — ADRs 0001–0008 ([index](decisions/README.md))
+- `roadmap/` — slices `slice-00`…`slice-07` and `_template.md` (indexed in
+  [`ROADMAP.md`](ROADMAP.md)), plus `evidence.md`, `milestones.md`, `risks.md`,
+  `technical-decisions.md`, `issue-workflow.md`
+- `agents/` — `domain.md`, `issue-tracker.md`
+- `assets/` — [`assets/README.md`](assets/README.md)
+
 ## Historical documents
 
 These explain a moment in time and are **not** the current specification. Where
