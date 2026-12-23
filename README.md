@@ -7,7 +7,7 @@ arrived yet. Playback runs in-process via libmpv; no external player is
 launched.
 
 Stack: Rust · [GPUI-CE](https://docs.rs/gpui-ce/0.3.0/gpui/) · [librqbit](https://docs.rs/librqbit/9.1.0/librqbit/) · libmpv.
-All documentation is indexed in [`docs/README.md`](docs/README.md). The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md). The premium streaming UX redesign (audit, design system, implemented screens) is documented in [`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md); the first-time user usability audit and its prioritized plan live in [`docs/UX_FIRST_TIME_AUDIT.md`](docs/UX_FIRST_TIME_AUDIT.md). qBittorrent Nova 3 search plugin support is documented in [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md); video-only Discover, classification, subtitles and artwork are documented in [`docs/MEDIA.md`](docs/MEDIA.md).
+All documentation is indexed in [`docs/README.md`](docs/README.md). The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md). The premium streaming UX redesign (audit, design system, implemented screens) is documented in [`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md); the first-time user usability audit and its prioritized plan live in [`docs/UX_FIRST_TIME_AUDIT.md`](docs/UX_FIRST_TIME_AUDIT.md). qBittorrent Nova 3 search plugin support is documented in [`docs/SEARCH_PLUGINS.md`](docs/product/features/search-plugins.md); video-only Discover, classification, subtitles and artwork are documented in [`docs/MEDIA.md`](docs/product/features/media.md).
 
 ## Prerequisites (Linux, current supported platform)
 
@@ -29,7 +29,7 @@ All documentation is indexed in [`docs/README.md`](docs/README.md). The roadmap 
     variables configure the optional metadata providers (off unless enabled in
     Settings). Every variable, with defaults and consumers, is listed in the
     [configuration reference](docs/engineering/configuration.md); provider
-    behaviour is in [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md)
+    behaviour is in [`docs/INTEGRATIONS.md`](docs/product/features/integrations.md)
 - Python **3.13+** (CPython) for qBittorrent search plugins. Upstream Nova 3
   declares `requires-python = ">=3.13"`; the app checks `TVP_PYTHON` first,
   then `python3`, `python3.14`, `python3.13` (see the
@@ -226,7 +226,7 @@ in the meantime.
   video categories only (`movies`, `tv`, `anime`, `music`; games, software,
   books and pictures are ignored) and shows the per-category result count or
   error without affecting reliability scores.
-  See [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md). Results appear
+  See [`docs/SEARCH_PLUGINS.md`](docs/product/features/search-plugins.md). Results appear
   as a responsive 16:9 card grid with cached poster artwork or a graceful
   placeholder, cleaned title, year, quality/resolution, size, seeders and
   leechers, source, and **Stream**, **Add**, **Details**, **Description** and
@@ -239,8 +239,8 @@ in the meantime.
   Checking / Not checked / Video detected / No video / Unavailable* states and
   confidence notes. Duplicates merge by infohash while keeping every provider
   link. **Manage plugins** remains accessible from the Discover header. See
-  [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md) and
-  [`docs/MEDIA.md`](docs/MEDIA.md). The shell uses the **Geist** / **Geist Mono**
+  [`docs/SEARCH_PLUGINS.md`](docs/product/features/search-plugins.md) and
+  [`docs/MEDIA.md`](docs/product/features/media.md). The shell uses the **Geist** / **Geist Mono**
   fonts and the embedded **gpui-icons** Lucide icon set (`gpuicn.toml`).
 - **Settings**: Playback, Downloads, Network, Search, Content & Subtitles,
   Services, Data and About groups — download directory, max concurrent
@@ -255,7 +255,7 @@ in the meantime.
   included in backups, logs or snapshots), and **Data → Back up library… /
   Restore from backup…** for one-file `.tvpbackup` snapshots of the library,
   plugins, posters and torrent state (see [`docs/BACKUP.md`](docs/BACKUP.md)
-  and [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md)). Unsaved edits are called
+  and [`docs/INTEGRATIONS.md`](docs/product/features/integrations.md)). Unsaved edits are called
   out next to **Save changes**.
 
 ## Public tracker list
@@ -309,8 +309,8 @@ License, version 2 or (at your option) any later version
 
 ## Packaging and licensing
 
-See [`docs/PACKAGING.md`](docs/PACKAGING.md),
-[`docs/LICENSE-AUDIT.md`](docs/LICENSE-AUDIT.md) and `docs/adr/`. Build a
+See [`docs/PACKAGING.md`](docs/engineering/cross-platform.md),
+[`docs/LICENSE-AUDIT.md`](docs/engineering/license-audit.md) and `docs/adr/`. Build a
 release archive with:
 
 ```sh
