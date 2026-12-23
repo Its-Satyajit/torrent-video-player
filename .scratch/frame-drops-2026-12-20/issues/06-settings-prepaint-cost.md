@@ -112,3 +112,22 @@ Reference numbers with the current (unmodified) Settings code, load ~1.9:
 Compare `min` before/after (and keep the same load band) when the virtualisation
 lands: the target is interactive settings p95 ≤ 4 ms on a quiet machine, which
 `min` 3.06 suggests is reachable with a modest (~25%) cut.
+
+## Open question before the next attempt (2026-12-24)
+
+GPUI's `list()` starts every row *unmeasured* and treats an unmeasured row as
+zero pixels tall until it is rendered, so it renders items until the viewport (plus
+the `ListState` overdraw, which defaults to several hundred pixels) is filled.
+In the reverted attempt an accessibility snapshot taken with the section list in
+place still contained about five of the eight sections in an 800 px window — so
+either the overdraw window is simply that large (expected) or the list was
+rendering far more than it should.
+
+Before spending another pass on the refactor, count what is actually built:
+log `self.settings_sections.len()` and how many `render_settings_item` calls a
+frame makes (or read `settings_list_state.bounds_for_item(i).is_some()` for each
+item). If only ~4 sections render, the section-level list is working and the
+next step is just a clean A/B with `min`; if all 8 render, section-level
+virtualisation cannot pay off and the rows have to become uniform-height items
+(same pattern as the Library rows, which the existing test proves are
+virtualised) — or Settings needs manual windowing from the scroll offset.
