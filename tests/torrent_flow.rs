@@ -170,9 +170,10 @@ fn metadata_inspection_file_selection_and_download() {
     );
     assert_eq!(added.info_hash, fixture.info_hash);
     assert_eq!(added.files.len(), 2);
+    // `relative_path` is always `/`-separated; the fixture path is native.
     assert_eq!(
         added.files[0].relative_path,
-        fixture.files[0].0.to_string_lossy()
+        fixture.files[0].0.to_string_lossy().replace('\\', "/")
     );
     assert!(added.files.iter().all(|f| !f.relative_path.contains("..")));
     let extras_idx = added
@@ -637,6 +638,7 @@ fn invalid_torrent_path_fails_without_creating_files_or_leaking_handle() {
 }
 
 #[test]
+#[cfg(unix)]
 fn readonly_download_directory_reports_error() {
     use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();

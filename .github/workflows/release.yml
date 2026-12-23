@@ -1,0 +1,99 @@
+# Build and publish the Linux and Windows release archives for a version tag.
+#
+# Push a tag like v0.1.0 (or run this workflow with a tag name) and both
+# scripts in scripts/ run on their native runner; the archives are attached to
+# the GitHub Release for that tag. Linux needs the distro packages below,
+# Windows provisions libmpv itself with scripts/fetch-mpv-windows.ps1.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  linux:
+    name: Package Linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      # libmpv is linked with -lmpv, SQLite/OpenSSL through pkg-config and
+      # GPUI's X11 backend links libxkbcommon-x11. See docs/PACKAGING.md.
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libmpv-dev mpv pkg-config libssl-dev libsqlite3-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Package
+        run: ./scripts/package-linux.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-package
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  windows:
+    name: Package Windows
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Provisions libmpv (mpv.lib + libmpv-2.dll) when target/mpv is empty,
+      # builds the release exe and zips it with the DLL and licence notices.
+      - name: Package
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/package-windows.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-package
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-upload
+          merge-multiple: true
+
+      - name: Upload archives to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --generate-notes
+          gh release upload "$TAG" dist-upload/* --clobber
+          gh release view "$TAG" --json url -q .url

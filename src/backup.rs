@@ -30,6 +30,27 @@ const TORRENT_STATE_PREFIX: &str = "torrent-state/";
 /// Staging directory inside the data dir while a restore is applied.
 const STAGING_DIR: &str = ".restore-staging";
 
+/// Restored database waiting to be moved into place at the next start.
+///
+/// Windows refuses to replace `library.sqlite3` while this process still has
+/// it open (the coordinator's sqlite connection), so a restore stages the
+/// file here instead and [`apply_pending_restore`] installs it before the
+/// database is opened.
+const PENDING_DB: &str = "library.sqlite3.pending-restore";
+
+/// Install a restored database that could not replace the live one during
+/// `restore_backup`. Returns true when a pending database was installed.
+pub fn apply_pending_restore(data_dir: &Path) -> bool {
+    let pending = data_dir.join(PENDING_DB);
+    if !pending.is_file() {
+        return false;
+    }
+    for suffix in ["-wal", "-shm"] {
+        let _ = fs::remove_file(data_dir.join(format!("library.sqlite3{suffix}")));
+    }
+    fs::rename(&pending, data_dir.join("library.sqlite3")).is_ok()
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackupCounts {
     pub torrents: usize,
@@ -362,8 +383,15 @@ pub fn restore_backup(path: &Path, data_dir: &Path) -> Result<BackupManifest, St
     for suffix in ["-wal", "-shm"] {
         let _ = fs::remove_file(data_dir.join(format!("library.sqlite3{suffix}")));
     }
-    fs::rename(&restored_db, data_dir.join("library.sqlite3"))
-        .map_err(|error| format!("cannot install the restored library: {error}"))?;
+    if let Err(error) = fs::rename(&restored_db, data_dir.join("library.sqlite3")) {
+        // Windows cannot replace a file this process has open.
+        if !cfg!(windows) {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(format!("cannot install the restored library: {error}"));
+        }
+        fs::rename(&restored_db, data_dir.join(PENDING_DB))
+            .map_err(|stage| format!("cannot install the restored library: {stage}"))?;
+    }
 
     apply_directory(&staging.join("plugins"), &engines_dir(data_dir), Some("py"))?;
     apply_directory(&staging.join("artwork"), &data_dir.join("artwork"), None)?;

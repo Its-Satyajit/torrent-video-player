@@ -34,7 +34,7 @@ This directory is the design record for Torrent Video Player. Start here.
 | [`engineering/architecture.md`](engineering/architecture.md) | Module boundaries, services, data flow |
 | [`engineering/configuration.md`](engineering/configuration.md) | Every `TVP_*` environment variable, defaults, consumers |
 | [`engineering/performance.md`](engineering/performance.md) | How performance is measured and the budgets |
-| [`engineering/cross-platform.md`](engineering/cross-platform.md) | Linux packaging; macOS/Windows drafts |
+| [`engineering/cross-platform.md`](engineering/cross-platform.md) | Linux and Windows packaging; macOS draft |
 | [`engineering/ci.md`](engineering/ci.md) | Local gate and the (disabled) GitHub workflow |
 | [`engineering/debug-bridge.md`](engineering/debug-bridge.md) | Development-only inspection bridge and its protocol (`DEBUG_BRIDGE.md` redirects here) |
 | [`engineering/license-audit.md`](engineering/license-audit.md) | Third-party licences |

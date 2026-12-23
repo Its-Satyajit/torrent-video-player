@@ -70,6 +70,9 @@ impl MockProviders {
                     continue;
                 };
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                // Windows inherits the listener's non-blocking mode on accept;
+                // without this the read can race the client's request bytes.
+                let _ = stream.set_nonblocking(false);
                 let request = read_http_request(&mut stream);
                 let (head, body) = request
                     .split_once("\r\n\r\n")

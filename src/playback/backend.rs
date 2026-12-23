@@ -429,8 +429,10 @@ impl Mpv {
         }
     }
 
+    // c_ulong is u32 on Windows and u64 on Linux, so the conversion only widens on Windows.
+    #[allow(clippy::useless_conversion)]
     pub fn client_api_version() -> u64 {
-        unsafe { sys::mpv_client_api_version() }
+        u64::from(unsafe { sys::mpv_client_api_version() })
     }
 
     pub fn raw_handle(&self) -> *mut sys::mpv_handle {

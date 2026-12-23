@@ -183,6 +183,9 @@ impl AppCoordinator {
         log("coordinator", "AppCoordinator::new starting");
         let thumbnail_dir = paths.data_dir.join("thumbnails");
         let mut startup_error: Option<String> = None;
+        if crate::backup::apply_pending_restore(&paths.data_dir) {
+            log("backup", "installed the restored library database");
+        }
         let db = match Database::open(&paths.database_path) {
             Ok(db) => {
                 log(
@@ -317,6 +320,7 @@ impl AppCoordinator {
     pub fn new_local_test(data_dir: PathBuf, download_dir: PathBuf) -> Result<Self> {
         let paths = AppPaths::custom(data_dir, download_dir.clone());
         let thumbnail_dir = paths.data_dir.join("thumbnails");
+        crate::backup::apply_pending_restore(&paths.data_dir);
         let db = Database::open(&paths.database_path).ok().map(Arc::new);
         let search_db = db.clone();
         let provider_db = db.clone();

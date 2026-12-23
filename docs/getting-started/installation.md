@@ -28,12 +28,46 @@
   the app works and the Search screen explains what to install.
 - `ffmpeg` is only needed to generate media fixtures for tests, not at runtime.
 
+## Prerequisites (Windows)
+
+Windows 10/11 x86_64 is a supported release target alongside Linux.
+
+- Rust toolchain with the MSVC target (Visual Studio Build Tools with the C++
+  workload — they also provide the `dumpbin`/`lib` tools used to build
+  `mpv.lib`).
+- libmpv, provisioned once per clone (downloads the Windows mpv-dev archive
+  from shinchiro's mpv builds into `target/mpv/`, extracts `libmpv-2.dll` and
+  generates the MSVC import library `mpv.lib`):
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts/fetch-mpv-windows.ps1
+  ```
+
+  `build.rs` links `target/mpv/mpv.lib` (or `MPV_LIBS`) and copies
+  `libmpv-2.dll` next to the built exe so `cargo run` and `cargo test` work.
+- Python **3.13+** (CPython) for qBittorrent search plugins. The app checks
+  `TVP_PYTHON`, then `python`, `python3`, `python3.14`, `python3.13` and the
+  `py` launcher (resolved to an absolute path); without one the rest of the
+  app works and the Search screen explains what to install.
+- `ffmpeg` is only needed to generate media fixtures for tests.
+
 ## Build and run
 
 ```sh
 cargo build --release --locked
 ./target/release/torrent-video-player
 ```
+
+On Windows:
+
+```powershell
+cargo build --release --locked
+.\target\release\torrent-video-player.exe
+```
+
+Package a release archive with `./scripts/package-linux.sh` (Linux) or
+`powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1`
+(Windows); see [`docs/engineering/cross-platform.md`](../engineering/cross-platform.md).
 
 For UI work, the dev profile is also usable for frame-time checks (app code
 `opt-level = 1`, dependencies `opt-level = 2`):
@@ -49,7 +83,8 @@ Open a local file directly:
 ```
 
 Lifecycle log: every launch writes `<data dir>/app.log`
-(`~/.local/share/torrent-video-player/app.log` by default), truncating the
+(`~/.local/share/torrent-video-player/app.log` by default on Linux,
+`%APPDATA%\torrent-video-player\app.log` on Windows), truncating the
 previous file. Entries are structured with UTC timestamp (milliseconds),
 severity, component and correlation ID (`cmd-N`, `evt-N`, `ui-N`), recording
 boot/platform info, commands, backend events, torrent/download/playback

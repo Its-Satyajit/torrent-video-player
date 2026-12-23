@@ -1,9 +1,9 @@
 # Packaging
 
-Linux is the supported platform and its package is verified. macOS and Windows
-have draft packaging scripts (below) that have never been run, because no such
-machine was available — treat their output as untested until someone builds and
-launches it there.
+Linux and Windows are supported release targets; their packages are built from
+the scripts below (Linux verified previously; Windows verified 2026-12-23).
+macOS keeps a draft packaging script that has never been run — treat its output
+as untested until someone builds and launches it there.
 
 ## Runtime dependencies
 
@@ -21,9 +21,17 @@ API while X11/XWayland remains the preferred Linux path when available. A
 GPU-accelerated Wayland path via libmpv's OpenGL Render API remains future
 work.
 
-The app does not bundle codecs or libmpv. Codec support is whatever the
-installed mpv build supports; the app reports unsupported/corrupt media as a
-playback error instead of crashing.
+On Windows libmpv is not a system package: the app links an MSVC import
+library (`mpv.lib`) at build time and loads `libmpv-2.dll` at runtime, which the
+Windows package bundles next to the exe. Playback uses the same libmpv software
+render API as Wayland (`MPV_RENDER_API_TYPE_SW`), so the video is painted by GPUI
+inside the app window and overlays work as on Linux. Audio goes through mpv
+(WASAPI). Python 3.13+ is required only for qBittorrent search plugins.
+
+On Linux the app does not bundle codecs or libmpv: codec support is whatever the
+installed mpv build supports, and unsupported/corrupt media is reported as a
+playback error instead of crashing. The Windows zip bundles `libmpv-2.dll`
+(including the codecs of that mpv build) because Windows has no system mpv.
 
 ## Build
 
@@ -72,23 +80,55 @@ The script warns when the binary links libmpv by absolute path instead of
 relocation) before shipping, and re-check the video surface embedding described
 under [Portability status](#portability-status-windows--macos).
 
-## Package (Windows, draft — untested)
+## Build and package (Windows)
 
-Prerequisites: Rust (MSVC toolchain), and a Windows mpv build providing
-`mpv-2.dll`.
+Prerequisites: Rust with the MSVC toolchain (Visual Studio Build Tools with the
+C++ workload provide `dumpbin.exe`/`lib.exe`), and PowerShell 5.1+. Building the
+test profile needs headroom: on an 8 GB machine set `CARGO_BUILD_JOBS=1`,
+otherwise rustc can run out of memory compiling the GPUI crates in parallel.
+
+```powershell
+# once per clone: downloads shinchiro's mpv-dev archive, extracts
+# libmpv-2.dll + headers into target/mpv, and generates mpv.lib from the
+# DLL's exports (the archive only ships a MinGW libmpv.dll.a).
+powershell -ExecutionPolicy Bypass -File scripts/fetch-mpv-windows.ps1
+
+cargo build --release --locked
+```
+
+`build.rs` finds `target/mpv/mpv.lib` (override the directory with `MPV_LIBS`)
+and copies `libmpv-2.dll` next to the built executable (and into `deps/` when
+the toolchain keeps test binaries there), so `cargo run` and `cargo test` work
+without touching `PATH`.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1
-# or point at the DLL explicitly
-powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1 -MpvDll C:\mpv\mpv-2.dll
+# or point at the DLL explicitly when it is not in target/mpv
+powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1 -MpvDll C:\mpv\libmpv-2.dll
 ```
 
-Produces `dist/torrent-video-player-<version>-windows-<arch>.zip` containing
-`torrent-video-player.exe`, `mpv-2.dll` when it could be found (the app fails to
-start without it), `README.md`, `LICENSE`, this document, the licence audit and
-the licence notices in `licenses/`. Release builds declare the Windows GUI
-subsystem, so no console window opens; no code signing is configured, so
-`signtool` has to be added before distributing.
+The package script runs the fetch script itself when `mpv.lib` is missing,
+builds the release binary and produces
+`dist/torrent-video-player-<version>-windows-<arch>.zip` containing:
+
+- `torrent-video-player.exe` (Windows GUI subsystem, so no console window)
+- `libmpv-2.dll` — required; the script refuses to build a package without it
+- `docs/...`, `README.md`, `LICENSE`
+- `licenses/` with the Geist OFL text, the Lucide ISC licence, the Feather MIT
+  notice and `mpv-NOTICE.txt` (mpv/libmpv licence and source offer, because the
+  DLL is redistributed)
+
+No code signing is configured: Windows SmartScreen warns on first launch, so
+add `signtool` signing before distributing widely.
+
+## Install (Windows)
+
+Extract the zip anywhere and run `torrent-video-player.exe`; it must stay in the
+same folder as `libmpv-2.dll`. Data lives under
+`%APPDATA%\torrent-video-player`; the default download folder is
+`%USERPROFILE%\Downloads\TorrentVideoPlayer`. Shell integration (`.torrent`
+file association, Start-menu entry, installer) is not provided — the zip is a
+portable folder.
 
 ## Install (user-local)
 
@@ -128,9 +168,9 @@ size alone.
 
 ## Portability status (Windows / macOS)
 
-Linux is the supported platform. This audit (2026-12-20) records which parts are
-already portable and what is left, so a session with the hardware knows where to
-start. Nothing below is verified on Windows or macOS.
+Linux and Windows are supported platforms. This audit (2026-12-20) records
+which parts were already portable and what was left; Windows is now built,
+tested and packaged (2026-12-23), macOS is still unverified.
 
 Already portable, no code change needed:
 
@@ -154,14 +194,14 @@ Remaining per-OS work:
 - **Video surface**: X11 embeds through mpv `wid` and native Wayland uses the
   libmpv software renderer. Neither is verified on Windows or macOS; GPUI-CE's
   child-window embedding has to be checked there first.
-- **Packaging**: `scripts/package-macos.sh` and `scripts/package-windows.ps1`
-  are drafted (see above) but unbuilt and unrun.
+- **Packaging**: `scripts/package-windows.ps1` is verified; `package-macos.sh`
+  is drafted (see above) but unbuilt and unrun.
 - **Validation**: re-run the full suite and the screenshot gate on each OS.
 
 ## Version scope
 
-- Linux-only for this release; single binary per architecture.
+- Linux and Windows for this release; single binary per architecture.
 - Native dependency packaging is documented and checked by the script (it
   warns if `libmpv` is not resolvable).
 - Licence decision for mpv distribution is tracked in
-  [`LICENSE-AUDIT.md`](../LICENSE-AUDIT.md).
+  [`license-audit.md`](license-audit.md).

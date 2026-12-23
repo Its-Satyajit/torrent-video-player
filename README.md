@@ -212,9 +212,10 @@ release archive with:
 ./scripts/package-linux.sh     # verified
 ```
 
-macOS (`scripts/package-macos.sh`) and Windows
-(`scripts/package-windows.ps1`) drafts exist but have never been run; see the
-portability status in `docs/PACKAGING.md`.
+Windows (`scripts/package-windows.ps1`, verified 2026-12-23) builds the zip and
+provisions libmpv itself; macOS (`scripts/package-macos.sh`) is still an unrun
+draft. See the portability status in
+[`docs/engineering/cross-platform.md`](docs/engineering/cross-platform.md).
 
 ## Architecture
 

@@ -116,9 +116,11 @@ pub async fn inspect_list_only(
                     continue;
                 }
                 total_size += details.len;
+                // Torrent file lists use `/` as the separator everywhere else
+                // (`build_file_entries`); Windows paths come back with `\\`.
                 files.push(MediaFile::new(
                     index,
-                    details.filename.to_string(),
+                    details.filename.to_string().replace('\\', "/"),
                     details.len,
                 ));
             }
