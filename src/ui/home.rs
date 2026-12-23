@@ -411,7 +411,7 @@ impl AppView {
                     .bg(linear_gradient(
                         0.0,
                         linear_color_stop(rgba(theme::media_scrim(0xFA)), 0.0),
-                        linear_color_stop(rgba(theme::media_scrim(0x00)), 0.95),
+                        linear_color_stop(rgba(theme::media_scrim(0x00)), 0.55),
                     )),
             )
             .child(
@@ -690,7 +690,7 @@ impl AppView {
                     .bg(linear_gradient(
                         0.0,
                         linear_color_stop(rgba(theme::media_scrim(0xFA)), 0.0),
-                        linear_color_stop(rgba(theme::media_scrim(0x00)), 0.95),
+                        linear_color_stop(rgba(theme::media_scrim(0x00)), 0.55),
                     )),
             )
             .child(
