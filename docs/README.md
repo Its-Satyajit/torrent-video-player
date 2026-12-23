@@ -34,7 +34,7 @@ This directory is the design record for Torrent Video Player. Start here.
 | [`PERFORMANCE.md`](PERFORMANCE.md) | How performance is measured and the budgets |
 | [`PACKAGING.md`](PACKAGING.md) | Linux packaging; macOS/Windows drafts |
 | [`CI.md`](CI.md) | Local gate and the (disabled) GitHub workflow |
-| [`DEBUG_BRIDGE.md`](DEBUG_BRIDGE.md) | Development-only inspection bridge |
+| [`engineering/debug-bridge.md`](engineering/debug-bridge.md) | Development-only inspection bridge and its protocol (`DEBUG_BRIDGE.md` redirects here) |
 | [`LICENSE-AUDIT.md`](LICENSE-AUDIT.md) | Third-party licences |
 | [`adr/`](adr/) | Architecture decision records (0001–0008) |
 | [`agents/`](agents/) | How work is tracked and domain docs are laid out |

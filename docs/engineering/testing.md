@@ -63,3 +63,35 @@ and the debug bridge in [`DEBUG_BRIDGE.md`](../DEBUG_BRIDGE.md) and
 - Not covered end to end: VobSub `.idx/.sub` retrieval against a real VobSub
   torrent (pairing/validation unit-tested only), AVIF decoding (unsupported),
   live TMDB/OMDb/TVmaze/AniList lookups and live streaming availability.
+
+
+## GPUI interaction tests
+
+<!-- migrated from docs/DEBUG_BRIDGE.md "Running the GPUI interaction tests" -->
+## Running the GPUI interaction tests
+
+GPUI's `test-support` feature is enabled only as a dev-dependency. Tests use
+the real GPUI test platform (`TestAppContext`, `VisualTestContext`,
+`Window::set_a11y_forced`) rather than mocks of the UI:
+
+```sh
+cargo test --test debug_ui
+```
+
+`tests/debug_ui.rs` covers:
+
+- structured UI tree: stable IDs, roles, labels, bounds, parent-child links,
+  focus and navigation clicks;
+- text input focus/value, caret/selection editing, Backspace/Delete,
+  navigation, shift-selection and clipboard paste, settings toggle
+  `aria_toggled` state;
+- `Ctrl+Shift+D` overlay toggling, a11y-tree exclusion and click-through;
+- click by stable ID and coordinate click (notification dismiss);
+- real torrent metadata resolution → file select → Start → Pause → Resume
+  transitions through UI buttons and Downloads screen;
+- local playback in a headless mpv backend → player controls/seek bar
+  `ProgressIndicator`, `space` shortcut pause, Play/Pause click resume.
+
+Other tests: `cargo test` (search plugin compatibility suites included), protocol unit tests, logging
+truncation/redaction/scoping tests, component registry tests and overlay
+overflow detection.
