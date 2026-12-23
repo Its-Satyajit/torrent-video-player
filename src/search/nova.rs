@@ -519,7 +519,15 @@ mod tests {
         let found = find_in_dirs("fakepython", [tmp.path().to_path_buf()])
             .expect("program on PATH resolves");
         assert!(found.is_absolute());
-        assert_eq!(found, file);
+        if cfg!(windows) {
+            // PATHEXT entries are upper-case (.EXE) while the file may be lower-case.
+            assert_eq!(
+                found.to_string_lossy().to_lowercase(),
+                file.to_string_lossy().to_lowercase()
+            );
+        } else {
+            assert_eq!(found, file);
+        }
         assert!(find_in_dirs("missing", [tmp.path().to_path_buf()]).is_none());
         // An explicit path is accepted as-is only when it exists.
         assert_eq!(resolve_program(file.to_str().unwrap()), Some(file.clone()));
