@@ -915,6 +915,133 @@ fn render_download_states_in_both_themes() {
     harness.shot("19-download-states-dark");
 }
 
+/// Plugins: the three real plugin states (enabled, disabled, load error) must
+/// stay visually separate, so each gets a row in this scene.
+#[test]
+#[ignore]
+fn render_plugin_states() {
+    use torrent_video_player::persistence::search_plugins::SavedSearchPlugin;
+
+    // The plugin list is the on-disk engine set overlaid with saved metadata, so
+    // one plugin file per state plus a saved row is what makes the three states
+    // real.
+    let write_engines = |data_dir: &Path| {
+        let fixture = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugins/discover.py"),
+        )
+        .unwrap();
+        let engines_dir = data_dir.join("search/nova3/engines");
+        std::fs::create_dir_all(&engines_dir).unwrap();
+        for engine in ["enabledsrc", "disabledsrc", "brokensrc"] {
+            std::fs::write(engines_dir.join(format!("{engine}.py")), &fixture).unwrap();
+        }
+    };
+
+    let _serial = screenshot_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    write_engines(&data_dir);
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        for (engine, name, enabled, error) in [
+            ("enabledsrc", "Enabled Source", true, None),
+            ("disabledsrc", "Disabled Source", false, None),
+            (
+                "brokensrc",
+                "Broken Source",
+                true,
+                Some("SyntaxError: invalid syntax (line 12)"),
+            ),
+        ] {
+            db.save_search_plugin(&SavedSearchPlugin {
+                engine: engine.to_string(),
+                name: name.to_string(),
+                site_url: "https://example.org".to_string(),
+                categories: "movies tv".to_string(),
+                version: Some("1.2.0".to_string()),
+                author: Some("Example".to_string()),
+                source_url: Some(format!("https://example.org/{engine}.py")),
+                enabled,
+                installed_at: 1_700_000_000,
+                updated_at: 1_700_000_000,
+                last_error: error.map(str::to_string),
+            })
+            .unwrap();
+        }
+    }
+    let mut harness = Harness::new(data_dir, download_dir);
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::SearchPlugins));
+    // Tall enough that the plugin rows below the install form are in frame.
+    harness.resize(1280.0, 1500.0);
+    harness.shot("22-plugins");
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    write_engines(&data_dir);
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        db.set_setting("theme", "dark").unwrap();
+        for (engine, name, enabled, error) in [
+            ("enabledsrc", "Enabled Source", true, None),
+            ("disabledsrc", "Disabled Source", false, None),
+            (
+                "brokensrc",
+                "Broken Source",
+                true,
+                Some("SyntaxError: invalid syntax (line 12)"),
+            ),
+        ] {
+            db.save_search_plugin(&SavedSearchPlugin {
+                engine: engine.to_string(),
+                name: name.to_string(),
+                site_url: "https://example.org".to_string(),
+                categories: "movies tv".to_string(),
+                version: Some("1.2.0".to_string()),
+                author: Some("Example".to_string()),
+                source_url: Some(format!("https://example.org/{engine}.py")),
+                enabled,
+                installed_at: 1_700_000_000,
+                updated_at: 1_700_000_000,
+                last_error: error.map(str::to_string),
+            })
+            .unwrap();
+        }
+    }
+    let mut harness = Harness::new(data_dir, download_dir);
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::SearchPlugins));
+    harness.resize(1280.0, 1500.0);
+    harness.shot("23-plugins-dark");
+}
+
+/// History has no other baseline scene; it is the page whose rows carry
+/// artwork, a filename, a played-date line and progress together.
+#[test]
+#[ignore]
+fn render_history_screens() {
+    let _serial = screenshot_lock();
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    let mut harness = Harness::new(data_dir, download_dir);
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::History));
+    harness.shot("20-history");
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+    db.set_setting("theme", "dark").unwrap();
+    let mut harness = Harness::new(data_dir, download_dir);
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::History));
+    harness.shot("21-history-dark");
+}
+
 /// Dark-theme baselines: the palette is independent of the platform appearance,
 /// so the redesign needs a scene that forces the dark tokens.
 #[test]

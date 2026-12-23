@@ -1089,15 +1089,32 @@ impl AppView {
     /// Toggle between the light and dark palettes and remember the choice.
     pub(crate) fn toggle_theme(&mut self, cx: &mut Context<Self>) {
         let dark = !crate::ui::theme::is_dark();
-        self.theme_override = Some(dark);
-        crate::ui::theme::set_dark(dark);
-        cx.set_window_appearance(Some(if dark {
-            WindowAppearance::Dark
-        } else {
-            WindowAppearance::Light
-        }));
-        self.coordinator
-            .set_theme_preference(if dark { "dark" } else { "light" });
+        self.set_theme_preference(if dark { "dark" } else { "light" }, cx);
+    }
+
+    /// Apply and persist an appearance preference: `system` follows the
+    /// platform appearance again, `dark`/`light` pin it. The palette, the
+    /// window appearance and the saved setting always move together.
+    pub(crate) fn set_theme_preference(&mut self, preference: &str, cx: &mut Context<Self>) {
+        self.theme_override = match preference {
+            "light" => Some(false),
+            "dark" => Some(true),
+            _ => None,
+        };
+        match self.theme_override {
+            Some(dark) => {
+                crate::ui::theme::set_dark(dark);
+                cx.set_window_appearance(Some(if dark {
+                    WindowAppearance::Dark
+                } else {
+                    WindowAppearance::Light
+                }));
+            }
+            // Handing the appearance back to the platform is what makes
+            // System live-observable again after a pinned choice.
+            None => cx.set_window_appearance(None),
+        }
+        self.coordinator.set_theme_preference(preference);
         cx.notify();
     }
 

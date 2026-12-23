@@ -1569,6 +1569,46 @@ impl AppView {
         )
     }
 
+    /// The plugin state chip: one label per real state (enabled, disabled, load
+    /// error), each with its own colour and icon so the state never relies on
+    /// colour alone. Exposed to accessibility as a status with the full meaning.
+    fn plugin_state_chip(
+        plugin: &crate::search::InstalledPlugin,
+        label: &'static str,
+        aria: &'static str,
+        background: u32,
+        foreground: u32,
+        icon_kind: LucideIcon,
+    ) -> AnyElement {
+        let id = format!("plugins.{}.state", plugin.engine);
+        let debug_id = id.clone();
+        div()
+            .id(id.clone())
+            .role(Role::Status)
+            .aria_label(aria)
+            .accessibility_id(id)
+            .debug_selector(move || debug_id.clone())
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .flex_shrink_0()
+            .px(px(7.0))
+            .py(px(2.0))
+            .rounded(px(theme::RADIUS_SM))
+            .bg(rgb(background))
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(rgb(foreground))
+            .child(
+                icon(icon_kind)
+                    .size(px(11.0))
+                    .flex_none()
+                    .text_color(rgb(foreground)),
+            )
+            .child(label)
+            .into_any_element()
+    }
+
     fn render_plugin_row(
         &mut self,
         plugin: &crate::search::InstalledPlugin,
@@ -1594,15 +1634,38 @@ impl AppView {
         let plugin_name_reset = plugin.name.clone();
         let plugin_name_remove = plugin.name.clone();
         let has_source = plugin.source_url.is_some();
-        let healthy = plugin.last_error.is_none();
         let row_id = format!("plugins.{}.row", plugin.engine);
         let debug_id = row_id.clone();
         let accessibility_id = row_id.clone();
-        let status = if healthy {
-            if plugin.enabled { "Ready" } else { "Disabled" }
-        } else {
-            "Load error"
-        };
+        // Three separate plugin states, three separate labels: a plugin that
+        // failed to load is not "disabled", and a disabled plugin is not an
+        // error (spec §8.8).
+        let (state_label, state_aria, state_bg, state_fg, state_icon) =
+            if plugin.last_error.is_some() {
+                (
+                    "Load error",
+                    "Load error: this plugin did not load",
+                    theme::danger_bg(),
+                    theme::danger_text(),
+                    LucideIcon::CircleAlert,
+                )
+            } else if plugin.enabled {
+                (
+                    "Enabled",
+                    "Enabled: loaded and included in searches",
+                    theme::success_bg(),
+                    theme::success(),
+                    LucideIcon::CircleCheck,
+                )
+            } else {
+                (
+                    "Disabled",
+                    "Disabled: loaded but left out of searches",
+                    theme::elevated(),
+                    theme::text_muted(),
+                    LucideIcon::CircleSlash,
+                )
+            };
 
         let mut meta = div()
             .flex()
@@ -1707,30 +1770,14 @@ impl AppView {
                             .child(secondary),
                     ),
             )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .px(px(7.0))
-                    .py(px(2.0))
-                    .rounded(px(theme::RADIUS_SM))
-                    .bg(if !healthy {
-                        rgb(theme::danger_bg())
-                    } else if plugin.enabled {
-                        rgb(theme::success_bg())
-                    } else {
-                        rgb(theme::elevated())
-                    })
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(if !healthy {
-                        theme::danger_text()
-                    } else if plugin.enabled {
-                        theme::success()
-                    } else {
-                        theme::text_muted()
-                    }))
-                    .child(status),
-            );
+            .child(Self::plugin_state_chip(
+                plugin,
+                state_label,
+                state_aria,
+                state_bg,
+                state_fg,
+                state_icon,
+            ));
 
         let updated_date = format_date(plugin.updated_at);
         let updated_id = format!("plugins.{}.updated", plugin.engine);

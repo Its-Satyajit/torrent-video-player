@@ -1,11 +1,15 @@
 use crate::app::{AppView, DestructiveAction};
 use crate::core::state::{HistoryEntry, Screen, format_human_date, format_time};
+use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button_with_icon, card, danger_button_with_icon, primary_button_with_icon, progress_bar,
+    button_with_icon, card, danger_button_with_icon, empty_state, primary_button_with_icon,
+    progress_bar, tooltip_text,
 };
-use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
+use gpui::{
+    AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb, rgba,
+};
 use gpui_icons::LucideIcon;
 
 /// Cleaned title and optional secondary file name for a history entry.
@@ -94,35 +98,25 @@ impl AppView {
             );
 
         if history.is_empty() {
-            return history_scroll(content.child(
-                card()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme::text()))
-                            .child("Nothing played yet"),
+            return history_scroll(content.child(empty_state(
+                "history.empty",
+                "Nothing played yet",
+                "Open a local video or play a torrent, and it will appear here with its saved position.",
+                Some(
+                    primary_button_with_icon(
+                        "history.browse_library",
+                        "Browse Library",
+                        LucideIcon::Library,
                     )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(theme::text_muted()))
-                            .child("Open a local video or play a torrent, and it will appear here with its saved position."),
-                    )
-                    .child(
-                        primary_button_with_icon(
-                            "history.browse_library",
-                            "Browse Library",
-                            LucideIcon::Library,
-                        )
-                        .on_click(
-                            cx.listener(|view, _, _, cx| {
-                                view.navigate(Screen::Library, cx);
-                            }),
-                        ),
-                    ),
-            ));
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.navigate(Screen::Library, cx);
+                    }))
+                    .into_any_element(),
+                ),
+            )));
         }
 
+        let mut rows = div().flex().flex_col().w_full();
         let mut list = card().child(
             div()
                 .flex()
@@ -156,8 +150,8 @@ impl AppView {
                 ),
         );
 
-        for entry in history {
-            let (display_title, file_name) = self.history_display(&entry);
+        for (row_index, entry) in history.iter().enumerate() {
+            let (display_title, file_name) = self.history_display(entry);
             let entry_click = entry.clone();
             let entry_id = entry.id;
             let entry_title = display_title.clone();
@@ -178,106 +172,138 @@ impl AppView {
             } else {
                 0.0
             };
-            list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_4()
-                    .p_3()
-                    .rounded_md()
-                    .bg(rgb(theme::bg()))
-                    .border_1()
-                    .border_color(rgb(theme::border()))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .id(title_id.clone())
-                                    .role(gpui::Role::Label)
-                                    .aria_label(title_aria)
-                                    .accessibility_id(title_id)
-                                    .debug_selector(move || title_debug.clone())
-                                    .text_color(rgb(theme::text()))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .child(display_title),
-                            )
-                            .when_some(file_name, |el, file_name| {
-                                let file_id = format!("history.entry.{}.file", entry.id);
-                                let file_debug = file_id.clone();
-                                let file_aria = file_name.clone();
-                                el.child(
+            let artwork = self.history_artwork(entry);
+            let preview: AnyElement = match &artwork {
+                Some(path) => img(path.clone())
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .into_any_element(),
+                None => components::poster_placeholder(&display_title, LucideIcon::Film, false),
+            };
+            let title_tooltip = display_title.clone();
+            let row = div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_4()
+                .w_full()
+                .py(px(10.0))
+                .when(row_index > 0, |el| {
+                    el.border_t_1().border_color(rgba(theme::subtle_border()))
+                })
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .w(px(84.0))
+                                .h(px(48.0))
+                                .rounded(px(theme::RADIUS_SM))
+                                .overflow_hidden()
+                                .bg(rgb(theme::elevated()))
+                                .child(preview),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_1()
+                                .child(
                                     div()
-                                        .id(file_id.clone())
+                                        .id(title_id.clone())
                                         .role(gpui::Role::Label)
-                                        .aria_label(file_aria)
-                                        .accessibility_id(file_id)
-                                        .debug_selector(move || file_debug.clone())
+                                        .aria_label(title_aria)
+                                        .accessibility_id(title_id)
+                                        .debug_selector(move || title_debug.clone())
+                                        .text_size(px(theme::TYPE_BODY))
+                                        .text_color(rgb(theme::text()))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .truncate()
+                                        .tooltip(tooltip_text(title_tooltip))
+                                        .child(display_title),
+                                )
+                                .when_some(file_name, |el, file_name| {
+                                    let file_id = format!("history.entry.{}.file", entry.id);
+                                    let file_debug = file_id.clone();
+                                    let file_aria = file_name.clone();
+                                    el.child(
+                                        div()
+                                            .id(file_id.clone())
+                                            .role(gpui::Role::Label)
+                                            .aria_label(file_aria)
+                                            .accessibility_id(file_id)
+                                            .debug_selector(move || file_debug.clone())
+                                            .font_family(theme::FONT_MONO)
+                                            .text_xs()
+                                            .text_color(rgb(theme::text_muted()))
+                                            .truncate()
+                                            .child(file_name),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .id(played_id.clone())
+                                        .role(gpui::Role::Label)
+                                        .aria_label(played_aria)
+                                        .accessibility_id(played_id)
+                                        .debug_selector(move || played_debug.clone())
                                         .font_family(theme::FONT_MONO)
                                         .text_xs()
                                         .text_color(rgb(theme::text_muted()))
-                                        .truncate()
-                                        .child(file_name),
+                                        .child(played_text),
                                 )
-                            })
-                            .child(
-                                div()
-                                    .id(played_id.clone())
-                                    .role(gpui::Role::Label)
-                                    .aria_label(played_aria)
-                                    .accessibility_id(played_id)
-                                    .debug_selector(move || played_debug.clone())
-                                    .font_family(theme::FONT_MONO)
-                                    .text_sm()
-                                    .text_color(rgb(theme::text_muted()))
-                                    .child(played_text),
+                                .child(div().max_w(px(320.0)).child(progress_bar(progress))),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .flex_shrink_0()
+                        .child(
+                            components::card_icon_action(
+                                format!("history.entry.{}.remove", entry.id),
+                                "Remove",
+                                LucideIcon::Trash,
+                                true,
                             )
-                            .child(progress_bar(progress)),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                button_with_icon(
-                                    format!("history.entry.{}.remove", entry.id),
-                                    "Remove",
-                                    LucideIcon::Trash,
-                                )
-                                .on_click(cx.listener(
-                                    move |view, _, _, cx| {
-                                        view.request_confirmation(
-                                            DestructiveAction::RemoveHistoryEntry {
-                                                id: entry_id,
-                                                title: entry_title.clone(),
-                                            },
-                                            cx,
-                                        );
-                                    },
-                                )),
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.request_confirmation(
+                                        DestructiveAction::RemoveHistoryEntry {
+                                            id: entry_id,
+                                            title: entry_title.clone(),
+                                        },
+                                        cx,
+                                    );
+                                },
+                            )),
+                        )
+                        .child(
+                            primary_button_with_icon(
+                                format!("history.entry.{}.continue", entry.id),
+                                "Continue",
+                                LucideIcon::Play,
                             )
-                            .child(
-                                primary_button_with_icon(
-                                    format!("history.entry.{}.continue", entry.id),
-                                    "Continue",
-                                    LucideIcon::Play,
-                                )
-                                .on_click(cx.listener(
-                                    move |view, _, _, cx| {
-                                        view.coordinator.continue_history(&entry_click);
-                                        cx.notify();
-                                    },
-                                )),
-                            ),
-                    ),
-            );
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.coordinator.continue_history(&entry_click);
+                                    cx.notify();
+                                },
+                            )),
+                        ),
+                );
+            rows = rows.child(row);
         }
+        list = list.child(rows);
 
         history_scroll(content.child(list).child(div().flex().gap_2().child(
             button_with_icon("history.open_library", "Open Library", LucideIcon::Library).on_click(

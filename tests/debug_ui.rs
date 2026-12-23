@@ -2094,6 +2094,7 @@ fn library_filter_chips_and_grouped_settings_sections() {
     // Sections are rendered as they scroll into view, so walk the page rather
     // than expecting every card in one snapshot.
     for id in [
+        "settings.section.appearance",
         "settings.section.playback",
         "settings.section.downloads",
         "settings.section.network",
@@ -6192,6 +6193,9 @@ fn settings_navigation_guard_keeps_or_discards_unsaved_changes() {
         component(&snap, "settings.restore_pos_toggle")["toggled"],
         initial_toggle
     );
+    // Sections render lazily, so reveal the one holding the text field before
+    // reading it back.
+    let snap = scroll_settings_to(&root, &mut vcx, "settings.video_extensions_input");
     assert_eq!(
         component(&snap, "settings.video_extensions_input")["value"],
         original_extensions.as_str()
@@ -6202,6 +6206,43 @@ fn settings_navigation_guard_keeps_or_discards_unsaved_changes() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(snap["screen"], "home");
     assert!(!has_component(&snap, "confirm.dialog"));
+
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+/// The Appearance section offers all three choices (spec §5.1) and each one is
+/// applied and persisted through the existing settings mechanism.
+#[test]
+fn settings_appearance_offers_system_dark_and_light() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.settings");
+    let snap = scroll_settings_to(&root, &mut vcx, "settings.section.appearance");
+    assert_eq!(component(&snap, "settings.theme.system")["toggled"], "True");
+    assert_eq!(component(&snap, "settings.theme.dark")["toggled"], "False");
+    assert_eq!(component(&snap, "settings.theme.light")["toggled"], "False");
+
+    let saved = |vcx: &mut VisualTestContext, root: &Entity<AppView>| -> String {
+        vcx.read_entity(root, |view, _| {
+            view.coordinator().state().settings.theme.clone()
+        })
+    };
+    click(&mut vcx, "settings.theme.dark");
+    assert_eq!(saved(&mut vcx, &root), "dark");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "settings.theme.dark")["toggled"], "True");
+
+    click(&mut vcx, "settings.theme.light");
+    assert_eq!(saved(&mut vcx, &root), "light");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "settings.theme.light")["toggled"], "True");
+    assert_eq!(component(&snap, "settings.theme.dark")["toggled"], "False");
+
+    click(&mut vcx, "settings.theme.system");
+    assert_eq!(saved(&mut vcx, &root), "system");
 
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()

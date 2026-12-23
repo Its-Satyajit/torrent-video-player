@@ -2,6 +2,7 @@ use crate::app::{AppView, DestructiveAction};
 use crate::core::commands::Command;
 use crate::media::providers::{KeyState, ProviderId, ProviderStatus};
 use crate::ui::components;
+use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
     TextInput, button, button_with_icon, chip, danger_button_with_icon, primary_button_with_icon,
@@ -17,6 +18,7 @@ use gpui_icons::LucideIcon;
 pub enum SettingsCategory {
     #[default]
     All,
+    Appearance,
     Playback,
     Downloads,
     Network,
@@ -31,6 +33,11 @@ impl SettingsCategory {
     pub fn tabs() -> &'static [(Self, &'static str, &'static str)] {
         &[
             (Self::All, "settings.category.all", "All"),
+            (
+                Self::Appearance,
+                "settings.category.appearance",
+                "Appearance",
+            ),
             (Self::Playback, "settings.category.playback", "Playback"),
             (Self::Downloads, "settings.category.downloads", "Downloads"),
             (Self::Network, "settings.category.network", "Network"),
@@ -551,6 +558,7 @@ pub(crate) struct SettingsSection {
     rows: fn(&mut AppView, &SettingsShared, &mut Context<AppView>) -> Vec<AnyElement>,
 }
 
+const APPEARANCE_DESC: &str = "Pick the light or dark theme, or follow the desktop's appearance.";
 const PLAYBACK_DESC: &str = "Control how playback starts, resumes and restores your position.";
 const DOWNLOADS_DESC: &str = "Choose where downloads are saved and how many run at once.";
 const NETWORK_DESC: &str = "Limit transfer bandwidth. Leave a field empty for unlimited.";
@@ -561,7 +569,14 @@ const SERVICES_DESC: &str = "Optional metadata providers. Keys are stored locall
 const DATA_DESC: &str = "Back up, restore or clear your library, plugins and torrent state.";
 const ABOUT_DESC: &str = "Application version, license and privacy facts.";
 
-const SETTINGS_SECTIONS: [SettingsSection; 8] = [
+const SETTINGS_SECTIONS: [SettingsSection; 9] = [
+    SettingsSection {
+        id: "settings.section.appearance",
+        category: SettingsCategory::Appearance,
+        title: "Appearance",
+        description: APPEARANCE_DESC,
+        rows: AppView::settings_appearance_rows,
+    },
     SettingsSection {
         id: "settings.section.playback",
         category: SettingsCategory::Playback,
@@ -903,8 +918,8 @@ impl AppView {
         if index > self.settings_sections.len() {
             let query = self.settings_shared.query.clone();
             return div()
-                .when(compact, |el| el.px(px(16.0)))
-                .when(!compact, |el| el.px(px(36.0)))
+                .when(compact, |el| el.px(px(layout::CONTENT_PADDING_COMPACT)))
+                .when(!compact, |el| el.px(px(layout::CONTENT_PADDING_X)))
                 .pb(px(12.0))
                 .w_full()
                 .child(
@@ -949,8 +964,8 @@ impl AppView {
         }
         let panel = section_panel(section.id, section.title, section.description, rows);
         div()
-            .when(compact, |el| el.px(px(16.0)))
-            .when(!compact, |el| el.px(px(36.0)))
+            .when(compact, |el| el.px(px(layout::CONTENT_PADDING_COMPACT)))
+            .when(!compact, |el| el.px(px(layout::CONTENT_PADDING_X)))
             .pb(px(12.0))
             .w_full()
             .child(panel)
@@ -1001,8 +1016,14 @@ impl AppView {
             .flex_col()
             .gap(px(12.0))
             .w_full()
-            .when(compact, |el| el.px(px(16.0)).pt(px(16.0)))
-            .when(!compact, |el| el.px(px(36.0)).pt(px(18.0)))
+            .when(compact, |el| {
+                el.px(px(layout::CONTENT_PADDING_COMPACT))
+                    .pt(px(layout::CONTENT_PADDING_COMPACT))
+            })
+            .when(!compact, |el| {
+                el.px(px(layout::CONTENT_PADDING_X))
+                    .py(px(layout::CONTENT_PADDING_Y))
+            })
             .pb(px(12.0))
             .child(components::page_header(
                 "settings.heading",
@@ -1044,6 +1065,42 @@ impl AppView {
         );
 
         body.into_any_element()
+    }
+
+    /// Appearance section: System / Dark / Light. The choice applies at once,
+    /// shows its own result on this page and is persisted through the existing
+    /// settings mechanism (spec §5.1, §8.9).
+    fn settings_appearance_rows(
+        &mut self,
+        s: &SettingsShared,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let query = s.query.clone();
+        let current = self.coordinator.state().settings.theme.clone();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let section_match =
+            !query.is_empty() && matches_query(&query, &["Appearance", APPEARANCE_DESC]);
+        let label = "Theme";
+        let desc = "System follows the desktop appearance; Dark and Light stay fixed.";
+        if section_match || matches_query(&query, &[label, desc]) {
+            let mut options = div().flex().items_center().gap_1();
+            for (preference, id, text) in [
+                ("system", "settings.theme.system", "System"),
+                ("dark", "settings.theme.dark", "Dark"),
+                ("light", "settings.theme.light", "Light"),
+            ] {
+                let active = current == preference;
+                options = options.child(
+                    chip(id, text, active)
+                        .aria_label(format!("Use the {text} theme"))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.set_theme_preference(preference, cx);
+                        })),
+                );
+            }
+            rows.push(setting_row(label, desc, options.into_any_element()));
+        }
+        rows
     }
 
     #[allow(unused_variables)]

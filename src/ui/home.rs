@@ -1110,7 +1110,7 @@ impl AppView {
         .into_any_element()
     }
 
-    fn history_artwork(&self, entry: &HistoryEntry) -> Option<std::path::PathBuf> {
+    pub(crate) fn history_artwork(&self, entry: &HistoryEntry) -> Option<std::path::PathBuf> {
         if let (Some(torrent_id), Some(file_index)) = (&entry.torrent_id, entry.file_index)
             && let Some(item) = self.coordinator.media_items().iter().find(|item| {
                 item.torrent_id == *torrent_id && item.video.torrent_file_index == file_index

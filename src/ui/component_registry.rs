@@ -976,6 +976,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "settings.section.appearance",
+        component_type: "section",
+        screen: "settings",
+        description: "Appearance settings section (System, Dark or Light theme)",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "settings.section.playback",
         component_type: "section",
         screen: "settings",
@@ -1071,6 +1078,27 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         component_type: "toggle",
         screen: "settings",
         description: "Resume downloads on start toggle",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.theme.system",
+        component_type: "button",
+        screen: "settings",
+        description: "Follow the desktop appearance",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.theme.dark",
+        component_type: "button",
+        screen: "settings",
+        description: "Use the dark theme",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "settings.theme.light",
+        component_type: "button",
+        screen: "settings",
+        description: "Use the light theme",
         shortcut: None,
     },
     ComponentSpec {
@@ -2355,6 +2383,13 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "settings.category.appearance",
+        component_type: "button",
+        screen: "settings",
+        description: "Show appearance settings",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "settings.category.playback",
         component_type: "button",
         screen: "settings",
@@ -2714,6 +2749,14 @@ pub fn lookup(id: &str) -> Option<ComponentMetadata> {
     } else if let Some(rest) = suffix_after(&id, "search.error.", "") {
         crate::search::plugin::validate_engine_name(rest).ok()?;
         dynamic(&id, "status", "search", "Search engine error")
+    } else if let Some(rest) = suffix_after(&id, "plugins.", ".state") {
+        crate::search::plugin::validate_engine_name(rest).ok()?;
+        dynamic(
+            &id,
+            "status",
+            "search_plugins",
+            "Plugin state (enabled, disabled or load error)",
+        )
     } else if let Some(rest) = suffix_after(&id, "plugins.", ".updated") {
         crate::search::plugin::validate_engine_name(rest).ok()?;
         dynamic(&id, "label", "search_plugins", "Plugin last-updated date")
