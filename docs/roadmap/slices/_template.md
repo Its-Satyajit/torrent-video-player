@@ -23,7 +23,7 @@ One paragraph on what this slice proves and why it comes at this point.
 ## Architecture
 
 Which modules and libraries are involved? Link to
-[architecture](../architecture.md) and any ADR in `docs/adr/`.
+[architecture](../architecture.md) and any ADR in `docs/decisions/`.
 
 ## Implementation
 

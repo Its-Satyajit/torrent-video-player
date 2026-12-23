@@ -141,7 +141,7 @@ WebTorrent WebRTC support was evaluated with a controlled prototype: libtorrent
 with the `webtorrent` feature seeded a local video to a browser WebTorrent
 peer over WebRTC, all pieces hash-verified and range/stream reads matched;
 production support remains deferred due to native build/link and packaging
-cost ([ADR 0005](adr/0005-webtorrent-interoperability.md)). True
+cost ([ADR 0005](decisions/0005-webtorrent-interoperability.md)). True
 mid-transfer ENOSPC and Resume recovery were fault-injected and fixed with
 regression coverage. A development-only GPUI debug bridge now provides
 structured UI/state snapshots, stable component IDs, structured logs,
@@ -196,4 +196,4 @@ independently. Full detail and the ordered development priority are in
 5. If a technical decision or architecture rule changes, update
    [`roadmap/technical-decisions.md`](roadmap/technical-decisions.md),
    [`roadmap/architecture.md`](roadmap/architecture.md), or add an ADR under
-   `docs/adr/`.
+   `docs/decisions/`.

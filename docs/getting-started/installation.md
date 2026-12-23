@@ -8,7 +8,7 @@
   - Fedora: `sudo dnf install mpv-libs-devel`
   - Arch: `sudo pacman -S mpv`
 - Linux display server: **native Wayland first, X11 as the fallback**
-  ([ADR 0006](../adr/0006-windowing-wayland-first.md)).
+  ([ADR 0006](../decisions/0006-windowing-wayland-first.md)).
   - Wayland: libmpv renders frames through its software render API
     (`MPV_RENDER_API_TYPE_SW`, tested with mpv 0.42) and GPUI paints them
     inside the window, which also allows state overlays on the video. The

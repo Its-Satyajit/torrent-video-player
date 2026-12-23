@@ -42,7 +42,7 @@ The packaging script copies the licence notices into the release archive under
 
 ## Evaluated native backend (not adopted)
 
-The WebTorrent feasibility prototype (`docs/adr/0005-webtorrent-interoperability.md`)
+The WebTorrent feasibility prototype (`docs/decisions/0005-webtorrent-interoperability.md`)
 was not added to the dependency graph, but a future adoption would bring these
 licences into the combined work: `frostwire-rlibtorrent` MIT, libtorrent
 BSD-3-Clause, libdatachannel and libjuice MPL-2.0 (file-level copyleft;

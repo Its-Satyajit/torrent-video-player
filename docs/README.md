@@ -26,7 +26,7 @@ This directory is the design record for Torrent Video Player. Start here.
 | [`design/`](design/) | the specs the redesign produced (see above) |
 | [`product/features/media.md`](product/features/media.md) | Media discovery, classification, subtitles and artwork (`MEDIA.md` redirects here) |
 | [`engineering/media-architecture.md`](engineering/media-architecture.md) | Media service structure and resource behaviour |
-| [`engineering/testing.md`](engineering/testing.md) | Test strategy, commands and the media pipeline suite |
+| [`engineering/testing.md`](engineering/testing.md) | Canonical test strategy, commands, media pipeline suite and GPUI interaction tests (`roadmap/testing.md` redirects here) |
 | [`product/features/search-plugins.md`](product/features/search-plugins.md) | qBittorrent Nova search plugins |
 | [`product/features/integrations.md`](product/features/integrations.md) | External metadata providers and services |
 | [`product/features/download-priority.md`](product/features/download-priority.md) | Playback-aware ordering and bandwidth |
@@ -38,9 +38,9 @@ This directory is the design record for Torrent Video Player. Start here.
 | [`engineering/ci.md`](engineering/ci.md) | Local gate and the (disabled) GitHub workflow |
 | [`engineering/debug-bridge.md`](engineering/debug-bridge.md) | Development-only inspection bridge and its protocol (`DEBUG_BRIDGE.md` redirects here) |
 | [`engineering/license-audit.md`](engineering/license-audit.md) | Third-party licences |
-| [`adr/`](adr/) | Architecture decision records (0001–0008) |
+| [`decisions/`](decisions/) | Architecture decision records (0001–0008) |
 | [`agents/`](agents/) | How work is tracked and domain docs are laid out |
-| [`roadmap/`](roadmap/) | Slices, testing strategy, evidence |
+| [`roadmap/`](roadmap/) | Slices, evidence, issue workflow, milestones, risks |
 
 ## Historical documents
 

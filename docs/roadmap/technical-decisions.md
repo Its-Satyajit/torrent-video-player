@@ -96,7 +96,7 @@ Checked 2026-12-17, including a controlled prototype:
   expose `has_webtorrent_support()` and `PeerClassSocket::Rtc`.
 - WebTorrent browser peers use WebRTC data channels over WebSocket trackers and
   cannot connect to TCP/UDP-only clients.
-- Controlled prototype (see [ADR 0005](../adr/0005-webtorrent-interoperability.md)):
+- Controlled prototype (see [ADR 0005](../decisions/0005-webtorrent-interoperability.md)):
   libtorrent with feature `webtorrent` created and seeded a 1,793,092-byte
   H.264/AAC video (55 pieces) over a loopback WebSocket tracker; a headless
   Chromium WebTorrent 3.0.21 peer joined from the magnet only. Browser wire was
@@ -114,7 +114,7 @@ Decision: keep librqbit 9.1.0 as the single production engine and keep
 WebTorrent production support deferred. The prototype cleared the runtime-proof
 gate for one direction, but the published crate is not a drop-in dependency
 and native packaging cost/risk remains high. See
-[ADR 0005](../adr/0005-webtorrent-interoperability.md).
+[ADR 0005](../decisions/0005-webtorrent-interoperability.md).
 
 ## 2.6 Important licensing decision
 

@@ -45,7 +45,7 @@ No permanent sidebar. Each page has its own composition:
   `gpui` 0.3.0 facade), whose `App`/`Window`/`IntoElement`/`Rgba` types are
   incompatible with GPUI-CE. Linking gpuicn source would require migrating the
   whole app off GPUI-CE, which is out of bounds. See
-  [`docs/adr/0008-app-wide-design-system.md`](../adr/0008-app-wide-design-system.md).
+  [`docs/decisions/0008-app-wide-design-system.md`](../decisions/0008-app-wide-design-system.md).
 - Decision: mirror gpuicn's shadcn/Nova token hierarchy and component patterns
   in project-owned GPUI-CE primitives (`src/ui/components.rs`, player
   primitives in `src/ui/player/`) using gpui-icons. Do not upgrade or migrate

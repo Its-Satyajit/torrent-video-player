@@ -205,7 +205,7 @@ License, version 2 or (at your option) any later version
 ## Packaging and licensing
 
 See [`docs/PACKAGING.md`](docs/engineering/cross-platform.md),
-[`docs/LICENSE-AUDIT.md`](docs/engineering/license-audit.md) and `docs/adr/`. Build a
+[`docs/LICENSE-AUDIT.md`](docs/engineering/license-audit.md) and `docs/decisions/`. Build a
 release archive with:
 
 ```sh

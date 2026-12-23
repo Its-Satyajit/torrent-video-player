@@ -13,4 +13,4 @@ Before adding an image:
 2. Check the frame for local paths, usernames, tokens, file names and the debug
    overlay.
 3. Reference it from the document that needs it with a relative link, e.g.
-   `![Library grid](../product/features/library.png)`.
+   an image path relative to the document that embeds it.

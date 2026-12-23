@@ -180,7 +180,7 @@ regressions before continuing.
 ## 4. Platform: native Wayland first (2026-12-18)
 
 The redesign targets current Linux desktops, so the window now opens on native
-Wayland and only falls back to X11 ([ADR 0006](../adr/0006-windowing-wayland-first.md)).
+Wayland and only falls back to X11 ([ADR 0006](../decisions/0006-windowing-wayland-first.md)).
 `src/main.rs::windowing_preference` allows both backends
 (`WindowingModes::WAYLAND | X11`) so gpui picks Wayland when `WAYLAND_DISPLAY`
 is set and X11 otherwise; `TVP_WINDOWING=wayland|x11` (or
@@ -275,7 +275,7 @@ The follow-up brief expands the redesign to the whole application: shell,
 Home, Discover audit, Library, Downloads, Plugins, Settings and the cinematic
 player. The compatibility audit (GPUI-CE 0.3.0 vs gpuicn's gpui-kit target),
 design tokens, component plan and page briefs are recorded in
-[`UI_DESIGN.md`](../UI_DESIGN.md), [`adr/0008-app-wide-design-system.md`](../adr/0008-app-wide-design-system.md),
+[`UI_DESIGN.md`](../UI_DESIGN.md), [`adr/0008-app-wide-design-system.md`](../decisions/0008-app-wide-design-system.md),
 an internal note and
 an internal note. All work preserves the existing backend,
 persistence, plugin runner, playback engine and real-data contracts.

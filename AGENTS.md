@@ -15,7 +15,7 @@ implementation. Implement from a ticket, not straight from a hunch.
 
 ## Domain docs
 
-Single-context layout: one `GLOSSARY.md` plus `docs/adr/` at the repo root.
+Single-context layout: one `GLOSSARY.md` plus `docs/decisions/` at the repo root.
 See `docs/agents/domain.md`.
 
 ## Working mode
@@ -48,7 +48,7 @@ documents link to it instead of repeating it, and historical audits never
 compete with the current specification.
 
 `docs/` holds the published design record: `docs/roadmap/` (slices and
-acceptance criteria), `docs/adr/` (decisions), `docs/UI_DESIGN.md`,
+acceptance criteria), `docs/decisions/` (decisions), `docs/UI_DESIGN.md`,
 `docs/UX_REDESIGN.md`, `docs/UX_FIRST_TIME_AUDIT.md`, `docs/PERFORMANCE.md`,
 `docs/MEDIA.md`, `docs/SEARCH_PLUGINS.md`, `docs/PACKAGING.md`,
 `docs/CI.md`. Keep docs true to the code and to the tests that prove a claim.
