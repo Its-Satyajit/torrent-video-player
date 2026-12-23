@@ -21,6 +21,7 @@ This directory is the design record for Torrent Video Player. Start here.
 | [`ROADMAP.md`](ROADMAP.md) | Direction, slices and acceptance criteria (`roadmap/`) |
 | [`design/`](design/) | Design system: [`principles.md`](design/principles.md) (tokens, layout, screens), [`components.md`](design/components.md), [`interactions.md`](design/interactions.md) (the canonical keyboard shortcut table), [`accessibility.md`](design/accessibility.md) |
 | `MEDIA.md`, `SEARCH_PLUGINS.md`, `INTEGRATIONS.md`, `BACKUP.md`, `DOWNLOAD_PRIORITY.md`, `PERFORMANCE.md`, `PACKAGING.md`, `CI.md`, `LICENSE-AUDIT.md`, `DEBUG_BRIDGE.md`, `UI_DESIGN.md`, `UX_REDESIGN.md`, `UX_FIRST_TIME_AUDIT.md` | Old paths; each is a redirect stub kept so existing links resolve |
+| [`getting-started/installation.md`](getting-started/installation.md) | Prerequisites, build and first launch |
 | [`getting-started/first-run.md`](getting-started/first-run.md) | What a new user sees on a fresh install |
 | [`design/`](design/) | the specs the redesign produced (see above) |
 | [`product/features/media.md`](product/features/media.md) | Media discovery, classification, subtitles and artwork (`MEDIA.md` redirects here) |

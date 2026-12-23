@@ -95,3 +95,51 @@ cargo test --test debug_ui
 Other tests: `cargo test` (search plugin compatibility suites included), protocol unit tests, logging
 truncation/redaction/scoping tests, component registry tests and overlay
 overflow detection.
+
+## Running the suites
+
+<!-- migrated from README.md "Tests" -->
+
+```sh
+cargo test
+cargo test --test debug_ui        # GPUI interaction tests (debug bridge/overlay)
+cargo test --test search_plugins  # qBittorrent Nova plugin compatibility
+cargo test --test search_handoff  # search result -> torrent engine -> playback
+cargo test --test media_pipeline   # video-only Discover, classification, subtitles, artwork
+cargo test --test external_metadata # optional external metadata flow against a mock TMDB server
+cargo test --test providers          # TVmaze, AniList, availability, caching/quota, redaction (mock servers)
+TVP_VOBSUB_SAMPLE_IDX=/path/to/sample.idx cargo test --test media_pipeline real_vobsub -- --ignored
+cargo test --test ui_screenshots -- --ignored --nocapture  # render real UI pixels to target/ui-screens/
+```
+
+Community plugin smoke test (needs network and downloaded plugin `.py` files):
+
+```sh
+TVP_REAL_PLUGIN_DIR=/path/to/plugins TVP_REAL_PLUGIN_QUERY=ubuntu \
+  cargo test --test search_plugins real_community_plugins -- --ignored --nocapture
+```
+
+Tests generate small MP4/MKV/WebM fixtures with `ffmpeg` and seed torrents on
+loopback. Codec-specific tests (HEVC, AV1) skip with a message when the local
+`ffmpeg` lacks the encoder. `tests/debug_ui.rs` uses GPUI's `test-support`
+dev-dependency to drive the real layout/accessibility tree and input dispatch.
+
+`tests/debug_ui.rs` proves structure, not looks. For the pixels,
+`tests/ui_screenshots.rs` renders the real windows offscreen through GPUI's
+headless WGPU renderer and writes PNGs to `target/ui-screens/` (home, library,
+downloads, torrent details, Discover duplicates, player episodes, episode menu,
+end card, plus library and Discover at 600x900 for the compact layouts). The
+player shots need `ffmpeg`.
+
+Each shot is compared with a stored baseline, so a visual change fails the run
+with the changed share of pixels and the box that moved, plus a magenta mask in
+`target/ui-screens/diff/`. The first run seeds the baseline; `TVP_UPDATE_SCREENSHOTS=1`
+accepts new pixels, and `TVP_UI_BASELINE_DIR=<dir>` keeps baselines somewhere
+that survives `cargo clean` (or in version control). Up to 0.2% of pixels may
+differ, ignoring per-channel steps of 8/255, because anti-aliasing is not stable
+across machines. A pure accent-colour change trips it at ~0.7%.
+
+A GitHub Actions workflow exists with the same checks plus the screenshot gate,
+but it is **disabled** until there is a release or the repository goes public
+(`docs/CI.md` says why and when to re-enable it). Run the commands above locally
+in the meantime.

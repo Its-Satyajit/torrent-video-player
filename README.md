@@ -9,127 +9,22 @@ launched.
 Stack: Rust · [GPUI-CE](https://docs.rs/gpui-ce/0.3.0/gpui/) · [librqbit](https://docs.rs/librqbit/9.1.0/librqbit/) · libmpv.
 All documentation is indexed in [`docs/README.md`](docs/README.md). The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md). The premium streaming UX redesign (audit, design system, implemented screens) is documented in [`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md); the first-time user usability audit and its prioritized plan live in [`docs/UX_FIRST_TIME_AUDIT.md`](docs/UX_FIRST_TIME_AUDIT.md). qBittorrent Nova 3 search plugin support is documented in [`docs/SEARCH_PLUGINS.md`](docs/product/features/search-plugins.md); video-only Discover, classification, subtitles and artwork are documented in [`docs/MEDIA.md`](docs/product/features/media.md).
 
-## Prerequisites (Linux, current supported platform)
+## Install and run
 
-- Rust toolchain with edition 2024 support (`cargo`, `rustc`).
-- Native `libmpv` development/runtime library (`libmpv.so` / `libmpv.so.2`).
-  - Debian/Ubuntu: `sudo apt install libmpv-dev mpv`
-  - Fedora: `sudo dnf install mpv-libs-devel`
-  - Arch: `sudo pacman -S mpv`
-- Linux display server: **native Wayland first, X11 as the fallback**
-  ([ADR 0006](docs/adr/0006-windowing-wayland-first.md)).
-  - Wayland: libmpv renders frames through its software render API
-    (`MPV_RENDER_API_TYPE_SW`, tested with mpv 0.42) and GPUI paints them
-    inside the window, which also allows state overlays on the video. The
-    software path is CPU-bound and capped at 960 px on the longest side.
-  - X11/XWayland: native mpv `wid` embedding into a dedicated child window.
-  - `TVP_WINDOWING=wayland|x11` forces a backend (aliases: `TVP_FORCE_WAYLAND=1`,
-    `TVP_FORCE_X11=1`); `TVP_VIDEO_EXTENSIONS` overrides the video extension
-    list; the `TVP_TMDB_*` / `TVP_OMDB_*` / `TVP_TVMAZE_*` / `TVP_ANILIST_*`
-    variables configure the optional metadata providers (off unless enabled in
-    Settings). Every variable, with defaults and consumers, is listed in the
-    [configuration reference](docs/engineering/configuration.md); provider
-    behaviour is in [`docs/INTEGRATIONS.md`](docs/product/features/integrations.md)
-- Python **3.13+** (CPython) for qBittorrent search plugins. Upstream Nova 3
-  declares `requires-python = ">=3.13"`; the app checks `TVP_PYTHON` first,
-  then `python3`, `python3.14`, `python3.13` (see the
-  [configuration reference](docs/engineering/configuration.md)). Without a suitable Python the rest of
-  the app works and the Search screen explains what to install.
-- `ffmpeg` is only needed to generate media fixtures for tests, not at runtime.
-
-## Build and run
-
-```sh
-cargo build --release --locked
-./target/release/torrent-video-player
-```
-
-For UI work, the dev profile is also usable for frame-time checks (app code
-`opt-level = 1`, dependencies `opt-level = 2`):
-
-```sh
-TVP_DEBUG_BRIDGE=0 cargo run
-```
-
-Open a local file directly:
-
-```sh
-./target/release/torrent-video-player --open /path/to/video.mp4
-```
-
-Lifecycle log: every launch writes `<data dir>/app.log`
-(`~/.local/share/torrent-video-player/app.log` by default), truncating the
-previous file. Entries are structured with UTC timestamp (milliseconds),
-severity, component and correlation ID (`cmd-N`, `evt-N`, `ui-N`), recording
-boot/platform info, commands, backend events, torrent/download/playback
-transitions, restores, bridge/UI actions, errors and shutdown with magnet/URL
-secrets redacted. `RUST_LOG=debug cargo run` additionally streams tracing
-output to stderr.
-
-### Debug bridge and UI inspection (development builds only)
-
-Debug builds (`cargo build` / `cargo run`, where `debug_assertions` is on)
-use optimized dependencies and lightly optimized app code (`Cargo.toml` dev
-profile) so `cargo run` is fast enough to judge the UI. For an honest
-interactive performance profile without the forced accessibility tree, run
-`TVP_DEBUG_BRIDGE=0 cargo run`. Debug builds also expose a local JSON Lines
-debug bridge over a user-only Unix socket
-(`$XDG_RUNTIME_DIR/torrent-video-player/debug.sock`, or
-`<data dir>/debug/debug.sock`), force GPUI's accessibility tree, and add a
-`Ctrl+Shift+D` component-bounds overlay. An AI agent or developer can query
-`get_ui_tree`, `get_ui_state`, `get_logs`, `get_errors`, `get_screenshot`, then
-drive `click`, `type_text` and `press_key` by stable component IDs and verify
-the result with a follow-up snapshot. Set `TVP_DEBUG_BRIDGE=0` to disable it or
-`TVP_DEBUG_SOCKET` to override the path. Release builds compile the bridge out
-and never create a socket. See [`docs/DEBUG_BRIDGE.md`](docs/DEBUG_BRIDGE.md)
-for the protocol, command list, UI ID registry, architecture, limitations and
-test coverage.
+Prerequisites, build and first launch: [`docs/getting-started/installation.md`](docs/getting-started/installation.md).
+What a new user sees: [`docs/getting-started/first-run.md`](docs/getting-started/first-run.md).
 
 ## Tests
 
-```sh
-cargo test
-cargo test --test debug_ui        # GPUI interaction tests (debug bridge/overlay)
-cargo test --test search_plugins  # qBittorrent Nova plugin compatibility
-cargo test --test search_handoff  # search result -> torrent engine -> playback
-cargo test --test media_pipeline   # video-only Discover, classification, subtitles, artwork
-cargo test --test external_metadata # optional external metadata flow against a mock TMDB server
-cargo test --test providers          # TVmaze, AniList, availability, caching/quota, redaction (mock servers)
-TVP_VOBSUB_SAMPLE_IDX=/path/to/sample.idx cargo test --test media_pipeline real_vobsub -- --ignored
-cargo test --test ui_screenshots -- --ignored --nocapture  # render real UI pixels to target/ui-screens/
-```
-
-Community plugin smoke test (needs network and downloaded plugin `.py` files):
+The command list, test strategy and the screenshot/a11y recipes live in
+[`docs/engineering/testing.md`](docs/engineering/testing.md); the debug bridge
+and its interaction tests are in
+[`docs/engineering/debug-bridge.md`](docs/engineering/debug-bridge.md).
 
 ```sh
-TVP_REAL_PLUGIN_DIR=/path/to/plugins TVP_REAL_PLUGIN_QUERY=ubuntu \
-  cargo test --test search_plugins real_community_plugins -- --ignored --nocapture
+cargo test                # full suite
+cargo fmt --check && cargo clippy --tests
 ```
-
-Tests generate small MP4/MKV/WebM fixtures with `ffmpeg` and seed torrents on
-loopback. Codec-specific tests (HEVC, AV1) skip with a message when the local
-`ffmpeg` lacks the encoder. `tests/debug_ui.rs` uses GPUI's `test-support`
-dev-dependency to drive the real layout/accessibility tree and input dispatch.
-
-`tests/debug_ui.rs` proves structure, not looks. For the pixels,
-`tests/ui_screenshots.rs` renders the real windows offscreen through GPUI's
-headless WGPU renderer and writes PNGs to `target/ui-screens/` (home, library,
-downloads, torrent details, Discover duplicates, player episodes, episode menu,
-end card, plus library and Discover at 600x900 for the compact layouts). The
-player shots need `ffmpeg`.
-
-Each shot is compared with a stored baseline, so a visual change fails the run
-with the changed share of pixels and the box that moved, plus a magenta mask in
-`target/ui-screens/diff/`. The first run seeds the baseline; `TVP_UPDATE_SCREENSHOTS=1`
-accepts new pixels, and `TVP_UI_BASELINE_DIR=<dir>` keeps baselines somewhere
-that survives `cargo clean` (or in version control). Up to 0.2% of pixels may
-differ, ignoring per-channel steps of 8/255, because anti-aliasing is not stable
-across machines. A pure accent-colour change trips it at ~0.7%.
-
-A GitHub Actions workflow exists with the same checks plus the screenshot gate,
-but it is **disabled** until there is a release or the repository goes public
-(`docs/CI.md` says why and when to re-enable it). Run the commands above locally
-in the meantime.
 
 ## Using the app
 
