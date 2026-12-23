@@ -494,7 +494,7 @@ pub fn media_poster_card(
                 .flex_1()
                 .child(
                     div()
-                        .text_sm()
+                        .text_size(px(theme::TYPE_CARD_TITLE))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(theme::text()))
                         .truncate()
@@ -507,8 +507,80 @@ pub fn media_poster_card(
                         .truncate()
                         .child(meta),
                 )
-                .child(div().flex().flex_wrap().gap_2().pt(px(2.0)).child(actions)),
+                .child(div().pt(px(2.0)).child(actions)),
         )
+}
+
+/// Footer row for a poster card: the labelled primary action stays on the left
+/// and secondary actions become quiet icon buttons on the right, so a card in
+/// a grid keeps one compact footer row instead of a stacked button per action
+/// and every card in the row keeps the same height.
+pub fn card_action_row(primary: Option<AnyElement>, secondary: Vec<AnyElement>) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(6.0))
+        .w_full()
+        .when_some(primary, |el, primary| el.child(primary))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(2.0))
+                .flex_none()
+                .children(secondary),
+        )
+        .into_any_element()
+}
+
+/// Quiet icon action used in a poster-card footer (Details, Pause, Remove...).
+/// Keeps the row tidy; the accessible name and tooltip carry the action, so an
+/// icon never has to be guessed. Destructive actions take the danger colour.
+pub fn card_icon_action(
+    id: impl Into<gpui::ElementId>,
+    label: &str,
+    icon_kind: LucideIcon,
+    destructive: bool,
+) -> Stateful<gpui::Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let debug_id = id_string.clone();
+    let fg = if destructive {
+        theme::danger_text()
+    } else {
+        theme::text_muted()
+    };
+    let hover_border = if destructive {
+        theme::danger_alpha(0x66)
+    } else {
+        theme::accent_alpha(0x66)
+    };
+    focusable(
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(label)
+            .accessibility_id(id_string)
+            .debug_selector(move || debug_id)
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_none()
+            .size(px(30.0))
+            .rounded(px(theme::RADIUS_MD))
+            .border_1()
+            .border_color(rgba(theme::subtle_border()))
+            .bg(rgb(theme::surface()))
+            .cursor_pointer()
+            .hover(move |style| {
+                style
+                    .bg(rgb(theme::surface_elevated()))
+                    .border_color(rgba(hover_border))
+            })
+            .tooltip(tooltip_text(label.to_string()))
+            .child(icon(icon_kind).size(px(15.0)).text_color(rgb(fg))),
+    )
 }
 
 /// Small icon action button with an accessible label.

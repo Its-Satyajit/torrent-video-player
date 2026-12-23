@@ -892,66 +892,63 @@ impl AppView {
             .history_for(&item.torrent_id, item.video.torrent_file_index)
             .filter(|history| history.duration > 0.0)
             .map(|history| (history.position / history.duration).clamp(0.0, 1.0) as f32);
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .when(action == components::MediaItemAction::Playable, |el| {
-                el.child(
-                    primary_button_with_icon(
-                        format!("home.media.{index}.play"),
-                        "Play",
-                        LucideIcon::Play,
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::PlayTorrent {
-                                torrent_id: torrent_id.clone(),
-                                file_index,
-                            },
-                            cx,
-                        );
-                    })),
-                )
-            })
-            .when(action == components::MediaItemAction::Restorable, |el| {
-                el.child(
-                    primary_button_with_icon(
-                        format!("home.media.{index}.restore"),
-                        "Re-download",
-                        LucideIcon::Download,
-                    )
-                    .tooltip(tooltip_text(
-                        "Re-download: adds the saved magnet or torrent link again and downloads only this item",
-                    ))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::RestoreMediaSource {
-                                item_id: restore_id.clone(),
-                            },
-                            cx,
-                        );
-                    })),
-                )
-            })
-            .when(action == components::MediaItemAction::Unavailable, |el| {
-                el.child(source_unavailable_label(format!(
-                    "home.media.{index}.source_unavailable"
-                )))
-            })
-            .child(
-                button_with_icon(
-                    format!("home.media.{index}.details"),
-                    "Details",
-                    LucideIcon::Info,
+        let primary = if action == components::MediaItemAction::Playable {
+            Some(
+                primary_button_with_icon(
+                    format!("home.media.{index}.play"),
+                    "Play",
+                    LucideIcon::Play,
                 )
                 .on_click(cx.listener(move |view, _, _, cx| {
-                    view.coordinator.state_mut().search.details_item = Some(item_id.clone());
-                    cx.notify();
-                })),
+                    view.handle_command(
+                        Command::PlayTorrent {
+                            torrent_id: torrent_id.clone(),
+                            file_index,
+                        },
+                        cx,
+                    );
+                }))
+                .into_any_element(),
             )
-            .into_any_element();
-        components::media_poster_card(
+        } else if action == components::MediaItemAction::Restorable {
+            Some(
+                primary_button_with_icon(
+                    format!("home.media.{index}.restore"),
+                    "Re-download",
+                    LucideIcon::Download,
+                )
+                .tooltip(tooltip_text(
+                    "Re-download: adds the saved magnet or torrent link again and downloads only this item",
+                ))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.handle_command(
+                        Command::RestoreMediaSource {
+                            item_id: restore_id.clone(),
+                        },
+                        cx,
+                    );
+                }))
+                .into_any_element(),
+            )
+        } else {
+            Some(
+                source_unavailable_label(format!("home.media.{index}.source_unavailable"))
+                    .into_any_element(),
+            )
+        };
+        let details = components::card_icon_action(
+            format!("home.media.{index}.details"),
+            "Details",
+            LucideIcon::Info,
+            false,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.coordinator.state_mut().search.details_item = Some(item_id.clone());
+            cx.notify();
+        }))
+        .into_any_element();
+        let actions = components::card_action_row(primary, vec![details]);
+        let card = components::media_poster_card(
             format!("home.media.{index}.card"),
             item.title.clone(),
             meta.join(" · "),
@@ -961,8 +958,15 @@ impl AppView {
             if compact { 226.0 } else { 250.0 },
             progress,
             actions,
-        )
-        .into_any_element()
+        );
+        // Same warning boundary as the Library card for an item whose source
+        // is gone (spec §8.4).
+        if action == components::MediaItemAction::Unavailable {
+            card.border_color(rgba(theme::warning_alpha(0x80)))
+                .into_any_element()
+        } else {
+            card.into_any_element()
+        }
     }
 
     fn render_home_series_card(
@@ -981,22 +985,17 @@ impl AppView {
             series.episode_count,
             if series.episode_count == 1 { "" } else { "s" }
         );
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                button_with_icon(
-                    format!("home.series.{index}.details"),
-                    "Episodes",
-                    LucideIcon::ListVideo,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.coordinator.state_mut().search.details_series_key = Some(key.clone());
-                    cx.notify();
-                })),
-            )
-            .into_any_element();
+        let episodes = button_with_icon(
+            format!("home.series.{index}.details"),
+            "Episodes",
+            LucideIcon::ListVideo,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.coordinator.state_mut().search.details_series_key = Some(key.clone());
+            cx.notify();
+        }))
+        .into_any_element();
+        let actions = components::card_action_row(Some(episodes), Vec::new());
         components::media_poster_card(
             format!("home.series.{index}.card"),
             series.title.clone(),
@@ -1031,42 +1030,35 @@ impl AppView {
             .selected_file_entry()
             .map(|f| f.relative_path.clone())
             .unwrap_or_else(|| t.name.clone());
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .when(file_index.is_some(), |el| {
-                el.child(
-                    primary_button_with_icon(
-                        format!("home.library.{}.play", t.id),
-                        "Play",
-                        LucideIcon::Play,
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if let Some(fi) = file_index {
-                            view.handle_command(
-                                Command::PlayTorrent {
-                                    torrent_id: id_play.clone(),
-                                    file_index: fi,
-                                },
-                                cx,
-                            );
-                        }
-                    })),
-                )
-            })
-            .child(
-                button_with_icon(
-                    format!("home.library.{}.details", t.id),
-                    "Details",
-                    LucideIcon::Info,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.coordinator.select_torrent(id_details.clone());
-                    cx.notify();
-                })),
+        let primary = file_index.map(|fi| {
+            primary_button_with_icon(
+                format!("home.library.{}.play", t.id),
+                "Play",
+                LucideIcon::Play,
             )
-            .into_any_element();
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.handle_command(
+                    Command::PlayTorrent {
+                        torrent_id: id_play.clone(),
+                        file_index: fi,
+                    },
+                    cx,
+                );
+            }))
+            .into_any_element()
+        });
+        let details = components::card_icon_action(
+            format!("home.library.{}.details", t.id),
+            "Details",
+            LucideIcon::Info,
+            false,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.coordinator.select_torrent(id_details.clone());
+            cx.notify();
+        }))
+        .into_any_element();
+        let actions = components::card_action_row(primary, vec![details]);
         components::media_poster_card(
             format!("home.library.{}.card", t.id),
             t.name.clone(),
@@ -1092,23 +1084,18 @@ impl AppView {
             .local_path
             .as_ref()
             .and_then(|p| self.coordinator.thumbnail_for_local(p));
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                primary_button_with_icon(
-                    format!("home.local.{}.play", entry.id),
-                    "Play",
-                    LucideIcon::Play,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    if let Some(path) = path.clone() {
-                        view.handle_command(Command::OpenLocalFile { path }, cx);
-                    }
-                })),
-            )
-            .into_any_element();
+        let play = primary_button_with_icon(
+            format!("home.local.{}.play", entry.id),
+            "Play",
+            LucideIcon::Play,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            if let Some(path) = path.clone() {
+                view.handle_command(Command::OpenLocalFile { path }, cx);
+            }
+        }))
+        .into_any_element();
+        let actions = components::card_action_row(Some(play), Vec::new());
         components::media_poster_card(
             format!("home.local.{}.card", entry.id),
             entry.name.clone(),

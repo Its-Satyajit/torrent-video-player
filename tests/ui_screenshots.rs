@@ -155,6 +155,16 @@ fn baseline_dir() -> PathBuf {
     dir
 }
 
+/// The palette is one process-wide value, so two scenes rendering at the same
+/// time would flip each other's colours mid-frame (a "dark" baseline could
+/// capture light pixels). Every screenshot test holds this for its whole run.
+fn screenshot_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// A per-channel difference at or below this is anti-aliasing or dithering
 /// noise, not a layout or colour change.
 const CHANNEL_TOLERANCE: u8 = 8;
@@ -370,6 +380,7 @@ fn seeded_library(data_dir: &Path, download_dir: &Path) {
 #[test]
 #[ignore = "writes screenshots; run explicitly"]
 fn render_library_downloads_details_and_discover() {
+    let _serial = screenshot_lock();
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
     let download_dir = tmp.path().join("downloads");
@@ -464,6 +475,7 @@ fn render_library_downloads_details_and_discover() {
 #[test]
 #[ignore = "writes screenshots; run explicitly"]
 fn render_compact_layouts() {
+    let _serial = screenshot_lock();
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
     let download_dir = tmp.path().join("downloads");
@@ -532,6 +544,7 @@ fn render_compact_layouts() {
 #[test]
 #[ignore = "writes screenshots and needs ffmpeg; run explicitly"]
 fn render_player_with_episode_controls_and_end_card() {
+    let _serial = screenshot_lock();
     use common::{Seeder, create_torrent_fixture, generate_video};
 
     if !common::ffmpeg_available() {
@@ -654,6 +667,7 @@ fn wait_for(harness: &mut Harness, what: &str, mut done: impl FnMut(&mut Harness
 #[test]
 #[ignore]
 fn render_settings_layout() {
+    let _serial = screenshot_lock();
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
     let download_dir = tmp.path().join("downloads");
@@ -762,6 +776,7 @@ fn seed_discover_states(harness: &mut Harness) {
 #[test]
 #[ignore]
 fn render_discover_states_in_both_themes() {
+    let _serial = screenshot_lock();
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
     let download_dir = tmp.path().join("downloads");
@@ -789,6 +804,7 @@ fn render_discover_states_in_both_themes() {
 #[test]
 #[ignore]
 fn render_dark_theme() {
+    let _serial = screenshot_lock();
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
     let download_dir = tmp.path().join("downloads");
