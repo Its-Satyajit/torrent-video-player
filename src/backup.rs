@@ -48,10 +48,7 @@ pub fn apply_pending_restore(data_dir: &Path) -> bool {
     for suffix in ["-wal", "-shm"] {
         let _ = fs::remove_file(data_dir.join(format!("library.sqlite3{suffix}")));
     }
-    if fs::rename(&pending, data_dir.join("library.sqlite3")).is_err() {
-        return false;
-    }
-    true
+    fs::rename(&pending, data_dir.join("library.sqlite3")).is_ok()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

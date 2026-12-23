@@ -20,10 +20,10 @@ fn main() {
         return;
     }
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(dir) = std::env::var("MPV_LIBS") {
-        if !dir.trim().is_empty() {
-            candidates.push(PathBuf::from(dir));
-        }
+    if let Ok(dir) = std::env::var("MPV_LIBS")
+        && !dir.trim().is_empty()
+    {
+        candidates.push(PathBuf::from(dir));
     }
     candidates.push(PathBuf::from("target/mpv"));
     let mut lib_dir = None;
