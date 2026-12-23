@@ -22,7 +22,7 @@ duplicating instructions.
 └── ...
 ```
 
-Architecture decision records live in `docs/adr/` (`NNNN-<slug>.md`).
+Architecture decision records live in `docs/decisions/` (`NNNN-<slug>.md`).
 `AGENTS.md` is the canonical instruction file; `CLAUDE.md` points to it.
 
 ## Ticket file shape

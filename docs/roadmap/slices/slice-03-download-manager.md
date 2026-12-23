@@ -2,7 +2,7 @@
 
 **Depends on:** [Slice 2](slice-02-torrent-inspection.md) · **Next:** [Slice 4 — Stream an incomplete torrent video →](slice-04-torrent-streaming.md)
 
-**Implementation status:** Implemented — `src/coordinator.rs`, `src/ui/downloads.rs`; coverage in `tests/torrent_flow.rs`, `tests/queue_and_playback.rs`. Audit fixes landed: lazy selected-file storage, validation before filesystem side effects, Failed-torrent Resume, active pause/resume and storage-error tests (see [audit report](../audits/2026-12-17-codebase-audit.md)).
+**Implementation status:** Implemented — `src/coordinator.rs`, `src/ui/downloads.rs`; coverage in `tests/torrent_flow.rs`, `tests/queue_and_playback.rs`. Audit fixes landed: lazy selected-file storage, validation before filesystem side effects, Failed-torrent Resume, active pause/resume and storage-error tests (see audit report).
 
 **User story**
 

@@ -7,7 +7,7 @@ use crate::ui::widgets::{
     TextInput, button, button_with_icon, chip, danger_button_with_icon, primary_button_with_icon,
 };
 use gpui::{
-    AnyElement, Context, FontWeight, PathPromptOptions, ScrollAnchor, ScrollHandle, Window, div,
+    AnyElement, Context, FontWeight, PathPromptOptions, ScrollAnchor, Window, div, list,
     prelude::*, px, rgb, rgba,
 };
 use gpui_icons::LucideIcon;
@@ -301,21 +301,6 @@ fn section_panel(
         .into_any_element()
 }
 
-fn settings_scroll(content: impl IntoElement, scroll: &ScrollHandle) -> AnyElement {
-    div()
-        .id("settings.screen")
-        .role(gpui::Role::Group)
-        .aria_label("Settings")
-        .accessibility_id("settings.screen")
-        .debug_selector(|| "settings.screen".to_string())
-        .size_full()
-        .overflow_y_scroll()
-        .restrict_scroll_to_axis()
-        .track_scroll(scroll)
-        .child(content)
-        .into_any_element()
-}
-
 fn format_thousands(count: u32) -> String {
     let digits = count.to_string();
     let mut out = String::new();
@@ -546,6 +531,95 @@ fn provider_row(
         .into_any_element()
 }
 
+/// Data every Settings section builder needs, rebuilt once per Settings render.
+#[derive(Clone, Default)]
+pub(crate) struct SettingsShared {
+    compact: bool,
+    query: String,
+    draft: crate::core::state::AppSettings,
+    validation: SettingsValidation,
+    anchors: std::collections::HashMap<SettingsField, ScrollAnchor>,
+}
+
+/// One Settings section, built on demand so only what is on screen is laid out.
+#[derive(Clone)]
+pub(crate) struct SettingsSection {
+    id: &'static str,
+    category: SettingsCategory,
+    title: &'static str,
+    description: &'static str,
+    rows: fn(&mut AppView, &SettingsShared, &mut Context<AppView>) -> Vec<AnyElement>,
+}
+
+const PLAYBACK_DESC: &str = "Control how playback starts, resumes and restores your position.";
+const DOWNLOADS_DESC: &str = "Choose where downloads are saved and how many run at once.";
+const NETWORK_DESC: &str = "Limit transfer bandwidth. Leave a field empty for unlimited.";
+const SEARCH_DESC: &str = "Defaults for Discover and management of search plugins.";
+const CONTENT_DESC: &str =
+    "Control adult visibility, subtitle selection, video extensions and metadata.";
+const SERVICES_DESC: &str = "Optional metadata providers. Keys are stored locally and never logged or backed up; quotas are treated as scarce.";
+const DATA_DESC: &str = "Back up, restore or clear your library, plugins and torrent state.";
+const ABOUT_DESC: &str = "Application version, license and privacy facts.";
+
+const SETTINGS_SECTIONS: [SettingsSection; 8] = [
+    SettingsSection {
+        id: "settings.section.playback",
+        category: SettingsCategory::Playback,
+        title: "Playback",
+        description: PLAYBACK_DESC,
+        rows: AppView::settings_playback_rows,
+    },
+    SettingsSection {
+        id: "settings.section.downloads",
+        category: SettingsCategory::Downloads,
+        title: "Downloads",
+        description: DOWNLOADS_DESC,
+        rows: AppView::settings_downloads_rows,
+    },
+    SettingsSection {
+        id: "settings.section.network",
+        category: SettingsCategory::Network,
+        title: "Network",
+        description: NETWORK_DESC,
+        rows: AppView::settings_network_rows,
+    },
+    SettingsSection {
+        id: "settings.section.search",
+        category: SettingsCategory::Search,
+        title: "Search",
+        description: SEARCH_DESC,
+        rows: AppView::settings_search_rows,
+    },
+    SettingsSection {
+        id: "settings.section.content",
+        category: SettingsCategory::Content,
+        title: "Content & Subtitles",
+        description: CONTENT_DESC,
+        rows: AppView::settings_content_rows,
+    },
+    SettingsSection {
+        id: "settings.section.services",
+        category: SettingsCategory::Services,
+        title: "Services",
+        description: SERVICES_DESC,
+        rows: AppView::settings_services_rows,
+    },
+    SettingsSection {
+        id: "settings.section.data",
+        category: SettingsCategory::Data,
+        title: "Backup & Restore",
+        description: DATA_DESC,
+        rows: AppView::settings_data_rows,
+    },
+    SettingsSection {
+        id: "settings.section.about",
+        category: SettingsCategory::About,
+        title: "About",
+        description: ABOUT_DESC,
+        rows: AppView::settings_about_rows,
+    },
+];
+
 impl AppView {
     /// Parse every editable Settings field from the live inputs and compare
     /// against the saved settings. Non-form fields are taken from the saved
@@ -716,9 +790,19 @@ impl AppView {
             SettingsField::AvailabilityRegion => self.settings_availability_region.clone(),
         };
         input.update(cx, |input, cx| input.focus(window, cx));
-        if let Some(anchor) = self.settings_anchors.get(&field).cloned() {
-            anchor.scroll_to(window, cx);
-        }
+    }
+
+    /// List item index (0 is the page header) of the section holding `field`.
+    fn settings_section_item_for_field(&self, field: SettingsField) -> usize {
+        let section_id = match field {
+            SettingsField::AvailabilityRegion => "settings.section.search",
+            _ => "settings.section.downloads",
+        };
+        self.settings_sections
+            .iter()
+            .position(|section| section.id == section_id)
+            .map(|index| index + 1)
+            .unwrap_or(1)
     }
 
     pub(crate) fn render_settings(
@@ -726,28 +810,259 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if let Some(field) = self.settings_pending_focus.take() {
-            self.focus_settings_field(field, window, cx);
+        if let Some(field) = self.settings_pending_focus {
+            let target = self.settings_section_item_for_field(field);
+            self.settings_list_state.scroll_to_reveal_item(target);
+            if self.settings_list_state.bounds_for_item(target).is_some() {
+                self.settings_pending_focus = None;
+                self.focus_settings_field(field, window, cx);
+            }
         }
         let compact = window.viewport_size().width.as_f32() < 720.0;
         let form = self.settings_form_state(cx);
-        let validation = form.validation;
-        let dirty = form.dirty;
-        let draft = self.settings_draft.clone();
-        let settings_anchors = self.settings_anchors.clone();
         let query = self
             .settings_search_input
             .read(cx)
             .text()
             .trim()
             .to_lowercase();
+        let shared = SettingsShared {
+            compact,
+            query: query.clone(),
+            draft: self.settings_draft.clone(),
+            validation: form.validation.clone(),
+            anchors: self.settings_anchors.clone(),
+        };
+        let mut sections: Vec<SettingsSection> = Vec::new();
+        for section in SETTINGS_SECTIONS {
+            if query.is_empty()
+                && self.settings_category != SettingsCategory::All
+                && self.settings_category != section.category
+            {
+                continue;
+            }
+            let rows = (section.rows)(self, &shared, cx);
+            if !rows.is_empty() {
+                sections.push(section);
+            }
+        }
+        let shape = (
+            sections.len(),
+            query.clone(),
+            self.settings_category,
+            form.dirty,
+        );
+        self.settings_shared = shared;
+        self.settings_sections = sections;
+        self.settings_no_matches = self.settings_sections.is_empty() && !query.is_empty();
+        let item_count = self.settings_sections.len() + 1 + usize::from(self.settings_no_matches);
+        if self.settings_list_state.item_count() != item_count {
+            self.settings_list_state.reset(item_count);
+        } else if shape != self.settings_sections_shape {
+            self.settings_list_state.remeasure_items(0..item_count);
+        }
+        self.settings_sections_shape = shape;
+        let handle = cx.entity().downgrade();
+        let list = list(
+            self.settings_list_state.clone(),
+            move |index, window, cx| {
+                handle
+                    .update(cx, |view, cx| view.render_settings_item(index, window, cx))
+                    .unwrap_or_else(|_| div().into_any_element())
+            },
+        )
+        .flex_1()
+        .min_h_0()
+        .w_full();
+        div()
+            .id("settings.screen")
+            .role(gpui::Role::Group)
+            .aria_label("Settings")
+            .accessibility_id("settings.screen")
+            .debug_selector(|| "settings.screen".to_string())
+            .size_full()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(list)
+            .into_any_element()
+    }
+
+    /// One virtualised Settings list item: item 0 is the page header, the rest
+    /// are sections built on demand.
+    pub(crate) fn render_settings_item(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let compact = window.viewport_size().width.as_f32() < 720.0;
+        if index == 0 {
+            return self.render_settings_header(compact, cx);
+        }
+        if index > self.settings_sections.len() {
+            let query = self.settings_shared.query.clone();
+            return div()
+                .when(compact, |el| el.px(px(16.0)))
+                .when(!compact, |el| el.px(px(36.0)))
+                .pb(px(12.0))
+                .w_full()
+                .child(
+                    div()
+                        .id("settings.no_matches")
+                        .role(gpui::Role::Group)
+                        .aria_label("No matching settings")
+                        .accessibility_id("settings.no_matches")
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap_2()
+                        .py(px(36.0))
+                        .rounded(px(theme::RADIUS_LG))
+                        .bg(rgb(theme::surface()))
+                        .border_1()
+                        .border_color(rgba(theme::subtle_border()))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(theme::text()))
+                                .child(format!("No settings match \"{}\"", query)),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(theme::text_muted()))
+                                .child("Try a different search or clear the search field."),
+                        ),
+                )
+                .into_any_element();
+        }
+        let Some(section) = self.settings_sections.get(index - 1).cloned() else {
+            return div().into_any_element();
+        };
+        let shared = self.settings_shared.clone();
+        let rows = (section.rows)(self, &shared, cx);
+        if rows.is_empty() {
+            return div().into_any_element();
+        }
+        let panel = section_panel(section.id, section.title, section.description, rows);
+        div()
+            .when(compact, |el| el.px(px(16.0)))
+            .when(!compact, |el| el.px(px(36.0)))
+            .pb(px(12.0))
+            .w_full()
+            .child(panel)
+            .into_any_element()
+    }
+
+    /// The Settings title, save area, search field and category tabs.
+    fn render_settings_header(&mut self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
+        let form = self.settings_form_state(cx);
+        let dirty = form.dirty;
+        let query = self
+            .settings_search_input
+            .read(cx)
+            .text()
+            .trim()
+            .to_lowercase();
+        // --- Build page -------------------------------------------------------------
+        let save_button =
+            primary_button_with_icon("settings.save", "Save changes", LucideIcon::Save)
+                .aria_disabled(!dirty)
+                .when(!dirty, |el| el.opacity(0.5))
+                .when(dirty, |el| {
+                    el.on_click(cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)))
+                });
+        let save_area = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .when(dirty, |el| {
+                el.child(
+                    div()
+                        .id("settings.unsaved_indicator")
+                        .role(gpui::Role::Status)
+                        .aria_label("Unsaved changes")
+                        .accessibility_id("settings.unsaved_indicator")
+                        .debug_selector(|| "settings.unsaved_indicator".to_string())
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::warning()))
+                        .child("Unsaved changes"),
+                )
+            })
+            .child(save_button)
+            .into_any_element();
+
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .w_full()
+            .when(compact, |el| el.px(px(16.0)).pt(px(16.0)))
+            .when(!compact, |el| el.px(px(36.0)).pt(px(18.0)))
+            .pb(px(12.0))
+            .child(components::page_header(
+                "settings.heading",
+                "Settings",
+                "Customize your application and playback experience.",
+                Some(save_area),
+            ));
+
+        // Search and category navigation
+        body = body.child(
+            div()
+                .flex()
+                .when(compact, |el| el.flex_col().items_start().gap_2())
+                .when(!compact, |el| el.items_center().gap_5())
+                .w_full()
+                .child(
+                    div()
+                        .when(compact, |el| el.w_full())
+                        .when(!compact, |el| el.w(px(280.0)).flex_shrink_0())
+                        .child(self.settings_search_input.clone()),
+                )
+                .child(div().flex().flex_wrap().items_center().gap_3().children(
+                    SettingsCategory::tabs().iter().map(|(option, id, label)| {
+                        components::underline_tab(
+                            *id,
+                            *label,
+                            self.settings_category == *option && query.is_empty(),
+                            None,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.settings_category = *option;
+                            view.settings_search_input.update(cx, |input, cx| {
+                                input.set_text("", cx);
+                            });
+                            cx.notify();
+                        }))
+                    }),
+                )),
+        );
+
+        body.into_any_element()
+    }
+
+    #[allow(unused_variables)]
+    fn settings_playback_rows(
+        &mut self,
+        s: &SettingsShared,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let compact = s.compact;
+        let query = s.query.clone();
+        let draft = s.draft.clone();
+        let validation = s.validation.clone();
+        let settings_anchors = s.anchors.clone();
         let category = self.settings_category;
         let effective_category = if query.is_empty() {
             category
         } else {
             SettingsCategory::All
         };
-
         let toggle = |id: &'static str,
                       label: &'static str,
                       value: bool,
@@ -759,7 +1074,6 @@ impl AppView {
                 cx.notify();
             }))
         };
-
         let section_selected = |cat: SettingsCategory| {
             effective_category == SettingsCategory::All || effective_category == cat
         };
@@ -773,9 +1087,8 @@ impl AppView {
         let include_section_all = |title: &str, description: &str| {
             !query.is_empty() && matches_query(&query, &[title, description])
         };
-
         // --- Playback ---------------------------------------------------------------
-        let playback_desc = "Control how playback starts, resumes and restores your position.";
+        let playback_desc = PLAYBACK_DESC;
         let playback_section_match = include_section_all("Playback", playback_desc);
         let mut playback_rows: Vec<AnyElement> = Vec::new();
         {
@@ -815,8 +1128,52 @@ impl AppView {
             }
         }
 
+        playback_rows
+    }
+
+    #[allow(unused_variables)]
+    fn settings_downloads_rows(
+        &mut self,
+        s: &SettingsShared,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let compact = s.compact;
+        let query = s.query.clone();
+        let draft = s.draft.clone();
+        let validation = s.validation.clone();
+        let settings_anchors = s.anchors.clone();
+        let category = self.settings_category;
+        let effective_category = if query.is_empty() {
+            category
+        } else {
+            SettingsCategory::All
+        };
+        let toggle = |id: &'static str,
+                      label: &'static str,
+                      value: bool,
+                      field: fn(&mut crate::core::state::AppSettings) -> &mut bool,
+                      cx: &mut Context<Self>| {
+            components::switch(id, label, value).on_click(cx.listener(move |view, _, _, cx| {
+                let v = field(&mut view.settings_draft);
+                *v = !*v;
+                cx.notify();
+            }))
+        };
+        let section_selected = |cat: SettingsCategory| {
+            effective_category == SettingsCategory::All || effective_category == cat
+        };
+        let show_category = |cat: SettingsCategory| -> bool {
+            if query.is_empty() {
+                section_selected(cat)
+            } else {
+                true
+            }
+        };
+        let include_section_all = |title: &str, description: &str| {
+            !query.is_empty() && matches_query(&query, &[title, description])
+        };
         // --- Downloads --------------------------------------------------------------
-        let downloads_desc = "Choose where downloads are saved and how many run at once.";
+        let downloads_desc = DOWNLOADS_DESC;
         let downloads_section_match = include_section_all("Downloads", downloads_desc);
         let mut downloads_rows: Vec<AnyElement> = Vec::new();
         {
@@ -883,8 +1240,52 @@ impl AppView {
             }
         }
 
+        downloads_rows
+    }
+
+    #[allow(unused_variables)]
+    fn settings_network_rows(
+        &mut self,
+        s: &SettingsShared,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let compact = s.compact;
+        let query = s.query.clone();
+        let draft = s.draft.clone();
+        let validation = s.validation.clone();
+        let settings_anchors = s.anchors.clone();
+        let category = self.settings_category;
+        let effective_category = if query.is_empty() {
+            category
+        } else {
+            SettingsCategory::All
+        };
+        let toggle = |id: &'static str,
+                      label: &'static str,
+                      value: bool,
+                      field: fn(&mut crate::core::state::AppSettings) -> &mut bool,
+                      cx: &mut Context<Self>| {
+            components::switch(id, label, value).on_click(cx.listener(move |view, _, _, cx| {
+                let v = field(&mut view.settings_draft);
+                *v = !*v;
+                cx.notify();
+            }))
+        };
+        let section_selected = |cat: SettingsCategory| {
+            effective_category == SettingsCategory::All || effective_category == cat
+        };
+        let show_category = |cat: SettingsCategory| -> bool {
+            if query.is_empty() {
+                section_selected(cat)
+            } else {
+                true
+            }
+        };
+        let include_section_all = |title: &str, description: &str| {
+            !query.is_empty() && matches_query(&query, &[title, description])
+        };
         // --- Network ----------------------------------------------------------------
-        let network_desc = "Limit transfer bandwidth. Leave a field empty for unlimited.";
+        let network_desc = NETWORK_DESC;
         let network_section_match = include_section_all("Network", network_desc);
         let mut network_rows: Vec<AnyElement> = Vec::new();
         {
@@ -948,8 +1349,52 @@ impl AppView {
             }
         }
 
+        network_rows
+    }
+
+    #[allow(unused_variables)]
+    fn settings_search_rows(
+        &mut self,
+        s: &SettingsShared,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let compact = s.compact;
+        let query = s.query.clone();
+        let draft = s.draft.clone();
+        let validation = s.validation.clone();
+        let settings_anchors = s.anchors.clone();
+        let category = self.settings_category;
+        let effective_category = if query.is_empty() {
+            category
+        } else {
+            SettingsCategory::All
+        };
+        let toggle = |id: &'static str,
+                      label: &'static str,
+                      value: bool,
+                      field: fn(&mut crate::core::state::AppSettings) -> &mut bool,
+                      cx: &mut Context<Self>| {
+            components::switch(id, label, value).on_click(cx.listener(move |view, _, _, cx| {
+                let v = field(&mut view.settings_draft);
+                *v = !*v;
+                cx.notify();
+            }))
+        };
+        let section_selected = |cat: SettingsCategory| {
+            effective_category == SettingsCategory::All || effective_category == cat
+        };
+        let show_category = |cat: SettingsCategory| -> bool {
+            if query.is_empty() {
+                section_selected(cat)
+            } else {
+                true
+            }
+        };
+        let include_section_all = |title: &str, description: &str| {
+            !query.is_empty() && matches_query(&query, &[title, description])
+        };
         // --- Search -----------------------------------------------------------------
-        let search_desc = "Defaults for Discover and management of search plugins.";
+        let search_desc = SEARCH_DESC;
         let search_section_match = include_section_all("Search", search_desc);
         let mut search_rows: Vec<AnyElement> = Vec::new();
         {
@@ -1032,9 +1477,52 @@ impl AppView {
             }
         }
 
+        search_rows
+    }
+
+    #[allow(unused_variables)]
+    fn settings_content_rows(
+        &mut self,
+        s: &SettingsShared,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let compact = s.compact;
+        let query = s.query.clone();
+        let draft = s.draft.clone();
+        let validation = s.validation.clone();
+        let settings_anchors = s.anchors.clone();
+        let category = self.settings_category;
+        let effective_category = if query.is_empty() {
+            category
+        } else {
+            SettingsCategory::All
+        };
+        let toggle = |id: &'static str,
+                      label: &'static str,
+                      value: bool,
+                      field: fn(&mut crate::core::state::AppSettings) -> &mut bool,
+                      cx: &mut Context<Self>| {
+            components::switch(id, label, value).on_click(cx.listener(move |view, _, _, cx| {
+                let v = field(&mut view.settings_draft);
+                *v = !*v;
+                cx.notify();
+            }))
+        };
+        let section_selected = |cat: SettingsCategory| {
+            effective_category == SettingsCategory::All || effective_category == cat
+        };
+        let show_category = |cat: SettingsCategory| -> bool {
+            if query.is_empty() {
+                section_selected(cat)
+            } else {
+                true
+            }
+        };
+        let include_section_all = |title: &str, description: &str| {
+            !query.is_empty() && matches_query(&query, &[title, description])
+        };
         // --- Content & Subtitles ----------------------------------------------------
-        let content_desc =
-            "Control adult visibility, subtitle selection, video extensions and metadata.";
+        let content_desc = CONTENT_DESC;
         let content_section_match = include_section_all("Content & Subtitles", content_desc);
         let mut content_rows: Vec<AnyElement> = Vec::new();
         {
@@ -1124,8 +1612,52 @@ impl AppView {
             }
         }
 
+        content_rows
+    }
+
+    #[allow(unused_variables)]
+    fn settings_services_rows(
+        &mut self,
+        s: &SettingsShared,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let compact = s.compact;
+        let query = s.query.clone();
+        let draft = s.draft.clone();
+        let validation = s.validation.clone();
+        let settings_anchors = s.anchors.clone();
+        let category = self.settings_category;
+        let effective_category = if query.is_empty() {
+            category
+        } else {
+            SettingsCategory::All
+        };
+        let toggle = |id: &'static str,
+                      label: &'static str,
+                      value: bool,
+                      field: fn(&mut crate::core::state::AppSettings) -> &mut bool,
+                      cx: &mut Context<Self>| {
+            components::switch(id, label, value).on_click(cx.listener(move |view, _, _, cx| {
+                let v = field(&mut view.settings_draft);
+                *v = !*v;
+                cx.notify();
+            }))
+        };
+        let section_selected = |cat: SettingsCategory| {
+            effective_category == SettingsCategory::All || effective_category == cat
+        };
+        let show_category = |cat: SettingsCategory| -> bool {
+            if query.is_empty() {
+                section_selected(cat)
+            } else {
+                true
+            }
+        };
+        let include_section_all = |title: &str, description: &str| {
+            !query.is_empty() && matches_query(&query, &[title, description])
+        };
         // --- Services --------------------------------------------------------------
-        let services_desc = "Optional metadata providers. Keys are stored locally and never logged or backed up; quotas are treated as scarce.";
+        let services_desc = SERVICES_DESC;
         let services_section_match = include_section_all("Services", services_desc);
         let mut services_rows: Vec<AnyElement> = Vec::new();
         {
@@ -1277,8 +1809,52 @@ impl AppView {
             }
         }
 
+        services_rows
+    }
+
+    #[allow(unused_variables)]
+    fn settings_data_rows(
+        &mut self,
+        s: &SettingsShared,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let compact = s.compact;
+        let query = s.query.clone();
+        let draft = s.draft.clone();
+        let validation = s.validation.clone();
+        let settings_anchors = s.anchors.clone();
+        let category = self.settings_category;
+        let effective_category = if query.is_empty() {
+            category
+        } else {
+            SettingsCategory::All
+        };
+        let toggle = |id: &'static str,
+                      label: &'static str,
+                      value: bool,
+                      field: fn(&mut crate::core::state::AppSettings) -> &mut bool,
+                      cx: &mut Context<Self>| {
+            components::switch(id, label, value).on_click(cx.listener(move |view, _, _, cx| {
+                let v = field(&mut view.settings_draft);
+                *v = !*v;
+                cx.notify();
+            }))
+        };
+        let section_selected = |cat: SettingsCategory| {
+            effective_category == SettingsCategory::All || effective_category == cat
+        };
+        let show_category = |cat: SettingsCategory| -> bool {
+            if query.is_empty() {
+                section_selected(cat)
+            } else {
+                true
+            }
+        };
+        let include_section_all = |title: &str, description: &str| {
+            !query.is_empty() && matches_query(&query, &[title, description])
+        };
         // --- Backup & Restore ------------------------------------------------------
-        let data_desc = "Back up, restore or clear your library, plugins and torrent state.";
+        let data_desc = DATA_DESC;
         let data_section_match = include_section_all("Backup & Restore", data_desc);
         let mut data_rows: Vec<AnyElement> = Vec::new();
         {
@@ -1434,8 +2010,27 @@ impl AppView {
             }
         }
 
+        data_rows
+    }
+
+    #[allow(unused_variables)]
+    fn settings_about_rows(
+        &mut self,
+        s: &SettingsShared,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let query = s.query.clone();
+        let category = self.settings_category;
+        let effective_category = if query.is_empty() {
+            category
+        } else {
+            SettingsCategory::All
+        };
+        let section_selected = |cat: SettingsCategory| {
+            effective_category == SettingsCategory::All || effective_category == cat
+        };
         // --- About ------------------------------------------------------------------
-        let about_desc = "Application version, license and privacy facts.";
+        let about_desc = ABOUT_DESC;
         let about_row_match = matches_query(
             &query,
             &["version", "license", "privacy", "torrent video player"],
@@ -1445,222 +2040,38 @@ impl AppView {
         } else {
             section_selected(SettingsCategory::About)
         };
-
-        // --- Build page -------------------------------------------------------------
-        let save_button =
-            primary_button_with_icon("settings.save", "Save changes", LucideIcon::Save)
-                .aria_disabled(!dirty)
-                .when(!dirty, |el| el.opacity(0.5))
-                .when(dirty, |el| {
-                    el.on_click(cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)))
-                });
-        let save_area = div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .when(dirty, |el| {
-                el.child(
-                    div()
-                        .id("settings.unsaved_indicator")
-                        .role(gpui::Role::Status)
-                        .aria_label("Unsaved changes")
-                        .accessibility_id("settings.unsaved_indicator")
-                        .debug_selector(|| "settings.unsaved_indicator".to_string())
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::warning()))
-                        .child("Unsaved changes"),
-                )
-            })
-            .child(save_button)
-            .into_any_element();
-
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap(px(12.0))
-            .w_full()
-            .flex_shrink_0()
-            .child(components::page_header(
-                "settings.heading",
-                "Settings",
-                "Customize your application and playback experience.",
-                Some(save_area),
-            ));
-
-        // Search and category navigation
-        body = body.child(
-            div()
-                .flex()
-                .when(compact, |el| el.flex_col().items_start().gap_2())
-                .when(!compact, |el| el.items_center().gap_5())
-                .w_full()
-                .child(
-                    div()
-                        .when(compact, |el| el.w_full())
-                        .when(!compact, |el| el.w(px(280.0)).flex_shrink_0())
-                        .child(self.settings_search_input.clone()),
-                )
-                .child(div().flex().flex_wrap().items_center().gap_3().children(
-                    SettingsCategory::tabs().iter().map(|(option, id, label)| {
-                        components::underline_tab(
-                            *id,
-                            *label,
-                            self.settings_category == *option && query.is_empty(),
-                            None,
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.settings_category = *option;
-                            view.settings_search_input.update(cx, |input, cx| {
-                                input.set_text("", cx);
-                            });
-                            cx.notify();
-                        }))
-                    }),
-                )),
-        );
-
-        let mut sections: Vec<AnyElement> = Vec::new();
-        if show_category(SettingsCategory::Playback) && !playback_rows.is_empty() {
-            sections.push(section_panel(
-                "settings.section.playback",
-                "Playback",
-                playback_desc,
-                playback_rows,
-            ));
+        if !about_visible {
+            return Vec::new();
         }
-        if show_category(SettingsCategory::Downloads) && !downloads_rows.is_empty() {
-            sections.push(section_panel(
-                "settings.section.downloads",
-                "Downloads",
-                downloads_desc,
-                downloads_rows,
-            ));
-        }
-        if show_category(SettingsCategory::Network) && !network_rows.is_empty() {
-            sections.push(section_panel(
-                "settings.section.network",
-                "Network",
-                network_desc,
-                network_rows,
-            ));
-        }
-        if show_category(SettingsCategory::Search) && !search_rows.is_empty() {
-            sections.push(section_panel(
-                "settings.section.search",
-                "Search",
-                search_desc,
-                search_rows,
-            ));
-        }
-        if show_category(SettingsCategory::Content) && !content_rows.is_empty() {
-            sections.push(section_panel(
-                "settings.section.content",
-                "Content & Subtitles",
-                content_desc,
-                content_rows,
-            ));
-        }
-        if show_category(SettingsCategory::Services) && !services_rows.is_empty() {
-            sections.push(section_panel(
-                "settings.section.services",
-                "Services",
-                services_desc,
-                services_rows,
-            ));
-        }
-        if show_category(SettingsCategory::Data) && !data_rows.is_empty() {
-            sections.push(section_panel(
-                "settings.section.data",
-                "Backup & Restore",
-                data_desc,
-                data_rows,
-            ));
-        }
-        if about_visible {
-            sections.push(section_panel(
-                "settings.section.about",
-                "About",
-                about_desc,
-                vec![
-                    setting_row(
-                        "Version & license",
-                        "Torrent Video Player · GPL-2.0-or-later",
-                        div()
-                            .text_sm()
-                            .font_family(theme::FONT_MONO)
-                            .text_color(rgb(theme::text()))
-                            .child(format!("v{}", env!("CARGO_PKG_VERSION")))
-                            .into_any_element(),
-                    ),
-                    setting_row(
-                        "Playback & privacy",
-                        "Uses system libmpv; no separate player process. Peer connections are direct, so your IP address is visible to peers.",
-                        div()
-                            .text_xs()
-                            .text_color(rgb(theme::text_muted()))
-                            .child("Local-first")
-                            .into_any_element(),
-                    ),
-                    setting_row(
-                        "Data attribution",
-                        "This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability data is provided by JustWatch via TMDB. TV metadata from TVmaze is used under CC BY-SA 4.0 with attribution. Anime metadata is provided by AniList. Metadata from OMDb.",
-                        div()
-                            .text_xs()
-                            .text_color(rgb(theme::text_muted()))
-                            .child("Third-party")
-                            .into_any_element(),
-                    ),
-                ],
-            ));
-        }
-
-        if sections.is_empty() {
-            body = body.child(
+        vec![
+            setting_row(
+                "Version & license",
+                "Torrent Video Player · GPL-2.0-or-later",
                 div()
-                    .id("settings.no_matches")
-                    .role(gpui::Role::Group)
-                    .aria_label("No matching settings")
-                    .accessibility_id("settings.no_matches")
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap_2()
-                    .py(px(36.0))
-                    .rounded(px(theme::RADIUS_LG))
-                    .bg(rgb(theme::surface()))
-                    .border_1()
-                    .border_color(rgba(theme::subtle_border()))
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme::text()))
-                            .child(format!("No settings match \"{}\"", query)),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(theme::text_muted()))
-                            .child("Try a different search or clear the search field."),
-                    ),
-            );
-        } else {
-            body = body.children(sections);
-        }
-
-        let scroll_handle = self.settings_scroll.clone();
-        settings_scroll(
-            div()
-                .when(compact, |el| el.p_4())
-                .when(!compact, |el| el.px(px(36.0)).py(px(18.0)))
-                .flex()
-                .flex_col()
-                .w_full()
-                .flex_shrink_0()
-                .child(body),
-            &scroll_handle,
-        )
+                    .text_sm()
+                    .font_family(theme::FONT_MONO)
+                    .text_color(rgb(theme::text()))
+                    .child(format!("v{}", env!("CARGO_PKG_VERSION")))
+                    .into_any_element(),
+            ),
+            setting_row(
+                "Playback & privacy",
+                "Uses system libmpv; no separate player process. Peer connections are direct, so your IP address is visible to peers.",
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child("Local-first")
+                    .into_any_element(),
+            ),
+            setting_row(
+                "Data attribution",
+                "This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability data is provided by JustWatch via TMDB. TV metadata from TVmaze is used under CC BY-SA 4.0 with attribution. Anime metadata is provided by AniList. Metadata from OMDb.",
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child("Third-party")
+                    .into_any_element(),
+            ),
+        ]
     }
 }

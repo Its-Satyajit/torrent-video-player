@@ -4,7 +4,7 @@
 
 **Depends on:** — · **Next:** [Slice 1 — Local video playback →](slice-01-local-player.md)
 
-**Implementation status:** Implemented — technical prototype, custom mpv stream protocol, and ADRs in `docs/adr/`. Automated coverage: `tests/smoke.rs`, `tests/local_playback.rs`, `tests/streaming.rs`.
+**Implementation status:** Implemented — technical prototype, custom mpv stream protocol, and ADRs in `docs/decisions/`. Automated coverage: `tests/smoke.rs`, `tests/local_playback.rs`, `tests/streaming.rs`.
 
 **Objective:** Eliminate the two largest architectural risks before developing the full application.
 
@@ -92,10 +92,10 @@ Check:
 - [x] A viable native dependency and distribution plan exists.
 
 **Deliverable:** A technical prototype and architecture decision records in
-[`docs/adr/`](../../adr/).
+[`docs/decisions/`](../../decisions/).
 
 ```text
-docs/adr/
+docs/decisions/
 ├── 0001-media-engine.md
 ├── 0002-video-rendering.md
 ├── 0003-torrent-stream-adapter.md

@@ -31,11 +31,11 @@ This file is the index. Each slice has its own file under
 
 | Document | What it covers |
 |---|---|
-| [`roadmap/technical-decisions.md`](roadmap/technical-decisions.md) | Stack choices, verified API capability, WebTorrent evaluation, licensing decision |
+| [`decisions/rationale.md`](decisions/rationale.md) | Stack choices, verified API capability, WebTorrent evaluation, licensing decision |
 | [`UI_DESIGN.md`](UI_DESIGN.md) | Design tokens, bundled fonts/icons, shell layout, screens, UI gaps |
 | [`MEDIA.md`](MEDIA.md) | Video-only Discover, content classification, subtitle and artwork management, media library model, external metadata |
 | [`SEARCH_PLUGINS.md`](SEARCH_PLUGINS.md) | qBittorrent Nova 3 search plugin compatibility: pinned upstream, runtime, trust model, tested plugins |
-| [`UX_REDESIGN.md`](UX_REDESIGN.md) | Premium streaming UX redesign brief, UX audit, design system, slice plan (`.scratch/ux-redesign/`) |
+| [`UX_REDESIGN.md`](UX_REDESIGN.md) | Premium streaming UX redesign brief, UX audit, design system, slice plan (an internal note) |
 | [`DEBUG_BRIDGE.md`](DEBUG_BRIDGE.md) | Development-only debug bridge, UI/state snapshots, stable IDs, screenshots, overlay, GPUI interaction tests |
 | [`DOWNLOAD_PRIORITY.md`](DOWNLOAD_PRIORITY.md) | Playback-aware download priority: session cap tiers, prefetching the next episode, settings |
 | [`CI.md`](CI.md) | GitHub Actions workflow (currently disabled), what it checks, the screenshot gate, re-activation criteria |
@@ -44,15 +44,15 @@ This file is the index. Each slice has its own file under
 | [`roadmap/risks.md`](roadmap/risks.md) | Risk register and the three critical engineering rules |
 | [`roadmap/evidence.md`](roadmap/evidence.md) | Evidence vs. assumption matrix and primary references |
 | [`roadmap/testing.md`](roadmap/testing.md) | Test levels and end-to-end scenario |
-| [`roadmap/audits/2026-12-17-codebase-audit.md`](roadmap/audits/2026-12-17-codebase-audit.md) | Deep audit findings and remediation tracker |
-| [`roadmap/audits/2026-12-17-master-prompt-reconciliation.md`](roadmap/audits/2026-12-17-master-prompt-reconciliation.md) | Master-prompt audit, documentation map, new backlog |
+| `roadmap/audits/2026-12-17-codebase-audit.md` | Deep audit findings and remediation tracker |
+| `roadmap/audits/2026-12-17-master-prompt-reconciliation.md` | Master-prompt audit, documentation map, new backlog |
 | [`roadmap/issue-workflow.md`](roadmap/issue-workflow.md) | `.scratch/` specs, tickets, and slice workflow |
 | [`roadmap/milestones.md`](roadmap/milestones.md) | Release milestones, MVP definition, development order |
 
 **Open work:** every slice is implemented for Linux; the audited list of what
 is left — running the drafted Windows/macOS packages on real hardware, the
 screenshot gate waiting on CI being re-enabled, optional polish — lives in
-[`.scratch/next-session/plan.md`](../.scratch/next-session/plan.md).
+an internal note.
 
 ---
 
@@ -126,7 +126,7 @@ the user can perform its described journey through the actual application.
 
 State reflects this repository: automated tests cover each slice; a live X11
 smoke pass verified the window, embedded video surface and keyboard shortcuts
-(see `.scratch/gui-smoke-verification/`), while a broader visual review remains
+(see an internal note), while a broader visual review remains
 manual. A 2026-12-17 whole-codebase audit found P1/P2/P3 gaps; P1 and main P2
 remediation landed (tickets 01–09, 11 resolved, 74 tests passing, clippy clean).
 All audit tickets 01–11 are resolved. Release verification confirmed archive
@@ -136,12 +136,12 @@ when `DISPLAY` is set). Project licence settled as GPL-2.0-or-later. The UI shel
 top navigation, History screen, design tokens, bundled Geist / Geist Mono
 fonts and embedded Lucide icons via `gpui-icons` (see
 [`UI_DESIGN.md`](UI_DESIGN.md) and
-[`roadmap/audits/2026-12-17-master-prompt-reconciliation.md`](roadmap/audits/2026-12-17-master-prompt-reconciliation.md)).
+`roadmap/audits/2026-12-17-master-prompt-reconciliation.md`).
 WebTorrent WebRTC support was evaluated with a controlled prototype: libtorrent
 with the `webtorrent` feature seeded a local video to a browser WebTorrent
 peer over WebRTC, all pieces hash-verified and range/stream reads matched;
 production support remains deferred due to native build/link and packaging
-cost ([ADR 0005](adr/0005-webtorrent-interoperability.md)). True
+cost ([ADR 0005](decisions/0005-webtorrent-interoperability.md)). True
 mid-transfer ENOSPC and Resume recovery were fault-injected and fixed with
 regression coverage. A development-only GPUI debug bridge now provides
 structured UI/state snapshots, stable component IDs, structured logs,
@@ -150,9 +150,9 @@ by automated GPUI interaction tests ([`DEBUG_BRIDGE.md`](DEBUG_BRIDGE.md));
 release builds compile it out. The full GPUI end-to-end torrent journey
 (magnet clipboard paste → select → throttled download → play before complete →
 seek/buffering → resume → clean close → restart recovery → byte-identical
-completion) was verified live on X11 on 2026-12-17 (`.scratch/gpui-torrent-journey/`,
+completion) was verified live on X11 on 2026-12-17 (an internal note,
 details in [`roadmap/testing.md`](roadmap/testing.md)). The UI gap follow-ups
-landed (`.scratch/ui-gap-followups/`): drag-and-drop `.torrent`/video input
+landed (an internal note): drag-and-drop `.torrent`/video input
 with overlay, bulk select-all-videos, Library filter/sort chips, and grouped
 Settings sections. Remaining future items are the optional GPU-accelerated
 Wayland Render API and Windows/macOS packaging, the remaining UI gaps listed in
@@ -194,6 +194,6 @@ independently. Full detail and the ordered development priority are in
 4. Implement and test; mark tickets resolved and update the slice's
    **Implementation status** line.
 5. If a technical decision or architecture rule changes, update
-   [`roadmap/technical-decisions.md`](roadmap/technical-decisions.md),
+   [`decisions/rationale.md`](decisions/rationale.md),
    [`roadmap/architecture.md`](roadmap/architecture.md), or add an ADR under
-   `docs/adr/`.
+   `docs/decisions/`.
