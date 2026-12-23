@@ -1,6 +1,6 @@
 # Frame drops — investigation (2026-12-21)
 
-Status: tickets 01, 02, 03 and 05 implemented (2026-12-21); 04 open.
+Status: done (2026-12-24) — all tickets closed; 04 closed by 06 (Settings virtualisation).
 
 The reported symptom ("frame drops everywhere: navigation, scrolling, hovering;
 noticeably worse while a video plays") has **two separate causes**:

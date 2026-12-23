@@ -1,7 +1,9 @@
 # Next session — 2026-12-20
 
-Status: open (items 1, 2 done 2026-12-20; item 3 drafted, needs hardware; item 4
-only leaves the human art pass)
+Status: open — only items that need something outside this repo remain: item 3
+Windows/macOS validation (needs those machines; contributor PR #6 covers the
+Windows native build once merged) and item 4's human art pass (needs real
+posters). Items 1 and 2 done 2026-12-20.
 
 Remaining work as of `d263847` (master, in sync with `origin`). Written from a
 repo audit, not from ticket statuses: several `.scratch` status lines were stale,
