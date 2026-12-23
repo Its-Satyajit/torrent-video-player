@@ -7,7 +7,7 @@ arrived yet. Playback runs in-process via libmpv; no external player is
 launched.
 
 Stack: Rust · [GPUI-CE](https://docs.rs/gpui-ce/0.3.0/gpui/) · [librqbit](https://docs.rs/librqbit/9.1.0/librqbit/) · libmpv.
-The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md). The premium streaming UX redesign (audit, design system, implemented screens) is documented in [`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md); the first-time user usability audit and its prioritized plan live in [`docs/UX_FIRST_TIME_AUDIT.md`](docs/UX_FIRST_TIME_AUDIT.md). qBittorrent Nova 3 search plugin support is documented in [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md); video-only Discover, classification, subtitles and artwork are documented in [`docs/MEDIA.md`](docs/MEDIA.md).
+All documentation is indexed in [`docs/README.md`](docs/README.md). The roadmap index and slice acceptance criteria live in [`docs/ROADMAP.md`](docs/ROADMAP.md) (one file per slice under `docs/roadmap/slices/`). Design tokens and UI notes live in [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md). The premium streaming UX redesign (audit, design system, implemented screens) is documented in [`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md); the first-time user usability audit and its prioritized plan live in [`docs/UX_FIRST_TIME_AUDIT.md`](docs/UX_FIRST_TIME_AUDIT.md). qBittorrent Nova 3 search plugin support is documented in [`docs/SEARCH_PLUGINS.md`](docs/SEARCH_PLUGINS.md); video-only Discover, classification, subtitles and artwork are documented in [`docs/MEDIA.md`](docs/MEDIA.md).
 
 ## Prerequisites (Linux, current supported platform)
 

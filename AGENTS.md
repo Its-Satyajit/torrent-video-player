@@ -43,8 +43,13 @@ plain `git`; use `gh` for GitHub pull request and issue actions.
 
 ## Documentation
 
+Rules (in `docs/README.md`): every subject has one authoritative document, other
+documents link to it instead of repeating it, and historical audits never
+compete with the current specification.
+
 `docs/` holds the published design record: `docs/roadmap/` (slices and
 acceptance criteria), `docs/adr/` (decisions), `docs/UI_DESIGN.md`,
 `docs/UX_REDESIGN.md`, `docs/UX_FIRST_TIME_AUDIT.md`, `docs/PERFORMANCE.md`,
 `docs/MEDIA.md`, `docs/SEARCH_PLUGINS.md`, `docs/PACKAGING.md`,
 `docs/CI.md`. Keep docs true to the code and to the tests that prove a claim.
+`docs/README.md` is the index; add a new document there when you add a file.

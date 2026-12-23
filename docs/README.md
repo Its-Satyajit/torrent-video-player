@@ -1,0 +1,54 @@
+# Documentation
+
+This directory is the design record for Torrent Video Player. Start here.
+
+## Rules
+
+1. **One authoritative home.** Every feature, design decision, specification or
+   benchmark has exactly one canonical document.
+2. **Link, don't duplicate.** Other documents refer to the canonical one instead
+   of restating it. If two documents disagree, the canonical one wins and the
+   other gets a link.
+3. **History is not specification.** Audits, investigations and redesign
+   rationale explain *why* something changed; they are marked as historical.
+   Current behaviour is described in the current documents below.
+
+## Current documents
+
+| Document | Covers |
+|---|---|
+| [`../README.md`](../README.md) | Product overview, install, configuration |
+| [`ROADMAP.md`](ROADMAP.md) | Direction, slices and acceptance criteria (`roadmap/`) |
+| [`UI_DESIGN.md`](UI_DESIGN.md) | Design tokens, layout, components, interactions, accessibility |
+| [`UX_REDESIGN.md`](UX_REDESIGN.md) | Product UX redesign and the specs it produced |
+| [`MEDIA.md`](MEDIA.md) | Media discovery, classification, subtitles and artwork |
+| [`SEARCH_PLUGINS.md`](SEARCH_PLUGINS.md) | qBittorrent Nova search plugins |
+| [`INTEGRATIONS.md`](INTEGRATIONS.md) | External metadata providers and services |
+| [`DOWNLOAD_PRIORITY.md`](DOWNLOAD_PRIORITY.md) | Playback-aware ordering and bandwidth |
+| [`BACKUP.md`](BACKUP.md) | Backup and restore |
+| [`PERFORMANCE.md`](PERFORMANCE.md) | How performance is measured and the budgets |
+| [`PACKAGING.md`](PACKAGING.md) | Linux packaging; macOS/Windows drafts |
+| [`CI.md`](CI.md) | Local gate and the (disabled) GitHub workflow |
+| [`DEBUG_BRIDGE.md`](DEBUG_BRIDGE.md) | Development-only inspection bridge |
+| [`LICENSE-AUDIT.md`](LICENSE-AUDIT.md) | Third-party licences |
+| [`adr/`](adr/) | Architecture decision records (0001–0008) |
+| [`agents/`](agents/) | How work is tracked and domain docs are laid out |
+| [`roadmap/`](roadmap/) | Slices, testing strategy, evidence, historical audits |
+
+## Historical documents
+
+These explain a moment in time and are **not** the current specification. Where
+they describe behaviour, the current document above takes precedence.
+
+- [`UX_FIRST_TIME_AUDIT.md`](UX_FIRST_TIME_AUDIT.md) — first-run usability
+  audit (findings F1–F27) and the plan that followed it.
+- [`roadmap/audits/`](roadmap/audits/) — the 2026-12-17 codebase and
+  reconciliation audits.
+
+## Consolidation in progress
+
+The documents above grew organically and a few subjects are explained in more
+than one place (keyboard shortcuts, environment variables, accessibility).
+A consolidation into focused documents under `getting-started/`, `product/`,
+`design/`, `engineering/`, `ux/` and `decisions/` is planned; until it lands,
+treat the table above as the list of canonical homes.
