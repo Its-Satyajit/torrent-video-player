@@ -243,7 +243,7 @@ impl AppView {
             .h(px(layout::TOP_NAV_HEIGHT))
             .flex_shrink_0()
             .px(px(if compact { 14.0 } else { 20.0 }))
-            .bg(gpui::rgba(theme::with_alpha(theme::bg(), 0xF5)))
+            .bg(gpui::rgba(theme::glass()))
             .border_b_1()
             .border_color(rgba(theme::subtle_border()))
             .child(brand)

@@ -977,6 +977,16 @@ fn progress_bar_with_colors(
         .child(fill)
 }
 
+/// Glass surface for floating chrome (menus, popovers, dialogs, top bar): the
+/// translucent fill from the theme plus a hairline border. Kept as a helper so
+/// the treatment stays identical everywhere and stays reversible.
+pub fn glass_surface() -> Div {
+    div()
+        .bg(rgba(theme::glass_strong()))
+        .border_1()
+        .border_color(rgba(theme::subtle_border()))
+}
+
 pub fn card() -> Div {
     div()
         .flex()

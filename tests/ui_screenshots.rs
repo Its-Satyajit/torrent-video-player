@@ -665,3 +665,22 @@ fn render_settings_layout() {
     harness.resize(600.0, 900.0);
     harness.shot("12-settings-compact");
 }
+
+/// Dark-theme baselines: the palette is independent of the platform appearance,
+/// so the redesign needs a scene that forces the dark tokens.
+#[test]
+#[ignore]
+fn render_dark_theme() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    seeded_library(&data_dir, &download_dir);
+    let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+    db.set_setting("theme", "dark").unwrap();
+    let mut harness = Harness::new(data_dir, download_dir);
+    harness.shot("13-home-dark");
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::Library));
+    harness.shot("14-library-dark");
+    harness.update(|view, _| view.coordinator_mut().navigate(Screen::Settings));
+    harness.shot("15-settings-dark");
+}
