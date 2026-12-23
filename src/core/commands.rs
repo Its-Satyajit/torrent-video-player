@@ -11,6 +11,11 @@ pub enum Command {
         reference: String,
         download_dir: Option<PathBuf>,
     },
+    /// Re-add a library item from the source reference stored on it, then
+    /// download that item's file again.
+    RestoreMediaSource {
+        item_id: String,
+    },
     SelectFile {
         torrent_id: String,
         file_index: usize,

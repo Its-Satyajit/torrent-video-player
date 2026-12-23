@@ -137,6 +137,15 @@ debug/accessibility IDs.
   the confirm button is enabled. The confirmation overlay renders above media
   details and other dialogs, and its stable IDs are
   `confirm.{overlay,dialog,title,message,input,cancel,accept}`.
+- Every dialog carries a close (X) icon button in its top-right corner, on the
+  title row: `add_video.close`, `media_details.close_x`, `series_details.close_x`,
+  `search_details.close_x`, `confirm.close_x`, `plugin_trust.close_x`, and the
+  player popovers `player.menu.close` (their header row is the same pattern).
+  The X closes the dialog without running its action; footers keep their
+  labelled Close/Cancel buttons as well.
+- Card action rows wrap inside the card (`flex_wrap`): a card must never clip
+  its own buttons at the right edge when it carries a primary action plus
+  Details.
 
 ## Shell and navigation
 

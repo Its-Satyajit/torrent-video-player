@@ -8,7 +8,7 @@ use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
     button_with_icon, empty_state, ghost_button_with_icon, primary_button_with_icon, progress_bar,
-    progress_bar_on_media,
+    progress_bar_on_media, source_unavailable_label, tooltip_text,
 };
 use gpui::{
     AnyElement, Context, FontWeight, ObjectFit, Window, div, img, linear_color_stop,
@@ -540,8 +540,9 @@ impl AppView {
             let item = item.clone();
             let torrent_id = item.torrent_id.clone();
             let file_index = item.video.torrent_file_index;
-            let playable = self.media_item_playable(&item);
+            let action = self.media_item_action(&item);
             let item_id = item.id.clone();
+            let restore_id = item.id.clone();
             let mut meta = vec![item.category.label().to_string()];
             if let Some(year) = item.year {
                 meta.push(year.to_string());
@@ -553,19 +554,45 @@ impl AppView {
                 .flex()
                 .items_center()
                 .gap_2()
-                .when(playable, |el| {
+                .when(
+                    action == components::MediaItemAction::Playable,
+                    |el| {
+                        el.child(
+                            primary_button_with_icon("home.featured.play", "Play", LucideIcon::Play)
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.handle_command(
+                                        Command::PlayTorrent {
+                                            torrent_id: torrent_id.clone(),
+                                            file_index,
+                                        },
+                                        cx,
+                                    );
+                                })),
+                        )
+                    },
+                )
+                .when(action == components::MediaItemAction::Restorable, |el| {
                     el.child(
-                        primary_button_with_icon("home.featured.play", "Play", LucideIcon::Play)
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.handle_command(
-                                    Command::PlayTorrent {
-                                        torrent_id: torrent_id.clone(),
-                                        file_index,
-                                    },
-                                    cx,
-                                );
-                            })),
+                        primary_button_with_icon(
+                            "home.featured.restore",
+                            "Re-download",
+                            LucideIcon::Download,
+                        )
+                        .tooltip(tooltip_text(
+                            "Re-download: adds the saved magnet or torrent link again and downloads only this item",
+                        ))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.handle_command(
+                                Command::RestoreMediaSource {
+                                    item_id: restore_id.clone(),
+                                },
+                                cx,
+                            );
+                        })),
                     )
+                })
+                .when(action == components::MediaItemAction::Unavailable, |el| {
+                    el.child(source_unavailable_label("home.featured.source_unavailable"))
                 })
                 .child(
                     button_with_icon("home.featured.details", "Details", LucideIcon::Info)
@@ -849,8 +876,9 @@ impl AppView {
     ) -> AnyElement {
         let torrent_id = item.torrent_id.clone();
         let file_index = item.video.torrent_file_index;
-        let playable = self.media_item_playable(item);
+        let action = self.media_item_action(item);
         let item_id = item.id.clone();
+        let restore_id = item.id.clone();
         let mut meta = vec![item.category.label().to_string()];
         if let Some(year) = item.year {
             meta.push(year.to_string());
@@ -868,7 +896,7 @@ impl AppView {
             .flex()
             .items_center()
             .gap_2()
-            .when(playable, |el| {
+            .when(action == components::MediaItemAction::Playable, |el| {
                 el.child(
                     primary_button_with_icon(
                         format!("home.media.{index}.play"),
@@ -885,6 +913,31 @@ impl AppView {
                         );
                     })),
                 )
+            })
+            .when(action == components::MediaItemAction::Restorable, |el| {
+                el.child(
+                    primary_button_with_icon(
+                        format!("home.media.{index}.restore"),
+                        "Re-download",
+                        LucideIcon::Download,
+                    )
+                    .tooltip(tooltip_text(
+                        "Re-download: adds the saved magnet or torrent link again and downloads only this item",
+                    ))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.handle_command(
+                            Command::RestoreMediaSource {
+                                item_id: restore_id.clone(),
+                            },
+                            cx,
+                        );
+                    })),
+                )
+            })
+            .when(action == components::MediaItemAction::Unavailable, |el| {
+                el.child(source_unavailable_label(format!(
+                    "home.media.{index}.source_unavailable"
+                )))
             })
             .child(
                 button_with_icon(

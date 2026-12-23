@@ -39,6 +39,131 @@ struct Samples {
     prev_late: u64,
     #[cfg(feature = "frame-profiler")]
     prev_missed: u64,
+    /// GPUI journal reader for draw phases and slow view phases (ticket-04
+    /// diagnostics: names which phase of a frame costs the time).
+    #[cfg(feature = "frame-profiler")]
+    phases: PhaseSamples,
+}
+
+/// Accumulated draw-phase and per-view timings for one reporting window, read
+/// from GPUI's foreground journal.
+#[cfg(feature = "frame-profiler")]
+struct PhaseSamples {
+    collector: Option<gpui::profiler::journal::ForegroundJournalCollector>,
+    /// One `(request_layout, prepaint, paint)` triple per drawn frame, in
+    /// microseconds.
+    draws: Vec<(u64, u64, u64)>,
+    /// Per view phase above GPUI's floor: name, phase, total and max self time
+    /// in microseconds, and how many frames it showed up in.
+    views: Vec<(String, &'static str, u64, u64, u32)>,
+}
+
+#[cfg(feature = "frame-profiler")]
+impl PhaseSamples {
+    const fn new() -> Self {
+        Self {
+            collector: None,
+            draws: Vec::new(),
+            views: Vec::new(),
+        }
+    }
+
+    /// Drain what the journal recorded since the last report and fold it into
+    /// this window's per-phase and per-view totals.
+    fn drain(&mut self, app: &gpui::App) {
+        use gpui::profiler::journal::ForegroundEvent;
+        let collector = self
+            .collector
+            .get_or_insert_with(|| app.foreground_journal().collector());
+        for entry in collector.collect_unseen().entries {
+            let gpui::profiler::journal::ForegroundJournalEntry::Event(event) = entry else {
+                continue;
+            };
+            match event {
+                ForegroundEvent::Draw(timing) => self.draws.push((
+                    timing.phases.request_layout.as_micros() as u64,
+                    timing.phases.prepaint.as_micros() as u64,
+                    timing.phases.paint.as_micros() as u64,
+                )),
+                ForegroundEvent::View(view) => {
+                    let micros = view.self_duration.as_micros() as u64;
+                    let phase = view.phase.as_str();
+                    match self
+                        .views
+                        .iter_mut()
+                        .find(|(name, p, ..)| *p == phase && *name == view.name)
+                    {
+                        Some((_, _, total, max, count)) => {
+                            *total += micros;
+                            *max = (*max).max(micros);
+                            *count += 1;
+                        }
+                        None => self
+                            .views
+                            .push((view.name.to_string(), phase, micros, micros, 1)),
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn reset(&mut self) {
+        self.draws.clear();
+        self.views.clear();
+    }
+
+    fn summary(&mut self) -> Option<String> {
+        if self.draws.is_empty() && self.views.is_empty() {
+            return None;
+        }
+        let mut out = String::new();
+        if !self.draws.is_empty() {
+            let per_phase = |pick: fn(&(u64, u64, u64)) -> u64| -> String {
+                let mut values: Vec<u64> = self.draws.iter().map(pick).collect();
+                values.sort_unstable();
+                format!(
+                    "{:.2}/{:.2}",
+                    percentile_us(&values, 0.50),
+                    percentile_us(&values, 0.95)
+                )
+            };
+            out.push_str(&format!(
+                " phases_ms rl={} pre={} paint={}",
+                per_phase(|d| d.0),
+                per_phase(|d| d.1),
+                per_phase(|d| d.2)
+            ));
+        }
+        if !self.views.is_empty() {
+            self.views
+                .sort_by(|a, b| (b.2).cmp(&a.2).then_with(|| b.3.cmp(&a.3)));
+            let top: Vec<String> = self
+                .views
+                .iter()
+                .take(4)
+                .map(|(name, phase, total, max, count)| {
+                    format!(
+                        "{}:{phase} total={:.1}ms max={:.1}ms n={count}",
+                        name,
+                        *total as f64 / 1000.0,
+                        *max as f64 / 1000.0
+                    )
+                })
+                .collect();
+            out.push_str(&format!(" top_views[{}]", top.join(" | ")));
+        }
+        Some(out)
+    }
+}
+
+#[cfg(feature = "frame-profiler")]
+fn percentile_us(sorted: &[u64], p: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let idx = ((sorted.len() - 1) as f64 * p).round() as usize;
+    sorted[idx] as f64 / 1000.0
 }
 
 impl Samples {
@@ -66,10 +191,14 @@ impl Samples {
             prev_late: 0,
             #[cfg(feature = "frame-profiler")]
             prev_missed: 0,
+            #[cfg(feature = "frame-profiler")]
+            phases: PhaseSamples::new(),
         }
     }
 
     fn reset(&mut self, now: Instant) {
+        #[cfg(feature = "frame-profiler")]
+        self.phases.reset();
         self.frames = 0;
         self.intervals_us.clear();
         self.build_us.clear();
@@ -183,7 +312,7 @@ pub fn tick(notified: bool, elapsed: std::time::Duration) {
 }
 
 /// Print the rolling summary if the 5 s window has elapsed.
-pub fn maybe_report(window: &gpui::Window) {
+pub fn maybe_report(window: &gpui::Window, app: &gpui::App) {
     let Some(state) = state() else { return };
     let now = Instant::now();
     let Ok(mut s) = state.lock() else { return };
@@ -205,17 +334,17 @@ pub fn maybe_report(window: &gpui::Window) {
     #[cfg(feature = "frame-profiler")]
     {
         line.push(' ');
-        line.push_str(&gpui_report(window, &mut s));
+        line.push_str(&gpui_report(window, app, &mut s));
     }
     #[cfg(not(feature = "frame-profiler"))]
-    let _ = window;
+    let _ = (window, app);
     eprintln!("[perf] {line}");
     crate::logging::log("perf", line);
     s.reset(now);
 }
 
 #[cfg(feature = "frame-profiler")]
-fn gpui_report(window: &gpui::Window, s: &mut Samples) -> String {
+fn gpui_report(window: &gpui::Window, app: &gpui::App, s: &mut Samples) -> String {
     macro_rules! fmt_hist {
         ($label:expr, $h:expr) => {{
             let p50 = $h.value_at_quantile(0.50) as f64 / 1e6;
@@ -256,7 +385,7 @@ fn gpui_report(window: &gpui::Window, s: &mut Samples) -> String {
     s.prev_missed = missed;
     s.prev_frame = Some(current);
     s.prev_latency = Some(latency);
-    format!(
+    let mut line = format!(
         "{} {} {} {} events_per_frame={:.1} on_time={d_on_time} late={d_late} missed_refreshes={d_missed} (cumulative on_time={on_time} late={late} missed={missed})",
         fmt_hist!("draw", draw),
         fmt_hist!("dirty_to_present", dirty),
@@ -266,5 +395,10 @@ fn gpui_report(window: &gpui::Window, s: &mut Samples) -> String {
             .as_ref()
             .map(|l| l.events_per_frame_histogram.mean())
             .unwrap_or(0.0),
-    )
+    );
+    s.phases.drain(app);
+    if let Some(phases) = s.phases.summary() {
+        line.push_str(&phases);
+    }
+    line
 }

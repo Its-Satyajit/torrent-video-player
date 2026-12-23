@@ -171,6 +171,63 @@ impl AppCoordinator {
             }
             Err(e) => log("media", format!("failed to load media items: {e}")),
         }
+        self.backfill_media_origins();
+    }
+
+    /// Items created before origins were recorded inherit the reference from a
+    /// torrent that is still restored, so they stay recoverable. Items with no
+    /// such torrent keep no origin and render as unavailable.
+    fn backfill_media_origins(&mut self) {
+        let origins: Vec<(String, String, Option<String>)> = self
+            .state
+            .torrents
+            .iter()
+            .map(|torrent| {
+                (
+                    torrent.info_hash.clone(),
+                    torrent.source_reference.clone(),
+                    torrent.source_engine.clone(),
+                )
+            })
+            .collect();
+        let mut adopted = 0usize;
+        for item in &mut self.state.media_items {
+            if item.origin.is_some() {
+                continue;
+            }
+            let Some((_, reference, engine)) = origins.iter().find(|(hash, reference, _)| {
+                *hash == item.info_hash && !reference.trim().is_empty()
+            }) else {
+                continue;
+            };
+            item.attach_origin(reference, engine.as_deref());
+            item.updated_at = crate::core::state::now_unix();
+            adopted += 1;
+        }
+        if adopted == 0 {
+            return;
+        }
+        log(
+            "media",
+            format!("backfilled source references for {adopted} media item(s)"),
+        );
+        let updated: Vec<MediaItem> = self
+            .state
+            .media_items
+            .iter()
+            .filter(|item| item.origin.is_some())
+            .cloned()
+            .collect();
+        if let Some(db) = self.library.db() {
+            for item in updated {
+                if let Err(e) = db.save_media_item(&item) {
+                    log(
+                        "media",
+                        format!("failed to save item origin {}: {e}", item.id),
+                    );
+                }
+            }
+        }
     }
 
     /// Recompute asset rules and external metadata configuration from the
@@ -1309,8 +1366,19 @@ impl AppCoordinator {
             self.insert_inspection_for_key(&key, &inspection);
         }
 
+        // Items carry the reference they were added with so Library and Home
+        // can re-add them after the torrent is removed.
+        let origin = self.state.torrent(torrent_id).map(|torrent| {
+            (
+                torrent.source_reference.clone(),
+                torrent.source_engine.clone(),
+            )
+        });
         let fresh_items = MediaItem::from_inspection(&inspection, torrent_id);
-        for fresh in fresh_items {
+        for mut fresh in fresh_items {
+            if let Some((reference, engine)) = &origin {
+                fresh.attach_origin(reference, engine.as_deref());
+            }
             let merged = match self
                 .state
                 .media_items
@@ -1342,6 +1410,7 @@ impl AppCoordinator {
         if self.provider_service.enabled() && !self.external_inflight.contains(&hash) {
             self.spawn_external_lookup(&inspection);
         }
+        self.complete_pending_restore(torrent_id, &hash);
     }
 
     // ---------------------------------------------------------------------

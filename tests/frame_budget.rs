@@ -22,9 +22,13 @@ fn percentile(sorted: &[f64], p: f64) -> f64 {
 
 fn report(label: &str, samples: &mut [f64]) {
     samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    // `min` is the least-disturbed draw: unlike p50/p95 it survives a busy
+    // machine (a co-tenant VM or compiler stealing cores only adds time), so it
+    // is the number to compare across runs when the box is not quiet.
     println!(
-        "[probe] {label:38} n={:3} p50={:6.2}ms p95={:6.2}ms max={:6.2}ms",
+        "[probe] {label:38} n={:3} min={:6.2}ms p50={:6.2}ms p95={:6.2}ms max={:6.2}ms",
         samples.len(),
+        samples.first().copied().unwrap_or(0.0),
         percentile(samples, 0.50),
         percentile(samples, 0.95),
         samples.last().copied().unwrap_or(0.0)
@@ -307,7 +311,12 @@ fn frame_budget_a11y() {
     let (root, mut vcx) = open_app(&tmp, true);
     seed_library(&root, &mut vcx, 500);
     seed_results(&root, &mut vcx, 300);
-    for screen in [Screen::Home, Screen::Search, Screen::Library] {
+    for screen in [
+        Screen::Home,
+        Screen::Search,
+        Screen::Library,
+        Screen::Settings,
+    ] {
         root.update(&mut vcx, |view, cx| {
             view.coordinator_mut().navigate(screen);
             cx.notify();
@@ -317,4 +326,75 @@ fn frame_budget_a11y() {
         report(&format!("a11y-forced {}", screen.as_str()), &mut samples);
     }
     let _ = Duration::from_secs(0);
+}
+
+fn mouse_move(vcx: &mut VisualTestContext, x: f32, y: f32) {
+    vcx.update(|window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                position: gpui::point(gpui::px(x), gpui::px(y)),
+                modifiers: gpui::Modifiers::default(),
+                pressed_button: None,
+            }),
+            cx,
+        );
+    });
+}
+
+/// The interactive path a live session takes: alternates a pointer move with a
+/// navigation or a click-driven state change, then draws once. The ticket-04
+/// symptom (draw p50 9.5 ms in a live session) is not reproduced by drawing an
+/// unchanged scene, so this probe reproduces the invalidation pattern instead.
+#[test]
+#[ignore]
+fn frame_budget_interactive() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp, false);
+    // A real library is small; the live session that dropped frames had 3
+    // torrents and 30 media items.
+    seed_library(&root, &mut vcx, 30);
+    seed_results(&root, &mut vcx, 300);
+
+    let screens = [
+        Screen::Home,
+        Screen::Library,
+        Screen::Settings,
+        Screen::Downloads,
+        Screen::Search,
+        Screen::History,
+        Screen::SearchPlugins,
+    ];
+    let mut per_screen: Vec<(Screen, Vec<f64>)> =
+        screens.iter().map(|screen| (*screen, Vec::new())).collect();
+    let mut mixed = Vec::new();
+    for round in 0..9 {
+        for (slot, screen) in screens.iter().enumerate() {
+            mouse_move(
+                &mut vcx,
+                120.0 + (round as f32) * 37.0,
+                140.0 + (slot as f32) * 23.0,
+            );
+            root.update(&mut vcx, |view, cx| {
+                view.coordinator_mut().navigate(*screen);
+                cx.notify();
+            });
+            let elapsed = timed_draw(&mut vcx);
+            per_screen[slot].1.push(elapsed);
+            mixed.push(elapsed);
+            // A hover frame straight after the navigation frame, the way a
+            // moving pointer produces it.
+            mouse_move(
+                &mut vcx,
+                220.0 + (slot as f32) * 41.0,
+                180.0 + (round as f32) * 29.0,
+            );
+            let hover = timed_draw(&mut vcx);
+            per_screen[slot].1.push(hover);
+            mixed.push(hover);
+        }
+    }
+    for (screen, samples) in &mut per_screen {
+        report(&format!("interactive {}", screen.as_str()), samples);
+    }
+    report("interactive nav+hover mix", &mut mixed);
 }

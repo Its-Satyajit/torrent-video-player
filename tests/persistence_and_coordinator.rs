@@ -1497,3 +1497,335 @@ fn clear_library_command_removes_persisted_media_history_and_torrents_but_keeps_
     assert!(reloaded.state().torrents.is_empty());
     assert!(keep.exists());
 }
+
+fn library_item(hash: &str, path: &str) -> torrent_video_player::media::model::MediaItem {
+    use torrent_video_player::media::MediaFile;
+    use torrent_video_player::media::inspect::Inspection;
+    use torrent_video_player::media::kinds::MediaRules;
+    use torrent_video_player::media::model::MediaItem;
+    let inspection = Inspection::from_files(
+        hash,
+        "Source.Movie.2021.1080p",
+        &[MediaFile::new(0, path, 2_000)],
+        &MediaRules::default(),
+    );
+    MediaItem::from_inspection(&inspection, hash).remove(0)
+}
+
+fn restorable_torrent(hash: &str, reference: &str) -> TorrentView {
+    TorrentView {
+        id: hash.to_string(),
+        info_hash: hash.to_string(),
+        name: "Source.Movie.2021.1080p".to_string(),
+        source_reference: reference.to_string(),
+        source_engine: Some("demo".to_string()),
+        download_dir: std::path::PathBuf::from("/tmp"),
+        status: TorrentStatus::Completed,
+        priority: 0,
+        files: vec![TorrentFileEntry {
+            file_index: 0,
+            relative_path: "Source.Movie.2021.1080p.mkv".to_string(),
+            size: 2_000,
+            selected: true,
+            is_video: true,
+        }],
+        selected_file: Some(0),
+        stats: DownloadStats::default(),
+        error: None,
+        added_at: 10,
+        updated_at: 10,
+    }
+}
+
+#[test]
+fn library_item_source_survives_restart_and_backfills_from_a_restored_torrent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let restorable_hash = "e".repeat(40);
+    let legacy_hash = "f".repeat(40);
+    let reference = format!("magnet:?xt=urn:btih:{restorable_hash}");
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        let mut item = library_item(&restorable_hash, "Source.Movie.2021.1080p.mkv");
+        item.attach_origin(&reference, Some("demo"));
+        db.save_media_item(&item).unwrap();
+        // An item written before origins existed has no key at all.
+        let legacy = library_item(&legacy_hash, "Legacy.Movie.2021.1080p.mkv");
+        db.save_media_item(&legacy).unwrap();
+    }
+
+    let mut coordinator =
+        AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+    let restorable = coordinator
+        .state()
+        .media_items
+        .iter()
+        .find(|item| item.info_hash == restorable_hash)
+        .cloned()
+        .expect("restorable item loaded");
+    assert_eq!(restorable.origin_reference(), Some(reference.as_str()));
+    assert_eq!(
+        restorable.origin.as_ref().unwrap().engine.as_deref(),
+        Some("demo")
+    );
+    let legacy = coordinator
+        .state()
+        .media_items
+        .iter()
+        .find(|item| item.info_hash == legacy_hash)
+        .cloned()
+        .expect("legacy item loaded");
+    assert!(
+        legacy.origin.is_none(),
+        "an item with no restored torrent must not invent a source"
+    );
+
+    // A restored torrent with the same infohash gives the legacy item a source,
+    // and the backfill is written back so it survives the next restart.
+    coordinator.state_mut().upsert_torrent(restorable_torrent(
+        &legacy_hash,
+        "https://example.test/movie.torrent",
+    ));
+    coordinator.load_media_library();
+    let backfilled = coordinator
+        .state()
+        .media_items
+        .iter()
+        .find(|item| item.info_hash == legacy_hash)
+        .cloned()
+        .expect("backfilled item");
+    assert_eq!(
+        backfilled.origin_reference(),
+        Some("https://example.test/movie.torrent")
+    );
+
+    let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+    let persisted = db.load_media_items().unwrap();
+    let reloaded = persisted
+        .iter()
+        .find(|item| item.info_hash == legacy_hash)
+        .expect("legacy item persisted");
+    assert_eq!(
+        reloaded.origin_reference(),
+        Some("https://example.test/movie.torrent")
+    );
+    coordinator.execute(Command::Shutdown);
+}
+
+#[test]
+fn restoring_a_library_item_re_adds_its_source_and_downloads_only_that_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    std::fs::create_dir_all(&download_dir).unwrap();
+    let source_dir = tmp.path().join("src");
+    generate_video(&source_dir, "Show.S01E01.mp4", "mp4", 1.0, None);
+    generate_video(&source_dir, "Show.S01E02.mp4", "mp4", 1.0, None);
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("show.torrent"),
+        Some(16 * 1024),
+    );
+    let mut coordinator =
+        AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+    coordinator.execute(Command::AddTorrent {
+        reference: fixture.torrent_path.to_string_lossy().to_string(),
+        download_dir: Some(download_dir.clone()),
+    });
+    wait_until(
+        || {
+            coordinator.process_events();
+            coordinator.state().media_items.len() == 2
+        },
+        Duration::from_secs(20),
+        "media items registered from the torrent fixture",
+    );
+
+    let items = coordinator.state().media_items.clone();
+    assert!(
+        items
+            .iter()
+            .all(|item| item.origin_reference()
+                == Some(fixture.torrent_path.to_string_lossy().as_ref())),
+        "every item must remember the reference it was added with"
+    );
+    let episode_two = items
+        .iter()
+        .find(|item| item.video.relative_path.contains("E02"))
+        .cloned()
+        .expect("second episode item");
+    let torrent_id = coordinator.state().torrents[0].id.clone();
+
+    coordinator.execute(Command::RemoveTorrent {
+        torrent_id,
+        delete_files: false,
+    });
+    assert!(coordinator.state().torrents.is_empty());
+    let survivor = coordinator
+        .state()
+        .media_items
+        .iter()
+        .find(|item| item.id == episode_two.id)
+        .cloned()
+        .expect("removing the torrent keeps the library item");
+    assert_eq!(survivor.origin, episode_two.origin);
+
+    coordinator.execute(Command::RestoreMediaSource {
+        item_id: episode_two.id.clone(),
+    });
+    wait_until(
+        || {
+            coordinator.process_events();
+            coordinator.state().torrents.iter().any(|t| {
+                t.info_hash == episode_two.info_hash
+                    && !t.files.is_empty()
+                    && t.selected_file == Some(episode_two.video.torrent_file_index)
+            })
+        },
+        Duration::from_secs(20),
+        "restored torrent with the stored file selected",
+    );
+    let restored = coordinator
+        .state()
+        .torrents
+        .iter()
+        .find(|t| t.info_hash == episode_two.info_hash)
+        .cloned()
+        .expect("restored torrent");
+    assert_eq!(
+        restored.source_reference,
+        fixture.torrent_path.to_string_lossy()
+    );
+    let selected: Vec<usize> = restored
+        .files
+        .iter()
+        .filter(|file| file.selected)
+        .map(|file| file.file_index)
+        .collect();
+    assert_eq!(
+        selected,
+        vec![episode_two.video.torrent_file_index],
+        "a restore must download only the item that was asked for"
+    );
+    assert!(matches!(
+        restored.status,
+        TorrentStatus::Downloading | TorrentStatus::Queued | TorrentStatus::Completed
+    ));
+    coordinator.execute(Command::Shutdown);
+}
+
+#[test]
+fn restoring_an_item_without_a_source_reports_it_and_adds_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    let hash = "9".repeat(40);
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        db.save_media_item(&library_item(&hash, "Orphan.Movie.2021.1080p.mkv"))
+            .unwrap();
+    }
+    let mut coordinator =
+        AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+    let item_id = coordinator
+        .state()
+        .media_items
+        .iter()
+        .find(|item| item.info_hash == hash)
+        .map(|item| item.id.clone())
+        .expect("orphan item loaded");
+    coordinator.execute(Command::RestoreMediaSource { item_id });
+    coordinator.process_events();
+    let notification = coordinator
+        .state()
+        .notification
+        .as_ref()
+        .expect("a refusal is reported to the user");
+    assert!(notification.is_error);
+    assert!(notification.message.contains("Source unavailable"));
+    assert!(
+        coordinator.state().torrents.is_empty(),
+        "a refusal must never add a torrent"
+    );
+    coordinator.execute(Command::Shutdown);
+}
+
+#[test]
+fn removing_a_history_entry_leaves_the_library_item_restorable() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let download_dir = tmp.path().join("downloads");
+    std::fs::create_dir_all(&download_dir).unwrap();
+    let source_dir = tmp.path().join("src");
+    generate_video(&source_dir, "History.Movie.mp4", "mp4", 1.0, None);
+    let fixture = create_torrent_fixture(
+        &source_dir,
+        &tmp.path().join("history.torrent"),
+        Some(16 * 1024),
+    );
+    let mut item = library_item(&fixture.info_hash, "History.Movie.mp4");
+    // A local `.torrent` keeps the test offline; magnets are covered by the
+    // duplicate-reuse path and need a peer to resolve.
+    let reference = fixture.torrent_path.to_string_lossy().to_string();
+    item.attach_origin(&reference, None);
+    {
+        let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+        db.save_media_item(&item).unwrap();
+        db.record_playback_with_fallback(
+            Some(&fixture.info_hash),
+            Some(0),
+            "History Movie",
+            None,
+            None,
+            3.0,
+            60.0,
+        )
+        .unwrap();
+    }
+    let mut coordinator =
+        AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+    let history_id = coordinator
+        .state()
+        .history
+        .iter()
+        .find(|entry| entry.torrent_id.as_deref() == Some(fixture.info_hash.as_str()))
+        .map(|entry| entry.id)
+        .expect("history entry loaded");
+    coordinator.execute(Command::RemoveHistoryEntry { id: history_id });
+    assert!(
+        coordinator
+            .state()
+            .history
+            .iter()
+            .all(|entry| entry.torrent_id.as_deref() != Some(fixture.info_hash.as_str())),
+        "the history entry is gone"
+    );
+    let kept = coordinator
+        .state()
+        .media_items
+        .iter()
+        .find(|candidate| candidate.id == item.id)
+        .cloned()
+        .expect("the library item survives history removal");
+    assert_eq!(
+        kept.origin_reference(),
+        Some(reference.as_str()),
+        "the item can still restore itself"
+    );
+
+    coordinator.execute(Command::RestoreMediaSource { item_id: kept.id });
+    wait_until(
+        || {
+            coordinator.process_events();
+            coordinator
+                .state()
+                .torrents
+                .iter()
+                .any(|t| t.info_hash == fixture.info_hash && !t.files.is_empty())
+        },
+        Duration::from_secs(20),
+        "torrent re-added from the stored magnet after history removal",
+    );
+    coordinator.execute(Command::Shutdown);
+}

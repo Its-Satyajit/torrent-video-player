@@ -7,7 +7,10 @@ use crate::media::model::{MediaItem, MediaLibraryView, SeriesGroup};
 use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
-use crate::ui::widgets::{button_with_icon, icon, primary_button_with_icon, progress_bar};
+use crate::ui::widgets::{
+    button_with_icon, icon, primary_button_with_icon, progress_bar, source_unavailable_label,
+    tooltip_text,
+};
 use gpui::{
     AnyElement, Context, FontWeight, ObjectFit, Window, div, img, list, prelude::*, px, rgb, rgba,
 };
@@ -743,6 +746,18 @@ impl AppView {
             .any(|torrent| torrent.info_hash == item.info_hash && !torrent.files.is_empty())
     }
 
+    /// What a library item can do right now. Every surface reads this one
+    /// answer so a card never renders without a working action.
+    pub(crate) fn media_item_action(&self, item: &MediaItem) -> components::MediaItemAction {
+        if self.media_item_playable(item) {
+            components::MediaItemAction::Playable
+        } else if item.origin_reference().is_some() {
+            components::MediaItemAction::Restorable
+        } else {
+            components::MediaItemAction::Unavailable
+        }
+    }
+
     fn render_media_card(
         &self,
         item: &MediaItem,
@@ -756,7 +771,7 @@ impl AppView {
         let id_details = item.id.clone();
         let torrent_id = item.torrent_id.clone();
         let file_index = item.video.torrent_file_index;
-        let playable = self.media_item_playable(item);
+        let action = self.media_item_action(item);
         let mut subtitle_parts: Vec<String> = vec![item.category.label().to_string()];
         if item.is_uncertain() {
             subtitle_parts.push("uncertain".to_string());
@@ -777,11 +792,14 @@ impl AppView {
             .history_for(&item.torrent_id, item.video.torrent_file_index)
             .filter(|history| history.duration > 0.0)
             .map(|history| (history.position / history.duration).clamp(0.0, 1.0) as f32);
+        let restore_id = item.id.clone();
         let actions = div()
             .flex()
+            .flex_wrap()
             .items_center()
+            .min_w_0()
             .gap_2()
-            .when(playable, |el| {
+            .when(action == components::MediaItemAction::Playable, |el| {
                 el.child(
                     primary_button_with_icon(
                         format!("library.item.{index}.play"),
@@ -798,6 +816,31 @@ impl AppView {
                         );
                     })),
                 )
+            })
+            .when(action == components::MediaItemAction::Restorable, |el| {
+                el.child(
+                    primary_button_with_icon(
+                        format!("library.item.{index}.restore"),
+                        "Re-download",
+                        LucideIcon::Download,
+                    )
+                    .tooltip(tooltip_text(
+                        "Re-download: adds the saved magnet or torrent link again and downloads only this item",
+                    ))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.handle_command(
+                            Command::RestoreMediaSource {
+                                item_id: restore_id.clone(),
+                            },
+                            cx,
+                        );
+                    })),
+                )
+            })
+            .when(action == components::MediaItemAction::Unavailable, |el| {
+                el.child(source_unavailable_label(format!(
+                    "library.item.{index}.source_unavailable"
+                )))
             })
             .child(
                 button_with_icon(

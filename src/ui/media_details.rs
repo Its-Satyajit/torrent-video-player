@@ -6,15 +6,22 @@ use crate::core::commands::Command;
 use crate::core::state::ResultInspection;
 use crate::media::classify::VideoCategory;
 use crate::media::model::{MediaItem, SeasonGroup, SeriesGroup};
+use crate::ui::components::MediaItemAction;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button, button_with_icon, chip, danger_button_with_icon, primary_button_with_icon,
+    button, button_with_icon, chip, danger_button_with_icon, icon_only_button,
+    primary_button_with_icon, source_unavailable_label, tooltip_text,
 };
 use gpui::{AnyElement, Context, FontWeight, div, img, prelude::*, px, relative, rgb};
 use gpui_icons::LucideIcon;
 
 /// Shared overlay + dialog frame for every media dialog.
-fn dialog_frame(id: &'static str, title: String, body: AnyElement) -> AnyElement {
+fn dialog_frame(
+    id: &'static str,
+    title: String,
+    close: AnyElement,
+    body: AnyElement,
+) -> AnyElement {
     div()
         .id(format!("{id}.overlay"))
         .absolute()
@@ -52,10 +59,21 @@ fn dialog_frame(id: &'static str, title: String, body: AnyElement) -> AnyElement
                 .border_color(rgb(theme::elevated()))
                 .child(
                     div()
-                        .text_xl()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::text()))
-                        .child(title),
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_xl()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(theme::text()))
+                                .child(title),
+                        )
+                        .child(close),
                 )
                 .child(body),
         )
@@ -249,12 +267,7 @@ impl AppView {
     ) -> Option<AnyElement> {
         let item: MediaItem = self.coordinator.media_item(item_id)?.clone();
         let show_adult = self.coordinator.state().settings.show_adult_content;
-        let playable = self
-            .coordinator
-            .state()
-            .torrents
-            .iter()
-            .any(|torrent| torrent.info_hash == item.info_hash && !torrent.files.is_empty());
+        let action = self.media_item_action(&item);
 
         // --- Header summary ---------------------------------------------------
         let poster_preview: AnyElement = match item.poster() {
@@ -726,6 +739,7 @@ impl AppView {
         // --- Footer -----------------------------------------------------------
         let torrent_id = item.torrent_id.clone();
         let file_index = item.video.torrent_file_index;
+        let item_id_restore = item.id.clone();
         let item_id_delete = item.id.clone();
         let item_title_delete = item.title.clone();
         body = body.child(
@@ -739,7 +753,7 @@ impl AppView {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .when(playable, |el| {
+                        .when(action == MediaItemAction::Playable, |el| {
                             el.child(
                                 primary_button_with_icon(
                                     "media_details.play",
@@ -757,6 +771,32 @@ impl AppView {
                                     },
                                 )),
                             )
+                        })
+                        .when(action == MediaItemAction::Restorable, |el| {
+                            el.child(
+                                primary_button_with_icon(
+                                    "media_details.restore",
+                                    "Re-download",
+                                    LucideIcon::Download,
+                                )
+                                .tooltip(tooltip_text(
+                                    "Re-download: adds the saved magnet or torrent link again and downloads only this item",
+                                ))
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.coordinator.execute(Command::RestoreMediaSource {
+                                            item_id: item_id_restore.clone(),
+                                        });
+                                        view.coordinator.state_mut().search.details_item = None;
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                        })
+                        .when(action == MediaItemAction::Unavailable, |el| {
+                            el.child(source_unavailable_label(
+                                "media_details.source_unavailable",
+                            ))
                         })
                         .child(
                             danger_button_with_icon(
@@ -787,9 +827,20 @@ impl AppView {
                 ),
         );
 
+        let close = icon_only_button(
+            "media_details.close_x",
+            "Close media details",
+            LucideIcon::X,
+        )
+        .on_click(cx.listener(|view, _, _, cx| {
+            view.coordinator.state_mut().search.details_item = None;
+            cx.notify();
+        }))
+        .into_any_element();
         Some(dialog_frame(
             "media_details.dialog",
             item.title.clone(),
+            close,
             body.into_any_element(),
         ))
     }
@@ -850,9 +901,20 @@ impl AppView {
                 },
             )),
         ));
+        let close = icon_only_button(
+            "series_details.close_x",
+            "Close series episodes",
+            LucideIcon::X,
+        )
+        .on_click(cx.listener(|view, _, _, cx| {
+            view.coordinator.state_mut().search.details_series_key = None;
+            cx.notify();
+        }))
+        .into_any_element();
         Some(dialog_frame(
             "series_details.dialog",
             series.title.clone(),
+            close,
             body.into_any_element(),
         ))
     }
@@ -888,13 +950,7 @@ impl AppView {
                 .iter()
                 .position(|item| item.id == episode.id)
                 .unwrap_or(0);
-            let playable = self.coordinator.state().torrents.iter().any(|torrent| {
-                torrent.info_hash == episode.info_hash
-                    && torrent
-                        .files
-                        .iter()
-                        .any(|f| f.file_index == episode.video.torrent_file_index)
-            });
+            let action = self.media_item_action(episode);
             let thumbnail = episode
                 .artwork
                 .iter()
@@ -916,6 +972,7 @@ impl AppView {
             let torrent_id = episode.torrent_id.clone();
             let file_index = episode.video.torrent_file_index;
             let episode_id = episode.id.clone();
+            let restore_episode_id = episode.id.clone();
             let subtitle_languages = episode.subtitle_languages();
             let subtitle_note = if episode.subtitles.is_empty() {
                 None
@@ -970,7 +1027,7 @@ impl AppView {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .when(playable, |el| {
+                            .when(action == MediaItemAction::Playable, |el| {
                                 el.child(
                                     primary_button_with_icon(
                                         format!("series_details.episode.{index}.play"),
@@ -991,6 +1048,33 @@ impl AppView {
                                         },
                                     )),
                                 )
+                            })
+                            .when(action == MediaItemAction::Restorable, |el| {
+                                el.child(
+                                    primary_button_with_icon(
+                                        format!("series_details.episode.{index}.restore"),
+                                        "Re-download",
+                                        LucideIcon::Download,
+                                    )
+                                    .tooltip(tooltip_text(
+                                        "Re-download: adds this episode's saved magnet or torrent link again",
+                                    ))
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            view.coordinator.execute(
+                                                Command::RestoreMediaSource {
+                                                    item_id: restore_episode_id.clone(),
+                                                },
+                                            );
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                            })
+                            .when(action == MediaItemAction::Unavailable, |el| {
+                                el.child(source_unavailable_label(format!(
+                                    "series_details.episode.{index}.source_unavailable"
+                                )))
                             })
                             .child(
                                 button_with_icon(
@@ -1347,9 +1431,20 @@ impl AppView {
                 ),
         );
 
+        let close = icon_only_button(
+            "search_details.close_x",
+            "Close result details",
+            LucideIcon::X,
+        )
+        .on_click(cx.listener(|view, _, _, cx| {
+            view.coordinator.state_mut().search.details_key = None;
+            cx.notify();
+        }))
+        .into_any_element();
         Some(dialog_frame(
             "search_details.dialog",
             title,
+            close,
             body.into_any_element(),
         ))
     }

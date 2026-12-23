@@ -1304,6 +1304,31 @@ pub fn empty_state(
 }
 
 /// Selectable filter/sort chip with toggled accessibility state.
+/// Muted, non-interactive label for a library item whose source is gone: it
+/// says why there is no Play button instead of leaving an inert card.
+pub fn source_unavailable_label(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let debug_id = id_string.clone();
+    div()
+        .id(id)
+        .role(Role::Label)
+        .aria_label("Source unavailable: this item has no saved magnet link or torrent address")
+        .accessibility_id(id_string)
+        .debug_selector(move || debug_id)
+        .flex()
+        .items_center()
+        .h(px(30.0))
+        .px(px(2.0))
+        .text_xs()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(theme::text_muted()))
+        .tooltip(tooltip_text(
+            "Source unavailable: the torrent and its saved magnet or torrent link are both gone. Details and Remove still work.",
+        ))
+        .child("Source unavailable")
+}
+
 pub fn chip(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,

@@ -291,11 +291,54 @@ const INFINITE_SCROLL_MARGIN: f32 = 320.0;
 /// Scroll-wheel listener attached to the Discover list.
 type WheelListener = Box<dyn Fn(&ScrollWheelEvent, &mut Window, &mut gpui::App) + 'static>;
 
+/// A concrete example of a valid plugin install input, shown wherever the app
+/// asks the user for a plugin. Plain monospace text on the reserved
+/// `example.org` domain: the app still bundles, recommends and links to no
+/// plugin source, and this string is never submitted or prefilled.
+pub(crate) fn plugin_install_example(id: &'static str) -> AnyElement {
+    const EXAMPLE: &str = "https://example.org/mysite.py";
+    div()
+        .id(id)
+        .role(Role::Label)
+        .aria_label(format!(
+            "A valid install input is the direct link to a plugin .py file, for example {EXAMPLE}, or the .py file itself."
+        ))
+        .accessibility_id(id)
+        .debug_selector(move || id.to_string())
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_0p5()
+        .child(
+            div()
+                .max_w(px(420.0))
+                .text_center()
+                .text_xs()
+                .text_color(rgb(theme::text_muted()))
+                .child(
+                    "A valid install input is the direct link to a plugin file, or the file itself:",
+                ),
+        )
+        .child(
+            div()
+                .px(px(8.0))
+                .py(px(3.0))
+                .rounded(px(theme::RADIUS_SM))
+                .bg(rgb(theme::elevated()))
+                .text_xs()
+                .font_family(theme::FONT_MONO)
+                .text_color(rgb(theme::accent_soft()))
+                .child(EXAMPLE),
+        )
+        .into_any_element()
+}
+
 fn discover_empty_state(
     id: &'static str,
     title: impl Into<String>,
     body: impl Into<String>,
     action: Option<AnyElement>,
+    hint: Option<AnyElement>,
     icon_kind: LucideIcon,
 ) -> AnyElement {
     let title = title.into();
@@ -381,6 +424,7 @@ fn discover_empty_state(
                         .text_color(rgb(theme::text_muted()))
                         .child(body),
                 )
+                .when_some(hint, |el, hint| el.child(hint))
                 .when_some(action, |el, action| el.child(action)),
         )
         .into_any_element()
@@ -1429,8 +1473,9 @@ impl AppView {
             content = content.child(discover_empty_state(
                 "search.empty_plugins",
                 "No sources connected",
-                "Search plugins are small .py search engines you choose and install yourself — none come bundled with the app. Find a plugin you trust yourself, install it from its direct URL or a file, then search across your enabled sources.",
+                "Search plugins are small .py search engines you install yourself — none come bundled with the app. A plugin runs locally, searches its own site and returns torrent results here.",
                 Some(install),
+                Some(plugin_install_example("search.empty_plugins.example")),
                 LucideIcon::Search,
             ));
             return search_scroll(content, &scroll_handle, Box::new(|_, _, _| {}));
@@ -1467,6 +1512,7 @@ impl AppView {
                 "No enabled sources",
                 "All installed search plugins are disabled. Enable a plugin or install another source to start searching.",
                 Some(manage),
+                None,
                 LucideIcon::SlidersHorizontal,
             ));
             return search_scroll(content, &scroll_handle, Box::new(|_, _, _| {}));
@@ -1759,6 +1805,7 @@ impl AppView {
                     "Checking video contents",
                     format!("Confirming which results for “{query}” contain playable video…"),
                     None,
+                    None,
                     LucideIcon::Play,
                 ));
             } else if summary.hidden_adult > 0 && summary.entries.is_empty() {
@@ -1771,6 +1818,7 @@ impl AppView {
                     "Adult results hidden",
                     body,
                     None,
+                    None,
                     LucideIcon::Search,
                 ));
             } else if summary.deferred > 0 {
@@ -1781,6 +1829,7 @@ impl AppView {
                         "{} result(s) for “{query}” have not been checked yet. Show more results to check the next page.",
                         summary.deferred
                     ),
+                    None,
                     None,
                     LucideIcon::Search,
                 ));
@@ -1805,6 +1854,7 @@ impl AppView {
                     title,
                     body,
                     None,
+                    None,
                     LucideIcon::Search,
                 ));
             }
@@ -1813,6 +1863,7 @@ impl AppView {
                 "search.empty_initial",
                 "Find something worth watching",
                 "Search for a movie, show, anime or torrent above, or pick a category. Results are checked for playable video before they appear here.",
+                None,
                 None,
                 LucideIcon::Search,
             ));

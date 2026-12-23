@@ -825,13 +825,33 @@ impl AppView {
             )
             .child(
                 div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
                     .px(px(10.0))
                     .pt(px(8.0))
                     .pb(px(4.0))
-                    .text_size(px(12.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::player_text()))
-                    .child(title),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::player_text()))
+                            .child(title),
+                    )
+                    .child(player_menu_icon_button(
+                        self,
+                        cx,
+                        "player.menu.close",
+                        0,
+                        "player.menu.close",
+                        "Close menu",
+                        LucideIcon::X,
+                        PlayerAction::CloseMenu,
+                    )),
             )
             .child(
                 div()

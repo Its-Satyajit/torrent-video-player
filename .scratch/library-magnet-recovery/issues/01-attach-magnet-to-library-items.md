@@ -1,6 +1,6 @@
 # Attach the source magnet link to Library items so they never become zombies
 
-Status: Todo
+Status: done (2026-12-24) — spec: ../spec.md; delivered by tickets 02, 03, 04
 
 ## Problem
 

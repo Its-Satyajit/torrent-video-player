@@ -7427,6 +7427,23 @@ fn torrent_details_wayfinding_has_back_and_downloads_nav_state() {
     });
 }
 
+/// The install-input example is a shape hint on the reserved `example.org`
+/// domain: it must never name a real plugin source or become a link.
+fn assert_plugin_example(snap: &Value, id: &str) {
+    let example = component(snap, id);
+    let label = example["label"].as_str().unwrap_or_default();
+    assert!(
+        label.contains("example.org") && label.contains(".py"),
+        "{id} should show a .py example on the placeholder domain: {label:?}"
+    );
+    for forbidden in ["github", "wiki", "http://", "qbittorrent"] {
+        assert!(
+            !label.to_lowercase().contains(forbidden),
+            "{id} must not point at a plugin source ({forbidden}): {label:?}"
+        );
+    }
+}
+
 #[test]
 fn discover_and_plugins_stay_plugin_free_and_explain_where_plugins_come_from() {
     use torrent_video_player::ui::search::{PLUGIN_SOURCE_NOTE, PYTHON_SETUP_BODY};
@@ -7444,13 +7461,20 @@ fn discover_and_plugins_stay_plugin_free_and_explain_where_plugins_come_from() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
 
-    // Discover with no sources explains the plugin-free default and points at
-    // the Plugins page, with no plugin link or example.
+    // Discover with no sources explains the plugin-free default, shows what a
+    // valid install input looks like on the reserved example.org domain, and
+    // points at the Plugins page.
     click(&mut vcx, "nav.search");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "search.empty_plugins").is_object());
     assert!(component(&snap, "search.empty_manage_plugins").is_object());
     assert!(!has_component(&snap, "search.empty_help"));
+    assert_plugin_example(&snap, "search.empty_plugins.example");
+    // The example survives the compact layout too.
+    resize_window(&mut vcx, 600.0, 1000.0);
+    let compact = ui_snapshot(&root, &mut vcx);
+    assert_plugin_example(&compact, "search.empty_plugins.example");
+    resize_window(&mut vcx, 1280.0, 800.0);
 
     // Plugins page: no installed plugin, no bundled engine and no example URL.
     click(&mut vcx, "nav.plugins");
@@ -7479,6 +7503,8 @@ fn discover_and_plugins_stay_plugin_free_and_explain_where_plugins_come_from() {
     assert!(!has_component(&snap, "plugins.install_help"));
     assert!(!has_component(&snap, "plugins.install_example"));
     assert!(!has_component(&snap, "plugins.empty_help"));
+    // The same install-input example, from the same helper, on this page too.
+    assert_plugin_example(&snap, "plugins.setup_example.example");
     assert_eq!(component(&snap, "plugins.url_input")["value"], "");
     root.read_with(&vcx, |view, _| {
         assert!(view.coordinator().search_plugins().is_empty());
@@ -7655,4 +7681,242 @@ fn player_back_returns_to_origin_pauses_and_keeps_stream() {
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut().execute(Command::Shutdown);
     });
+}
+
+/// Seed one media item with (or without) a stored source and no live torrent,
+/// which is what a card looks like after its download was removed.
+fn seed_detached_library_items(root: &Entity<AppView>, vcx: &mut VisualTestContext) {
+    use torrent_video_player::media::MediaFile;
+    use torrent_video_player::media::inspect::Inspection;
+    use torrent_video_player::media::kinds::MediaRules;
+    use torrent_video_player::media::model::MediaItem;
+
+    let restorable_hash = "d".repeat(40);
+    let orphan_hash = "e".repeat(40);
+    let item_for = |hash: &str, path: &str| {
+        let inspection = Inspection::from_files(
+            hash,
+            "Detached.Movie.2021",
+            &[MediaFile::new(0, path, 2_000)],
+            &MediaRules::default(),
+        );
+        MediaItem::from_inspection(&inspection, hash).remove(0)
+    };
+    let mut restorable = item_for(&restorable_hash, "Restorable.Movie.2021.mkv");
+    restorable.attach_origin(
+        &format!("magnet:?xt=urn:btih:{restorable_hash}"),
+        Some("demo"),
+    );
+    let orphan = item_for(&orphan_hash, "Orphan.Movie.2021.mkv");
+
+    root.update(vcx, |view, cx| {
+        let state = view.coordinator_mut().state_mut();
+        state.torrents.clear();
+        state.media_items = vec![restorable.clone(), orphan.clone()];
+        cx.notify();
+    });
+    refresh(vcx);
+}
+
+#[test]
+fn detached_library_items_offer_re_download_or_say_the_source_is_unavailable() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    resize_window(&mut vcx, 1400.0, 1600.0);
+    refresh(&mut vcx);
+    seed_detached_library_items(&root, &mut vcx);
+    click(&mut vcx, "nav.library");
+
+    let snap = ui_snapshot(&root, &mut vcx);
+    let restores = component_ids_with_prefix(&snap, "library.item.", ".restore");
+    let unavailable = component_ids_with_prefix(&snap, "library.item.", ".source_unavailable");
+    assert_eq!(
+        restores.len(),
+        1,
+        "exactly the item with a stored source offers Re-download: {snap:#}"
+    );
+    assert_eq!(
+        unavailable.len(),
+        1,
+        "the item with no source says so instead of rendering a dead card"
+    );
+    let plays = component_ids_with_prefix(&snap, "library.item.", ".play");
+    assert!(
+        plays.is_empty(),
+        "no live torrent means no Play button: {plays:?}"
+    );
+
+    // Same states on a compact window (the Library screen stays put; below the
+    // breakpoint its nav links live in the menu).
+    resize_window(&mut vcx, 600.0, 1200.0);
+    let compact = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component_ids_with_prefix(&compact, "library.item.", ".restore").len(),
+        1
+    );
+    assert_eq!(
+        component_ids_with_prefix(&compact, "library.item.", ".source_unavailable").len(),
+        1
+    );
+
+    // The action re-adds the stored source through the normal add path.
+    resize_window(&mut vcx, 1400.0, 1600.0);
+    click(&mut vcx, &restores[0]);
+    let torrents = root.read_with(&vcx, |view, _| view.coordinator().state().torrents.len());
+    assert_eq!(
+        torrents, 1,
+        "clicking Re-download asks the engine for that torrent again"
+    );
+}
+
+#[test]
+fn detached_home_cards_and_hero_use_the_same_recovery_states() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    resize_window(&mut vcx, 1400.0, 1600.0);
+    refresh(&mut vcx);
+    seed_detached_library_items(&root, &mut vcx);
+    click(&mut vcx, "nav.home");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component_ids_with_prefix(&snap, "home.media.", ".restore").len(),
+        1,
+        "the Home media card offers Re-download: {snap:#}"
+    );
+    assert_eq!(
+        component_ids_with_prefix(&snap, "home.media.", ".source_unavailable").len(),
+        1
+    );
+    assert!(
+        has_component(&snap, "home.featured.restore")
+            || has_component(&snap, "home.featured.source_unavailable"),
+        "the featured hero must not keep a Play button it cannot honour"
+    );
+    assert!(!has_component(&snap, "home.featured.play"));
+}
+
+/// Every dialog must carry a close (X) button in its top-right corner, and it
+/// must actually close the dialog. Bounds are compared against the dialog's own
+/// box so "top-right" is checked, not assumed.
+fn assert_dialog_close_x(snap: &Value, dialog_id: &str, close_id: &str) {
+    let dialog = component(snap, dialog_id)["bounds"].clone();
+    let close = component(snap, close_id)["bounds"].clone();
+    let (dx, dy, dw, dh) = (
+        dialog["x"].as_f64().unwrap(),
+        dialog["y"].as_f64().unwrap(),
+        dialog["width"].as_f64().unwrap(),
+        dialog["height"].as_f64().unwrap(),
+    );
+    let (cx, cy, cw, ch) = (
+        close["x"].as_f64().unwrap(),
+        close["y"].as_f64().unwrap(),
+        close["width"].as_f64().unwrap(),
+        close["height"].as_f64().unwrap(),
+    );
+    assert!(
+        cx + cw / 2.0 > dx + dw * 0.75,
+        "{close_id} must sit at the right edge of {dialog_id}: close={cx:.0}+{cw:.0} dialog={dx:.0}+{dw:.0}"
+    );
+    assert!(
+        cy + ch / 2.0 < dy + dh * 0.25,
+        "{close_id} must sit at the top of {dialog_id}: close={cy:.0} dialog={dy:.0}+{dh:.0}"
+    );
+}
+
+#[test]
+fn every_dialog_has_a_close_x_in_its_top_right_corner() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    resize_window(&mut vcx, 1400.0, 1000.0);
+    refresh(&mut vcx);
+
+    // --- Add Video -----------------------------------------------------------
+    click(&mut vcx, "shell.add_video");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_dialog_close_x(&snap, "add_video.dialog", "add_video.close");
+    click(&mut vcx, "add_video.close");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "add_video.dialog"));
+
+    // --- Media item details --------------------------------------------------
+    seed_detached_library_items(&root, &mut vcx);
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let details = component_ids_with_prefix(&snap, "library.item.", ".details");
+    assert!(!details.is_empty());
+    click(&mut vcx, &details[0]);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "media_details.dialog").is_object());
+    assert_dialog_close_x(&snap, "media_details.dialog", "media_details.close_x");
+    click(&mut vcx, "media_details.close_x");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "media_details.dialog"));
+
+    // --- Confirm dialog (destructive action) ---------------------------------
+    click(&mut vcx, &details[0]);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "media_details.dialog").is_object());
+    click(&mut vcx, "media_details.delete");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "confirm.dialog").is_object());
+    assert_dialog_close_x(&snap, "confirm.dialog", "confirm.close_x");
+    click(&mut vcx, "confirm.close_x");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "confirm.dialog"));
+    assert!(
+        has_component(&snap, "media_details.dialog"),
+        "closing the confirmation returns to the details dialog"
+    );
+    root.read_with(&vcx, |view, _| {
+        assert_eq!(
+            view.coordinator().state().media_items.len(),
+            2,
+            "closing the confirmation must not run the destructive action"
+        );
+    });
+    click(&mut vcx, "media_details.close_x");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "media_details.dialog"));
+
+    // --- Plugin trust dialog -------------------------------------------------
+    click(&mut vcx, "nav.plugins");
+    vcx.update(|window, cx| {
+        actions::type_text(
+            window,
+            cx,
+            Some("plugins.url_input"),
+            "https://a.example/one.py",
+        )
+        .unwrap();
+    });
+    click(&mut vcx, "plugins.install_url");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "plugin_trust.dialog").is_object());
+    assert_dialog_close_x(&snap, "plugin_trust.dialog", "plugin_trust.close_x");
+    click(&mut vcx, "plugin_trust.close_x");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "plugin_trust.dialog"));
+}
+
+#[test]
+fn player_menus_have_a_close_x_in_the_header() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    resize_window(&mut vcx, 1200.0, 800.0);
+    refresh(&mut vcx);
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().navigate(Screen::Player);
+        let player = view.coordinator_mut().state_mut();
+        player.player.status = torrent_video_player::core::state::PlaybackStatus::Playing;
+        player.player.source_label = Some("Probe.mkv".to_string());
+        cx.notify();
+    });
+    refresh(&mut vcx);
+    click(&mut vcx, "player.more");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "player.menu").is_object());
+    assert_dialog_close_x(&snap, "player.menu", "player.menu.close");
+    click(&mut vcx, "player.menu.close");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "player.menu"));
 }

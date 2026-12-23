@@ -16,6 +16,17 @@ use std::path::PathBuf;
 
 /// Make a clickable element keyboard focusable in tree order with the shared
 /// visible focus ring. Call before attaching `.on_click(...)`.
+/// What a media-library item can do right now: it has a live torrent to play,
+/// only its stored source to restore, or nothing at all. Derived once so every
+/// surface (Library card, Home card, Home hero, item dialog, series rows)
+/// answers the same way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaItemAction {
+    Playable,
+    Restorable,
+    Unavailable,
+}
+
 pub fn focusable(el: Stateful<gpui::Div>) -> Stateful<gpui::Div> {
     el.focusable()
         .tab_stop(true)
