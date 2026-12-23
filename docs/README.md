@@ -21,6 +21,7 @@ This directory is the design record for Torrent Video Player. Start here.
 | [`ROADMAP.md`](ROADMAP.md) | Direction, slices and acceptance criteria (`roadmap/`) |
 | [`design/`](design/) | Design system: [`principles.md`](design/principles.md) (tokens, layout, screens), [`components.md`](design/components.md), [`interactions.md`](design/interactions.md) (the canonical keyboard shortcut table), [`accessibility.md`](design/accessibility.md) |
 | [`UI_DESIGN.md`](UI_DESIGN.md) | Redirect to `design/` (kept so existing links resolve) |
+| [`getting-started/first-run.md`](getting-started/first-run.md) | What a new user sees on a fresh install |
 | [`UX_REDESIGN.md`](UX_REDESIGN.md) | Product UX redesign and the specs it produced |
 | [`MEDIA.md`](MEDIA.md) | Media discovery, classification, subtitles and artwork |
 | [`SEARCH_PLUGINS.md`](SEARCH_PLUGINS.md) | qBittorrent Nova search plugins |
@@ -42,8 +43,9 @@ This directory is the design record for Torrent Video Player. Start here.
 These explain a moment in time and are **not** the current specification. Where
 they describe behaviour, the current document above takes precedence.
 
-- [`UX_FIRST_TIME_AUDIT.md`](UX_FIRST_TIME_AUDIT.md) — first-run usability
-  audit (findings F1–F27) and the plan that followed it.
+- [`ux/ux-audit.md`](ux/ux-audit.md) — first-run usability audit (findings
+  F1–F27) and the plan that followed it (`UX_FIRST_TIME_AUDIT.md` redirects
+  here).
 - [`roadmap/audits/`](roadmap/audits/) — the 2026-12-17 codebase and
   reconciliation audits.
 
