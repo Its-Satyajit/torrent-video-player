@@ -1,4 +1,8 @@
-# Issue tracker: Local Markdown
+# Issue tracker
+
+> The tracker lives in a local, uncommitted `.scratch/` directory. It is
+> internal working material and is not published with the repository.
+: Local Markdown
 
 Issues and specs for this repo live as markdown files in `.scratch/`.
 

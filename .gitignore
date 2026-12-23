@@ -8,3 +8,10 @@
 *.log
 /examples/*/dist
 /dist
+
+# Local-only working files: internal tracker, agent tooling, upstream reference copies
+.scratch/
+.opencode/
+opencode.json
+.gortex/
+examples/reference/

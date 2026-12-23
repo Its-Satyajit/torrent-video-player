@@ -331,5 +331,7 @@ Python worker runner; vendored runtime in `assets/nova3/`), `src/media` (asset
 rules, classification, subtitles, artwork validation, media items, optional
 external metadata), `src/ui` (including
 component registry and debug overlay), `src/debug` (development-only
-snapshot/bridge/actions/screenshot), coordinated by `src/coordinator.rs`. Feature specs and tickets live in `.scratch/`; see
-[`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md).
+snapshot/bridge/actions/screenshot), coordinated by `src/coordinator.rs`. Feature specs and tickets are tracked in a local, uncommitted `.scratch/`
+directory (see [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md));
+any `.scratch/...` paths mentioned in the docs below are internal notes and are
+not part of this repository.
