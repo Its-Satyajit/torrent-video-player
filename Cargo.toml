@@ -8,7 +8,7 @@ license = "GPL-2.0-or-later"
 frame-profiler = ["gpui-ce/profiler"]
 
 [dependencies]
-gpui-ce = "0.3.0"
+gpui-ce = { version = "0.3.0", default-features = false, features = ["font-kit", "wayland", "x11", "image-default-formats"] }
 gpui_ce_platform = "0.3.0"
 librqbit = "9.1.0"
 libmpv-sys = "3.1.0"
@@ -17,7 +17,7 @@ raw-window-handle = "0.6"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rusqlite = "0.35"
+rusqlite = { version = "0.35", features = ["bundled"] }
 url = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "fs"] }
@@ -38,7 +38,7 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
-gpui-ce = { version = "0.3.0", features = ["test-support"] }
+gpui-ce = { version = "0.3.0", default-features = false, features = ["font-kit", "wayland", "x11", "image-default-formats", "test-support"] }
 # Screenshot tests save the rendered window as a PNG.
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 # Headless GPU renderer used by the screenshot tests (test builds only).
@@ -55,3 +55,6 @@ opt-level = 2
 
 [profile.test]
 debug = 0
+
+[patch.crates-io]
+gpui = { path = "vendor/gpui-shim" }

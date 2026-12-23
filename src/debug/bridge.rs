@@ -7,21 +7,30 @@
 
 use crate::app::AppView;
 use crate::core::errors::redact_sensitive;
-use crate::debug::protocol::{
-    BridgeCommand, BridgeError, BridgeJob, BridgeResponse, MAX_REQUEST_BYTES, parse_request,
-};
+#[cfg(unix)]
+use crate::debug::protocol::{BridgeJob, BridgeResponse, MAX_REQUEST_BYTES, parse_request};
+use crate::debug::protocol::{BridgeCommand, BridgeError};
+#[cfg(unix)]
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use crate::debug::{actions, screenshot, snapshot};
 use crate::logging;
 use gpui::{App, Context, Task, WeakEntity, Window};
 use serde_json::{Value, json};
+#[cfg(unix)]
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(unix)]
 use std::sync::mpsc::RecvTimeoutError;
+#[cfg(unix)]
 use std::time::Duration;
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+#[cfg(unix)]
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Whether the debug bridge should start in this debug build.
@@ -54,6 +63,7 @@ pub fn socket_path() -> PathBuf {
         .join("debug.sock")
 }
 
+#[cfg(unix)]
 fn prepare_socket_path(path: &Path) -> Result<(), std::io::Error> {
     if let Some(parent) = path.parent() {
         if !parent.exists() {
@@ -76,6 +86,7 @@ fn prepare_socket_path(path: &Path) -> Result<(), std::io::Error> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn start_server() -> Result<(PathBuf, UnboundedReceiver<BridgeJob>), std::io::Error> {
     let path = socket_path();
     prepare_socket_path(&path)?;
@@ -88,6 +99,7 @@ fn start_server() -> Result<(PathBuf, UnboundedReceiver<BridgeJob>), std::io::Er
     Ok((path, rx))
 }
 
+#[cfg(unix)]
 fn accept_loop(listener: UnixListener, tx: UnboundedSender<BridgeJob>) {
     for stream in listener.incoming() {
         match stream {
@@ -109,6 +121,7 @@ fn accept_loop(listener: UnixListener, tx: UnboundedSender<BridgeJob>) {
     }
 }
 
+#[cfg(unix)]
 fn write_response(mut stream: &UnixStream, response: &BridgeResponse) {
     if let Ok(line) = serde_json::to_string(response) {
         let _ = stream.write_all(line.as_bytes());
@@ -117,6 +130,7 @@ fn write_response(mut stream: &UnixStream, response: &BridgeResponse) {
     }
 }
 
+#[cfg(unix)]
 fn handle_connection(stream: UnixStream, tx: UnboundedSender<BridgeJob>) -> std::io::Result<()> {
     let reader_stream = stream.try_clone()?;
     let mut reader = BufReader::new(reader_stream);
@@ -193,6 +207,16 @@ pub fn start_bridge(window: &Window, cx: &Context<AppView>) -> Option<Task<()>> 
         logging::log("debug", "debug bridge disabled by TVP_DEBUG_BRIDGE");
         return None;
     }
+    #[cfg(not(unix))]
+    {
+        let _ = (window, cx);
+        logging::log(
+            "debug",
+            "debug bridge transport is Unix-socket only in this build; skipping",
+        );
+        return None;
+    }
+    #[cfg(unix)]
     match start_server() {
         Ok((path, mut rx)) => {
             logging::log(

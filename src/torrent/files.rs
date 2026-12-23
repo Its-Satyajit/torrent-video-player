@@ -282,6 +282,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn safe_join_blocks_symlinks() {
         let dir = tempfile::tempdir().unwrap();
         let outside = dir.path().join("outside");

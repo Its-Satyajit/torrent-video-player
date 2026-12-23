@@ -215,7 +215,20 @@ fn kill_tree(pid: u32) {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn kill_tree(pid: u32) {
+    // `multiprocessing` children survive TerminateProcess on the parent and
+    // keep the stdout/stderr pipes open, so the reader threads would block
+    // until the children finish on their own. `/T` kills the whole tree.
+    let _ = std::process::Command::new("taskkill")
+        .args(["/F", "/T", "/PID", &pid.to_string()])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
+#[cfg(not(any(unix, windows)))]
 fn kill_tree(_pid: u32) {}
 
 /// Where a plugin process runs: a private per-run working directory and a
@@ -252,6 +265,24 @@ fn base_command(python: &Path, workspace: Workspace<'_>, memory_bytes: Option<u6
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        // Winsock refuses to start without %SystemRoot% (urllib fails with
+        // WinError 10106), and Python cannot find the system DLLs without a
+        // PATH that points at System32.
+        let system_root = std::env::var_os("SystemRoot")
+            .unwrap_or_else(|| std::ffi::OsString::from("C:\\Windows"));
+        let system32 = Path::new(&system_root).join("System32");
+        let system_drive = std::env::var_os("SystemDrive")
+            .unwrap_or_else(|| std::ffi::OsString::from("C:"));
+        command
+            .env("SystemRoot", &system_root)
+            .env("windir", &system_root)
+            .env("SystemDrive", system_drive)
+            .env("PATH", system32)
+            .env("TEMP", workspace.workdir)
+            .env("TMP", workspace.workdir);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -476,7 +507,7 @@ mod tests {
         .unwrap();
         assert!(outcome.success());
         // Only the variables Python needs reach a plugin process.
-        let allowed = [
+        let mut allowed = vec![
             "PATH",
             "HOME",
             "TMPDIR",
@@ -487,10 +518,26 @@ mod tests {
             "LC_CTYPE",
             "MALLOC_ARENA_MAX",
         ];
+        if cfg!(windows) {
+            // Winsock and the DLL loader need these on Windows, and the
+            // Microsoft Store Python adds PYTHONUSERBASE itself.
+            allowed.extend([
+                "SystemRoot",
+                "windir",
+                "SystemDrive",
+                "TEMP",
+                "TMP",
+                "PYTHONUSERBASE",
+            ]);
+        }
         for entry in outcome.stdout.split('|').filter(|e| !e.trim().is_empty()) {
             let (name, value) = entry.split_once('=').unwrap_or((entry, ""));
+            // Python upper-cases environment names on Windows.
+            let known = allowed
+                .iter()
+                .any(|ok| ok.eq_ignore_ascii_case(name) || *ok == name);
             assert!(
-                allowed.contains(&name),
+                known,
                 "unexpected variable leaked to plugin: {name}={value}"
             );
             assert!(

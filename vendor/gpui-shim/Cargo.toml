@@ -1,0 +1,16 @@
+# Windows-only build shim: `gpui-icons` depends on the crates.io `gpui` crate,
+# which embeds the same Win32 manifest as `gpui-ce` and makes MSVC link fail
+# with CVT1100 (duplicate MANIFEST resource). Re-export `gpui-ce` under the
+# name `gpui` so only one `gpui` crate (and one manifest) enters the binary.
+[package]
+name = "gpui"
+version = "0.3.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "gpui"
+path = "src/lib.rs"
+
+[dependencies]
+gpui_ce = { package = "gpui-ce", version = "0.3.0", default-features = false }
