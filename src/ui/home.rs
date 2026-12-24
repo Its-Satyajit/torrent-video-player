@@ -157,7 +157,15 @@ impl AppView {
         // Two columns at desktop widths: the hero takes the open column and the
         // download rail keeps a fixed 344 px measure beside it. Narrower windows
         // stack the same two regions instead of squeezing both.
-        let two_columns = !compact && window.viewport_size().width.as_f32() >= 1240.0;
+        let viewport_width = window.viewport_size().width.as_f32();
+        let two_columns = !compact && viewport_width >= 1240.0;
+        // Give the Active downloads rail a little more width in wide/fullscreen
+        // windows; the hero column shrinks to fit beside it.
+        let downloads_column_width = if viewport_width >= 1600.0 {
+            420.0
+        } else {
+            380.0
+        };
         let mut hero_block: Option<AnyElement> = None;
         if let Some(entry) = history.first().cloned() {
             hero_block = Some(
@@ -289,7 +297,12 @@ impl AppView {
                                 .min_h_0()
                                 .child(hero),
                         )
-                        .child(div().w(px(344.0)).flex_shrink_0().child(downloads)),
+                        .child(
+                            div()
+                                .w(px(downloads_column_width))
+                                .flex_shrink_0()
+                                .child(downloads),
+                        ),
                 );
             }
             (hero, downloads) => {
@@ -1373,7 +1386,7 @@ impl AppView {
             .flex_col()
             .gap(px(theme::SPACE_2))
             .px(px(theme::SPACE_4))
-            .py(px(theme::SPACE_3))
+            .py(px(14.0))
             .w_full()
             .child(
                 div()
