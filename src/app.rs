@@ -2808,9 +2808,8 @@ impl Render for AppView {
             .flex()
             .flex_col()
             .bg(rgb(crate::ui::theme::bg()))
-            // Soft ambient washes behind the glass surfaces. Both span the
-            // whole window and fade fully to transparent, so there is no hard
-            // band edge anywhere in the middle of the app.
+            // Soft neutral ambient washes behind the glass surfaces. Both span
+            // the whole window and fade fully to transparent.
             .child(
                 div()
                     .absolute()
@@ -2826,29 +2825,20 @@ impl Render for AppView {
                             .bg(gpui::linear_gradient(
                                 180.0,
                                 gpui::linear_color_stop(
-                                    gpui::rgba(crate::ui::theme::accent_alpha(0x70)),
+                                    gpui::rgba(crate::ui::theme::ambient_wash()),
                                     0.0,
                                 ),
-                                gpui::linear_color_stop(
-                                    gpui::rgba(crate::ui::theme::accent_alpha(0x00)),
-                                    0.55,
-                                ),
+                                gpui::linear_color_stop(gpui::rgba(0x00000000), 0.5),
                             )),
                     )
                     .child(div().absolute().top_0().left_0().size_full().bg(
                         gpui::linear_gradient(
                             0.0,
                             gpui::linear_color_stop(
-                                gpui::rgba(crate::ui::theme::with_alpha(
-                                    crate::ui::theme::info(),
-                                    0x5C,
-                                )),
+                                gpui::rgba(crate::ui::theme::ambient_wash()),
                                 0.0,
                             ),
-                            gpui::linear_color_stop(
-                                gpui::rgba(crate::ui::theme::accent_alpha(0x00)),
-                                0.45,
-                            ),
+                            gpui::linear_color_stop(gpui::rgba(0x00000000), 0.45),
                         ),
                     )),
             )
