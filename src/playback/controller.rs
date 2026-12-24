@@ -374,6 +374,9 @@ impl PlayerController {
             return Err(AppError::Player(err));
         }
         self.reset_for_open();
+        if let Some(old) = self.tvs_token.take() {
+            self.stream_registry.unregister(&old);
+        }
         self.tvs_token = Some(token.to_string());
         self.state.source_label = Some(label);
         self.state.torrent_id = torrent_id;

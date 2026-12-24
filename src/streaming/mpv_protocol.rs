@@ -1,5 +1,5 @@
 use crate::core::errors::{AppError, Result};
-use crate::streaming::stream::{VideoSource, blocking_close, blocking_read};
+use crate::streaming::stream::{VideoSource, blocking_read};
 use libmpv_sys as sys;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -256,7 +256,14 @@ unsafe extern "C" fn close_callback(cookie: *mut c_void) {
     }
     let cookie = unsafe { Box::from_raw(cookie as *mut StreamCookie) };
     cookie.cancelled.cancel();
-    blocking_close(&cookie.source, &cookie.runtime);
+    // Never block mpv's stream thread waiting for an in-flight read that may
+    // be stalled on missing torrent pieces: spawn the close on the runtime so
+    // switching videos cannot wedge the next load.
+    let source = cookie.source.clone();
+    let runtime = cookie.runtime.clone();
+    runtime.spawn(async move {
+        let _ = source.close().await;
+    });
 }
 
 unsafe extern "C" fn cancel_callback(cookie: *mut c_void) {
@@ -290,5 +297,48 @@ mod tests {
         assert!(reg.get(&a).is_some());
         reg.unregister(&a);
         assert!(reg.get(&a).is_none());
+    }
+
+    struct HangingCloseSource;
+
+    impl VideoSource for HangingCloseSource {
+        fn open(&self) -> crate::streaming::stream::BoxFuture<'_, crate::core::errors::Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn read_at(
+            &self,
+            _offset: u64,
+            _length: usize,
+        ) -> crate::streaming::stream::BoxFuture<'_, crate::core::errors::Result<Vec<u8>>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+        fn size(
+            &self,
+        ) -> crate::streaming::stream::BoxFuture<'_, crate::core::errors::Result<u64>> {
+            Box::pin(async { Ok(0) })
+        }
+        fn close(
+            &self,
+        ) -> crate::streaming::stream::BoxFuture<'_, crate::core::errors::Result<()>> {
+            Box::pin(async {
+                std::future::pending::<()>().await;
+                Ok(())
+            })
+        }
+    }
+
+    #[test]
+    fn close_callback_does_not_block_on_a_stalled_stream() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let cookie = Box::new(StreamCookie {
+            source: Arc::new(HangingCloseSource),
+            size: 10,
+            runtime: rt.handle().clone(),
+            position: AtomicU64::new(0),
+            cancelled: CancellationToken::new(),
+        });
+        let raw = Box::into_raw(cookie) as *mut c_void;
+        // If close waited on the pending source close, this would hang.
+        unsafe { close_callback(raw) };
     }
 }
