@@ -608,13 +608,17 @@ impl AppView {
                         components::underline_tab(*id, *label, filter == *option, None)
                             .child(
                                 div()
-                                    .px(px(5.0))
+                                    .px(px(6.0))
                                     .py(px(1.0))
                                     .rounded(px(theme::RADIUS_SM))
-                                    .bg(rgb(theme::elevated()))
+                                    .bg(rgba(theme::control_glass_strong()))
+                                    .backdrop_blur(px(10.0))
+                                    .border_1()
+                                    .border_color(rgba(theme::text_alpha(0x24)))
                                     .text_xs()
                                     .font_family(theme::FONT_MONO)
-                                    .text_color(rgb(theme::text_muted()))
+                                    .font_features(theme::tabular_numbers())
+                                    .text_color(rgb(theme::text()))
                                     .child(count.to_string()),
                             )
                             .on_click(cx.listener(move |view, _, _, cx| {
