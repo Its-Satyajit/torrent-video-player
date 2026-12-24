@@ -382,9 +382,9 @@ pub fn artwork_skeleton(width: f32, height: f32, radius: f32) -> AnyElement {
         .w(px(width))
         .h(px(height))
         .rounded(px(radius))
-        .bg(rgb(theme::elevated()))
+        .bg(rgba(theme::control_glass_strong()))
         .border_1()
-        .border_color(rgba(theme::subtle_border()))
+        .border_color(rgba(theme::text_alpha(0x24)))
         .with_animation(
             gpui::ElementId::Name(gpui::SharedString::from(format!(
                 "artwork_skeleton_{width}_{height}"

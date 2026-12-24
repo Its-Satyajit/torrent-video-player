@@ -442,7 +442,7 @@ pub const RADIUS_LG: f32 = 14.0;
 pub const RADIUS_XL: f32 = 18.0;
 pub const RADIUS_XS: f32 = 4.0;
 
-pub const FONT_UI: &str = "Geist";
+pub const FONT_UI: &str = "Encode Sans";
 pub const FONT_MONO: &str = "Geist Mono";
 
 /// OpenType `tnum` feature: numerals keep a constant advance width so sizes,
@@ -457,6 +457,9 @@ pub fn tabular_numbers() -> gpui::FontFeatures {
 /// platform fallback fonts in that case.
 pub fn load_fonts(cx: &App) -> bool {
     let fonts: Vec<Cow<'static, [u8]>> = vec![
+        Cow::Borrowed(include_bytes!("../../assets/fonts/EncodeSans-Regular.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../../assets/fonts/EncodeSans-Medium.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../../assets/fonts/EncodeSans-SemiBold.ttf").as_slice()),
         Cow::Borrowed(include_bytes!("../../assets/fonts/Geist-Regular.ttf").as_slice()),
         Cow::Borrowed(include_bytes!("../../assets/fonts/Geist-Medium.ttf").as_slice()),
         Cow::Borrowed(include_bytes!("../../assets/fonts/Geist-SemiBold.ttf").as_slice()),

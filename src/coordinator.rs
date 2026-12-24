@@ -4044,6 +4044,56 @@ mod artwork_state_tests {
     }
 
     #[test]
+    fn torrent_success_sets_ready_for_the_right_key_and_clears_others_untouched() {
+        use crate::core::state::{DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView};
+        let (mut coord, _tmp) = coordinator();
+        let make = |hash: &str| TorrentView {
+            id: format!("id-{hash}"),
+            info_hash: hash.to_string(),
+            name: "show.mkv".to_string(),
+            source_reference: format!("magnet:?xt=urn:btih:{hash}"),
+            source_engine: None,
+            download_dir: std::path::PathBuf::from("/tmp"),
+            status: TorrentStatus::Completed,
+            priority: 0,
+            files: vec![TorrentFileEntry {
+                file_index: 0,
+                relative_path: "show.mkv".to_string(),
+                size: 1,
+                selected: true,
+                is_video: true,
+            }],
+            selected_file: Some(0),
+            stats: DownloadStats::default(),
+            error: None,
+            added_at: 0,
+            updated_at: 0,
+        };
+        coord.state.torrents = vec![make("aa"), make("bb")];
+        // The generated thumbnail for aa/0 lands on disk.
+        let out = thumbnails::torrent_thumbnail_path(&coord.thumbnail_dir, "aa", 0);
+        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+        std::fs::write(&out, b"png").unwrap();
+        coord.thumbnail_inflight.insert(("aa".to_string(), 0));
+        coord.thumbnail_inflight.insert(("bb".to_string(), 0));
+        coord.apply_event(AppEvent::ThumbnailReady {
+            torrent_id: Some("id-aa".to_string()),
+            file_index: Some(0),
+            local_path: None,
+        });
+        // Cache invalidation: the finished generation resolves to Ready and
+        // only its own key is affected.
+        assert_eq!(
+            coord.artwork_state_for_torrent("aa", 0),
+            ArtworkState::Ready(out)
+        );
+        assert_eq!(
+            coord.artwork_state_for_torrent("bb", 0),
+            ArtworkState::Pending
+        );
+    }
+
+    #[test]
     fn unrelated_completion_keeps_other_inflight_entries() {
         let (mut coord, _tmp) = coordinator();
         coord.thumbnail_inflight.insert(("hashd".to_string(), 0));

@@ -2084,8 +2084,9 @@ fn render_artwork_pending_states() {
             ("history", Screen::History),
         ] {
             harness.update(|view, _| view.coordinator_mut().navigate(screen));
-            harness.resize(1440.0, 900.0);
-            harness.shot_to(&dir, &format!("pending-{slug}-{theme}-1440x900"));
+            // Tall viewport so the torrent rows and their artwork stay in frame.
+            harness.resize(1440.0, 1500.0);
+            harness.shot_to(&dir, &format!("pending-{slug}-{theme}-1440x1500"));
         }
     }
 }
