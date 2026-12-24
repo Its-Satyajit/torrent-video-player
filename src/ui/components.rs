@@ -118,7 +118,8 @@ pub fn segmented_option(
         .child(label);
     if selected {
         el = el
-            .bg(rgb(theme::selected_bg()))
+            .bg(rgba(theme::control_glass_strong()))
+            .backdrop_blur(px(12.0))
             .border_color(rgb(theme::accent()))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(theme::text()));
@@ -128,7 +129,7 @@ pub fn segmented_option(
             .text_color(rgb(theme::text_muted()))
             .hover(|style| {
                 style
-                    .bg(rgb(theme::surface_elevated()))
+                    .bg(rgba(theme::control_glass()))
                     .text_color(rgb(theme::text()))
             });
     }
@@ -584,7 +585,7 @@ pub fn card_icon_action(
             .rounded(px(theme::RADIUS_MD))
             .border_1()
             .border_color(rgba(theme::subtle_border()))
-            .bg(rgb(theme::surface()))
+            .bg(rgba(theme::control_glass()))
             .cursor_pointer()
             .hover(move |style| {
                 style

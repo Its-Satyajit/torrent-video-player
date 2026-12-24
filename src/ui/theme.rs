@@ -376,6 +376,29 @@ pub fn glass() -> u32 {
 pub fn glass_strong() -> u32 {
     palette().glass_strong
 }
+
+/// Translucent fill for interactive controls (buttons, segmented controls,
+/// chips) so they share the glass material of the shell instead of sitting as
+/// opaque blocks on top of it.
+pub fn control_glass() -> u32 {
+    if is_dark() {
+        // Light slate tint at ~50% over the dark canvas.
+        0x2B3B5280
+    } else {
+        // White at ~55% over the light canvas.
+        0xFFFFFF8C
+    }
+}
+
+/// Slightly stronger control fill for pressed/selected controls.
+pub fn control_glass_strong() -> u32 {
+    if is_dark() {
+        0x35496AB3
+    } else {
+        // Accent-tinted at ~80% so the selected segment reads as glass, not white.
+        0xE1E7FFCC
+    }
+}
 pub fn scrim() -> u32 {
     palette().scrim
 }

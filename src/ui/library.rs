@@ -286,7 +286,8 @@ impl AppView {
             .gap_1()
             .p(px(2.0))
             .rounded(px(theme::RADIUS_MD))
-            .bg(rgb(theme::surface()))
+            .bg(rgba(theme::control_glass()))
+            .backdrop_blur(px(12.0))
             .border_1()
             .border_color(rgba(theme::subtle_border()))
             .child(
