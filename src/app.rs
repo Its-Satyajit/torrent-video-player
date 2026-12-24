@@ -1,6 +1,6 @@
 use crate::coordinator::AppCoordinator;
 use crate::core::commands::Command;
-use crate::core::state::{AppSettings, Screen};
+use crate::core::state::{AppSettings, Screen, TorrentStatus};
 use crate::logging::log;
 use crate::ui::player::{PlayerAction, PlayerMenu, UP_NEXT_DELAY, UpNext};
 use crate::ui::player_controls::PlayerControlsState;
@@ -456,6 +456,10 @@ pub struct AppView {
     /// Inline validation message for the Add Video dialog. Kept here so the
     /// dialog stays open with the user's text on an invalid link or path.
     pub(crate) add_video_error: Option<String>,
+    /// Provisional torrent id created by an Add Video submission. The dialog
+    /// stays open, with the Add button disabled, until that torrent resolves
+    /// metadata or fails.
+    pub(crate) add_video_pending: Option<String>,
     pub(crate) search_input: Entity<TextInput>,
     pub(crate) discover_source_filter: Entity<TextInput>,
     pub(crate) library_search_input: Entity<TextInput>,
@@ -464,6 +468,9 @@ pub struct AppView {
     pub(crate) plugin_url_input: Entity<TextInput>,
     pub(crate) pending_plugin_install: Option<PluginInstallTarget>,
     pub(crate) pending_confirmation: Option<DestructiveAction>,
+    /// A confirmed restore is running; the dialog stays open until the
+    /// coordinator clears `backup_restoring`.
+    pub(crate) restore_in_dialog: bool,
     pub(crate) confirm_input: Entity<TextInput>,
     pub(crate) confirm_cancel_focus: FocusHandle,
     confirm_focus_pending: bool,
@@ -863,6 +870,9 @@ impl AppView {
                 let updated = view.update(cx, |view, cx| {
                     let tick_started = Instant::now();
                     let mut changed = view.coordinator.process_events();
+                    if view.sync_add_video_submission(cx) {
+                        changed = true;
+                    }
                     // Track new notices so informational toasts auto-dismiss.
                     let current = view
                         .coordinator
@@ -970,6 +980,7 @@ impl AppView {
             torrent_input,
             add_video_open: false,
             add_video_error: None,
+            add_video_pending: None,
             search_input,
             discover_source_filter,
             library_search_input,
@@ -978,6 +989,7 @@ impl AppView {
             plugin_url_input,
             pending_plugin_install: None,
             pending_confirmation: None,
+            restore_in_dialog: false,
             confirm_input,
             confirm_cancel_focus,
             confirm_focus_pending: false,
@@ -1358,16 +1370,78 @@ impl AppView {
             cx.notify();
             return;
         }
+        if self.add_video_pending.is_some() {
+            return;
+        }
         self.add_video_error = None;
         log("ui", format!("submit torrent input reference={reference}"));
-        self.torrent_input
-            .update(cx, |input, cx| input.set_text("", cx));
-        self.add_video_open = false;
         self.coordinator.execute(Command::AddTorrent {
-            reference,
+            reference: reference.clone(),
             download_dir: None,
         });
+        // The engine adds a provisional torrent while metadata resolves. Any
+        // synchronous outcome (duplicate reuse, parse/storage failure) creates
+        // no such entry and is reported through the notification state.
+        let pending = self
+            .coordinator
+            .state()
+            .torrents
+            .iter()
+            .find(|t| {
+                t.source_reference == reference && t.status == TorrentStatus::ResolvingMetadata
+            })
+            .map(|t| t.id.clone());
+        if let Some(id) = pending {
+            self.add_video_pending = Some(id);
+        } else {
+            let failure = self
+                .coordinator
+                .state()
+                .notification
+                .as_ref()
+                .filter(|n| n.is_error)
+                .map(|n| n.message.clone());
+            if let Some(message) = failure {
+                self.add_video_error = Some(message);
+            } else {
+                self.torrent_input
+                    .update(cx, |input, cx| input.set_text("", cx));
+                self.add_video_open = false;
+            }
+        }
         cx.notify();
+    }
+
+    /// Settle an in-flight Add Video submission once its provisional torrent
+    /// resolves or disappears. Returns true when the dialog state changed.
+    pub fn sync_add_video_submission(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(pending_id) = self.add_video_pending.clone() else {
+            return false;
+        };
+        let state = self.coordinator.state();
+        match state.torrents.iter().find(|t| t.id == pending_id) {
+            Some(torrent) if torrent.status == TorrentStatus::ResolvingMetadata => false,
+            Some(_) => {
+                self.add_video_pending = None;
+                self.add_video_error = None;
+                self.add_video_open = false;
+                self.torrent_input
+                    .update(cx, |input, cx| input.set_text("", cx));
+                cx.notify();
+                true
+            }
+            None => {
+                self.add_video_pending = None;
+                self.add_video_error = state
+                    .notification
+                    .as_ref()
+                    .filter(|n| n.is_error)
+                    .map(|n| n.message.clone())
+                    .or_else(|| Some("Torrent failed to resolve.".to_string()));
+                cx.notify();
+                true
+            }
+        }
     }
 
     /// Whether the drag-and-drop overlay is currently shown.
@@ -1496,6 +1570,9 @@ impl AppView {
     }
 
     pub(crate) fn cancel_confirmation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.restore_in_dialog {
+            return;
+        }
         self.pending_confirmation = None;
         self.confirm_focus_pending = false;
         window.focus(&self.focus_handle, cx);
@@ -1512,6 +1589,19 @@ impl AppView {
                 return;
             }
         }
+        if matches!(action, DestructiveAction::RestoreBackup { .. }) {
+            // Keep the dialog open while the restore runs; the coordinator
+            // clears `backup_restoring` when the result event arrives.
+            if self.restore_in_dialog {
+                return;
+            }
+            self.restore_in_dialog = true;
+            self.confirm_focus_pending = false;
+            action.execute(self, cx);
+            window.focus(&self.focus_handle, cx);
+            cx.notify();
+            return;
+        }
         self.pending_confirmation = None;
         self.confirm_focus_pending = false;
         action.execute(self, cx);
@@ -1521,12 +1611,26 @@ impl AppView {
 
     fn render_confirmation_dialog(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         use crate::ui::theme;
+        if self.restore_in_dialog && !self.coordinator.state().backup_restoring {
+            self.restore_in_dialog = false;
+            self.pending_confirmation = None;
+        }
         let action = self.pending_confirmation.clone()?;
         let title = action.title();
         let body = action.body();
         let detail = action.detail();
-        let confirm_label = action.confirm_label();
-        let confirm_icon = action.confirm_icon();
+        let restore_running =
+            self.restore_in_dialog && matches!(action, DestructiveAction::RestoreBackup { .. });
+        let confirm_label = if restore_running {
+            "Restoring…".to_string()
+        } else {
+            action.confirm_label()
+        };
+        let confirm_icon = if restore_running {
+            LucideIcon::LoaderCircle
+        } else {
+            action.confirm_icon()
+        };
         let typed_word = action.typed_confirmation_word();
         let typed_ok = typed_word.is_none_or(|word| {
             self.confirm_input
@@ -1535,14 +1639,17 @@ impl AppView {
                 .trim()
                 .eq_ignore_ascii_case(word)
         });
+        let accept_ok = typed_ok && !restore_running;
         let accept =
             widgets::danger_button_with_icon("confirm.accept", confirm_label, confirm_icon)
-                .aria_disabled(!typed_ok)
-                .opacity(if typed_ok { 1.0 } else { 0.5 })
+                .aria_disabled(!accept_ok)
+                .opacity(if accept_ok { 1.0 } else { 0.5 })
                 .on_click(cx.listener(|view, _, window, cx| {
                     view.confirm_pending_action(window, cx);
                 }));
         let cancel = widgets::button("confirm.cancel", "Cancel")
+            .aria_disabled(restore_running)
+            .when(restore_running, |el| el.opacity(0.5))
             .track_focus(&self.confirm_cancel_focus)
             .tab_stop(true)
             .on_click(cx.listener(|view, _, window, cx| {
@@ -1629,6 +1736,27 @@ impl AppView {
                     .font_family(theme::FONT_MONO)
                     .text_color(rgb(theme::text_muted()))
                     .child(detail),
+            );
+        }
+        if restore_running {
+            dialog = dialog.child(
+                div()
+                    .id("confirm.restore_progress")
+                    .role(gpui::Role::Status)
+                    .aria_label("Restoring backup")
+                    .accessibility_id("confirm.restore_progress")
+                    .debug_selector(|| "confirm.restore_progress".to_string())
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child(
+                        widgets::icon(LucideIcon::LoaderCircle)
+                            .size(px(13.0))
+                            .text_color(rgb(theme::accent_soft())),
+                    )
+                    .child("Restoring backup…"),
             );
         }
         if let Some(word) = typed_word {
@@ -1729,6 +1857,8 @@ impl AppView {
                                     "Close Add Video dialog",
                                     LucideIcon::X,
                                 )
+                                .aria_disabled(self.add_video_pending.is_some())
+                                .when(self.add_video_pending.is_some(), |el| el.opacity(0.5))
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.close_add_video(cx);
                                 })),
@@ -1801,9 +1931,19 @@ impl AppView {
                             .child(
                                 widgets::primary_button_with_icon(
                                     "add_video.submit",
-                                    "Add",
-                                    LucideIcon::Plus,
+                                    if self.add_video_pending.is_some() {
+                                        "Adding…"
+                                    } else {
+                                        "Add"
+                                    },
+                                    if self.add_video_pending.is_some() {
+                                        LucideIcon::LoaderCircle
+                                    } else {
+                                        LucideIcon::Plus
+                                    },
                                 )
+                                .aria_disabled(self.add_video_pending.is_some())
+                                .when(self.add_video_pending.is_some(), |el| el.opacity(0.5))
                                 .on_click(
                                     cx.listener(|view, _, _, cx| view.submit_torrent_input(cx)),
                                 ),
@@ -2131,6 +2271,9 @@ impl AppView {
 
     /// Close the Add Video dialog without adding anything.
     pub fn close_add_video(&mut self, cx: &mut Context<Self>) {
+        if self.add_video_pending.is_some() {
+            return;
+        }
         self.add_video_open = false;
         self.add_video_error = None;
         cx.notify();
@@ -2322,6 +2465,9 @@ impl AppView {
         self.write_settings_inputs(&settings, cx);
         self.settings_draft = settings.clone();
         self.settings_pending_focus = None;
+        // Saving runs synchronously on the UI thread: it completes before the
+        // next frame, reports success or failure through the notification, and
+        // leaves the form dirty if persistence fails.
         self.coordinator.execute(Command::SaveSettings { settings });
         cx.notify();
     }
@@ -2808,6 +2954,40 @@ impl Render for AppView {
             .flex()
             .flex_col()
             .bg(rgb(crate::ui::theme::bg()))
+            // Soft neutral ambient washes behind the glass surfaces. Both span
+            // the whole window and fade fully to transparent.
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .bg(gpui::linear_gradient(
+                                180.0,
+                                gpui::linear_color_stop(
+                                    gpui::rgba(crate::ui::theme::ambient_wash()),
+                                    0.0,
+                                ),
+                                gpui::linear_color_stop(gpui::rgba(0x00000000), 0.5),
+                            )),
+                    )
+                    .child(div().absolute().top_0().left_0().size_full().bg(
+                        gpui::linear_gradient(
+                            0.0,
+                            gpui::linear_color_stop(
+                                gpui::rgba(crate::ui::theme::ambient_wash()),
+                                0.0,
+                            ),
+                            gpui::linear_color_stop(gpui::rgba(0x00000000), 0.45),
+                        ),
+                    )),
+            )
             .text_color(rgb(crate::ui::theme::text()))
             .font_family(crate::ui::theme::FONT_UI)
             .child(

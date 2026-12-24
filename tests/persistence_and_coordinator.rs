@@ -1103,6 +1103,14 @@ fn library_backup_and_restore_round_trip() {
     coordinator.execute(Command::BackupCreate {
         path: requested.to_string_lossy().to_string(),
     });
+    wait_until(
+        || {
+            coordinator.process_events();
+            !coordinator.state().backup_creating
+        },
+        Duration::from_secs(15),
+        "backup finished",
+    );
     let backup_file = tmp.path().join("manual.tvpbackup");
     assert!(backup_file.is_file(), "backup written: {backup_file:?}");
     let notice = coordinator
@@ -1118,6 +1126,14 @@ fn library_backup_and_restore_round_trip() {
     coordinator.execute(Command::BackupRestore {
         path: backup_file.to_string_lossy().to_string(),
     });
+    wait_until(
+        || {
+            coordinator.process_events();
+            !coordinator.state().backup_restoring
+        },
+        Duration::from_secs(15),
+        "restore finished",
+    );
     let notice = coordinator
         .state()
         .notification
@@ -1166,6 +1182,14 @@ fn restoring_a_foreign_file_is_rejected() {
     coordinator.execute(Command::BackupRestore {
         path: not_a_backup.to_string_lossy().to_string(),
     });
+    wait_until(
+        || {
+            coordinator.process_events();
+            !coordinator.state().backup_restoring
+        },
+        Duration::from_secs(15),
+        "restore failure reported",
+    );
     let notice = coordinator
         .state()
         .notification

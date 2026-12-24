@@ -7317,8 +7317,11 @@ fn add_video_validation_keeps_dialog_and_text_until_fixed() {
     refresh(&mut vcx);
     click(&mut vcx, "add_video.submit");
     let snap = ui_snapshot(&root, &mut vcx);
-    assert!(!has_component(&snap, "add_video.dialog"));
+    // The dialog stays open with Add disabled while the torrent resolves.
+    assert!(component(&snap, "add_video.dialog").is_object());
     assert!(!has_component(&snap, "add_video.error"));
+    assert_eq!(component(&snap, "add_video.submit")["label"], "Adding…");
+    assert_eq!(component(&snap, "add_video.submit")["enabled"], false);
     assert_eq!(snap["screen"], "torrent_details");
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
@@ -8105,4 +8108,312 @@ fn player_menus_have_a_close_x_in_the_header() {
     click(&mut vcx, "player.menu.close");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(!has_component(&snap, "player.menu"));
+}
+
+#[test]
+fn settings_services_distinguishes_loading_from_genuine_empty_data() {
+    use torrent_video_player::core::state::ProviderStatusLoad;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.settings");
+    click(&mut vcx, "settings.category.services");
+
+    // Loaded snapshot: a provider with no usage today reads as zero.
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.usage")["label"],
+        "0 / 1,000 requests today"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider_cache.count")["label"],
+        "0 cached"
+    );
+
+    // Loaded snapshot with nonzero usage shows the real count.
+    root.update(&mut vcx, |view, cx| {
+        if let Some(status) = view
+            .coordinator_mut()
+            .state_mut()
+            .providers
+            .iter_mut()
+            .find(|s| s.provider == torrent_video_player::media::providers::ProviderId::Omdb)
+        {
+            status.usage_today = 5;
+        }
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.usage")["label"],
+        "5 / 1,000 requests today"
+    );
+
+    // A completed snapshot that genuinely carries no provider entries is still
+    // loaded: it must not read as loading, and each row is unavailable.
+    root.update(&mut vcx, |view, cx| {
+        let state = view.coordinator_mut().state_mut();
+        state.providers.clear();
+        state.providers_state = ProviderStatusLoad::Loaded;
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.status")["label"],
+        "Unavailable"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.usage")["label"],
+        "Usage unavailable"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider_cache.count")["label"],
+        "0 cached"
+    );
+
+    // Not-yet-loaded is distinct from a completed snapshot.
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().state_mut().providers_state = ProviderStatusLoad::NotLoaded;
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.status")["label"],
+        "Not loaded yet"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.usage")["label"],
+        "Usage not loaded yet"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider_cache.count")["label"],
+        "Not loaded yet"
+    );
+}
+
+#[test]
+fn settings_save_reports_completion_immediately_and_keeps_dirty_on_failure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.settings");
+
+    // Success: one synchronous click completes the save and clears the dirty
+    // state; there is no lingering "Saving…" frame.
+    click(&mut vcx, "settings.restore_pos_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.unsaved_indicator").is_object());
+    click(&mut vcx, "settings.save");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "settings.unsaved_indicator"));
+    assert_eq!(component(&snap, "settings.save")["label"], "Save changes");
+    assert_eq!(component(&snap, "settings.save")["enabled"], false);
+    assert!(
+        component(&snap, "notification.banner")["label"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Settings saved")
+    );
+
+    // Failure: a download folder that cannot be created leaves the form dirty
+    // and the user's value intact instead of pretending the save landed.
+    let blocking_file = tmp.path().join("not-a-directory");
+    std::fs::write(&blocking_file, b"x").unwrap();
+    click(&mut vcx, "settings.category.downloads");
+    replace_text(
+        &mut vcx,
+        "settings.download_dir_input",
+        &blocking_file.to_string_lossy(),
+    );
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.unsaved_indicator").is_object());
+    click(&mut vcx, "settings.save");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        component(&snap, "settings.unsaved_indicator").is_object(),
+        "failed persistence keeps the form dirty"
+    );
+    assert_eq!(component(&snap, "settings.save")["enabled"], true);
+    assert!(
+        component(&snap, "notification.banner")["label"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Cannot create download directory"),
+        "failure is reported: {:?}",
+        component(&snap, "notification.banner")
+    );
+    let saved_dir = root.read_with(&vcx, |view, _| {
+        view.coordinator().state().settings.download_dir.clone()
+    });
+    assert_ne!(saved_dir, blocking_file);
+}
+
+#[test]
+fn media_details_shows_metadata_lookup_indicator_only_while_pending() {
+    use torrent_video_player::core::events::AppEvent;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    resize_window(&mut vcx, 1400.0, 1000.0);
+    refresh(&mut vcx);
+    seed_detached_library_items(&root, &mut vcx);
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let details = component_ids_with_prefix(&snap, "library.item.", ".details");
+    click(&mut vcx, &details[0]);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "media_details.dialog").is_object());
+    assert!(!has_component(&snap, "media_details.metadata_progress"));
+
+    let hash = root.update(&mut vcx, |view, cx| {
+        let hash = {
+            let state = view.coordinator_mut().state_mut();
+            let id = state.search.details_item.clone().unwrap();
+            state
+                .media_items
+                .iter()
+                .find(|item| item.id == id)
+                .unwrap()
+                .info_hash
+                .clone()
+        };
+        view.coordinator_mut()
+            .mark_metadata_inflight_for_test(&hash);
+        cx.notify();
+        hash
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "media_details.metadata_progress")["role"],
+        "Status"
+    );
+
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut()
+            .push_event_for_test(AppEvent::ExternalMetadataFinished {
+                info_hash: hash,
+                outcome: Box::new(Ok(None)),
+            });
+        view.coordinator_mut().process_events();
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        !has_component(&snap, "media_details.metadata_progress"),
+        "the inline indicator clears when the provider returns nothing"
+    );
+    assert!(
+        component(&snap, "media_details.dialog").is_object(),
+        "cached details stay visible"
+    );
+}
+
+#[test]
+fn add_video_keeps_dialog_open_while_submission_resolves() {
+    use torrent_video_player::core::events::AppEvent;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "shell.add_video");
+    let reference = format!("magnet:?xt=urn:btih:{}", "a".repeat(40));
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("add_video.input"), &reference).unwrap()
+    });
+    click(&mut vcx, "add_video.submit");
+
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        component(&snap, "add_video.dialog").is_object(),
+        "dialog stays open while metadata resolves"
+    );
+    assert_eq!(component(&snap, "add_video.submit")["label"], "Adding…");
+    assert_eq!(component(&snap, "add_video.submit")["enabled"], false);
+    assert_eq!(component(&snap, "add_video.close")["enabled"], false);
+
+    let pending_id = root.read_with(&vcx, |view, _| {
+        view.coordinator()
+            .state()
+            .torrents
+            .iter()
+            .find(|t| {
+                t.status == torrent_video_player::core::state::TorrentStatus::ResolvingMetadata
+            })
+            .map(|t| t.id.clone())
+            .expect("provisional torrent")
+    });
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut()
+            .push_event_for_test(AppEvent::TorrentResolveFailed {
+                request_id: pending_id,
+                reference,
+                error: "tracker unreachable".to_string(),
+            });
+        view.coordinator_mut().process_events();
+        view.sync_add_video_submission(cx);
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "add_video.dialog").is_object());
+    let error = component(&snap, "add_video.error")["label"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(error.contains("tracker unreachable"), "{error}");
+    assert_eq!(component(&snap, "add_video.submit")["label"], "Add");
+    assert_eq!(component(&snap, "add_video.submit")["enabled"], true);
+}
+
+#[test]
+fn downloads_row_shows_restoring_marker_without_changing_saved_status() {
+    use torrent_video_player::core::state::{
+        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    let id = "restore-row";
+    let view = TorrentView {
+        id: id.to_string(),
+        info_hash: "c".repeat(40),
+        name: "Saved.Show.S01E01.mkv".to_string(),
+        source_reference: format!("magnet:?xt=urn:btih:{}", "c".repeat(40)),
+        source_engine: None,
+        download_dir: tmp.path().to_path_buf(),
+        status: TorrentStatus::Paused,
+        priority: 0,
+        files: vec![TorrentFileEntry {
+            file_index: 0,
+            relative_path: "Saved.Show.S01E01.mkv".to_string(),
+            size: 2 * 1024 * 1024,
+            selected: true,
+            is_video: true,
+        }],
+        selected_file: Some(0),
+        stats: DownloadStats::default(),
+        error: None,
+        added_at: 0,
+        updated_at: 0,
+    };
+    root.update(&mut vcx, |view_ctx, cx| {
+        let state = view_ctx.coordinator_mut().state_mut();
+        state.torrents.push(view);
+        state.restoring_torrents.insert(id.to_string());
+        cx.notify();
+    });
+    click(&mut vcx, "nav.downloads");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let badge = component(&snap, &format!("downloads.torrent.{id}.restoring"));
+    assert_eq!(badge["role"], "Status");
+    let persisted = root.read_with(&vcx, |view, _| {
+        view.coordinator()
+            .state()
+            .torrents
+            .iter()
+            .find(|t| t.id == id)
+            .map(|t| t.status)
+            .unwrap()
+    });
+    assert_eq!(
+        persisted,
+        TorrentStatus::Paused,
+        "showing the restoring chip must not overwrite the saved status"
+    );
 }

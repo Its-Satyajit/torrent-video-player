@@ -118,7 +118,8 @@ pub fn segmented_option(
         .child(label);
     if selected {
         el = el
-            .bg(rgb(theme::selected_bg()))
+            .bg(rgba(theme::control_glass_strong()))
+            .backdrop_blur(px(12.0))
             .border_color(rgb(theme::accent()))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(theme::text()));
@@ -128,7 +129,7 @@ pub fn segmented_option(
             .text_color(rgb(theme::text_muted()))
             .hover(|style| {
                 style
-                    .bg(rgb(theme::surface_elevated()))
+                    .bg(rgba(theme::control_glass()))
                     .text_color(rgb(theme::text()))
             });
     }
@@ -363,6 +364,39 @@ pub fn poster_placeholder(title: &str, icon_kind: LucideIcon, large: bool) -> An
         .into_any_element()
 }
 
+/// Wraps a resolved artwork path into its presentation state.
+pub fn artwork_from_path(path: Option<PathBuf>) -> crate::core::state::ArtworkState {
+    match path {
+        Some(path) => crate::core::state::ArtworkState::Ready(path),
+        None => crate::core::state::ArtworkState::Unavailable,
+    }
+}
+
+/// Neutral loading block that occupies an artwork slot while thumbnail
+/// generation runs. Same radius and size as the artwork it replaces, so the
+/// layout never shifts.
+pub fn artwork_skeleton(width: f32, height: f32, radius: f32) -> AnyElement {
+    use gpui::{Animation, AnimationExt, pulsating_between};
+    div()
+        .flex_none()
+        .w(px(width))
+        .h(px(height))
+        .rounded(px(radius))
+        .bg(rgba(theme::control_glass_strong()))
+        .border_1()
+        .border_color(rgba(theme::text_alpha(0x24)))
+        .with_animation(
+            gpui::ElementId::Name(gpui::SharedString::from(format!(
+                "artwork_skeleton_{width}_{height}"
+            ))),
+            Animation::new(std::time::Duration::from_millis(1400))
+                .repeat()
+                .with_easing(pulsating_between(0.55, 0.9)),
+            |el, delta| el.opacity(delta),
+        )
+        .into_any_element()
+}
+
 /// Poster-first tile used by the Library and the Home shelves: artwork on top,
 /// title and one quieter metadata line directly beneath it, then the actions.
 /// There is no surrounding card surface — the poster itself carries the tile.
@@ -372,7 +406,7 @@ pub fn media_poster_card(
     title: impl Into<SharedString>,
     meta: impl Into<SharedString>,
     badge: impl Into<SharedString>,
-    poster: Option<PathBuf>,
+    poster: crate::core::state::ArtworkState,
     width: f32,
     poster_height: f32,
     progress: Option<f32>,
@@ -384,19 +418,29 @@ pub fn media_poster_card(
     let debug_id = id_string.clone();
     let title = title.into();
     let card_label = title.to_string();
-    let has_artwork = poster.is_some();
+    let has_artwork = matches!(poster, crate::core::state::ArtworkState::Ready(_));
     let preview: AnyElement = match poster {
-        Some(path) => div()
+        crate::core::state::ArtworkState::Pending => {
+            artwork_skeleton(width, poster_height, theme::RADIUS_LG)
+        }
+        crate::core::state::ArtworkState::Unavailable => {
+            poster_placeholder(&title, LucideIcon::Film, poster_height >= 220.0)
+        }
+        crate::core::state::ArtworkState::Ready(path) => div()
             .size_full()
             .overflow_hidden()
+            .rounded(px(theme::RADIUS_LG))
             .child(
                 gpui::img(path)
                     .size_full()
+                    // Round the image itself: overflow_hidden on the parent
+                    // does not clip image quads to the corner radius, which
+                    // left square poster corners poking past the tile.
+                    .rounded(px(theme::RADIUS_LG))
                     .object_fit(ObjectFit::Cover)
                     .into_any_element(),
             )
             .into_any_element(),
-        None => poster_placeholder(&title, LucideIcon::Film, poster_height >= 220.0),
     };
     let badge = badge.into();
     let meta = meta.into();
@@ -526,11 +570,13 @@ pub fn media_poster_card(
 /// a grid keeps one compact footer row instead of a stacked button per action
 /// and every card in the row keeps the same height.
 pub fn card_action_row(primary: Option<AnyElement>, secondary: Vec<AnyElement>) -> AnyElement {
+    // Actions sit together under the tile's title so they read as part of the
+    // item instead of a floating icon at the far edge.
     div()
         .flex()
         .items_center()
         .justify_between()
-        .gap(px(4.0))
+        .gap(px(6.0))
         .w_full()
         // Every tile keeps the same action-row height, even when an item shows
         // a text state instead of a button.
@@ -584,7 +630,7 @@ pub fn card_icon_action(
             .rounded(px(theme::RADIUS_MD))
             .border_1()
             .border_color(rgba(theme::subtle_border()))
-            .bg(rgb(theme::surface()))
+            .bg(rgba(theme::control_glass()))
             .cursor_pointer()
             .hover(move |style| {
                 style
@@ -623,7 +669,8 @@ pub fn card_primary_action(
             .h(px(28.0))
             .px(px(9.0))
             .rounded(px(theme::RADIUS_MD))
-            .bg(rgb(theme::accent()))
+            .bg(rgba(theme::with_alpha(theme::accent(), 0xE0)))
+            .backdrop_blur(px(12.0))
             .text_size(px(theme::TYPE_LABEL))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(theme::ink()))

@@ -1,5 +1,5 @@
 use crate::core::errors::{AppError, Result};
-use crate::core::events::AppEvent;
+use crate::core::events::{AppEvent, FailureEventGuard};
 use crate::core::state::{DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView, now_unix};
 use crate::torrent::metadata::TorrentInput;
 use crate::torrent::session::{AddTorrentParams, AddedTorrent, SessionConfig, TorrentSession};
@@ -119,6 +119,14 @@ impl TorrentManager {
         let session = self.inner.session.clone();
         let runtime = session.runtime_handle();
         runtime.spawn(async move {
+            let failure_request_id = request_id.clone();
+            let failure_reference = source_reference.clone();
+            let mut guard =
+                FailureEventGuard::new(events.clone(), move || AppEvent::TorrentResolveFailed {
+                    request_id: failure_request_id,
+                    reference: failure_reference,
+                    error: "Torrent resolution failed unexpectedly".to_string(),
+                });
             let _ = events.send(AppEvent::TorrentResolveStarted {
                 request_id: request_id.clone(),
                 reference: source_reference.clone(),
@@ -150,6 +158,7 @@ impl TorrentManager {
                     });
                 }
             }
+            guard.disarm();
         });
     }
 

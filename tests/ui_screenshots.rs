@@ -2041,3 +2041,52 @@ fn render_final_collection() {
         harness.update(|view, _| view.coordinator_mut().execute(Command::Shutdown));
     }
 }
+
+/// Pending-artwork evidence: every generated thumbnail is marked in-flight for
+/// the seeded items so Library, Home and History render their real Pending
+/// branch, in both themes.
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_artwork_pending_states() {
+    let _serial = screenshot_lock();
+    let dir = out_dir().join("artwork-states");
+    std::fs::create_dir_all(&dir).unwrap();
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let download_dir = tmp.path().join("downloads");
+        seeded_library(&data_dir, &download_dir);
+        {
+            let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(data_dir, download_dir);
+        harness.update(|view, _| {
+            let state = view.coordinator_mut().state();
+            let keys: Vec<(String, usize)> = state
+                .torrents
+                .iter()
+                .map(|t| (t.info_hash.clone(), t.selected_file.unwrap_or(0)))
+                .collect();
+            let history_keys: Vec<(String, usize)> = state
+                .history
+                .iter()
+                .filter_map(|h| h.torrent_id.clone().zip(h.file_index))
+                .collect();
+            let coord = view.coordinator_mut();
+            for (hash, file) in keys.into_iter().chain(history_keys) {
+                coord.mark_thumbnail_inflight_for_test(&hash, file);
+            }
+        });
+        for (slug, screen) in [
+            ("home", Screen::Home),
+            ("library", Screen::Library),
+            ("history", Screen::History),
+        ] {
+            harness.update(|view, _| view.coordinator_mut().navigate(screen));
+            // Tall viewport so the torrent rows and their artwork stay in frame.
+            harness.resize(1440.0, 1500.0);
+            harness.shot_to(&dir, &format!("pending-{slug}-{theme}-1440x1500"));
+        }
+    }
+}

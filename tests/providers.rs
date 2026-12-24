@@ -837,6 +837,14 @@ fn coordinator_manages_provider_keys_and_excludes_them_from_backups() {
     coordinator.execute(Command::BackupCreate {
         path: backup_path.to_string_lossy().to_string(),
     });
+    wait_until(
+        || {
+            coordinator.process_events();
+            !coordinator.state().backup_creating
+        },
+        Duration::from_secs(15),
+        "backup finished",
+    );
     let manifest = torrent_video_player::backup::inspect_backup(&backup_path).unwrap();
     assert!(
         !manifest

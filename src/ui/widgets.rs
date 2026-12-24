@@ -618,19 +618,22 @@ impl Render for TextInput {
             .w_full()
             .h(px(34.))
             .px_3()
-            .rounded_lg()
+            .rounded(px(theme::RADIUS_MD))
             .border_1()
-            .border_color(rgb(theme::border()))
-            .bg(rgb(theme::elevated()))
+            .border_color(rgba(theme::text_alpha(0x1F)))
+            // Inputs share the glass material of the rest of the controls.
+            .bg(rgba(theme::control_glass()))
+            .backdrop_blur(px(12.0))
             .focus(|style| style.border_color(rgb(theme::focus())))
             .cursor_text();
         if large {
             field = field
                 .h(px(52.0))
                 .px_4()
-                .rounded(px(14.0))
-                .bg(rgb(theme::surface()))
-                .border_color(rgb(theme::border()));
+                .rounded(px(theme::RADIUS_LG))
+                .bg(rgba(theme::control_glass_strong()))
+                .backdrop_blur(px(16.0))
+                .border_color(rgba(theme::text_alpha(0x24)));
         }
         field = field.child(
             canvas(
@@ -751,22 +754,24 @@ fn build_button(
         ButtonVariant::Default => el
             .px(px(13.0))
             .rounded(px(theme::RADIUS_MD))
-            .bg(rgb(theme::surface_elevated()))
+            .bg(rgba(theme::control_glass()))
+            .backdrop_blur(px(12.0))
             .text_color(rgb(theme::text()))
             .border_1()
-            .border_color(rgb(theme::border()))
+            .border_color(rgba(theme::text_alpha(0x1F)))
             .text_sm()
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
             .hover(|s| {
-                s.bg(rgb(theme::surface_hover()))
-                    .border_color(rgba(theme::text_alpha(0x24)))
+                s.bg(rgba(theme::control_glass_strong()))
+                    .border_color(rgba(theme::text_alpha(0x33)))
             })
             .active(|s| s.bg(rgb(theme::surface_hover()))),
         ButtonVariant::Primary => el
             .px(px(14.0))
             .rounded(px(theme::RADIUS_MD))
-            .bg(rgb(theme::accent()))
+            .bg(rgba(theme::with_alpha(theme::accent(), 0xE0)))
+            .backdrop_blur(px(12.0))
             .text_color(rgb(theme::ink()))
             .border_1()
             .border_color(rgb(theme::accent()))

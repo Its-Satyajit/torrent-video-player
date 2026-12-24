@@ -286,7 +286,8 @@ impl AppView {
             .gap_1()
             .p(px(2.0))
             .rounded(px(theme::RADIUS_MD))
-            .bg(rgb(theme::surface()))
+            .bg(rgba(theme::control_glass()))
+            .backdrop_blur(px(12.0))
             .border_1()
             .border_color(rgba(theme::subtle_border()))
             .child(
@@ -828,7 +829,7 @@ impl AppView {
         item: &MediaItem,
         view_mode: LibraryView,
         card_width: f32,
-        poster_height: f32,
+        _poster_height: f32,
         compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -932,20 +933,26 @@ impl AppView {
         }
         // An item whose torrent and saved source are both gone takes a warning
         // boundary on its poster, so it never reads as a playable title at a
-        // glance (spec §8.4).
-        components::media_poster_card(
-            format!("library.item.{index}.card"),
-            item.title.clone(),
-            subtitle,
-            item.category.label(),
-            poster,
+        // glance (spec §8.4). The tile sits on a subtle panel so the title and
+        // the action row belong to the artwork instead of floating under it.
+        let inner_width = (card_width - CARD_PANEL_PADDING * 2.0).max(120.0);
+        let inner_height = layout::poster_height(inner_width);
+        card_panel(
+            components::media_poster_card(
+                format!("library.item.{index}.card"),
+                item.title.clone(),
+                subtitle,
+                item.category.label(),
+                components::artwork_from_path(poster),
+                inner_width,
+                inner_height,
+                progress,
+                actions,
+                action == components::MediaItemAction::Unavailable,
+            )
+            .into_any_element(),
             card_width,
-            poster_height,
-            progress,
-            actions,
-            action == components::MediaItemAction::Unavailable,
         )
-        .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -955,7 +962,7 @@ impl AppView {
         series: &SeriesGroup,
         view_mode: LibraryView,
         card_width: f32,
-        poster_height: f32,
+        _poster_height: f32,
         compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -993,19 +1000,24 @@ impl AppView {
                 "library.series",
             );
         }
-        components::media_poster_card(
-            format!("library.series.{index}.card"),
-            series.title.clone(),
-            subtitle,
-            series.category.label(),
-            poster,
+        let inner_width = (card_width - CARD_PANEL_PADDING * 2.0).max(120.0);
+        let inner_height = layout::poster_height(inner_width);
+        card_panel(
+            components::media_poster_card(
+                format!("library.series.{index}.card"),
+                series.title.clone(),
+                subtitle,
+                series.category.label(),
+                components::artwork_from_path(poster),
+                inner_width,
+                inner_height,
+                None,
+                actions,
+                false,
+            )
+            .into_any_element(),
             card_width,
-            poster_height,
-            None,
-            actions,
-            false,
         )
-        .into_any_element()
     }
 
     fn render_torrent_card(
@@ -1033,11 +1045,19 @@ impl AppView {
             entry.status,
             TorrentStatus::Paused | TorrentStatus::Failed | TorrentStatus::AwaitingSelection
         ) && file_index.is_some();
-        let thumbnail = self.coordinator.poster_for_torrent(&entry.id).or_else(|| {
-            entry
-                .file_index
-                .and_then(|fi| self.coordinator.thumbnail_for_torrent(&entry.id, fi))
-        });
+        // Torrent artwork: a cached poster wins, otherwise the generated
+        // thumbnail's real lifecycle state (pending vs unavailable).
+        let thumbnail_state = match self.coordinator.poster_for_torrent(&entry.id) {
+            Some(path) => crate::core::state::ArtworkState::Ready(path),
+            None => match entry.file_index {
+                Some(fi) => self.coordinator.artwork_state_for_torrent(&entry.id, fi),
+                None => crate::core::state::ArtworkState::Unavailable,
+            },
+        };
+        let thumbnail = match &thumbnail_state {
+            crate::core::state::ArtworkState::Ready(path) => Some(path.clone()),
+            _ => None,
+        };
         // The title already names the file when a single file is selected, so
         // the secondary line carries the size only in that case.
         let subtitle = if entry.selected_count > 1 {
@@ -1164,7 +1184,7 @@ impl AppView {
             entry.name.clone(),
             subtitle,
             entry.status.label(),
-            thumbnail,
+            thumbnail_state.clone(),
             card_width,
             poster_height,
             Some(entry.progress_fraction),
@@ -1183,10 +1203,14 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let path = entry.local_path.clone();
-        let thumbnail = entry
-            .local_path
-            .as_ref()
-            .and_then(|p| self.coordinator.thumbnail_for_local(p));
+        let thumbnail_state = match entry.local_path.as_ref() {
+            Some(path) => self.coordinator.artwork_state_for_local(path),
+            None => crate::core::state::ArtworkState::Unavailable,
+        };
+        let thumbnail = match &thumbnail_state {
+            crate::core::state::ArtworkState::Ready(path) => Some(path.clone()),
+            _ => None,
+        };
         // The title is the file name itself, so the path is not repeated:
         // the secondary line shows where the file lives.
         let subtitle = entry
@@ -1224,7 +1248,7 @@ impl AppView {
             entry.name.clone(),
             subtitle,
             "Local",
-            thumbnail,
+            thumbnail_state.clone(),
             card_width,
             poster_height,
             None,
@@ -1358,6 +1382,28 @@ fn compact_empty_panel(title: &str, body: &str) -> AnyElement {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Padding inside a Library media card panel.
+const CARD_PANEL_PADDING: f32 = 8.0;
+
+/// Wraps a poster tile in the subtle glass panel that groups its artwork,
+/// title, metadata and actions as one item.
+fn card_panel(tile: AnyElement, width: f32) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .w(px(width))
+        .p(px(CARD_PANEL_PADDING))
+        .rounded(px(theme::RADIUS_XL))
+        .bg(rgba(theme::control_glass()))
+        .backdrop_blur(px(12.0))
+        .border_1()
+        .border_color(rgba(theme::subtle_border()))
+        .hover(|style| style.border_color(rgba(theme::accent_alpha(0x66))))
+        .child(tile)
+        .into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_library_row(
     id: impl Into<gpui::ElementId>,
     title: String,
@@ -1375,6 +1421,7 @@ fn render_library_row(
     let preview: AnyElement = match thumbnail {
         Some(path) => img(path)
             .size_full()
+            .rounded(px(theme::RADIUS_MD))
             .object_fit(ObjectFit::Cover)
             .into_any_element(),
         None => components::poster_placeholder(&title, LucideIcon::Film, false),

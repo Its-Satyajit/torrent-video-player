@@ -3,6 +3,21 @@ use crate::media::inspect::Inspection;
 use crate::media::{ArtworkType, VideoCategory};
 use crate::search::{EngineReport, SearchResult};
 use std::path::PathBuf;
+use std::sync::mpsc::Sender;
+
+/// Which plugin operation produced a [`AppEvent::SearchPluginsChanged`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PluginOp {
+    /// Manual reload of installed plugin files from disk.
+    Refresh,
+    /// Manual check for newer URL-installed plugin versions.
+    CheckUpdates,
+    /// Install, remove, toggle, or single-plugin update.
+    Management,
+    /// Silent background reload (startup, runtime recheck): never clears a
+    /// user-started busy flag.
+    Background,
+}
 
 /// Events sent from background workers (Tokio runtime, mpv event thread) to
 /// the UI coordinator. The UI never assumes state from button clicks.
@@ -44,6 +59,12 @@ pub enum AppEvent {
     ThumbnailReady {
         torrent_id: Option<String>,
         file_index: Option<usize>,
+        local_path: Option<std::path::PathBuf>,
+    },
+    ThumbnailFailed {
+        torrent_id: Option<String>,
+        file_index: Option<usize>,
+        local_path: Option<std::path::PathBuf>,
     },
     Notification {
         message: String,
@@ -76,16 +97,28 @@ pub enum AppEvent {
         total: usize,
         current: String,
     },
+    /// A library backup finished (success or failure).
+    BackupCreated {
+        ok: bool,
+        message: String,
+    },
+    /// A library restore finished (success or failure).
+    BackupRestored {
+        ok: bool,
+        message: String,
+    },
     /// A manual plugin self-test on the Plugins page finished.
     PluginTestFinished {
         engine: String,
         outcome: std::result::Result<crate::search::PluginTestReport, String>,
     },
     /// A plugin management operation finished (install, remove, toggle,
-    /// refresh). `ok == false` carries the reason.
+    /// refresh). `ok == false` carries the reason. `op` identifies the
+    /// operation so its busy flag is the only one cleared.
     SearchPluginsChanged {
         ok: bool,
         message: String,
+        op: PluginOp,
     },
     /// An automatic plugin update pass finished. `message` is empty when
     /// nothing changed; failures are logged by the manager instead.
@@ -201,4 +234,38 @@ pub struct ArtworkPayload {
 /// Convenience: category label used in notifications.
 pub fn category_notice(category: VideoCategory) -> String {
     format!("Category set to {}", category.label())
+}
+
+/// Sends a failure event if a background worker unwinds before reporting its
+/// own completion event. Callers disarm the guard after sending their normal
+/// completion event. On panic the failure event releases the operation's
+/// busy state and carries failure feedback; the panic itself is not swallowed
+/// (the default panic hook still reports it).
+pub struct FailureEventGuard {
+    tx: Sender<AppEvent>,
+    failure: Option<Box<dyn FnOnce() -> AppEvent + Send>>,
+}
+
+impl FailureEventGuard {
+    pub fn new(tx: Sender<AppEvent>, failure: impl FnOnce() -> AppEvent + Send + 'static) -> Self {
+        Self {
+            tx,
+            failure: Some(Box::new(failure)),
+        }
+    }
+
+    /// Cancel the failure event once the worker reported its own outcome.
+    pub fn disarm(&mut self) {
+        self.failure = None;
+    }
+}
+
+impl Drop for FailureEventGuard {
+    fn drop(&mut self) {
+        if let Some(failure) = self.failure.take()
+            && let Ok(event) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(failure))
+        {
+            let _ = self.tx.send(event);
+        }
+    }
 }

@@ -362,29 +362,19 @@ fn provider_usage_text(status: &ProviderStatus) -> String {
     }
 }
 
-/// Stable, queryable status text (value exposed through accessibility label).
-fn status_text(id: &'static str, text: String, color: u32) -> AnyElement {
-    div()
-        .id(id)
-        .role(gpui::Role::Status)
-        .aria_label(text.clone())
-        .accessibility_id(id)
-        .debug_selector(move || id.to_string())
-        .text_xs()
-        .text_color(rgb(color))
-        .child(text)
-        .into_any_element()
-}
-
-fn provider_row(
+/// Status ids for a provider row, shared by the loaded and unloaded shapes.
+fn provider_row_ids(
     provider: ProviderId,
-    status: &ProviderStatus,
-    input: Option<gpui::Entity<TextInput>>,
-    testing: bool,
-    cx: &mut Context<AppView>,
-) -> AnyElement {
-    let (status_id, usage_id, last_test_id, toggle_id, save_id, test_id, remove_id) = match provider
-    {
+) -> (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+) {
+    match provider {
         ProviderId::Tmdb => (
             "settings.provider.tmdb.status",
             "settings.provider.tmdb.usage",
@@ -421,7 +411,88 @@ fn provider_row(
             "settings.provider.anilist.test",
             "settings.provider.anilist.remove",
         ),
-    };
+    }
+}
+
+/// Row shown before the provider status snapshot exists: same layout as a
+/// loaded row, but the status and usage are contextual placeholders instead of
+/// a misleading `0 requests today`.
+fn provider_unloaded_row(
+    provider: ProviderId,
+    status_label: &str,
+    usage_label: &str,
+) -> AnyElement {
+    let (status_id, usage_id, _, _, _, _, _) = provider_row_ids(provider);
+    div()
+        .id(format!("settings.provider.{}.row", provider.as_str()))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_4()
+        .py(px(4.0))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(theme::text()))
+                                .child(provider.display_name()),
+                        )
+                        .child(status_text(
+                            status_id,
+                            status_label.to_string(),
+                            theme::text_muted(),
+                        )),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::text_muted()))
+                        .child(provider.description()),
+                )
+                .child(status_text(
+                    usage_id,
+                    usage_label.to_string(),
+                    theme::text_muted(),
+                )),
+        )
+        .into_any_element()
+}
+
+/// Stable, queryable status text (value exposed through accessibility label).
+fn status_text(id: &'static str, text: String, color: u32) -> AnyElement {
+    div()
+        .id(id)
+        .role(gpui::Role::Status)
+        .aria_label(text.clone())
+        .accessibility_id(id)
+        .debug_selector(move || id.to_string())
+        .text_xs()
+        .text_color(rgb(color))
+        .child(text)
+        .into_any_element()
+}
+
+fn provider_row(
+    provider: ProviderId,
+    status: &ProviderStatus,
+    input: Option<gpui::Entity<TextInput>>,
+    testing: bool,
+    cx: &mut Context<AppView>,
+) -> AnyElement {
+    let (status_id, usage_id, last_test_id, toggle_id, save_id, test_id, remove_id) =
+        provider_row_ids(provider);
     let test_label = if testing { "Testing…" } else { "Test" };
     let mut controls = div().flex().items_center().justify_end().gap_2();
     if provider.requires_key() {
@@ -1125,12 +1196,13 @@ impl AppView {
     fn render_settings_header(&mut self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let form = self.settings_form_state(cx);
         let dirty = form.dirty;
+        let save_disabled = !dirty;
         // --- Build page -------------------------------------------------------------
         let save_button =
             primary_button_with_icon("settings.save", "Save changes", LucideIcon::Save)
-                .aria_disabled(!dirty)
-                .when(!dirty, |el| el.opacity(0.5))
-                .when(dirty, |el| {
+                .aria_disabled(save_disabled)
+                .when(save_disabled, |el| el.opacity(0.5))
+                .when(!save_disabled, |el| {
                     el.on_click(cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)))
                 });
         let save_area = div()
@@ -1863,8 +1935,37 @@ impl AppView {
             }
             let statuses = self.coordinator.provider_statuses();
             let testing = self.coordinator.state().provider_testing;
+            let providers_load = self.coordinator.state().providers_state;
+            let (missing_status, missing_usage) = match providers_load {
+                crate::core::state::ProviderStatusLoad::NotLoaded => {
+                    ("Not loaded yet", "Usage not loaded yet")
+                }
+                crate::core::state::ProviderStatusLoad::Loaded => {
+                    ("Unavailable", "Usage unavailable")
+                }
+            };
             for provider in ProviderId::ALL {
                 let Some(status) = statuses.iter().find(|s| s.provider == provider) else {
+                    let mut search_values: Vec<&str> = vec![
+                        provider.display_name(),
+                        provider.description(),
+                        "api key",
+                        "provider",
+                        "availability",
+                    ];
+                    search_values.extend(
+                        provider
+                            .capabilities()
+                            .iter()
+                            .map(|capability| capability.label()),
+                    );
+                    if services_section_match || matches_query(&query, &search_values) {
+                        services_rows.push(provider_unloaded_row(
+                            provider,
+                            missing_status,
+                            missing_usage,
+                        ));
+                    }
                     continue;
                 };
                 let capability_labels: Vec<&str> = status
@@ -1945,6 +2046,15 @@ impl AppView {
             let label = "Cached provider responses";
             let desc = "Lookup results are reused until they expire (7 days for searches, 30 days for season details, 24 hours for streaming availability) so repeated titles do not spend provider quota. Removing a key or disabling a provider clears its cache.";
             if services_section_match || matches_query(&query, &[label, desc, "cache"]) {
+                let cached_text = match providers_load {
+                    crate::core::state::ProviderStatusLoad::NotLoaded => {
+                        "Not loaded yet".to_string()
+                    }
+                    crate::core::state::ProviderStatusLoad::Loaded => {
+                        let cached: usize = statuses.iter().map(|s| s.cached_responses).sum();
+                        format!("{cached} cached")
+                    }
+                };
                 let cached: usize = statuses.iter().map(|s| s.cached_responses).sum();
                 services_rows.push(
                     div()
@@ -1962,7 +2072,7 @@ impl AppView {
                                 .gap_3()
                                 .child(status_text(
                                     "settings.provider_cache.count",
-                                    format!("{cached} cached"),
+                                    cached_text,
                                     theme::text_muted(),
                                 ))
                                 .child(
@@ -2081,6 +2191,8 @@ impl AppView {
             }
         }
         {
+            let backup_creating = self.coordinator.state().backup_creating;
+            let backup_restoring = self.coordinator.state().backup_restoring;
             let label = "Back up library and plugins";
             let desc = "Saves library metadata, playback history, plugins, posters and torrent state to one .tvpbackup file. Downloaded videos are not included — they can be downloaded again.";
             if data_section_match || matches_query(&query, &[label, desc, "backup", "export"]) {
@@ -2091,40 +2203,50 @@ impl AppView {
                         .child(
                             button_with_icon(
                                 "settings.backup.create",
-                                "Back up…",
-                                LucideIcon::DatabaseBackup,
-                            )
-                            .on_click(cx.listener(
-                                |_view, _, _, cx| {
-                                    let directory = dirs::home_dir()
-                                        .unwrap_or_else(|| std::path::PathBuf::from("."));
-                                    let suggested = crate::backup::suggested_file_name();
-                                    let receiver =
-                                        cx.prompt_for_new_path(&directory, Some(&suggested));
-                                    cx.spawn(async move |view, cx| match receiver.await {
-                                        Ok(Ok(Some(path))) => {
-                                            let _ = view.update(cx, |view, cx| {
-                                                view.coordinator.execute(Command::BackupCreate {
-                                                    path: path.to_string_lossy().to_string(),
-                                                });
-                                                cx.notify();
-                                            });
-                                        }
-                                        Ok(Ok(None)) => {}
-                                        Ok(Err(error)) => {
-                                            let _ = view.update(cx, |view, cx| {
-                                                view.coordinator.report_error(format!(
-                                                    "Save dialog unavailable: {error}"
-                                                ));
-                                                cx.notify();
-                                            });
-                                        }
-                                        Err(_) => {}
-                                    })
-                                    .detach();
-                                    cx.notify();
+                                if backup_creating {
+                                    "Backing up…"
+                                } else {
+                                    "Back up…"
                                 },
-                            )),
+                                if backup_creating {
+                                    LucideIcon::LoaderCircle
+                                } else {
+                                    LucideIcon::DatabaseBackup
+                                },
+                            )
+                            .aria_disabled(backup_creating)
+                            .when(backup_creating, |el| el.opacity(0.6))
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                if view.coordinator.state().backup_creating {
+                                    return;
+                                }
+                                let directory = dirs::home_dir()
+                                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                                let suggested = crate::backup::suggested_file_name();
+                                let receiver = cx.prompt_for_new_path(&directory, Some(&suggested));
+                                cx.spawn(async move |view, cx| match receiver.await {
+                                    Ok(Ok(Some(path))) => {
+                                        let _ = view.update(cx, |view, cx| {
+                                            view.coordinator.execute(Command::BackupCreate {
+                                                path: path.to_string_lossy().to_string(),
+                                            });
+                                            cx.notify();
+                                        });
+                                    }
+                                    Ok(Ok(None)) => {}
+                                    Ok(Err(error)) => {
+                                        let _ = view.update(cx, |view, cx| {
+                                            view.coordinator.report_error(format!(
+                                                "Save dialog unavailable: {error}"
+                                            ));
+                                            cx.notify();
+                                        });
+                                    }
+                                    Err(_) => {}
+                                })
+                                .detach();
+                                cx.notify();
+                            })),
                         )
                         .into_any_element(),
                 ));
@@ -2139,49 +2261,58 @@ impl AppView {
                         .child(
                             button_with_icon(
                                 "settings.backup.restore",
-                                "Restore…",
-                                LucideIcon::Undo2,
+                                if backup_restoring {
+                                    "Restoring…"
+                                } else {
+                                    "Restore…"
+                                },
+                                if backup_restoring {
+                                    LucideIcon::LoaderCircle
+                                } else {
+                                    LucideIcon::Undo2
+                                },
                             )
-                            .on_click(cx.listener(
-                                |_view, _, _, cx| {
-                                    let receiver = cx.prompt_for_paths(PathPromptOptions {
-                                        files: true,
-                                        directories: false,
-                                        multiple: false,
-                                        prompt: Some(gpui::SharedString::from(
-                                            "Open a .tvpbackup file",
-                                        )),
-                                    });
-                                    cx.spawn(async move |view, cx| match receiver.await {
-                                        Ok(Ok(Some(paths))) => {
-                                            if let Some(path) = paths.into_iter().next() {
-                                                let _ = view.update(cx, |view, cx| {
-                                                    view.request_confirmation(
-                                                        DestructiveAction::RestoreBackup {
-                                                            path: path
-                                                                .to_string_lossy()
-                                                                .to_string(),
-                                                        },
-                                                        cx,
-                                                    );
-                                                });
-                                            }
-                                        }
-                                        Ok(Ok(None)) => {}
-                                        Ok(Err(error)) => {
+                            .aria_disabled(backup_restoring)
+                            .when(backup_restoring, |el| el.opacity(0.6))
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                if view.coordinator.state().backup_restoring {
+                                    return;
+                                }
+                                let receiver = cx.prompt_for_paths(PathPromptOptions {
+                                    files: true,
+                                    directories: false,
+                                    multiple: false,
+                                    prompt: Some(gpui::SharedString::from(
+                                        "Open a .tvpbackup file",
+                                    )),
+                                });
+                                cx.spawn(async move |view, cx| match receiver.await {
+                                    Ok(Ok(Some(paths))) => {
+                                        if let Some(path) = paths.into_iter().next() {
                                             let _ = view.update(cx, |view, cx| {
-                                                view.coordinator.report_error(format!(
-                                                    "File dialog unavailable: {error}"
-                                                ));
-                                                cx.notify();
+                                                view.request_confirmation(
+                                                    DestructiveAction::RestoreBackup {
+                                                        path: path.to_string_lossy().to_string(),
+                                                    },
+                                                    cx,
+                                                );
                                             });
                                         }
-                                        Err(_) => {}
-                                    })
-                                    .detach();
-                                    cx.notify();
-                                },
-                            )),
+                                    }
+                                    Ok(Ok(None)) => {}
+                                    Ok(Err(error)) => {
+                                        let _ = view.update(cx, |view, cx| {
+                                            view.coordinator.report_error(format!(
+                                                "File dialog unavailable: {error}"
+                                            ));
+                                            cx.notify();
+                                        });
+                                    }
+                                    Err(_) => {}
+                                })
+                                .detach();
+                                cx.notify();
+                            })),
                         )
                         .into_any_element(),
                 ));

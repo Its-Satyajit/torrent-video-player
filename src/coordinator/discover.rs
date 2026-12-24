@@ -5,7 +5,7 @@
 
 use super::{AppCoordinator, PendingOpen};
 use crate::core::errors::redact_sensitive;
-use crate::core::events::{AppEvent, ArtworkResult, InspectionOutcome};
+use crate::core::events::{AppEvent, ArtworkResult, FailureEventGuard, InspectionOutcome};
 use crate::core::state::{
     AvailableSubtitle, ResultInspection, Screen, SearchSort, SubtitleFetchStatus, TorrentFileEntry,
 };
@@ -253,6 +253,7 @@ impl AppCoordinator {
     /// Mirror provider status into app state (never includes API keys).
     pub(crate) fn refresh_provider_statuses(&mut self) {
         self.state.providers = self.provider_service.statuses();
+        self.state.providers_state = crate::core::state::ProviderStatusLoad::Loaded;
     }
 
     /// Provider status snapshot for the Settings screen.
@@ -470,6 +471,25 @@ impl AppCoordinator {
                 };
             }
         }
+    }
+
+    /// Whether a provider metadata lookup (TMDB, OMDb, TVMaze, AniList) is
+    /// still queued or running for this media item. Cleared by the provider
+    /// result event whether it matched or not.
+    pub fn metadata_enrichment_in_flight(&self, item_id: &str) -> bool {
+        let Some(item) = self
+            .state
+            .media_items
+            .iter()
+            .find(|item| item.id == item_id)
+        else {
+            return false;
+        };
+        self.external_inflight.contains(&item.info_hash)
+            || self
+                .external_queue
+                .iter()
+                .any(|(hash, _)| hash == &item.info_hash)
     }
 
     /// Test-only endpoint override for providers (mock servers).
@@ -1712,11 +1732,18 @@ impl AppCoordinator {
         let service = self.provider_service.clone();
         let tx = self.event_tx.clone();
         self.manager.session().runtime_handle().spawn(async move {
+            let failure_hash = info_hash.clone();
+            let mut guard =
+                FailureEventGuard::new(tx.clone(), move || AppEvent::ExternalMetadataFinished {
+                    info_hash: failure_hash,
+                    outcome: Box::new(Err("Metadata lookup failed unexpectedly".to_string())),
+                });
             let outcome = service.lookup(&query).await;
             let _ = tx.send(AppEvent::ExternalMetadataFinished {
                 info_hash,
                 outcome: Box::new(outcome),
             });
+            guard.disarm();
         });
     }
 

@@ -416,7 +416,15 @@ impl AppView {
         } else {
             0.0
         };
-        let thumbnail = self.history_artwork(entry);
+        // Cache-only lookup: the hero never starts thumbnail generation, but a
+        // generation started elsewhere can be running for the same file, so the
+        // shared artwork state keeps a pending item on its skeleton.
+        let artwork_state = self.history_artwork_state(entry);
+        let thumbnail = match &artwork_state {
+            crate::core::state::ArtworkState::Ready(path) => Some(path.clone()),
+            _ => None,
+        };
+        let hero_pending = matches!(artwork_state, crate::core::state::ArtworkState::Pending);
         let (hero_title, hero_file, hero_meta) = self.hero_title_meta(entry);
         let entry_click = entry.clone();
         let backdrop: AnyElement = match thumbnail {
@@ -430,10 +438,12 @@ impl AppView {
                 .child(
                     img(path)
                         .size_full()
+                        .rounded(px(theme::RADIUS_XL))
                         .object_fit(ObjectFit::Cover)
                         .into_any_element(),
                 )
                 .into_any_element(),
+            None if hero_pending => components::artwork_skeleton(320.0, 220.0, theme::RADIUS_LG),
             None => components::hero_backdrop(&hero_title, LucideIcon::Film),
         };
         let badge = div()
@@ -848,19 +858,30 @@ impl AppView {
         } else {
             0.0
         };
-        let thumbnail = self.history_thumbnail(entry);
+        // Same artwork lifecycle as the History rows: cached poster, then the
+        // generated thumbnail's real state (pending shows a skeleton inside the
+        // 2:3 poster box, finished/failed shows the monogram).
+        let artwork_state = self.history_artwork_state(entry);
         let entry_click = entry.clone();
         let (display_title, file_name) = self.history_display(entry);
         let card_aria = match &file_name {
             Some(file) => format!("{display_title}, file {file}"),
             None => display_title.clone(),
         };
-        let preview: AnyElement = match thumbnail {
-            Some(path) => img(path)
+        let preview: AnyElement = match &artwork_state {
+            crate::core::state::ArtworkState::Ready(path) => img(path.clone())
                 .size_full()
+                .rounded(px(theme::RADIUS_LG))
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
-            None => components::poster_placeholder(&display_title, LucideIcon::Film, false),
+            crate::core::state::ArtworkState::Pending => components::artwork_skeleton(
+                TILE_WIDTH,
+                layout::poster_height(TILE_WIDTH),
+                theme::RADIUS_LG,
+            ),
+            crate::core::state::ArtworkState::Unavailable => {
+                components::poster_placeholder(&display_title, LucideIcon::Film, false)
+            }
         };
         div()
             .id(format!("home.history.{}.card", entry.id))
@@ -1065,7 +1086,7 @@ impl AppView {
             item.title.clone(),
             meta.join(" · "),
             item.category.label(),
-            item.poster().map(std::path::PathBuf::from),
+            components::artwork_from_path(item.poster().map(std::path::PathBuf::from)),
             if compact { 150.0 } else { 168.0 },
             if compact { 225.0 } else { 252.0 },
             progress,
@@ -1107,7 +1128,7 @@ impl AppView {
             series.title.clone(),
             meta,
             series.category.label(),
-            series.poster_path.clone().map(std::path::PathBuf::from),
+            components::artwork_from_path(series.poster_path.clone().map(std::path::PathBuf::from)),
             if compact { 150.0 } else { 168.0 },
             if compact { 225.0 } else { 252.0 },
             None,
@@ -1126,13 +1147,16 @@ impl AppView {
         let file_index = t.selected_file;
         let id_details = t.id.clone();
         let id_play = t.id.clone();
-        let thumbnail = self
-            .coordinator
-            .poster_for_torrent(&t.info_hash)
-            .or_else(|| {
-                t.selected_file
-                    .and_then(|fi| self.coordinator.thumbnail_for_torrent(&t.info_hash, fi))
-            });
+        // Poster first, otherwise the generated thumbnail's real lifecycle
+        // state so a running generation shows a skeleton and a finished one
+        // falls back to the monogram.
+        let thumbnail_state = match self.coordinator.poster_for_torrent(&t.info_hash) {
+            Some(path) => crate::core::state::ArtworkState::Ready(path),
+            None => match t.selected_file {
+                Some(fi) => self.coordinator.artwork_state_for_torrent(&t.info_hash, fi),
+                None => crate::core::state::ArtworkState::Unavailable,
+            },
+        };
         let selected_name = t
             .selected_file_entry()
             .map(|f| f.relative_path.clone())
@@ -1171,7 +1195,7 @@ impl AppView {
             t.name.clone(),
             format!("{} · {}", selected_name, format_bytes(t.stats.total_bytes)),
             "Downloaded",
-            thumbnail,
+            thumbnail_state.clone(),
             if compact { 150.0 } else { 168.0 },
             if compact { 225.0 } else { 252.0 },
             None,
@@ -1188,10 +1212,10 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let path = entry.local_path.clone();
-        let thumbnail = entry
-            .local_path
-            .as_ref()
-            .and_then(|p| self.coordinator.thumbnail_for_local(p));
+        let thumbnail_state = match entry.local_path.as_ref() {
+            Some(path) => self.coordinator.artwork_state_for_local(path),
+            None => crate::core::state::ArtworkState::Unavailable,
+        };
         let play = components::card_primary_action(
             format!("home.local.{}.play", entry.id),
             "Play",
@@ -1209,7 +1233,7 @@ impl AppView {
             entry.name.clone(),
             format_bytes(entry.total_bytes),
             "Local",
-            thumbnail,
+            thumbnail_state.clone(),
             if compact { 150.0 } else { 168.0 },
             if compact { 225.0 } else { 252.0 },
             None,
@@ -1219,6 +1243,7 @@ impl AppView {
         .into_any_element()
     }
 
+    #[allow(dead_code)]
     pub(crate) fn history_artwork(&self, entry: &HistoryEntry) -> Option<std::path::PathBuf> {
         if let (Some(torrent_id), Some(file_index)) = (&entry.torrent_id, entry.file_index)
             && let Some(item) = self.coordinator.media_items().iter().find(|item| {
@@ -1275,6 +1300,36 @@ impl AppView {
             return (title, file, Some(parts.join(" · ")));
         }
         (title, file, None)
+    }
+
+    /// Artwork state for a history entry: a cached poster wins, otherwise the
+    /// generated thumbnail's real lifecycle distinguishes pending from
+    /// unavailable.
+    pub(crate) fn history_artwork_state(
+        &self,
+        entry: &HistoryEntry,
+    ) -> crate::core::state::ArtworkState {
+        if let (Some(torrent_id), Some(file_index)) = (&entry.torrent_id, entry.file_index) {
+            if let Some(item) = self.coordinator.media_items().iter().find(|item| {
+                item.torrent_id == *torrent_id && item.video.torrent_file_index == file_index
+            }) && let Some(poster) = item.poster()
+            {
+                return crate::core::state::ArtworkState::Ready(std::path::PathBuf::from(poster));
+            }
+            return self
+                .coordinator
+                .artwork_state_for_torrent(torrent_id, file_index);
+        }
+        match entry
+            .source_path
+            .as_deref()
+            .or(entry.fallback_path.as_deref())
+        {
+            Some(path) => self
+                .coordinator
+                .artwork_state_for_local(std::path::Path::new(path)),
+            None => crate::core::state::ArtworkState::Unavailable,
+        }
     }
 
     fn history_thumbnail(&self, entry: &HistoryEntry) -> Option<std::path::PathBuf> {

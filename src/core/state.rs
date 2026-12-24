@@ -557,6 +557,19 @@ pub const RESULT_PAGE_SIZE: usize = 25;
 /// Default minimum seeder count for Discover searches.
 pub const DEFAULT_MIN_SEEDERS: i64 = 10;
 
+/// Load state of the provider status snapshot. The snapshot is read
+/// synchronously and infallibly, so there is no observable in-progress state;
+/// this flag keeps an empty or partial `providers` list from being mistaken
+/// for a completed snapshot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ProviderStatusLoad {
+    /// The first status snapshot has not been taken yet.
+    #[default]
+    NotLoaded,
+    /// `providers` holds a completed snapshot.
+    Loaded,
+}
+
 /// State of the streaming availability lookup for the open media details
 /// dialog (separate capability from metadata lookup).
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -623,6 +636,11 @@ pub struct SearchState {
     pub handoff_pending: Option<String>,
     /// Result of the last plugin management action, shown on the plugin screen.
     pub plugin_message: Option<(String, bool)>,
+    /// Manual "Reload plugins" in flight. Separate from the update check so
+    /// the two independent commands never clear each other's busy state.
+    pub plugins_refreshing: bool,
+    /// Manual "Check for updates" in flight.
+    pub plugins_checking_updates: bool,
     /// Live progress of an in-flight plugin install, shown on the plugin screen.
     pub plugin_progress: Option<PluginProgress>,
     /// Manual self-test state per plugin engine, shown on the plugin screen.
@@ -753,6 +771,8 @@ impl Default for SearchState {
             last_query: None,
             handoff_pending: None,
             plugin_message: None,
+            plugins_refreshing: false,
+            plugins_checking_updates: false,
             plugin_progress: None,
             plugin_tests: std::collections::HashMap::new(),
             content_category: "all".to_string(),
@@ -789,8 +809,18 @@ pub struct AppState {
     pub media_rules: MediaRules,
     /// Third-party metadata provider status (never carries API keys).
     pub providers: Vec<ProviderStatus>,
+    /// Authoritative load state for `providers`.
+    pub providers_state: ProviderStatusLoad,
     /// Provider whose key test is currently running, if any.
     pub provider_testing: Option<ProviderId>,
+    /// A library backup archive is being written in the background.
+    pub backup_creating: bool,
+    /// A backup restore is running in the background.
+    pub backup_restoring: bool,
+    /// Persisted torrents being re-attached to the engine after a restart.
+    /// Kept separate from `TorrentStatus` so the saved status is never
+    /// overwritten by the transient restore step.
+    pub restoring_torrents: std::collections::HashSet<String>,
 }
 
 impl AppState {
@@ -830,7 +860,11 @@ impl AppState {
             media_items: Vec::new(),
             media_rules,
             providers: Vec::new(),
+            providers_state: ProviderStatusLoad::NotLoaded,
             provider_testing: None,
+            backup_creating: false,
+            backup_restoring: false,
+            restoring_torrents: std::collections::HashSet::new(),
         };
         if let Some(value) = invalid_default_category {
             state.error(crate::search::unsupported_default_category_message(&value));
@@ -1037,4 +1071,17 @@ mod tests {
         assert_eq!(format_human_date(-1), "31 Dec 1969");
         assert_eq!(format_human_date(1_735_689_600), "1 Jan 2025");
     }
+}
+
+/// Presentation state for one piece of artwork.
+///
+/// `Pending` is only returned while a thumbnail generation is actually running;
+/// `Unavailable` means generation finished without producing a file (or was
+/// never possible), so the UI shows the static placeholder instead of a
+/// skeleton that would never end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArtworkState {
+    Ready(std::path::PathBuf),
+    Pending,
+    Unavailable,
 }

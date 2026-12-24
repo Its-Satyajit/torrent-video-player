@@ -766,6 +766,8 @@ impl AppView {
         let message = self.coordinator.state().search.plugin_message.clone();
         let progress = self.coordinator.state().search.plugin_progress.clone();
         let installing = progress.is_some();
+        let refreshing = self.coordinator.state().search.plugins_refreshing;
+        let checking_updates = self.coordinator.state().search.plugins_checking_updates;
         let filter = self.plugins_filter;
         let sort = self.plugins_sort;
         let query = self
@@ -790,23 +792,53 @@ impl AppView {
                 })),
             )
             .child(
-                button_with_icon("plugins.refresh", "Reload plugins", LucideIcon::RotateCw)
-                    .tooltip(tooltip_text("Re-read installed plugin files from disk"))
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.coordinator.execute(Command::SearchRefreshPlugins);
-                        cx.notify();
-                    })),
+                button_with_icon(
+                    "plugins.refresh",
+                    if refreshing {
+                        "Reloading…"
+                    } else {
+                        "Reload plugins"
+                    },
+                    if refreshing {
+                        LucideIcon::LoaderCircle
+                    } else {
+                        LucideIcon::RotateCw
+                    },
+                )
+                .aria_disabled(refreshing)
+                .when(refreshing, |el| el.opacity(0.6))
+                .tooltip(tooltip_text("Re-read installed plugin files from disk"))
+                .on_click(cx.listener(|view, _, _, cx| {
+                    if view.coordinator.state().search.plugins_refreshing {
+                        return;
+                    }
+                    view.coordinator.execute(Command::SearchRefreshPlugins);
+                    cx.notify();
+                })),
             )
             .child(
                 button_with_icon(
                     "plugins.check_updates",
-                    "Check for updates",
-                    LucideIcon::RefreshCw,
+                    if checking_updates {
+                        "Checking…"
+                    } else {
+                        "Check for updates"
+                    },
+                    if checking_updates {
+                        LucideIcon::LoaderCircle
+                    } else {
+                        LucideIcon::RefreshCw
+                    },
                 )
+                .aria_disabled(checking_updates)
+                .when(checking_updates, |el| el.opacity(0.6))
                 .tooltip(tooltip_text(
                     "Download newer versions of URL-installed plugins",
                 ))
                 .on_click(cx.listener(|view, _, _, cx| {
+                    if view.coordinator.state().search.plugins_checking_updates {
+                        return;
+                    }
                     view.coordinator.execute(Command::SearchCheckPluginUpdates);
                     cx.notify();
                 })),
@@ -1265,13 +1297,17 @@ impl AppView {
                     components::underline_tab(*id, *label, filter == *option, None)
                         .child(
                             div()
-                                .px(px(5.0))
+                                .px(px(6.0))
                                 .py(px(1.0))
                                 .rounded(px(theme::RADIUS_SM))
-                                .bg(rgb(theme::elevated()))
+                                .bg(rgba(theme::control_glass_strong()))
+                                .backdrop_blur(px(10.0))
+                                .border_1()
+                                .border_color(rgba(theme::text_alpha(0x24)))
                                 .text_xs()
                                 .font_family(theme::FONT_MONO)
-                                .text_color(rgb(theme::text_muted()))
+                                .font_features(theme::tabular_numbers())
+                                .text_color(rgb(theme::text()))
                                 .child(count.to_string()),
                         )
                         .on_click(cx.listener(move |view, _, _, cx| {
