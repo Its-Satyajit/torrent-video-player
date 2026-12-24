@@ -1275,6 +1275,30 @@ fn trained_reliability(successes: u32, failures: u32) -> torrent_video_player::s
 }
 
 #[test]
+fn plugin_returning_the_same_single_result_for_every_query_is_auto_disabled() {
+    let mut h = Harness::new();
+    h.install("minimal.py");
+    for query in ["dune", "matrix", "alien", "heat", "up"] {
+        let (_, reports, _) = h.search(query, "all", &["minimal"]);
+        // The first run is accepted; every later different query gets the
+        // same lone row, which is recorded as a failed run.
+        if query != "dune" {
+            assert!(
+                reports[0]
+                    .error
+                    .as_deref()
+                    .is_some_and(|e| e.contains("same single result")),
+                "reports: {reports:?}"
+            );
+        }
+    }
+    let disabled = h.manager.auto_disable_unreliable_plugins();
+    assert_eq!(disabled.len(), 1);
+    assert_eq!(disabled[0].engine, "minimal");
+    assert!(!h.manager.plugins()[0].enabled);
+}
+
+#[test]
 fn auto_disable_requires_five_failed_samples_and_persists_disable() {
     let mut h = Harness::new();
     h.install("minimal.py");

@@ -365,6 +365,9 @@ pub struct SearchPluginManager {
     /// Live `(engine, category)` scores, loaded from the database and updated
     /// after every finished engine. Shared with the search thread.
     reliability: Arc<Mutex<HashMap<(String, String), Reliability>>>,
+    /// Last single-result answer per engine: `(normalized query, result key)`.
+    /// Used to detect plugins that return the same lone result for every query.
+    single_result_history: Arc<Mutex<HashMap<String, (String, String)>>>,
 }
 
 impl SearchPluginManager {
@@ -398,6 +401,7 @@ impl SearchPluginManager {
             download_timeout: DEFAULT_DOWNLOAD_TIMEOUT,
             max_concurrent_engines: DEFAULT_MAX_CONCURRENT_ENGINES,
             reliability: Arc::new(Mutex::new(reliability)),
+            single_result_history: Arc::new(Mutex::new(HashMap::new())),
         };
         manager.reload_from_disk();
         manager
@@ -1106,6 +1110,7 @@ impl SearchPluginManager {
         let reliability = self.reliability.clone();
         let reliability_db = self.db.clone();
         let total = engines.len();
+        let single_result_history = self.single_result_history.clone();
 
         std::thread::spawn(move || {
             let started = Instant::now();
@@ -1139,6 +1144,7 @@ impl SearchPluginManager {
                     let query = query.clone();
                     let category = category.clone();
                     let cancel = cancel.clone();
+                    let single_result_history = single_result_history.clone();
                     let engine_timeout = engine_timeouts.get(&engine).copied().unwrap_or(timeout);
                     in_flight += 1;
                     std::thread::spawn(move || {
@@ -1183,6 +1189,17 @@ impl SearchPluginManager {
                                     report.result_count = results.len();
                                     if outcome.exit_code != Some(0) {
                                         report.error = Some(error_from_outcome(&outcome));
+                                        report.result_count = 0;
+                                        (Vec::new(), report)
+                                    } else if let Some(reason) = is_suspicious_single_result(
+                                        &query,
+                                        &results,
+                                        &engine,
+                                        &single_result_history,
+                                    ) {
+                                        // A plugin that answers different queries with
+                                        // one unrelated/identical row is broken.
+                                        report.error = Some(reason);
                                         report.result_count = 0;
                                         (Vec::new(), report)
                                     } else {
@@ -1526,6 +1543,38 @@ fn evaluate_auto_disable(
     })
 }
 
+fn is_suspicious_single_result(
+    query: &str,
+    results: &[SearchResult],
+    engine: &str,
+    history: &Arc<Mutex<HashMap<String, (String, String)>>>,
+) -> Option<String> {
+    if results.len() != 1 {
+        return None;
+    }
+    let result = &results[0];
+    let key = result.dedupe_key();
+    let normalized_query = query
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    let repeated = history
+        .lock()
+        .ok()
+        .map(|mut map| {
+            let previous = map.insert(engine.to_string(), (normalized_query.clone(), key.clone()));
+            previous.is_some_and(|(prev_query, prev_key)| {
+                prev_key == key && prev_query != normalized_query
+            })
+        })
+        .unwrap_or(false);
+    if repeated {
+        return Some("returned the same single result for a different query".to_string());
+    }
+    None
+}
+
 /// Score of one engine for one category, falling back to its `all` score and
 /// finally to the neutral prior.
 fn reliability_lookup(
@@ -1839,5 +1888,48 @@ async fn first_reachable_address(
     match futures::future::select_ok(attempts).await {
         Ok((address, _)) => Ok(address),
         Err(error) => Err((format!("cannot reach {host}: {error}"), true)),
+    }
+}
+
+#[cfg(test)]
+mod single_result_tests {
+    use super::*;
+
+    fn result(name: &str, link: &str) -> SearchResult {
+        SearchResult {
+            link: link.to_string(),
+            name: name.to_string(),
+            size_bytes: 0,
+            seeds: 0,
+            leech: 0,
+            engine_url: "https://example.invalid".to_string(),
+            desc_link: None,
+            pub_date: None,
+            engine: "demo".to_string(),
+            engine_name: "Demo".to_string(),
+            extra_sources: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn same_single_result_for_different_queries_is_suspicious() {
+        let history = Arc::new(Mutex::new(HashMap::new()));
+        let results = vec![result("Dune.2021.1080p", "magnet:?xt=urn:btih:abc")];
+        assert!(
+            is_suspicious_single_result("dune", &results, "demo", &history).is_none(),
+            "first query can be legitimate"
+        );
+        assert!(
+            is_suspicious_single_result("dune part two", &results, "demo", &history).is_some(),
+            "same lone result for a different query is a broken plugin"
+        );
+    }
+
+    #[test]
+    fn same_query_repeating_is_not_flagged_as_plugin_broken() {
+        let history = Arc::new(Mutex::new(HashMap::new()));
+        let results = vec![result("Dune.2021.1080p", "magnet:?xt=urn:btih:abc")];
+        assert!(is_suspicious_single_result("dune", &results, "demo", &history).is_none());
+        assert!(is_suspicious_single_result("dune", &results, "demo", &history).is_none());
     }
 }
