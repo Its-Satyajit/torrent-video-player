@@ -529,6 +529,8 @@ pub struct AppView {
     pub(crate) up_next_delay: std::time::Duration,
     pub(crate) player_focus_handles: std::collections::HashMap<String, FocusHandle>,
     pub(crate) last_rendered_screen: Option<Screen>,
+    /// Last title pushed to the platform window, to avoid redundant updates.
+    last_window_title: String,
     pub(crate) notification_seen: Option<(String, Instant)>,
     pub(crate) downloads_advanced: std::collections::HashSet<String>,
     /// Torrents whose raw Technical details disclosure is open on Downloads.
@@ -1038,6 +1040,7 @@ impl AppView {
             player_diagnostics_open: false,
             player_focus_handles: std::collections::HashMap::new(),
             last_rendered_screen: None,
+            last_window_title: String::new(),
             notification_seen: None,
             downloads_advanced: std::collections::HashSet::new(),
             downloads_technical: std::collections::HashSet::new(),
@@ -2686,11 +2689,69 @@ impl AppView {
     }
 }
 
+/// Keep long media/torrent names from stretching the window title.
+fn truncate_title_part(text: &str, max_chars: usize) -> String {
+    let mut chars = text.chars();
+    let prefix: String = chars.by_ref().take(max_chars.saturating_sub(1)).collect();
+    if chars.next().is_some() {
+        format!("{prefix}…")
+    } else {
+        prefix
+    }
+}
+
+/// Platform window title: the current playback state, live transfer speeds and
+/// the app name, e.g. "Playing · Movie — ↓ 1.2 MB/s  ↑ 200.0 KB/s — Torrent Video Player".
+fn window_title_for_state(state: &crate::core::state::AppState) -> String {
+    const APP_NAME: &str = "Torrent Video Player";
+    let mut parts: Vec<String> = Vec::new();
+    let player = &state.player;
+    if matches!(
+        player.status,
+        crate::core::state::PlaybackStatus::Opening
+            | crate::core::state::PlaybackStatus::Buffering
+            | crate::core::state::PlaybackStatus::Playing
+            | crate::core::state::PlaybackStatus::Paused
+            | crate::core::state::PlaybackStatus::Seeking
+    ) && let Some(label) = player
+        .source_label
+        .as_deref()
+        .map(str::trim)
+        .filter(|label| !label.is_empty())
+    {
+        let label = truncate_title_part(label, 44);
+        parts.push(format!("{} · {label}", player.status.label()));
+    }
+    let (download_bps, upload_bps) = state.torrents.iter().fold((0u64, 0u64), |(down, up), t| {
+        (
+            down.saturating_add(t.stats.download_bps),
+            up.saturating_add(t.stats.upload_bps),
+        )
+    });
+    if download_bps > 0 || upload_bps > 0 {
+        parts.push(format!(
+            "↓ {}/s  ↑ {}/s",
+            crate::core::state::format_bytes(download_bps),
+            crate::core::state::format_bytes(upload_bps)
+        ));
+    }
+    if parts.is_empty() {
+        APP_NAME.to_string()
+    } else {
+        format!("{} — {APP_NAME}", parts.join(" — "))
+    }
+}
+
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let render_started = Instant::now();
         if self.theme_override.is_none() {
             crate::ui::theme::follow_appearance(window.appearance());
+        }
+        let title = window_title_for_state(self.coordinator.state());
+        if self.last_window_title != title {
+            window.set_window_title(&title);
+            self.last_window_title = title;
         }
         if self.pending_confirmation.is_some() && self.confirm_focus_pending {
             self.confirm_focus_pending = false;

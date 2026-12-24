@@ -8417,3 +8417,62 @@ fn downloads_row_shows_restoring_marker_without_changing_saved_status() {
         "showing the restoring chip must not overwrite the saved status"
     );
 }
+
+#[test]
+fn window_title_tracks_playback_and_transfer_speeds() {
+    use torrent_video_player::core::state::{DownloadStats, PlaybackStatus, TorrentView};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    refresh(&mut vcx);
+    assert_eq!(
+        vcx.window_title().as_deref(),
+        Some("Torrent Video Player"),
+        "idle title is the app name"
+    );
+
+    root.update(&mut vcx, |view, cx| {
+        let state = view.coordinator_mut().state_mut();
+        state.torrents.push(TorrentView {
+            id: "title-torrent".to_string(),
+            info_hash: "9".repeat(40),
+            name: "Movie.mkv".to_string(),
+            source_reference: format!("magnet:?xt=urn:btih:{}", "9".repeat(40)),
+            source_engine: None,
+            download_dir: tmp.path().to_path_buf(),
+            status: torrent_video_player::core::state::TorrentStatus::Downloading,
+            priority: 0,
+            files: Vec::new(),
+            selected_file: None,
+            stats: DownloadStats {
+                download_bps: 1_536_000,
+                upload_bps: 204_800,
+                ..DownloadStats::default()
+            },
+            error: None,
+            added_at: 0,
+            updated_at: 0,
+        });
+        state.player.status = PlaybackStatus::Playing;
+        state.player.source_label = Some("Movie.mkv".to_string());
+        cx.notify();
+    });
+    refresh(&mut vcx);
+    let title = vcx.window_title().expect("window title set");
+    assert!(title.contains("Playing · Movie.mkv"), "{title}");
+    assert!(title.contains("↓ 1.5 MB/s"), "{title}");
+    assert!(title.contains("↑ 200.0 KB/s"), "{title}");
+    assert!(title.ends_with("Torrent Video Player"), "{title}");
+
+    // Very long media names are shortened with an ellipsis.
+    let long_name = format!("{}.mkv", "Very.Long.Torrent.Name".repeat(8));
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().state_mut().player.source_label = Some(long_name);
+        cx.notify();
+    });
+    refresh(&mut vcx);
+    let title = vcx.window_title().expect("window title set");
+    assert!(title.contains('…'), "{title}");
+    assert!(title.chars().count() < 120, "title stays compact: {title}");
+    assert!(title.ends_with("Torrent Video Player"), "{title}");
+}
