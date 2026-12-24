@@ -2784,6 +2784,12 @@ impl Render for AppView {
         }
         self.ensure_backend(window);
         let current = self.coordinator.state().screen;
+        // Fullscreen belongs to the player: leaving it for any other screen
+        // restores the window instead of trapping the rest of the app there.
+        if current != Screen::Player && window.is_fullscreen() {
+            window.toggle_fullscreen();
+            self.is_fullscreen = window.is_fullscreen();
+        }
         if self.last_rendered_screen != Some(current) {
             let previous = self.last_rendered_screen;
             self.last_rendered_screen = Some(current);

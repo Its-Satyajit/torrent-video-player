@@ -8476,3 +8476,33 @@ fn window_title_tracks_playback_and_transfer_speeds() {
     assert!(title.chars().count() < 120, "title stays compact: {title}");
     assert!(title.ends_with("Torrent Video Player"), "{title}");
 }
+
+#[test]
+fn leaving_the_player_screen_exits_fullscreen() {
+    use torrent_video_player::core::state::Screen;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    refresh(&mut vcx);
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().set_screen(Screen::Player);
+        cx.notify();
+    });
+    refresh(&mut vcx);
+    vcx.update(|window, cx| {
+        window.toggle_fullscreen();
+        window.bounds_changed(cx);
+    });
+    refresh(&mut vcx);
+    assert!(vcx.update(|window, _| window.is_fullscreen()));
+
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().set_screen(Screen::Library);
+        cx.notify();
+    });
+    refresh(&mut vcx);
+    assert!(
+        !vcx.update(|window, _| window.is_fullscreen()),
+        "leaving the player must leave fullscreen"
+    );
+}
