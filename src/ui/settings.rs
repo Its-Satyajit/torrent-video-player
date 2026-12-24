@@ -351,7 +351,10 @@ fn provider_status_color(state: KeyState) -> u32 {
     }
 }
 
-fn provider_usage_text(status: &ProviderStatus) -> String {
+fn provider_usage_text(status: Option<&ProviderStatus>) -> String {
+    let Some(status) = status else {
+        return "Usage not loaded yet".to_string();
+    };
     match status.daily_limit {
         Some(limit) => format!(
             "{} / {} requests today",
@@ -362,29 +365,19 @@ fn provider_usage_text(status: &ProviderStatus) -> String {
     }
 }
 
-/// Stable, queryable status text (value exposed through accessibility label).
-fn status_text(id: &'static str, text: String, color: u32) -> AnyElement {
-    div()
-        .id(id)
-        .role(gpui::Role::Status)
-        .aria_label(text.clone())
-        .accessibility_id(id)
-        .debug_selector(move || id.to_string())
-        .text_xs()
-        .text_color(rgb(color))
-        .child(text)
-        .into_any_element()
-}
-
-fn provider_row(
+/// Status ids for a provider row, shared by the loaded and unloaded shapes.
+fn provider_row_ids(
     provider: ProviderId,
-    status: &ProviderStatus,
-    input: Option<gpui::Entity<TextInput>>,
-    testing: bool,
-    cx: &mut Context<AppView>,
-) -> AnyElement {
-    let (status_id, usage_id, last_test_id, toggle_id, save_id, test_id, remove_id) = match provider
-    {
+) -> (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+) {
+    match provider {
         ProviderId::Tmdb => (
             "settings.provider.tmdb.status",
             "settings.provider.tmdb.usage",
@@ -421,7 +414,84 @@ fn provider_row(
             "settings.provider.anilist.test",
             "settings.provider.anilist.remove",
         ),
-    };
+    }
+}
+
+/// Row shown before the provider status snapshot exists: same layout as a
+/// loaded row, but the status and usage are contextual placeholders instead of
+/// a misleading `0 requests today`.
+fn provider_unloaded_row(provider: ProviderId) -> AnyElement {
+    let (status_id, usage_id, _, _, _, _, _) = provider_row_ids(provider);
+    div()
+        .id(format!("settings.provider.{}.row", provider.as_str()))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_4()
+        .py(px(4.0))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(theme::text()))
+                                .child(provider.display_name()),
+                        )
+                        .child(status_text(
+                            status_id,
+                            "Loading…".to_string(),
+                            theme::text_muted(),
+                        )),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::text_muted()))
+                        .child(provider.description()),
+                )
+                .child(status_text(
+                    usage_id,
+                    provider_usage_text(None),
+                    theme::text_muted(),
+                )),
+        )
+        .into_any_element()
+}
+
+/// Stable, queryable status text (value exposed through accessibility label).
+fn status_text(id: &'static str, text: String, color: u32) -> AnyElement {
+    div()
+        .id(id)
+        .role(gpui::Role::Status)
+        .aria_label(text.clone())
+        .accessibility_id(id)
+        .debug_selector(move || id.to_string())
+        .text_xs()
+        .text_color(rgb(color))
+        .child(text)
+        .into_any_element()
+}
+
+fn provider_row(
+    provider: ProviderId,
+    status: &ProviderStatus,
+    input: Option<gpui::Entity<TextInput>>,
+    testing: bool,
+    cx: &mut Context<AppView>,
+) -> AnyElement {
+    let (status_id, usage_id, last_test_id, toggle_id, save_id, test_id, remove_id) =
+        provider_row_ids(provider);
     let test_label = if testing { "Testing…" } else { "Test" };
     let mut controls = div().flex().items_center().justify_end().gap_2();
     if provider.requires_key() {
@@ -500,7 +570,7 @@ fn provider_row(
         )
         .child(status_text(
             usage_id,
-            provider_usage_text(status),
+            provider_usage_text(Some(status)),
             theme::text_muted(),
         ));
     if let Some(result) = &status.last_test {
@@ -1874,6 +1944,22 @@ impl AppView {
             let testing = self.coordinator.state().provider_testing;
             for provider in ProviderId::ALL {
                 let Some(status) = statuses.iter().find(|s| s.provider == provider) else {
+                    let mut search_values: Vec<&str> = vec![
+                        provider.display_name(),
+                        provider.description(),
+                        "api key",
+                        "provider",
+                        "availability",
+                    ];
+                    search_values.extend(
+                        provider
+                            .capabilities()
+                            .iter()
+                            .map(|capability| capability.label()),
+                    );
+                    if services_section_match || matches_query(&query, &search_values) {
+                        services_rows.push(provider_unloaded_row(provider));
+                    }
                     continue;
                 };
                 let capability_labels: Vec<&str> = status
@@ -1954,6 +2040,12 @@ impl AppView {
             let label = "Cached provider responses";
             let desc = "Lookup results are reused until they expire (7 days for searches, 30 days for season details, 24 hours for streaming availability) so repeated titles do not spend provider quota. Removing a key or disabling a provider clears its cache.";
             if services_section_match || matches_query(&query, &[label, desc, "cache"]) {
+                let cached_text = if statuses.is_empty() {
+                    "Loading…".to_string()
+                } else {
+                    let cached: usize = statuses.iter().map(|s| s.cached_responses).sum();
+                    format!("{cached} cached")
+                };
                 let cached: usize = statuses.iter().map(|s| s.cached_responses).sum();
                 services_rows.push(
                     div()
@@ -1971,7 +2063,7 @@ impl AppView {
                                 .gap_3()
                                 .child(status_text(
                                     "settings.provider_cache.count",
-                                    format!("{cached} cached"),
+                                    cached_text,
                                     theme::text_muted(),
                                 ))
                                 .child(

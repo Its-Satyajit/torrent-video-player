@@ -623,6 +623,16 @@ impl AppCoordinator {
             .insert((info_hash.to_string(), file_index));
     }
 
+    /// Test hook: mark a provider metadata lookup as in flight for an item.
+    pub fn mark_metadata_inflight_for_test(&mut self, info_hash: &str) {
+        self.external_inflight.insert(info_hash.to_string());
+    }
+
+    /// Test hook: deliver an event as if a background worker sent it.
+    pub fn push_event_for_test(&self, event: AppEvent) {
+        let _ = self.event_tx.send(event);
+    }
+
     /// Presentation state of a torrent's generated thumbnail.
     pub fn artwork_state_for_torrent(&self, info_hash: &str, file_index: usize) -> ArtworkState {
         let path = thumbnails::torrent_thumbnail_path(&self.thumbnail_dir, info_hash, file_index);
@@ -1023,6 +1033,7 @@ impl AppCoordinator {
                     request_id, item.info_hash
                 ),
             );
+            self.state.restoring_torrents.insert(item.info_hash.clone());
             let params = self.add_params();
             self.manager.spawn_resolve(
                 request_id,
@@ -3256,6 +3267,8 @@ impl AppCoordinator {
                     TorrentStatus::AwaitingSelection
                 };
                 let provisional_id = pending.provisional_id.clone();
+                self.state.restoring_torrents.remove(&provisional_id);
+                self.state.restoring_torrents.remove(&info_hash);
                 let was_selected =
                     self.state.selected_torrent.as_deref() == Some(provisional_id.as_str());
                 if provisional_id != id {
@@ -3371,6 +3384,9 @@ impl AppCoordinator {
                 );
                 self.cancelled_requests.remove(&request_id);
                 if let Some(pending) = self.pending.remove(&request_id) {
+                    self.state
+                        .restoring_torrents
+                        .remove(&pending.provisional_id);
                     if pending.restore.is_some() {
                         if let Some(view) = self.state.torrent_mut(&pending.provisional_id) {
                             view.status = TorrentStatus::Failed;
@@ -4416,5 +4432,105 @@ mod backup_busy_tests {
         });
         assert!(coord.state.backup_restoring);
         assert!(!coord.state.backup_creating);
+    }
+}
+
+#[cfg(test)]
+mod metadata_busy_tests {
+    use super::*;
+    use crate::media::MediaFile;
+    use crate::media::inspect::Inspection;
+    use crate::media::kinds::MediaRules;
+    use crate::media::model::MediaItem;
+
+    fn coordinator_with_item() -> (AppCoordinator, tempfile::TempDir, String) {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut coord =
+            AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
+                .unwrap();
+        let hash = "f".repeat(40);
+        let inspection = Inspection::from_files(
+            &hash,
+            "Lookup.Movie.2024",
+            &[MediaFile::new(0, "Lookup.Movie.2024.mkv", 2_000)],
+            &MediaRules::default(),
+        );
+        let item = MediaItem::from_inspection(&inspection, &hash).remove(0);
+        coord.state.media_items.push(item);
+        let id = coord.state.media_items[0].id.clone();
+        (coord, tmp, id)
+    }
+
+    #[test]
+    fn media_details_metadata_pending_clears_when_provider_returns_nothing() {
+        let (mut coord, _tmp, id) = coordinator_with_item();
+        assert!(!coord.metadata_enrichment_in_flight(&id));
+        coord.mark_metadata_inflight_for_test(&"f".repeat(40));
+        assert!(coord.metadata_enrichment_in_flight(&id));
+
+        coord.apply_event(AppEvent::ExternalMetadataFinished {
+            info_hash: "f".repeat(40),
+            outcome: Box::new(Ok(None)),
+        });
+        assert!(
+            !coord.metadata_enrichment_in_flight(&id),
+            "a provider that matches nothing must not leave a permanent spinner"
+        );
+    }
+
+    #[test]
+    fn media_details_metadata_pending_clears_on_provider_failure() {
+        let (mut coord, _tmp, id) = coordinator_with_item();
+        coord.mark_metadata_inflight_for_test(&"f".repeat(40));
+        assert!(coord.metadata_enrichment_in_flight(&id));
+        coord.apply_event(AppEvent::ExternalMetadataFinished {
+            info_hash: "f".repeat(40),
+            outcome: Box::new(Err("network timeout".to_string())),
+        });
+        assert!(!coord.metadata_enrichment_in_flight(&id));
+    }
+}
+
+#[cfg(test)]
+mod restoring_torrent_tests {
+    use super::*;
+
+    #[test]
+    fn failed_reattach_clears_the_restoring_marker() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut coord =
+            AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
+                .unwrap();
+        let hash = "a".repeat(40);
+        coord.state.restoring_torrents.insert(hash.clone());
+        coord.pending.insert(
+            "req-restore".to_string(),
+            PendingRequest {
+                provisional_id: hash.clone(),
+                restore: None,
+                source_engine: None,
+                autoplay: None,
+            },
+        );
+        coord.apply_event(AppEvent::TorrentResolveFailed {
+            request_id: "req-restore".to_string(),
+            reference: "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+            error: "no peers".to_string(),
+        });
+        assert!(coord.state.restoring_torrents.is_empty());
+    }
+
+    #[test]
+    fn restore_marker_is_independent_of_the_persisted_status() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut coord =
+            AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
+                .unwrap();
+        let hash = "b".repeat(40);
+        coord.state.restoring_torrents.insert(hash.clone());
+        assert!(coord.state.restoring_torrents.contains(&hash));
+        // No TorrentView exists yet for this saved torrent: the marker is its
+        // own set so nothing about the persisted status has been touched.
+        assert!(coord.state.torrents.is_empty());
     }
 }

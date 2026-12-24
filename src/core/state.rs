@@ -802,6 +802,10 @@ pub struct AppState {
     pub backup_creating: bool,
     /// A backup restore is running in the background.
     pub backup_restoring: bool,
+    /// Persisted torrents being re-attached to the engine after a restart.
+    /// Kept separate from `TorrentStatus` so the saved status is never
+    /// overwritten by the transient restore step.
+    pub restoring_torrents: std::collections::HashSet<String>,
 }
 
 impl AppState {
@@ -844,6 +848,7 @@ impl AppState {
             provider_testing: None,
             backup_creating: false,
             backup_restoring: false,
+            restoring_torrents: std::collections::HashSet::new(),
         };
         if let Some(value) = invalid_default_category {
             state.error(crate::search::unsupported_default_category_message(&value));

@@ -201,6 +201,40 @@ fn status_badge(status: TorrentStatus, text: &str) -> AnyElement {
         .into_any_element()
 }
 
+/// Transient chip shown while a persisted torrent is being re-attached to the
+/// engine after a restart. It does not change the persisted `TorrentStatus`.
+fn restoring_badge(torrent_id: &str) -> AnyElement {
+    let (_, border, fg, _) = status_badge_style(TorrentStatus::ResolvingMetadata);
+    let debug_id = torrent_id.to_string();
+    div()
+        .id(format!("downloads.torrent.{torrent_id}.restoring"))
+        .role(gpui::Role::Status)
+        .aria_label("Restoring torrent")
+        .accessibility_id(format!("downloads.torrent.{torrent_id}.restoring"))
+        .debug_selector(move || format!("downloads.torrent.{debug_id}.restoring"))
+        .flex()
+        .items_center()
+        .gap(px(4.0))
+        .flex_shrink_0()
+        .px(px(7.0))
+        .py(px(2.0))
+        .rounded(px(theme::RADIUS_SM))
+        .bg(rgba(theme::with_alpha(theme::surface(), 0x00)))
+        .border_1()
+        .border_color(rgba(border))
+        .text_xs()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(fg))
+        .child(
+            icon(LucideIcon::LoaderCircle)
+                .size(px(11.0))
+                .flex_none()
+                .text_color(rgb(fg)),
+        )
+        .child("Restoring…")
+        .into_any_element()
+}
+
 fn downloads_scroll(content: impl IntoElement) -> AnyElement {
     div()
         .id("downloads.screen")
@@ -943,6 +977,7 @@ impl AppView {
         } else {
             t.status.label().to_string()
         };
+        let restoring = self.coordinator.state().restoring_torrents.contains(&t.id);
 
         // Secondary identity line: the selected file name when it differs from
         // the title, then the live transfer facts that have no column of their
@@ -1100,7 +1135,11 @@ impl AppView {
             .items_center()
             .flex_none()
             .when(!compact, |el| el.w(px(STATUS_COLUMN)))
-            .child(status_badge(t.status, &status_text));
+            .child(if restoring {
+                restoring_badge(&t.id)
+            } else {
+                status_badge(t.status, &status_text)
+            });
 
         let actions = div()
             .flex()
@@ -1211,7 +1250,11 @@ impl AppView {
                         .justify_between()
                         .gap(px(8.0))
                         .child(identity)
-                        .child(status_badge(t.status, &status_text)),
+                        .child(if restoring {
+                            restoring_badge(&t.id)
+                        } else {
+                            status_badge(t.status, &status_text)
+                        }),
                 )
                 .child(progress_column)
                 .when(!completed, |el| el.child(speed_column))

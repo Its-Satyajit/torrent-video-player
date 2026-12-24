@@ -1,6 +1,6 @@
 use crate::coordinator::AppCoordinator;
 use crate::core::commands::Command;
-use crate::core::state::{AppSettings, Screen};
+use crate::core::state::{AppSettings, Screen, TorrentStatus};
 use crate::logging::log;
 use crate::ui::player::{PlayerAction, PlayerMenu, UP_NEXT_DELAY, UpNext};
 use crate::ui::player_controls::PlayerControlsState;
@@ -456,6 +456,10 @@ pub struct AppView {
     /// Inline validation message for the Add Video dialog. Kept here so the
     /// dialog stays open with the user's text on an invalid link or path.
     pub(crate) add_video_error: Option<String>,
+    /// Provisional torrent id created by an Add Video submission. The dialog
+    /// stays open, with the Add button disabled, until that torrent resolves
+    /// metadata or fails.
+    pub(crate) add_video_pending: Option<String>,
     pub(crate) search_input: Entity<TextInput>,
     pub(crate) discover_source_filter: Entity<TextInput>,
     pub(crate) library_search_input: Entity<TextInput>,
@@ -870,6 +874,9 @@ impl AppView {
                 let updated = view.update(cx, |view, cx| {
                     let tick_started = Instant::now();
                     let mut changed = view.coordinator.process_events();
+                    if view.sync_add_video_submission(cx) {
+                        changed = true;
+                    }
                     // Track new notices so informational toasts auto-dismiss.
                     let current = view
                         .coordinator
@@ -977,6 +984,7 @@ impl AppView {
             torrent_input,
             add_video_open: false,
             add_video_error: None,
+            add_video_pending: None,
             search_input,
             discover_source_filter,
             library_search_input,
@@ -1367,16 +1375,78 @@ impl AppView {
             cx.notify();
             return;
         }
+        if self.add_video_pending.is_some() {
+            return;
+        }
         self.add_video_error = None;
         log("ui", format!("submit torrent input reference={reference}"));
-        self.torrent_input
-            .update(cx, |input, cx| input.set_text("", cx));
-        self.add_video_open = false;
         self.coordinator.execute(Command::AddTorrent {
-            reference,
+            reference: reference.clone(),
             download_dir: None,
         });
+        // The engine adds a provisional torrent while metadata resolves. Any
+        // synchronous outcome (duplicate reuse, parse/storage failure) creates
+        // no such entry and is reported through the notification state.
+        let pending = self
+            .coordinator
+            .state()
+            .torrents
+            .iter()
+            .find(|t| {
+                t.source_reference == reference && t.status == TorrentStatus::ResolvingMetadata
+            })
+            .map(|t| t.id.clone());
+        if let Some(id) = pending {
+            self.add_video_pending = Some(id);
+        } else {
+            let failure = self
+                .coordinator
+                .state()
+                .notification
+                .as_ref()
+                .filter(|n| n.is_error)
+                .map(|n| n.message.clone());
+            if let Some(message) = failure {
+                self.add_video_error = Some(message);
+            } else {
+                self.torrent_input
+                    .update(cx, |input, cx| input.set_text("", cx));
+                self.add_video_open = false;
+            }
+        }
         cx.notify();
+    }
+
+    /// Settle an in-flight Add Video submission once its provisional torrent
+    /// resolves or disappears. Returns true when the dialog state changed.
+    pub fn sync_add_video_submission(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(pending_id) = self.add_video_pending.clone() else {
+            return false;
+        };
+        let state = self.coordinator.state();
+        match state.torrents.iter().find(|t| t.id == pending_id) {
+            Some(torrent) if torrent.status == TorrentStatus::ResolvingMetadata => false,
+            Some(_) => {
+                self.add_video_pending = None;
+                self.add_video_error = None;
+                self.add_video_open = false;
+                self.torrent_input
+                    .update(cx, |input, cx| input.set_text("", cx));
+                cx.notify();
+                true
+            }
+            None => {
+                self.add_video_pending = None;
+                self.add_video_error = state
+                    .notification
+                    .as_ref()
+                    .filter(|n| n.is_error)
+                    .map(|n| n.message.clone())
+                    .or_else(|| Some("Torrent failed to resolve.".to_string()));
+                cx.notify();
+                true
+            }
+        }
     }
 
     /// Whether the drag-and-drop overlay is currently shown.
@@ -1792,6 +1862,8 @@ impl AppView {
                                     "Close Add Video dialog",
                                     LucideIcon::X,
                                 )
+                                .aria_disabled(self.add_video_pending.is_some())
+                                .when(self.add_video_pending.is_some(), |el| el.opacity(0.5))
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.close_add_video(cx);
                                 })),
@@ -1864,9 +1936,19 @@ impl AppView {
                             .child(
                                 widgets::primary_button_with_icon(
                                     "add_video.submit",
-                                    "Add",
-                                    LucideIcon::Plus,
+                                    if self.add_video_pending.is_some() {
+                                        "Adding…"
+                                    } else {
+                                        "Add"
+                                    },
+                                    if self.add_video_pending.is_some() {
+                                        LucideIcon::LoaderCircle
+                                    } else {
+                                        LucideIcon::Plus
+                                    },
                                 )
+                                .aria_disabled(self.add_video_pending.is_some())
+                                .when(self.add_video_pending.is_some(), |el| el.opacity(0.5))
                                 .on_click(
                                     cx.listener(|view, _, _, cx| view.submit_torrent_input(cx)),
                                 ),
@@ -2194,6 +2276,9 @@ impl AppView {
 
     /// Close the Add Video dialog without adding anything.
     pub fn close_add_video(&mut self, cx: &mut Context<Self>) {
+        if self.add_video_pending.is_some() {
+            return;
+        }
         self.add_video_open = false;
         self.add_video_error = None;
         cx.notify();

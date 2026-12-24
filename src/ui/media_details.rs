@@ -268,6 +268,7 @@ impl AppView {
         let item: MediaItem = self.coordinator.media_item(item_id)?.clone();
         let show_adult = self.coordinator.state().settings.show_adult_content;
         let action = self.media_item_action(&item);
+        let enrichment_pending = self.coordinator.metadata_enrichment_in_flight(&item.id);
 
         // --- Header summary ---------------------------------------------------
         let poster_preview: AnyElement = match item.poster() {
@@ -357,6 +358,27 @@ impl AppView {
                             .text_xs()
                             .text_color(rgb(theme::text_muted()))
                             .child(provenance_text),
+                    )
+                })
+                .when(enrichment_pending, |el| {
+                    el.child(
+                        div()
+                            .id("media_details.metadata_progress")
+                            .role(gpui::Role::Status)
+                            .aria_label("Looking up metadata")
+                            .accessibility_id("media_details.metadata_progress")
+                            .debug_selector(|| "media_details.metadata_progress".to_string())
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .text_xs()
+                            .text_color(rgb(theme::text_muted()))
+                            .child(
+                                crate::ui::widgets::icon(LucideIcon::LoaderCircle)
+                                    .size(px(12.0))
+                                    .text_color(rgb(theme::accent_soft())),
+                            )
+                            .child("Looking up metadata…"),
                     )
                 }),
         );

@@ -472,6 +472,25 @@ impl AppCoordinator {
         }
     }
 
+    /// Whether a provider metadata lookup (TMDB, OMDb, TVMaze, AniList) is
+    /// still queued or running for this media item. Cleared by the provider
+    /// result event whether it matched or not.
+    pub fn metadata_enrichment_in_flight(&self, item_id: &str) -> bool {
+        let Some(item) = self
+            .state
+            .media_items
+            .iter()
+            .find(|item| item.id == item_id)
+        else {
+            return false;
+        };
+        self.external_inflight.contains(&item.info_hash)
+            || self
+                .external_queue
+                .iter()
+                .any(|(hash, _)| hash == &item.info_hash)
+    }
+
     /// Test-only endpoint override for providers (mock servers).
     pub fn set_provider_endpoints(&mut self, endpoints: Endpoints) {
         self.provider_service.set_endpoints(endpoints);
