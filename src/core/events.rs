@@ -44,6 +44,12 @@ pub enum AppEvent {
     ThumbnailReady {
         torrent_id: Option<String>,
         file_index: Option<usize>,
+        local_path: Option<std::path::PathBuf>,
+    },
+    ThumbnailFailed {
+        torrent_id: Option<String>,
+        file_index: Option<usize>,
+        local_path: Option<std::path::PathBuf>,
     },
     Notification {
         message: String,

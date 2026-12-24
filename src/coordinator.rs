@@ -5,9 +5,9 @@ use crate::core::commands::Command;
 use crate::core::errors::{AppError, Result};
 use crate::core::events::AppEvent;
 use crate::core::state::{
-    AppSettings, AppState, DiscoverSizeFilter, DownloadStats, HistoryEntry, PlaybackStatus,
-    PluginProgress, PluginTestState, Screen, TorrentFileEntry, TorrentStatus, TorrentView,
-    default_download_dir, now_unix,
+    AppSettings, AppState, ArtworkState, DiscoverSizeFilter, DownloadStats, HistoryEntry,
+    PlaybackStatus, PluginProgress, PluginTestState, Screen, TorrentFileEntry, TorrentStatus,
+    TorrentView, default_download_dir, now_unix,
 };
 use crate::library::{LibraryManager, models::LibraryEntry, thumbnails};
 use crate::logging::log;
@@ -129,6 +129,10 @@ pub struct AppCoordinator {
     thumbnail_dir: PathBuf,
     thumbnail_attempts: HashSet<(String, usize)>,
     local_thumbnail_attempts: HashSet<PathBuf>,
+    /// Generation currently running for a torrent thumbnail.
+    thumbnail_inflight: HashSet<(String, usize)>,
+    /// Generation currently running for a local thumbnail.
+    local_thumbnail_inflight: HashSet<PathBuf>,
     /// qBittorrent Nova plugin manager (installed plugins, search, handoff).
     search: SearchPluginManager,
     search_data_dir: PathBuf,
@@ -283,6 +287,8 @@ impl AppCoordinator {
             thumbnail_dir,
             thumbnail_attempts: HashSet::new(),
             local_thumbnail_attempts: HashSet::new(),
+            thumbnail_inflight: HashSet::new(),
+            local_thumbnail_inflight: HashSet::new(),
             search: SearchPluginManager::new(&paths.data_dir, db.clone()),
             search_data_dir: paths.data_dir.clone(),
             search_db,
@@ -366,6 +372,8 @@ impl AppCoordinator {
             thumbnail_dir,
             thumbnail_attempts: HashSet::new(),
             local_thumbnail_attempts: HashSet::new(),
+            thumbnail_inflight: HashSet::new(),
+            local_thumbnail_inflight: HashSet::new(),
             search: SearchPluginManager::new(&paths.data_dir, search_db.clone()),
             search_data_dir: paths.data_dir.clone(),
             search_db,
@@ -448,7 +456,8 @@ impl AppCoordinator {
                 output.display()
             ),
         );
-        self.spawn_thumbnail(path.to_path_buf(), output, None);
+        self.local_thumbnail_inflight.insert(path.to_path_buf());
+        self.spawn_thumbnail(path.to_path_buf(), output, None, Some(path.to_path_buf()));
     }
 
     fn maybe_spawn_torrent_thumbnail(&mut self, torrent_id: &str, file_index: usize) {
@@ -466,7 +475,10 @@ impl AppCoordinator {
         if !source.is_file() || !self.manager.is_file_complete(torrent_id, file_index) {
             return;
         }
-        if !self.thumbnail_attempts.insert((info_hash, file_index)) {
+        if !self
+            .thumbnail_attempts
+            .insert((info_hash.clone(), file_index))
+        {
             return;
         }
         log(
@@ -477,10 +489,22 @@ impl AppCoordinator {
                 output.display()
             ),
         );
-        self.spawn_thumbnail(source, output, Some((torrent_id.to_string(), file_index)));
+        self.thumbnail_inflight.insert((info_hash, file_index));
+        self.spawn_thumbnail(
+            source,
+            output,
+            Some((torrent_id.to_string(), file_index)),
+            None,
+        );
     }
 
-    fn spawn_thumbnail(&self, source: PathBuf, output: PathBuf, torrent: Option<(String, usize)>) {
+    fn spawn_thumbnail(
+        &self,
+        source: PathBuf,
+        output: PathBuf,
+        torrent: Option<(String, usize)>,
+        local_path: Option<PathBuf>,
+    ) {
         let events = self.event_tx.clone();
         std::thread::spawn(
             move || match thumbnails::generate_thumbnail(&source, &output) {
@@ -492,14 +516,75 @@ impl AppCoordinator {
                     let _ = events.send(AppEvent::ThumbnailReady {
                         torrent_id,
                         file_index,
+                        local_path,
                     });
                 }
                 Err(e) => {
                     log("thumbnail", format!("thumbnail skipped: {e}"));
                     tracing::debug!("thumbnail skipped: {e}");
+                    // Tell the UI the attempt finished without artwork so it
+                    // stops showing the loading skeleton. The attempt stays in
+                    // the attempt set, so rendering never restarts generation.
+                    let (torrent_id, file_index) = match torrent {
+                        Some((id, fi)) => (Some(id), Some(fi)),
+                        None => (None, None),
+                    };
+                    let _ = events.send(AppEvent::ThumbnailFailed {
+                        torrent_id,
+                        file_index,
+                        local_path,
+                    });
                 }
             },
         );
+    }
+
+    fn clear_thumbnail_inflight(
+        &mut self,
+        torrent_id: Option<&str>,
+        file_index: Option<usize>,
+        local_path: Option<&Path>,
+    ) {
+        if let Some(path) = local_path {
+            self.local_thumbnail_inflight.remove(path);
+        }
+        if let (Some(torrent_id), Some(file_index)) = (torrent_id, file_index)
+            && let Some(info_hash) = self.state.torrent(torrent_id).map(|t| t.info_hash.clone())
+        {
+            self.thumbnail_inflight.remove(&(info_hash, file_index));
+        }
+    }
+
+    /// Presentation state of a torrent's generated thumbnail.
+    pub fn artwork_state_for_torrent(&self, info_hash: &str, file_index: usize) -> ArtworkState {
+        let path = thumbnails::torrent_thumbnail_path(&self.thumbnail_dir, info_hash, file_index);
+        if path.exists() {
+            return ArtworkState::Ready(path);
+        }
+        if self
+            .thumbnail_inflight
+            .contains(&(info_hash.to_string(), file_index))
+        {
+            ArtworkState::Pending
+        } else {
+            ArtworkState::Unavailable
+        }
+    }
+
+    /// Presentation state of a local file's generated thumbnail.
+    pub fn artwork_state_for_local(&self, source: &Path) -> ArtworkState {
+        let path = thumbnails::local_thumbnail_path(&self.thumbnail_dir, source);
+        if path.exists() {
+            return ArtworkState::Ready(path);
+        }
+        if self
+            .local_thumbnail_inflight
+            .contains(&source.to_path_buf())
+        {
+            ArtworkState::Pending
+        } else {
+            ArtworkState::Unavailable
+        }
     }
 
     pub fn state(&self) -> &AppState {
@@ -3279,10 +3364,34 @@ impl AppCoordinator {
             AppEvent::ThumbnailReady {
                 torrent_id,
                 file_index,
+                local_path,
             } => {
                 log(
                     "event",
-                    format!("ThumbnailReady torrent_id={torrent_id:?} file_index={file_index:?}"),
+                    format!(
+                        "ThumbnailReady torrent_id={torrent_id:?} file_index={file_index:?} local={}",
+                        local_path.as_ref().is_some_and(|path| path.exists())
+                    ),
+                );
+                self.clear_thumbnail_inflight(
+                    torrent_id.as_deref(),
+                    file_index,
+                    local_path.as_deref(),
+                );
+            }
+            AppEvent::ThumbnailFailed {
+                torrent_id,
+                file_index,
+                local_path,
+            } => {
+                log(
+                    "event",
+                    format!("ThumbnailFailed torrent_id={torrent_id:?} file_index={file_index:?}"),
+                );
+                self.clear_thumbnail_inflight(
+                    torrent_id.as_deref(),
+                    file_index,
+                    local_path.as_deref(),
                 );
             }
             AppEvent::SearchEngineFinished {

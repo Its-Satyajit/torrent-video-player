@@ -1038,3 +1038,16 @@ mod tests {
         assert_eq!(format_human_date(1_735_689_600), "1 Jan 2025");
     }
 }
+
+/// Presentation state for one piece of artwork.
+///
+/// `Pending` is only returned while a thumbnail generation is actually running;
+/// `Unavailable` means generation finished without producing a file (or was
+/// never possible), so the UI shows the static placeholder instead of a
+/// skeleton that would never end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArtworkState {
+    Ready(std::path::PathBuf),
+    Pending,
+    Unavailable,
+}

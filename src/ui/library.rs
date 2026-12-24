@@ -943,7 +943,7 @@ impl AppView {
                 item.title.clone(),
                 subtitle,
                 item.category.label(),
-                poster,
+                components::artwork_from_path(poster),
                 inner_width,
                 inner_height,
                 progress,
@@ -1008,7 +1008,7 @@ impl AppView {
                 series.title.clone(),
                 subtitle,
                 series.category.label(),
-                poster,
+                components::artwork_from_path(poster),
                 inner_width,
                 inner_height,
                 None,
@@ -1045,11 +1045,19 @@ impl AppView {
             entry.status,
             TorrentStatus::Paused | TorrentStatus::Failed | TorrentStatus::AwaitingSelection
         ) && file_index.is_some();
-        let thumbnail = self.coordinator.poster_for_torrent(&entry.id).or_else(|| {
-            entry
-                .file_index
-                .and_then(|fi| self.coordinator.thumbnail_for_torrent(&entry.id, fi))
-        });
+        // Torrent artwork: a cached poster wins, otherwise the generated
+        // thumbnail's real lifecycle state (pending vs unavailable).
+        let thumbnail_state = match self.coordinator.poster_for_torrent(&entry.id) {
+            Some(path) => crate::core::state::ArtworkState::Ready(path),
+            None => match entry.file_index {
+                Some(fi) => self.coordinator.artwork_state_for_torrent(&entry.id, fi),
+                None => crate::core::state::ArtworkState::Unavailable,
+            },
+        };
+        let thumbnail = match &thumbnail_state {
+            crate::core::state::ArtworkState::Ready(path) => Some(path.clone()),
+            _ => None,
+        };
         // The title already names the file when a single file is selected, so
         // the secondary line carries the size only in that case.
         let subtitle = if entry.selected_count > 1 {
@@ -1176,7 +1184,7 @@ impl AppView {
             entry.name.clone(),
             subtitle,
             entry.status.label(),
-            thumbnail,
+            thumbnail_state.clone(),
             card_width,
             poster_height,
             Some(entry.progress_fraction),
@@ -1195,10 +1203,14 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let path = entry.local_path.clone();
-        let thumbnail = entry
-            .local_path
-            .as_ref()
-            .and_then(|p| self.coordinator.thumbnail_for_local(p));
+        let thumbnail_state = match entry.local_path.as_ref() {
+            Some(path) => self.coordinator.artwork_state_for_local(path),
+            None => crate::core::state::ArtworkState::Unavailable,
+        };
+        let thumbnail = match &thumbnail_state {
+            crate::core::state::ArtworkState::Ready(path) => Some(path.clone()),
+            _ => None,
+        };
         // The title is the file name itself, so the path is not repeated:
         // the secondary line shows where the file lives.
         let subtitle = entry
@@ -1236,7 +1248,7 @@ impl AppView {
             entry.name.clone(),
             subtitle,
             "Local",
-            thumbnail,
+            thumbnail_state.clone(),
             card_width,
             poster_height,
             None,

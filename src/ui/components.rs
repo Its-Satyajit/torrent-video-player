@@ -364,6 +364,39 @@ pub fn poster_placeholder(title: &str, icon_kind: LucideIcon, large: bool) -> An
         .into_any_element()
 }
 
+/// Wraps a resolved artwork path into its presentation state.
+pub fn artwork_from_path(path: Option<PathBuf>) -> crate::core::state::ArtworkState {
+    match path {
+        Some(path) => crate::core::state::ArtworkState::Ready(path),
+        None => crate::core::state::ArtworkState::Unavailable,
+    }
+}
+
+/// Neutral loading block that occupies an artwork slot while thumbnail
+/// generation runs. Same radius and size as the artwork it replaces, so the
+/// layout never shifts.
+pub fn artwork_skeleton(width: f32, height: f32, radius: f32) -> AnyElement {
+    use gpui::{Animation, AnimationExt, pulsating_between};
+    div()
+        .flex_none()
+        .w(px(width))
+        .h(px(height))
+        .rounded(px(radius))
+        .bg(rgb(theme::elevated()))
+        .border_1()
+        .border_color(rgba(theme::subtle_border()))
+        .with_animation(
+            gpui::ElementId::Name(gpui::SharedString::from(format!(
+                "artwork_skeleton_{width}_{height}"
+            ))),
+            Animation::new(std::time::Duration::from_millis(1400))
+                .repeat()
+                .with_easing(pulsating_between(0.55, 0.9)),
+            |el, delta| el.opacity(delta),
+        )
+        .into_any_element()
+}
+
 /// Poster-first tile used by the Library and the Home shelves: artwork on top,
 /// title and one quieter metadata line directly beneath it, then the actions.
 /// There is no surrounding card surface — the poster itself carries the tile.
@@ -373,7 +406,7 @@ pub fn media_poster_card(
     title: impl Into<SharedString>,
     meta: impl Into<SharedString>,
     badge: impl Into<SharedString>,
-    poster: Option<PathBuf>,
+    poster: crate::core::state::ArtworkState,
     width: f32,
     poster_height: f32,
     progress: Option<f32>,
@@ -385,9 +418,15 @@ pub fn media_poster_card(
     let debug_id = id_string.clone();
     let title = title.into();
     let card_label = title.to_string();
-    let has_artwork = poster.is_some();
+    let has_artwork = matches!(poster, crate::core::state::ArtworkState::Ready(_));
     let preview: AnyElement = match poster {
-        Some(path) => div()
+        crate::core::state::ArtworkState::Pending => {
+            artwork_skeleton(width, poster_height, theme::RADIUS_LG)
+        }
+        crate::core::state::ArtworkState::Unavailable => {
+            poster_placeholder(&title, LucideIcon::Film, poster_height >= 220.0)
+        }
+        crate::core::state::ArtworkState::Ready(path) => div()
             .size_full()
             .overflow_hidden()
             .rounded(px(theme::RADIUS_LG))
@@ -402,7 +441,6 @@ pub fn media_poster_card(
                     .into_any_element(),
             )
             .into_any_element(),
-        None => poster_placeholder(&title, LucideIcon::Film, poster_height >= 220.0),
     };
     let badge = badge.into();
     let meta = meta.into();
