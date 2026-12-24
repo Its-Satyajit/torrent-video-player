@@ -416,7 +416,15 @@ impl AppView {
         } else {
             0.0
         };
-        let thumbnail = self.history_artwork(entry);
+        // Cache-only lookup: the hero never starts thumbnail generation, but a
+        // generation started elsewhere can be running for the same file, so the
+        // shared artwork state keeps a pending item on its skeleton.
+        let artwork_state = self.history_artwork_state(entry);
+        let thumbnail = match &artwork_state {
+            crate::core::state::ArtworkState::Ready(path) => Some(path.clone()),
+            _ => None,
+        };
+        let hero_pending = matches!(artwork_state, crate::core::state::ArtworkState::Pending);
         let (hero_title, hero_file, hero_meta) = self.hero_title_meta(entry);
         let entry_click = entry.clone();
         let backdrop: AnyElement = match thumbnail {
@@ -435,6 +443,7 @@ impl AppView {
                         .into_any_element(),
                 )
                 .into_any_element(),
+            None if hero_pending => components::artwork_skeleton(320.0, 220.0, theme::RADIUS_LG),
             None => components::hero_backdrop(&hero_title, LucideIcon::Film),
         };
         let badge = div()
@@ -1128,13 +1137,16 @@ impl AppView {
         let file_index = t.selected_file;
         let id_details = t.id.clone();
         let id_play = t.id.clone();
-        let thumbnail = self
-            .coordinator
-            .poster_for_torrent(&t.info_hash)
-            .or_else(|| {
-                t.selected_file
-                    .and_then(|fi| self.coordinator.thumbnail_for_torrent(&t.info_hash, fi))
-            });
+        // Poster first, otherwise the generated thumbnail's real lifecycle
+        // state so a running generation shows a skeleton and a finished one
+        // falls back to the monogram.
+        let thumbnail_state = match self.coordinator.poster_for_torrent(&t.info_hash) {
+            Some(path) => crate::core::state::ArtworkState::Ready(path),
+            None => match t.selected_file {
+                Some(fi) => self.coordinator.artwork_state_for_torrent(&t.info_hash, fi),
+                None => crate::core::state::ArtworkState::Unavailable,
+            },
+        };
         let selected_name = t
             .selected_file_entry()
             .map(|f| f.relative_path.clone())
@@ -1173,7 +1185,7 @@ impl AppView {
             t.name.clone(),
             format!("{} · {}", selected_name, format_bytes(t.stats.total_bytes)),
             "Downloaded",
-            components::artwork_from_path(thumbnail),
+            thumbnail_state.clone(),
             if compact { 150.0 } else { 168.0 },
             if compact { 225.0 } else { 252.0 },
             None,
@@ -1190,10 +1202,10 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let path = entry.local_path.clone();
-        let thumbnail = entry
-            .local_path
-            .as_ref()
-            .and_then(|p| self.coordinator.thumbnail_for_local(p));
+        let thumbnail_state = match entry.local_path.as_ref() {
+            Some(path) => self.coordinator.artwork_state_for_local(path),
+            None => crate::core::state::ArtworkState::Unavailable,
+        };
         let play = components::card_primary_action(
             format!("home.local.{}.play", entry.id),
             "Play",
@@ -1211,7 +1223,7 @@ impl AppView {
             entry.name.clone(),
             format_bytes(entry.total_bytes),
             "Local",
-            components::artwork_from_path(thumbnail),
+            thumbnail_state.clone(),
             if compact { 150.0 } else { 168.0 },
             if compact { 225.0 } else { 252.0 },
             None,
@@ -1221,6 +1233,7 @@ impl AppView {
         .into_any_element()
     }
 
+    #[allow(dead_code)]
     pub(crate) fn history_artwork(&self, entry: &HistoryEntry) -> Option<std::path::PathBuf> {
         if let (Some(torrent_id), Some(file_index)) = (&entry.torrent_id, entry.file_index)
             && let Some(item) = self.coordinator.media_items().iter().find(|item| {

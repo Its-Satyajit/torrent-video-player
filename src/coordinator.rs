@@ -555,6 +555,15 @@ impl AppCoordinator {
         }
     }
 
+    /// Marks a torrent thumbnail as actively generating. Test-only hook so the
+    /// screenshot harness can render the real Pending branch without starting
+    /// a thumbnail thread.
+    #[doc(hidden)]
+    pub fn mark_thumbnail_inflight_for_test(&mut self, info_hash: &str, file_index: usize) {
+        self.thumbnail_inflight
+            .insert((info_hash.to_string(), file_index));
+    }
+
     /// Presentation state of a torrent's generated thumbnail.
     pub fn artwork_state_for_torrent(&self, info_hash: &str, file_index: usize) -> ArtworkState {
         let path = thumbnails::torrent_thumbnail_path(&self.thumbnail_dir, info_hash, file_index);
@@ -3992,6 +4001,45 @@ mod artwork_state_tests {
         assert!(
             coord.local_thumbnail_attempts.contains(&local),
             "the attempt stays recorded so rendering never re-requests it"
+        );
+    }
+
+    #[test]
+    fn stale_completion_for_a_removed_torrent_is_ignored() {
+        let (mut coord, _tmp) = coordinator();
+        coord.thumbnail_inflight.insert(("gone".to_string(), 0));
+        // The torrent no longer exists in state, so the id cannot be mapped to
+        // an info hash; the event must not panic or touch other entries.
+        coord.apply_event(AppEvent::ThumbnailReady {
+            torrent_id: Some("missing-torrent".to_string()),
+            file_index: Some(0),
+            local_path: None,
+        });
+        assert_eq!(
+            coord.artwork_state_for_torrent("gone", 0),
+            ArtworkState::Pending,
+            "an unrelated in-flight entry must survive a stale event"
+        );
+    }
+
+    #[test]
+    fn local_failure_does_not_restart_generation() {
+        let (mut coord, _tmp) = coordinator();
+        let local = std::path::PathBuf::from("/tmp/failing.mkv");
+        coord.local_thumbnail_attempts.insert(local.clone());
+        coord.local_thumbnail_inflight.insert(local.clone());
+        coord.apply_event(AppEvent::ThumbnailFailed {
+            torrent_id: None,
+            file_index: None,
+            local_path: Some(local.clone()),
+        });
+        assert_eq!(
+            coord.artwork_state_for_local(&local),
+            ArtworkState::Unavailable
+        );
+        assert!(
+            coord.local_thumbnail_attempts.contains(&local),
+            "failed local artwork is remembered and not retried on render"
         );
     }
 
