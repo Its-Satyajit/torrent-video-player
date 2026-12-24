@@ -510,7 +510,7 @@ pub fn media_poster_card(
                     // across a row of tiles.
                     div()
                         .line_clamp(2)
-                        .min_h(px(36.0))
+                        .min_h(px(46.0))
                         .text_size(px(theme::TYPE_BODY))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgb(theme::text()))
@@ -532,11 +532,13 @@ pub fn media_poster_card(
 /// a grid keeps one compact footer row instead of a stacked button per action
 /// and every card in the row keeps the same height.
 pub fn card_action_row(primary: Option<AnyElement>, secondary: Vec<AnyElement>) -> AnyElement {
+    // Actions sit together under the tile's title so they read as part of the
+    // item instead of a floating icon at the far edge.
     div()
         .flex()
         .items_center()
-        .justify_between()
-        .gap(px(4.0))
+        .justify_start()
+        .gap(px(6.0))
         .w_full()
         // Every tile keeps the same action-row height, even when an item shows
         // a text state instead of a button.
@@ -629,7 +631,8 @@ pub fn card_primary_action(
             .h(px(28.0))
             .px(px(9.0))
             .rounded(px(theme::RADIUS_MD))
-            .bg(rgb(theme::accent()))
+            .bg(rgba(theme::with_alpha(theme::accent(), 0xE0)))
+            .backdrop_blur(px(12.0))
             .text_size(px(theme::TYPE_LABEL))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(theme::ink()))

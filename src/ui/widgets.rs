@@ -767,7 +767,8 @@ fn build_button(
         ButtonVariant::Primary => el
             .px(px(14.0))
             .rounded(px(theme::RADIUS_MD))
-            .bg(rgb(theme::accent()))
+            .bg(rgba(theme::with_alpha(theme::accent(), 0xE0)))
+            .backdrop_blur(px(12.0))
             .text_color(rgb(theme::ink()))
             .border_1()
             .border_color(rgb(theme::accent()))
