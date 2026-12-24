@@ -558,15 +558,14 @@ pub const RESULT_PAGE_SIZE: usize = 25;
 pub const DEFAULT_MIN_SEEDERS: i64 = 10;
 
 /// Load state of the provider status snapshot. The snapshot is read
-/// synchronously today, so `Loading` is only observable while that read runs;
-/// it exists so an empty `providers` list is never mistaken for "loaded".
+/// synchronously and infallibly, so there is no observable in-progress state;
+/// this flag keeps an empty or partial `providers` list from being mistaken
+/// for a completed snapshot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ProviderStatusLoad {
     /// The first status snapshot has not been taken yet.
     #[default]
     NotLoaded,
-    /// A status snapshot is being read.
-    Loading,
     /// `providers` holds a completed snapshot.
     Loaded,
 }

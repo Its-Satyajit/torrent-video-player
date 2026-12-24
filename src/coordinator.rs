@@ -3,7 +3,7 @@ mod playback_downloads;
 
 use crate::core::commands::Command;
 use crate::core::errors::{AppError, Result};
-use crate::core::events::{AppEvent, PluginOp};
+use crate::core::events::{AppEvent, FailureEventGuard, PluginOp};
 use crate::core::state::{
     AppSettings, AppState, ArtworkState, DiscoverSizeFilter, DownloadStats, HistoryEntry,
     PlaybackStatus, PluginProgress, PluginTestState, ProviderStatusLoad, Screen, TorrentFileEntry,
@@ -846,6 +846,10 @@ impl AppCoordinator {
     /// Start a library backup in a background thread; clears
     /// `backup_creating` when [`AppEvent::BackupCreated`] arrives.
     fn spawn_library_backup(&mut self, target: PathBuf) {
+        self.spawn_library_backup_inner(target, false);
+    }
+
+    fn spawn_library_backup_inner(&mut self, target: PathBuf, panic_for_test: bool) {
         let Some(db) = self.backup_database().ok() else {
             self.state
                 .error("Backup failed: the library database is not available");
@@ -856,6 +860,13 @@ impl AppCoordinator {
         let download_dir = self.state.settings.download_dir.clone();
         let tx = self.event_tx.clone();
         std::thread::spawn(move || {
+            let mut guard = FailureEventGuard::new(tx.clone(), || AppEvent::BackupCreated {
+                ok: false,
+                message: "Backup failed: worker panicked unexpectedly".to_string(),
+            });
+            if panic_for_test {
+                panic!("injected backup worker panic");
+            }
             let event = match create_library_backup_at(&data_dir, &download_dir, &db, &target) {
                 Ok(manifest) => AppEvent::BackupCreated {
                     ok: true,
@@ -872,12 +883,17 @@ impl AppCoordinator {
                 },
             };
             let _ = tx.send(event);
+            guard.disarm();
         });
     }
 
     /// Start a library restore in a background thread; clears
     /// `backup_restoring` when [`AppEvent::BackupRestored`] arrives.
     fn spawn_library_restore(&mut self, source: PathBuf) {
+        self.spawn_library_restore_inner(source, false);
+    }
+
+    fn spawn_library_restore_inner(&mut self, source: PathBuf, panic_for_test: bool) {
         let Some(db) = self.backup_database().ok() else {
             self.state
                 .error("Restore failed: the library database is not available");
@@ -888,6 +904,13 @@ impl AppCoordinator {
         let download_dir = self.state.settings.download_dir.clone();
         let tx = self.event_tx.clone();
         std::thread::spawn(move || {
+            let mut guard = FailureEventGuard::new(tx.clone(), || AppEvent::BackupRestored {
+                ok: false,
+                message: "Restore failed: worker panicked unexpectedly".to_string(),
+            });
+            if panic_for_test {
+                panic!("injected restore worker panic");
+            }
             let event = match restore_library_backup_at(&data_dir, &download_dir, &db, &source) {
                 Ok(manifest) => AppEvent::BackupRestored {
                     ok: true,
@@ -904,6 +927,7 @@ impl AppCoordinator {
                 },
             };
             let _ = tx.send(event);
+            guard.disarm();
         });
     }
 
@@ -2358,6 +2382,12 @@ impl AppCoordinator {
         let db = self.search_db.clone();
         let tx = self.event_tx.clone();
         std::thread::spawn(move || {
+            let mut guard =
+                FailureEventGuard::new(tx.clone(), move || AppEvent::SearchPluginsChanged {
+                    ok: false,
+                    message: "Loading plugins failed unexpectedly".to_string(),
+                    op: PluginOp::Background,
+                });
             let mut manager = SearchPluginManager::new(&data_dir, db);
             manager.refresh();
             let _ = tx.send(AppEvent::SearchPluginsChanged {
@@ -2365,6 +2395,7 @@ impl AppCoordinator {
                 message: String::new(),
                 op: PluginOp::Background,
             });
+            guard.disarm();
         });
     }
 
@@ -2389,10 +2420,23 @@ impl AppCoordinator {
     /// Refresh plugins from disk; reports the result. `op` says whether this
     /// was user-initiated (clears the refresh busy flag) or background.
     fn spawn_search_plugin_refresh_notifying(&self, op: PluginOp) {
+        self.spawn_search_plugin_refresh_notifying_inner(op, false);
+    }
+
+    fn spawn_search_plugin_refresh_notifying_inner(&self, op: PluginOp, panic_for_test: bool) {
         let data_dir = self.search_data_dir.clone();
         let db = self.search_db.clone();
         let tx = self.event_tx.clone();
         std::thread::spawn(move || {
+            let mut guard =
+                FailureEventGuard::new(tx.clone(), move || AppEvent::SearchPluginsChanged {
+                    ok: false,
+                    message: "Reloading plugins failed unexpectedly".to_string(),
+                    op,
+                });
+            if panic_for_test {
+                panic!("injected plugin refresh worker panic");
+            }
             let mut manager = SearchPluginManager::new(&data_dir, db);
             manager.refresh();
             let count = manager
@@ -2405,6 +2449,7 @@ impl AppCoordinator {
                 message: format!("Checked {count} plugin(s)"),
                 op,
             });
+            guard.disarm();
         });
     }
 
@@ -2416,6 +2461,10 @@ impl AppCoordinator {
         let db = self.search_db.clone();
         let tx = self.event_tx.clone();
         std::thread::spawn(move || {
+            let mut guard =
+                FailureEventGuard::new(tx.clone(), || AppEvent::PluginAutoUpdateFinished {
+                    message: "Automatic plugin update failed unexpectedly.".to_string(),
+                });
             let mut manager = SearchPluginManager::new(&data_dir, db);
             let summary = manager.update_all_from_sources();
             let message = if summary.updated.is_empty() {
@@ -2424,6 +2473,7 @@ impl AppCoordinator {
                 summary.message()
             };
             let _ = tx.send(AppEvent::PluginAutoUpdateFinished { message });
+            guard.disarm();
         });
     }
 
@@ -2434,6 +2484,11 @@ impl AppCoordinator {
         let db = self.search_db.clone();
         let tx = self.event_tx.clone();
         std::thread::spawn(move || {
+            let mut guard = FailureEventGuard::new(tx.clone(), || AppEvent::SearchPluginsChanged {
+                ok: false,
+                message: "Installing plugins failed unexpectedly".to_string(),
+                op: PluginOp::Management,
+            });
             // Deduplicate exact URLs (the UI parser already does this, but the
             // command can be issued directly, e.g. by tests or tooling).
             let mut unique_urls: Vec<String> = Vec::new();
@@ -2449,6 +2504,7 @@ impl AppCoordinator {
                     message: "Enter one or more plugin URLs".to_string(),
                     op: PluginOp::Management,
                 });
+                guard.disarm();
                 return;
             }
 
@@ -2478,6 +2534,7 @@ impl AppCoordinator {
                         message: format!("{name} is already installed"),
                         op: PluginOp::Management,
                     });
+                    guard.disarm();
                     return;
                 }
                 let (ok, message) = match manager.install_url(url) {
@@ -2500,6 +2557,7 @@ impl AppCoordinator {
                     message,
                     op: PluginOp::Management,
                 });
+                guard.disarm();
                 return;
             }
 
@@ -2561,6 +2619,7 @@ impl AppCoordinator {
                 message,
                 op: PluginOp::Management,
             });
+            guard.disarm();
         });
     }
 
@@ -2571,9 +2630,16 @@ impl AppCoordinator {
         let db = self.search_db.clone();
         let tx = self.event_tx.clone();
         std::thread::spawn(move || {
+            let engine_for_failure = engine.clone();
+            let mut guard =
+                FailureEventGuard::new(tx.clone(), move || AppEvent::PluginTestFinished {
+                    engine: engine_for_failure,
+                    outcome: Err("Plugin self-test failed unexpectedly".to_string()),
+                });
             let manager = SearchPluginManager::new(&data_dir, db);
             let outcome = manager.test_plugin(&engine);
             let _ = tx.send(AppEvent::PluginTestFinished { engine, outcome });
+            guard.disarm();
         });
     }
 
@@ -2583,6 +2649,11 @@ impl AppCoordinator {
         let db = self.search_db.clone();
         let tx = self.event_tx.clone();
         std::thread::spawn(move || {
+            let mut guard = FailureEventGuard::new(tx.clone(), || AppEvent::SearchPluginsChanged {
+                ok: false,
+                message: "Updating the plugin failed unexpectedly".to_string(),
+                op: PluginOp::Management,
+            });
             let mut manager = SearchPluginManager::new(&data_dir, db);
             let (ok, message) = match manager.update_plugin(&engine) {
                 Ok(outcome) => (true, outcome.message()),
@@ -2593,6 +2664,7 @@ impl AppCoordinator {
                 message,
                 op: PluginOp::Management,
             });
+            guard.disarm();
         });
     }
 
@@ -2603,6 +2675,11 @@ impl AppCoordinator {
         let db = self.search_db.clone();
         let tx = self.event_tx.clone();
         std::thread::spawn(move || {
+            let mut guard = FailureEventGuard::new(tx.clone(), || AppEvent::SearchPluginsChanged {
+                ok: false,
+                message: "Checking plugin updates failed unexpectedly".to_string(),
+                op: PluginOp::CheckUpdates,
+            });
             let mut manager = SearchPluginManager::new(&data_dir, db);
             let summary = manager.update_all_from_sources();
             let _ = tx.send(AppEvent::SearchPluginsChanged {
@@ -2610,6 +2687,7 @@ impl AppCoordinator {
                 message: summary.message(),
                 op: PluginOp::CheckUpdates,
             });
+            guard.disarm();
         });
     }
 
@@ -2628,6 +2706,11 @@ impl AppCoordinator {
         let db = self.search_db.clone();
         let tx = self.event_tx.clone();
         std::thread::spawn(move || {
+            let mut guard = FailureEventGuard::new(tx.clone(), || AppEvent::SearchPluginsChanged {
+                ok: false,
+                message: "Installing the plugin failed unexpectedly".to_string(),
+                op: PluginOp::Management,
+            });
             let mut manager = SearchPluginManager::new(&data_dir, db);
             let (ok, message) = match install(&mut manager) {
                 Ok(plugin) => (
@@ -2649,6 +2732,7 @@ impl AppCoordinator {
                 message,
                 op: PluginOp::Management,
             });
+            guard.disarm();
         });
     }
 
@@ -4621,5 +4705,124 @@ mod plugin_progress_isolation_tests {
             op: PluginOp::Management,
         });
         assert!(coord.state.search.plugin_progress.is_none());
+    }
+}
+
+#[cfg(test)]
+mod worker_panic_tests {
+    use super::*;
+
+    fn coordinator() -> (AppCoordinator, tempfile::TempDir) {
+        let tmp = tempfile::tempdir().unwrap();
+        let coord =
+            AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
+                .unwrap();
+        (coord, tmp)
+    }
+
+    fn wait_for(mut condition: impl FnMut() -> bool, what: &str) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if condition() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    #[test]
+    fn plugin_worker_panic_releases_only_its_own_busy_flag() {
+        let (mut coord, _tmp) = coordinator();
+        coord.state.search.plugins_refreshing = true;
+        coord.state.search.plugins_checking_updates = true;
+        coord.spawn_search_plugin_refresh_notifying_inner(PluginOp::Refresh, true);
+        wait_for(
+            || {
+                coord.process_events();
+                !coord.state.search.plugins_refreshing
+            },
+            "plugin refresh panic cleanup",
+        );
+        assert!(
+            coord.state.search.plugins_checking_updates,
+            "a panic in refresh must not clear the update-check flag"
+        );
+        let notice = coord
+            .state
+            .notification
+            .clone()
+            .expect("panic failure notice");
+        assert!(notice.is_error, "{notice:?}");
+        assert!(notice.message.contains("failed unexpectedly"), "{notice:?}");
+    }
+
+    #[test]
+    fn backup_and_restore_worker_panics_release_only_their_own_flag() {
+        let (mut coord, tmp) = coordinator();
+        coord.state.backup_creating = true;
+        coord.state.backup_restoring = true;
+        coord.spawn_library_backup_inner(tmp.path().join("b.tvpbackup"), true);
+        wait_for(
+            || {
+                coord.process_events();
+                !coord.state.backup_creating
+            },
+            "backup panic cleanup",
+        );
+        assert!(coord.state.backup_restoring);
+        assert!(
+            coord
+                .state
+                .notification
+                .as_ref()
+                .is_some_and(|n| n.is_error),
+            "backup panic is reported"
+        );
+
+        coord.state.backup_creating = true;
+        coord.spawn_library_restore_inner(tmp.path().join("b.tvpbackup"), true);
+        wait_for(
+            || {
+                coord.process_events();
+                !coord.state.backup_restoring
+            },
+            "restore panic cleanup",
+        );
+        assert!(
+            coord.state.backup_creating,
+            "a restore panic must not clear the backup flag"
+        );
+    }
+
+    #[test]
+    fn unwinding_async_worker_reports_failure_and_clears_relied_state() {
+        use crate::core::events::FailureEventGuard;
+        let (mut coord, _tmp) = coordinator();
+        let hash = "e".repeat(40);
+        coord.external_inflight.insert(hash.clone());
+        coord.external_active = true;
+        let tx = coord.event_tx.clone();
+        let failure_hash = hash.clone();
+        std::thread::spawn(move || {
+            let mut guard =
+                FailureEventGuard::new(tx, move || AppEvent::ExternalMetadataFinished {
+                    info_hash: failure_hash,
+                    outcome: Box::new(Err("controlled worker failure".to_string())),
+                });
+            if true {
+                panic!("injected async worker panic");
+            }
+            #[allow(unreachable_code)]
+            guard.disarm();
+        });
+        wait_for(
+            || {
+                coord.process_events();
+                !coord.external_inflight.contains(&hash)
+            },
+            "async worker failure cleanup",
+        );
+        assert!(!coord.external_active);
     }
 }

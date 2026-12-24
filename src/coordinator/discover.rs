@@ -5,7 +5,7 @@
 
 use super::{AppCoordinator, PendingOpen};
 use crate::core::errors::redact_sensitive;
-use crate::core::events::{AppEvent, ArtworkResult, InspectionOutcome};
+use crate::core::events::{AppEvent, ArtworkResult, FailureEventGuard, InspectionOutcome};
 use crate::core::state::{
     AvailableSubtitle, ResultInspection, Screen, SearchSort, SubtitleFetchStatus, TorrentFileEntry,
 };
@@ -252,7 +252,6 @@ impl AppCoordinator {
 
     /// Mirror provider status into app state (never includes API keys).
     pub(crate) fn refresh_provider_statuses(&mut self) {
-        self.state.providers_state = crate::core::state::ProviderStatusLoad::Loading;
         self.state.providers = self.provider_service.statuses();
         self.state.providers_state = crate::core::state::ProviderStatusLoad::Loaded;
     }
@@ -1733,11 +1732,18 @@ impl AppCoordinator {
         let service = self.provider_service.clone();
         let tx = self.event_tx.clone();
         self.manager.session().runtime_handle().spawn(async move {
+            let failure_hash = info_hash.clone();
+            let mut guard =
+                FailureEventGuard::new(tx.clone(), move || AppEvent::ExternalMetadataFinished {
+                    info_hash: failure_hash,
+                    outcome: Box::new(Err("Metadata lookup failed unexpectedly".to_string())),
+                });
             let outcome = service.lookup(&query).await;
             let _ = tx.send(AppEvent::ExternalMetadataFinished {
                 info_hash,
                 outcome: Box::new(outcome),
             });
+            guard.disarm();
         });
     }
 

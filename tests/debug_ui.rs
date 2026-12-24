@@ -8171,7 +8171,7 @@ fn settings_services_distinguishes_loading_from_genuine_empty_data() {
         "0 cached"
     );
 
-    // Not-loaded and loading are distinct states with their own wording.
+    // Not-yet-loaded is distinct from a completed snapshot.
     root.update(&mut vcx, |view, cx| {
         view.coordinator_mut().state_mut().providers_state = ProviderStatusLoad::NotLoaded;
         cx.notify();
@@ -8188,24 +8188,6 @@ fn settings_services_distinguishes_loading_from_genuine_empty_data() {
     assert_eq!(
         component(&snap, "settings.provider_cache.count")["label"],
         "Not loaded yet"
-    );
-
-    root.update(&mut vcx, |view, cx| {
-        view.coordinator_mut().state_mut().providers_state = ProviderStatusLoad::Loading;
-        cx.notify();
-    });
-    let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(
-        component(&snap, "settings.provider.omdb.status")["label"],
-        "Loading…"
-    );
-    assert_eq!(
-        component(&snap, "settings.provider.omdb.usage")["label"],
-        "Loading usage…"
-    );
-    assert_eq!(
-        component(&snap, "settings.provider_cache.count")["label"],
-        "Loading…"
     );
 }
 

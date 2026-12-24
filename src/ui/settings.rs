@@ -1940,7 +1940,6 @@ impl AppView {
                 crate::core::state::ProviderStatusLoad::NotLoaded => {
                     ("Not loaded yet", "Usage not loaded yet")
                 }
-                crate::core::state::ProviderStatusLoad::Loading => ("Loading…", "Loading usage…"),
                 crate::core::state::ProviderStatusLoad::Loaded => {
                     ("Unavailable", "Usage unavailable")
                 }
@@ -2051,7 +2050,6 @@ impl AppView {
                     crate::core::state::ProviderStatusLoad::NotLoaded => {
                         "Not loaded yet".to_string()
                     }
-                    crate::core::state::ProviderStatusLoad::Loading => "Loading…".to_string(),
                     crate::core::state::ProviderStatusLoad::Loaded => {
                         let cached: usize = statuses.iter().map(|s| s.cached_responses).sum();
                         format!("{cached} cached")

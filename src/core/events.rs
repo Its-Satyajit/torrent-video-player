@@ -3,6 +3,7 @@ use crate::media::inspect::Inspection;
 use crate::media::{ArtworkType, VideoCategory};
 use crate::search::{EngineReport, SearchResult};
 use std::path::PathBuf;
+use std::sync::mpsc::Sender;
 
 /// Which plugin operation produced a [`AppEvent::SearchPluginsChanged`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -233,4 +234,38 @@ pub struct ArtworkPayload {
 /// Convenience: category label used in notifications.
 pub fn category_notice(category: VideoCategory) -> String {
     format!("Category set to {}", category.label())
+}
+
+/// Sends a failure event if a background worker unwinds before reporting its
+/// own completion event. Callers disarm the guard after sending their normal
+/// completion event. On panic the failure event releases the operation's
+/// busy state and carries failure feedback; the panic itself is not swallowed
+/// (the default panic hook still reports it).
+pub struct FailureEventGuard {
+    tx: Sender<AppEvent>,
+    failure: Option<Box<dyn FnOnce() -> AppEvent + Send>>,
+}
+
+impl FailureEventGuard {
+    pub fn new(tx: Sender<AppEvent>, failure: impl FnOnce() -> AppEvent + Send + 'static) -> Self {
+        Self {
+            tx,
+            failure: Some(Box::new(failure)),
+        }
+    }
+
+    /// Cancel the failure event once the worker reported its own outcome.
+    pub fn disarm(&mut self) {
+        self.failure = None;
+    }
+}
+
+impl Drop for FailureEventGuard {
+    fn drop(&mut self) {
+        if let Some(failure) = self.failure.take()
+            && let Ok(event) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(failure))
+        {
+            let _ = self.tx.send(event);
+        }
+    }
 }
