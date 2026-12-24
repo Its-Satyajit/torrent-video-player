@@ -2808,6 +2808,51 @@ impl Render for AppView {
             .flex()
             .flex_col()
             .bg(rgb(crate::ui::theme::bg()))
+            // Soft ambient washes behind the glass surfaces: without visible
+            // variation underneath, a translucent panel just reads as another
+            // flat colour.
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .child(div().absolute().top_0().left_0().right_0().h(px(520.0)).bg(
+                        gpui::linear_gradient(
+                            135.0,
+                            gpui::linear_color_stop(
+                                gpui::rgba(crate::ui::theme::accent_alpha(0x78)),
+                                0.0,
+                            ),
+                            gpui::linear_color_stop(
+                                gpui::rgba(crate::ui::theme::accent_alpha(0x00)),
+                                1.0,
+                            ),
+                        ),
+                    ))
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(420.0))
+                            .bg(gpui::linear_gradient(
+                                315.0,
+                                gpui::linear_color_stop(
+                                    gpui::rgba(crate::ui::theme::with_alpha(
+                                        crate::ui::theme::info(),
+                                        0x66,
+                                    )),
+                                    0.0,
+                                ),
+                                gpui::linear_color_stop(
+                                    gpui::rgba(crate::ui::theme::accent_alpha(0x00)),
+                                    1.0,
+                                ),
+                            )),
+                    ),
+            )
             .text_color(rgb(crate::ui::theme::text()))
             .font_family(crate::ui::theme::FONT_UI)
             .child(

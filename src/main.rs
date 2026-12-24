@@ -80,7 +80,7 @@ fn main() {
             logging::log("ui", "GPUI application event loop started");
             theme::load_fonts(cx);
             register_keybindings(cx);
-            let bounds = Bounds::centered(None, size(px(1100.0), px(760.0)), cx);
+            let bounds = Bounds::centered(None, size(px(1360.0), px(860.0)), cx);
             cx.open_window(
                 WindowOptions::default().window_bounds(Some(WindowBounds::Windowed(bounds))),
                 move |window, cx| {

@@ -126,8 +126,8 @@ impl Palette {
             player_border: 0xF1F5F91F,
             player_hover: 0xFFFFFF1A,
             player_selected: 0x60A5FA26,
-            glass: 0xFFFFFFD1,
-            glass_strong: 0xFFFFFFED,
+            glass: 0xFFFFFF8C,
+            glass_strong: 0xFFFFFFB3,
             scrim: 0x121B2A61,
             info: 0x245D9E,
         }
@@ -177,8 +177,8 @@ impl Palette {
             player_border: 0xF1F5F91F,
             player_hover: 0xFFFFFF1A,
             player_selected: 0x60A5FA26,
-            glass: 0x141E2DD1,
-            glass_strong: 0x111926EB,
+            glass: 0x141E2D80,
+            glass_strong: 0x101826AD,
             scrim: 0x00000094,
             info: 0x7CB8FF,
         }
