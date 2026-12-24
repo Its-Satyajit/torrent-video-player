@@ -6,15 +6,24 @@ use crate::core::state::{ResultInspection, format_bytes};
 use crate::media::classify::{ConfidenceBand, confidence_band};
 use crate::search::DiscoverEntry;
 use crate::ui::components;
+use crate::ui::layout;
 use crate::ui::search::open_in_browser;
 use crate::ui::theme;
 use crate::ui::widgets::{icon, tooltip_text};
 use gpui::{
-    Animation, AnimationExt, AnyElement, Context, Div, FontWeight, ObjectFit, Role, Stateful, div,
-    img, linear_color_stop, linear_gradient, prelude::*, pulsating_between, px, rgb, rgba,
+    Animation, AnimationExt, AnyElement, Context, Div, FontWeight, Role, Stateful, div, prelude::*,
+    pulsating_between, px, rgb, rgba,
 };
 use gpui_icons::LucideIcon;
 use std::time::Duration;
+
+/// Fixed comparison-column widths (logical pixels). The identity column takes
+/// whatever is left of the row.
+const QUALITY_COLUMN: f32 = 84.0;
+const SIZE_COLUMN: f32 = 88.0;
+const SEEDERS_COLUMN: f32 = 84.0;
+const LEECHERS_COLUMN: f32 = 84.0;
+const ACTIONS_COLUMN: f32 = 300.0;
 
 fn format_size(size_bytes: i64) -> String {
     if size_bytes <= 0 {
@@ -243,11 +252,13 @@ fn row_icon_button(id: String, label: &'static str, icon_kind: LucideIcon) -> St
 impl AppView {
     /// Concise single-row Discover result item. Keeps the previous debug and
     /// accessibility ids so actions and tests remain stable.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn render_discover_result_row(
         &mut self,
         entry: &DiscoverEntry,
         busy: bool,
         compact: bool,
+        wide: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let index = entry.index;
@@ -273,12 +284,6 @@ impl AppView {
                     result.name.clone()
                 }
             });
-
-        let monogram = title
-            .chars()
-            .find(|ch| ch.is_alphanumeric())
-            .map(|ch| ch.to_uppercase().to_string())
-            .unwrap_or_else(|| "•".to_string());
 
         let (category_text, year, resolution) = match inspection {
             Some(inspection) => {
@@ -478,66 +483,20 @@ impl AppView {
             None
         };
 
-        let thumb_width = if compact { 64.0 } else { 96.0 };
-        let thumb_height = if compact { 40.0 } else { 54.0 };
-        let monogram_size = if compact { 26.0 } else { 34.0 };
-        let artwork: AnyElement = match &entry.poster {
-            Some(path) => img(path.clone())
-                .size_full()
-                .object_fit(ObjectFit::Cover)
-                .into_any_element(),
-            None => div()
-                .relative()
-                .size_full()
-                .bg(linear_gradient(
-                    135.0,
-                    linear_color_stop(rgb(theme::surface_elevated()), 0.0),
-                    linear_color_stop(rgb(theme::elevated()), 1.0),
-                ))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .size(px(monogram_size))
-                        .rounded(px(9.0))
-                        .bg(rgba(theme::accent_alpha(0x1F)))
-                        .border_1()
-                        .border_color(rgba(theme::accent_alpha(0x4D)))
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(theme::text()))
-                                .child(monogram),
-                        ),
-                )
-                .child(
-                    div().absolute().right(px(5.0)).bottom(px(4.0)).child(
-                        icon(LucideIcon::Clapperboard)
-                            .size(px(11.0))
-                            .text_color(rgba(theme::text_alpha(0x33))),
-                    ),
-                )
-                .into_any_element(),
-        };
-
-        // Descriptive metadata stays on the left of the row; size, seeders and
-        // leechers are numeric columns so they line up under one another. A
-        // narrow row keeps the year and the quality, which are what tells two
-        // releases of the same title apart, and drops the category.
+        // Identity column: title, then one quiet secondary line with the
+        // release facts that do not get their own column (year, category).
         let mut meta_parts: Vec<String> = Vec::new();
         if let Some(year) = year {
             meta_parts.push(year.to_string());
         }
-        if !compact && let Some(category) = category_text {
+        if let Some(category) = category_text {
             meta_parts.push(category);
         }
-        if let Some(resolution) = resolution.clone() {
-            meta_parts.push(resolution);
+        if compact {
+            meta_parts.push(provider_text.clone());
+        }
+        if compact {
+            meta_parts.push(format!("{size_text} · ↑{seeds_text} ↓{leech_text}"));
         }
         let meta_text = if meta_parts.is_empty() {
             "—".to_string()
@@ -551,7 +510,7 @@ impl AppView {
                 view.coordinator.state_mut().search.details_key = Some(key_details.clone());
                 cx.notify();
             }));
-        let description_button = desc_link.as_ref().map(|desc| {
+        let description_option = desc_link.as_ref().map(|desc| {
             let id = format!("search.result.{index}.desc");
             let desc = desc.clone();
             row_icon_button(id, "Open source page", LucideIcon::ExternalLink).on_click(cx.listener(
@@ -721,7 +680,8 @@ impl AppView {
                 )
             });
 
-        // Numeric columns: fixed widths, right-aligned monospace digits.
+        // Numeric columns: fixed widths, right-aligned monospace digits. The
+        // column names live once in the list header, not in every row.
         let seeders_id = format!("search.result.{index}.seeders");
         let leechers_id = format!("search.result.{index}.leechers");
         let size_cell = numeric_cell(
@@ -730,27 +690,46 @@ impl AppView {
             None,
             size_text.clone(),
             theme::text(),
-            if compact { 62.0 } else { 72.0 },
+            SIZE_COLUMN,
             "Total size of this torrent",
         );
         let seeders_cell = numeric_cell(
             seeders_id.clone(),
-            if compact { None } else { Some("Seeders") },
-            compact.then_some(LucideIcon::ArrowUp),
+            None,
+            None,
             seeds_text.clone(),
             theme::success(),
-            if compact { 52.0 } else { 100.0 },
+            SEEDERS_COLUMN,
             "People sharing this torrent",
         );
         let leechers_cell = numeric_cell(
             leechers_id.clone(),
-            if compact { None } else { Some("Leechers") },
-            compact.then_some(LucideIcon::ArrowDown),
+            None,
+            None,
             leech_text.clone(),
             theme::text_muted(),
-            if compact { 52.0 } else { 104.0 },
+            LEECHERS_COLUMN,
             "People downloading this torrent",
         );
+        let quality_id = format!("search.result.{index}.quality");
+        let quality_debug = quality_id.clone();
+        let quality_text = resolution.clone().unwrap_or_else(|| "—".to_string());
+        let quality_cell = div()
+            .id(quality_id.clone())
+            .role(Role::Group)
+            .aria_label(format!("Quality: {quality_text}"))
+            .accessibility_id(quality_id)
+            .debug_selector(move || quality_debug.clone())
+            .flex()
+            .items_center()
+            .flex_none()
+            .w(px(QUALITY_COLUMN))
+            .min_w_0()
+            .truncate()
+            .text_size(px(theme::TYPE_LABEL))
+            .text_color(rgb(theme::text()))
+            .child(quality_text)
+            .into_any_element();
 
         let card_id = format!("search.result.{index}");
         let card_debug = card_id.clone();
@@ -758,6 +737,100 @@ impl AppView {
         let card_label = title.clone();
         let hover_error = state_is_error;
 
+        let title_line = div().flex().items_center().gap(px(6.0)).min_w_0().child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(theme::TYPE_CARD_TITLE))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::text()))
+                .truncate()
+                .child(title),
+        );
+
+        // The state markers start the secondary line so every title keeps the
+        // same left edge no matter how wide a badge is.
+        let secondary_line = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .w_full()
+            .min_w_0()
+            .when_some(confirmed_badge, |el, tick| el.child(tick))
+            .when_some(duplicate_badge, |el, badge| el.child(badge))
+            .when_some(state_badge, |el, badge| el.child(badge))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(theme::TYPE_LABEL))
+                    .text_color(rgb(theme::text_muted()))
+                    .truncate()
+                    .child(meta_text),
+            )
+            .when(!compact, |el| el.child(source_el));
+
+        // The two optional icon actions keep a reserved slot so every row's
+        // Play / Add buttons start at the same x.
+        let slot = |child: Option<AnyElement>| {
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_none()
+                .size(px(28.0))
+                .when_some(child, |el, child| el.child(child))
+        };
+        let actions = div()
+            .flex()
+            .items_center()
+            .justify_end()
+            .flex_none()
+            .gap(px(6.0))
+            .when(!compact, |el| el.w(px(ACTIONS_COLUMN)))
+            .child(slot(check_action))
+            .child(details_button)
+            .child(slot(
+                description_option.map(|button| button.into_any_element()),
+            ))
+            .child(stream_button)
+            .child(add_button);
+
+        if compact {
+            // Narrow window: the same information stacks into one card so the
+            // title keeps a readable measure and nothing scrolls sideways.
+            return div()
+                .id(card_id)
+                .role(Role::Group)
+                .aria_label(card_label)
+                .accessibility_id(card_accessibility)
+                .debug_selector(move || card_debug.clone())
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .px(px(12.0))
+                .py(px(10.0))
+                .rounded(px(theme::RADIUS_MD))
+                .overflow_hidden()
+                .bg(rgb(theme::surface()))
+                .border_1()
+                .border_color(rgba(theme::subtle_border()))
+                .when(hover_error, |el| el.opacity(0.86))
+                .hover(|style| {
+                    style
+                        .border_color(rgba(theme::accent_alpha(0x80)))
+                        .bg(rgb(theme::elevated()))
+                })
+                .child(title_line)
+                .child(secondary_line)
+                .child(actions)
+                .into_any_element();
+        }
+
+        // Desktop: one comparison row on the shared column grid. Columns are
+        // fixed-width and right-aligned except the identity column, which takes
+        // the remaining space.
         div()
             .id(card_id)
             .role(Role::Group)
@@ -765,13 +838,12 @@ impl AppView {
             .accessibility_id(card_accessibility)
             .debug_selector(move || card_debug.clone())
             .w_full()
-            .h(px(70.0))
+            .h(px(layout::ROW_HEIGHT))
             .flex()
             .items_center()
-            .gap(px(if compact { 8.0 } else { 12.0 }))
-            .px(px(8.0))
-            .py(px(7.0))
-            .rounded(px(10.0))
+            .gap(px(layout::COLUMN_GAP))
+            .px(px(theme::SPACE_4))
+            .rounded(px(theme::RADIUS_MD))
             .overflow_hidden()
             .bg(rgb(theme::surface()))
             .border_1()
@@ -784,80 +856,19 @@ impl AppView {
             })
             .child(
                 div()
-                    .relative()
-                    .flex_none()
-                    .w(px(thumb_width))
-                    .h(px(thumb_height))
-                    .rounded(px(7.0))
-                    .overflow_hidden()
-                    .bg(rgb(theme::bg()))
-                    .child(artwork),
-            )
-            .child(
-                div()
                     .flex()
                     .flex_col()
+                    .gap(px(4.0))
                     .flex_1()
                     .min_w_0()
-                    .gap(px(4.0))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(theme::TYPE_CARD_TITLE))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::text()))
-                                    .truncate()
-                                    .child(title),
-                            )
-                            .when_some(confirmed_badge, |el, tick| el.child(tick))
-                            .when_some(duplicate_badge, |el, badge| el.child(badge))
-                            .when_some(state_badge, |el, badge| el.child(badge)),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(if compact { 6.0 } else { 10.0 }))
-                            .w_full()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .text_color(rgb(theme::text_muted()))
-                                    .truncate()
-                                    .child(meta_text),
-                            )
-                            .when(!compact, |el| el.child(source_el))
-                            .child(size_cell)
-                            .child(seeders_cell)
-                            .child(leechers_cell),
-                    ),
+                    .child(title_line)
+                    .child(secondary_line),
             )
-            // Fixed-width action group: rows with fewer actions (no description
-            // page, no pending check) keep the numeric columns in one column.
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .flex_none()
-                    .gap(px(if compact { 4.0 } else { 6.0 }))
-                    .w(px(if compact { 216.0 } else { 324.0 }))
-                    .when_some(check_action, |el, action| el.child(action))
-                    .child(details_button)
-                    .when_some(description_button, |el, button| el.child(button))
-                    .child(stream_button)
-                    .child(add_button),
-            )
+            .child(quality_cell)
+            .child(size_cell)
+            .child(seeders_cell)
+            .when(wide, |el| el.child(leechers_cell))
+            .child(actions)
             .into_any_element()
     }
 }

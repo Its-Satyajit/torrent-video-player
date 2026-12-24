@@ -123,6 +123,23 @@ impl Harness {
         self.frame();
     }
 
+    /// Writes a PNG into `dir` without comparing it to the shared baseline.
+    fn shot_to(&mut self, dir: &Path, name: &str) {
+        self.frame();
+        let image = self
+            .cx
+            .capture_screenshot(self.window)
+            .unwrap_or_else(|error| panic!("capture {name}: {error}"));
+        let path = dir.join(format!("{name}.png"));
+        image.save(&path).expect("save screenshot");
+        println!(
+            "screenshot {} ({}x{})",
+            path.display(),
+            image.width(),
+            image.height()
+        );
+    }
+
     fn shot(&mut self, name: &str) {
         self.frame();
         let image = self
@@ -1139,4 +1156,850 @@ fn render_dark_theme() {
     harness.shot("14-library-dark");
     harness.update(|view, _| view.coordinator_mut().navigate(Screen::Settings));
     harness.shot("15-settings-dark");
+}
+
+/// Stage A shell evidence: the same Home screen at the four reference window
+/// sizes the shell redesign is reviewed at, in both themes. Written to
+/// `target/ui-screens/stage-a/` without a baseline diff.
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_shell_stage_a() {
+    let _serial = screenshot_lock();
+    let dir = out_dir().join("stage-a");
+    std::fs::create_dir_all(&dir).unwrap();
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let download_dir = tmp.path().join("downloads");
+        seeded_library(&data_dir, &download_dir);
+        {
+            let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(data_dir, download_dir);
+        for (label, width, height) in [
+            ("1280x800", 1280.0f32, 800.0f32),
+            ("1440x900", 1440.0, 900.0),
+            ("1800x1000", 1800.0, 1000.0),
+            ("600x700", 600.0, 700.0),
+        ] {
+            harness.resize(width, height);
+            harness.shot_to(&dir, &format!("home-{theme}-{label}"));
+        }
+        // Compact drawer: the hamburger opens the rail as an overlay panel.
+        harness.resize(600.0, 700.0);
+        harness.update(|view, cx| {
+            view.toggle_compact_nav_for_test(cx);
+        });
+        harness.shot_to(&dir, &format!("drawer-{theme}-600x700"));
+    }
+}
+
+/// Adds two in-progress transfers so the Home screen shows its Active
+/// downloads rail alongside the Continue watching hero.
+fn seed_active_downloads(harness: &mut Harness) {
+    use torrent_video_player::core::state::{
+        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
+    };
+
+    let rows = [
+        (
+            "active-0",
+            "Downloading.Show.2020.1080p.mkv",
+            TorrentStatus::Downloading,
+            42,
+            4_718_592,
+        ),
+        (
+            "active-1",
+            "Paused.Show.2016.1080p.mkv",
+            TorrentStatus::Paused,
+            63,
+            0,
+        ),
+    ];
+    harness.update(|view, _| {
+        let state = view.coordinator_mut().state_mut();
+        let existing = state.torrents.clone();
+        state.torrents = rows
+            .iter()
+            .enumerate()
+            .map(|(index, (id, name, status, percent, bps))| TorrentView {
+                id: id.to_string(),
+                info_hash: format!("{:040x}", 90 + index),
+                name: name.to_string(),
+                source_reference: format!("magnet:?xt=urn:btih:{:040x}", 90 + index),
+                source_engine: Some("Demo Engine".to_string()),
+                download_dir: std::path::PathBuf::from("/tmp/downloads"),
+                status: *status,
+                priority: 5,
+                files: vec![TorrentFileEntry {
+                    file_index: 0,
+                    relative_path: name.to_string(),
+                    size: 2_147_483_648,
+                    selected: true,
+                    is_video: true,
+                }],
+                selected_file: Some(0),
+                stats: DownloadStats {
+                    progress_bytes: 2_147_483_648 / 100 * *percent,
+                    total_bytes: 2_147_483_648,
+                    download_bps: *bps,
+                    upload_bps: 131_072,
+                    peers: 7,
+                    peers_known: 12,
+                    finished: false,
+                    engine_state: "fixture".to_string(),
+                    error: None,
+                },
+                error: None,
+                added_at: 1_700_000_000,
+                updated_at: 1_700_000_000 + index as i64,
+            })
+            .collect();
+        state.torrents.extend(existing);
+    });
+}
+
+/// Stage C evidence: the redesigned Home screen at the four reference window
+/// sizes in both themes, with a Continue watching entry, two active downloads
+/// and a Recently watched shelf.
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_home_stage_c() {
+    let _serial = screenshot_lock();
+    let dir = out_dir().join("stage-c");
+    std::fs::create_dir_all(&dir).unwrap();
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let download_dir = tmp.path().join("downloads");
+        seeded_library(&data_dir, &download_dir);
+        {
+            let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(data_dir, download_dir);
+        seed_active_downloads(&mut harness);
+        for (label, width, height) in [
+            ("1280x800", 1280.0f32, 800.0f32),
+            ("1440x900", 1440.0, 900.0),
+            ("1800x1000", 1800.0, 1000.0),
+            ("600x700", 600.0, 700.0),
+        ] {
+            harness.resize(width, height);
+            harness.shot_to(&dir, &format!("home-{theme}-{label}"));
+        }
+    }
+    // Fallback hero: a library with no watch history yet.
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let download_dir = tmp.path().join("downloads");
+        seeded_library(&data_dir, &download_dir);
+        {
+            let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(data_dir, download_dir);
+        harness.update(|view, cx| {
+            use torrent_video_player::media::MediaFile;
+            use torrent_video_player::media::inspect::Inspection;
+            use torrent_video_player::media::kinds::MediaRules;
+            use torrent_video_player::media::model::MediaItem;
+            let hash = "d".repeat(40);
+            let inspection = Inspection::from_files(
+                &hash,
+                "Detached.Movie.2021",
+                &[MediaFile::new(0, "Detached.Movie.2021.mkv", 2_000)],
+                &MediaRules::default(),
+            );
+            let mut item = MediaItem::from_inspection(&inspection, &hash).remove(0);
+            item.attach_origin(&format!("magnet:?xt=urn:btih:{hash}"), Some("demo"));
+            let state = view.coordinator_mut().state_mut();
+            state.history.clear();
+            state.torrents.clear();
+            state.media_items = vec![item];
+            cx.notify();
+        });
+        harness.resize(1440.0, 900.0);
+        harness.shot_to(&dir, &format!("home-fallback-{theme}-1440x900"));
+    }
+}
+
+/// Stage C evidence for Discover: the comparison list at the three reference
+/// sizes in both themes, plus the initial and loading states.
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_discover_stage_c() {
+    let _serial = screenshot_lock();
+    let dir = out_dir().join("stage-d");
+    std::fs::create_dir_all(&dir).unwrap();
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let download_dir = tmp.path().join("downloads");
+        seeded_library(&data_dir, &download_dir);
+        {
+            let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(data_dir, download_dir);
+        seed_discover_states(&mut harness);
+        for (label, width, height) in [
+            ("1280x800", 1280.0f32, 800.0f32),
+            ("1440x900", 1440.0, 900.0),
+            ("1800x1000", 1800.0, 1000.0),
+            ("600x700", 600.0, 700.0),
+        ] {
+            harness.resize(width, height);
+            harness.shot_to(&dir, &format!("discover-{theme}-{label}"));
+        }
+        // Loading state: an in-flight search with no results yet.
+        harness.resize(1440.0, 900.0);
+        harness.update(|view, _| {
+            let state = view.coordinator_mut().state_mut();
+            state.search.results.clear();
+            state.search.inspections.clear();
+            state.search.running = true;
+            state.search.last_query = Some("fixture".to_string());
+        });
+        harness.shot_to(&dir, &format!("discover-loading-{theme}-1440x900"));
+    }
+    // Initial state: no query has been entered yet.
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let download_dir = tmp.path().join("downloads");
+        seeded_library(&data_dir, &download_dir);
+        {
+            let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(data_dir, download_dir);
+        let plugin =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugins/discover.py");
+        harness.update(|view, _| {
+            view.coordinator_mut()
+                .execute(Command::SearchInstallPluginFromFile { path: plugin })
+        });
+        wait_for(&mut harness, "test plugin installed", |harness| {
+            harness.read(|view| {
+                view.coordinator().search_plugins().iter().any(|plugin| {
+                    plugin.last_error.is_none() && plugin.name == "Discover Test Engine"
+                })
+            })
+        });
+        harness.update(|view, _| {
+            view.coordinator_mut().navigate(Screen::Search);
+        });
+        harness.resize(1440.0, 900.0);
+        harness.shot_to(&dir, &format!("discover-initial-{theme}-1440x900"));
+    }
+}
+
+/// Seeds a film, a series (two episodes) and two detached items (one with a
+/// saved source, one without) so the Library shows every card state.
+fn seed_library_screen(harness: &mut Harness) {
+    use torrent_video_player::core::state::{
+        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
+    };
+    use torrent_video_player::media::MediaFile;
+    use torrent_video_player::media::inspect::Inspection;
+    use torrent_video_player::media::kinds::MediaRules;
+    use torrent_video_player::media::model::MediaItem;
+
+    let movie_hash = "a".repeat(40);
+    let show_hash = "b".repeat(40);
+    let movie_items = MediaItem::from_inspection(
+        &Inspection::from_files(
+            &movie_hash,
+            "Another.Movie.2021.1080p",
+            &[MediaFile::new(0, "Another.Movie.2021.1080p.mkv", 2_000)],
+            &MediaRules::default(),
+        ),
+        &movie_hash,
+    );
+    let show_items = MediaItem::from_inspection(
+        &Inspection::from_files(
+            &show_hash,
+            "My.Show.S01.1080p",
+            &[
+                MediaFile::new(0, "My.Show.S01E01.1080p.mkv", 1_000),
+                MediaFile::new(1, "My.Show.S01E02.1080p.mkv", 1_000),
+            ],
+            &MediaRules::default(),
+        ),
+        &show_hash,
+    );
+    let restorable_hash = "d".repeat(40);
+    let orphan_hash = "e".repeat(40);
+    let mut restorable = MediaItem::from_inspection(
+        &Inspection::from_files(
+            &restorable_hash,
+            "Restorable.Movie.2021",
+            &[MediaFile::new(0, "Restorable.Movie.2021.mkv", 2_000)],
+            &MediaRules::default(),
+        ),
+        &restorable_hash,
+    )
+    .remove(0);
+    restorable.attach_origin(
+        &format!("magnet:?xt=urn:btih:{restorable_hash}"),
+        Some("demo"),
+    );
+    let orphan = MediaItem::from_inspection(
+        &Inspection::from_files(
+            &orphan_hash,
+            "Orphan.Movie.2021",
+            &[MediaFile::new(0, "Orphan.Movie.2021.mkv", 2_000)],
+            &MediaRules::default(),
+        ),
+        &orphan_hash,
+    )
+    .remove(0);
+
+    harness.update(|view, _| {
+        let state = view.coordinator_mut().state_mut();
+        let make_torrent = |id: &str, name: &str, file: &str, added_at: i64| TorrentView {
+            id: id.to_string(),
+            info_hash: id.to_string(),
+            name: name.to_string(),
+            source_reference: format!("magnet:?xt=urn:btih:{id}"),
+            source_engine: None,
+            download_dir: std::path::PathBuf::from("/tmp"),
+            status: TorrentStatus::Completed,
+            priority: 0,
+            files: vec![TorrentFileEntry {
+                file_index: 0,
+                relative_path: file.to_string(),
+                size: 1_000,
+                selected: true,
+                is_video: true,
+            }],
+            selected_file: Some(0),
+            stats: DownloadStats {
+                progress_bytes: 1_000,
+                total_bytes: 1_000,
+                ..Default::default()
+            },
+            error: None,
+            added_at,
+            updated_at: added_at,
+        };
+        state.torrents = vec![
+            make_torrent(
+                &movie_hash,
+                "Another.Movie.2021.1080p",
+                "Another.Movie.2021.1080p.mkv",
+                300,
+            ),
+            make_torrent(
+                &show_hash,
+                "My.Show.S01.1080p",
+                "My.Show.S01E01.1080p.mkv",
+                200,
+            ),
+        ];
+        let mut media = movie_items.clone();
+        media.extend(show_items.clone());
+        media.push(restorable.clone());
+        media.push(orphan.clone());
+        state.media_items = media;
+    });
+}
+
+/// Stage C evidence for Library: populated (films + series + detached items),
+/// empty library, both themes at the four reference sizes.
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_library_stage_c() {
+    let _serial = screenshot_lock();
+    let dir = out_dir().join("stage-e");
+    std::fs::create_dir_all(&dir).unwrap();
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let download_dir = tmp.path().join("downloads");
+        seeded_library(&data_dir, &download_dir);
+        {
+            let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(data_dir, download_dir);
+        seed_library_screen(&mut harness);
+        harness.update(|view, _| view.coordinator_mut().navigate(Screen::Library));
+        for (label, width, height) in [
+            ("1280x800", 1280.0f32, 800.0f32),
+            ("1440x900", 1440.0, 900.0),
+            ("1800x1000", 1800.0, 1000.0),
+            ("600x700", 600.0, 700.0),
+        ] {
+            harness.resize(width, height);
+            harness.shot_to(&dir, &format!("library-{theme}-{label}"));
+        }
+    }
+    // Empty library.
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        {
+            let db = Database::open(&tmp.path().join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(tmp.path().to_path_buf(), tmp.path().join("downloads"));
+        harness.update(|view, _| view.coordinator_mut().navigate(Screen::Library));
+        harness.resize(1440.0, 900.0);
+        harness.shot_to(&dir, &format!("library-empty-{theme}-1440x900"));
+    }
+}
+
+/// Stage C evidence for Downloads: every transfer state at the reference
+/// sizes in both themes, plus the empty screen.
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_downloads_stage_c() {
+    let _serial = screenshot_lock();
+    let dir = out_dir().join("stage-f");
+    std::fs::create_dir_all(&dir).unwrap();
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let download_dir = tmp.path().join("downloads");
+        seeded_library(&data_dir, &download_dir);
+        {
+            let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(data_dir, download_dir);
+        seed_download_states(&mut harness);
+        for (label, width, height) in [
+            ("1280x800", 1280.0f32, 800.0f32),
+            ("1440x900", 1440.0, 900.0),
+            ("1800x1000", 1800.0, 1000.0),
+            ("600x700", 600.0, 700.0),
+        ] {
+            harness.resize(width, height);
+            harness.shot_to(&dir, &format!("downloads-{theme}-{label}"));
+        }
+    }
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        {
+            let db = Database::open(&tmp.path().join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(tmp.path().to_path_buf(), tmp.path().join("downloads"));
+        harness.update(|view, _| view.coordinator_mut().navigate(Screen::Downloads));
+        harness.resize(1440.0, 900.0);
+        harness.shot_to(&dir, &format!("downloads-empty-{theme}-1440x900"));
+    }
+}
+
+/// Stage C evidence for History: partial, completed, films, series and
+/// different dates at the reference sizes in both themes, plus the empty list.
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_history_stage_c() {
+    let _serial = screenshot_lock();
+    let dir = out_dir().join("stage-g");
+    std::fs::create_dir_all(&dir).unwrap();
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let download_dir = tmp.path().join("downloads");
+        seeded_library(&data_dir, &download_dir);
+        {
+            let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(data_dir, download_dir);
+        harness.update(|view, _| {
+            use torrent_video_player::core::state::HistoryEntry;
+            let state = view.coordinator_mut().state_mut();
+            state.history = vec![
+                HistoryEntry {
+                    id: 1,
+                    torrent_id: Some(SHOW_HASH.to_string()),
+                    file_index: Some(0),
+                    title: "My.Show.S01E01.1080p.mkv".to_string(),
+                    source_path: None,
+                    fallback_path: None,
+                    position: 620.0,
+                    duration: 1400.0,
+                    last_played_at: 1_766_000_000,
+                },
+                HistoryEntry {
+                    id: 2,
+                    torrent_id: None,
+                    file_index: None,
+                    title: "Another.Movie.2021.1080p.mkv".to_string(),
+                    source_path: Some("/tmp/Another.Movie.2021.1080p.mkv".to_string()),
+                    fallback_path: None,
+                    position: 7_180.0,
+                    duration: 7_180.0,
+                    last_played_at: 1_765_500_000,
+                },
+                HistoryEntry {
+                    id: 3,
+                    torrent_id: None,
+                    file_index: None,
+                    title: "My.Show.S01E01.1080p.mkv".to_string(),
+                    source_path: Some("/tmp/My.Show.S01E01.1080p.mkv".to_string()),
+                    fallback_path: None,
+                    position: 12.0,
+                    duration: 1400.0,
+                    last_played_at: 1_765_000_000,
+                },
+                HistoryEntry {
+                    id: 4,
+                    torrent_id: Some(SHOW_HASH.to_string()),
+                    file_index: Some(1),
+                    title: "My.Show.S01E02.1080p.mkv".to_string(),
+                    source_path: None,
+                    fallback_path: None,
+                    position: 0.0,
+                    duration: 1_320.0,
+                    last_played_at: 1_763_500_000,
+                },
+            ];
+        });
+        harness.update(|view, _| view.coordinator_mut().navigate(Screen::History));
+        for (label, width, height) in [
+            ("1280x800", 1280.0f32, 800.0f32),
+            ("1440x900", 1440.0, 900.0),
+            ("1800x1000", 1800.0, 1000.0),
+            ("600x700", 600.0, 700.0),
+        ] {
+            harness.resize(width, height);
+            harness.shot_to(&dir, &format!("history-{theme}-{label}"));
+        }
+    }
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        {
+            let db = Database::open(&tmp.path().join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(tmp.path().to_path_buf(), tmp.path().join("downloads"));
+        harness.update(|view, _| view.coordinator_mut().navigate(Screen::History));
+        harness.resize(1440.0, 900.0);
+        harness.shot_to(&dir, &format!("history-empty-{theme}-1440x900"));
+    }
+}
+
+/// Seeds three plugin files plus saved rows so the Plugins screen shows the
+/// enabled, disabled and load-error states.
+fn seed_plugin_screen(data_dir: &Path) {
+    use torrent_video_player::persistence::search_plugins::SavedSearchPlugin;
+
+    let fixture = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugins/discover.py"),
+    )
+    .unwrap();
+    let engines_dir = data_dir.join("search/nova3/engines");
+    std::fs::create_dir_all(&engines_dir).unwrap();
+    for engine in ["enabledsrc", "disabledsrc", "brokensrc"] {
+        std::fs::write(engines_dir.join(format!("{engine}.py")), &fixture).unwrap();
+    }
+    let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+    for (engine, name, enabled, error) in [
+        ("enabledsrc", "Enabled Source", true, None),
+        ("disabledsrc", "Disabled Source", false, None),
+        (
+            "brokensrc",
+            "Broken Source",
+            true,
+            Some("SyntaxError: invalid syntax (line 12)"),
+        ),
+    ] {
+        db.save_search_plugin(&SavedSearchPlugin {
+            engine: engine.to_string(),
+            name: name.to_string(),
+            site_url: "https://example.org".to_string(),
+            categories: "movies tv".to_string(),
+            version: Some("1.2.0".to_string()),
+            author: Some("Example".to_string()),
+            source_url: Some(format!("https://example.org/{engine}.py")),
+            enabled,
+            installed_at: 1_700_000_000,
+            updated_at: 1_700_000_000,
+            last_error: error.map(str::to_string),
+        })
+        .unwrap();
+    }
+}
+
+/// Stage C evidence for Plugins: three provider states at the reference sizes
+/// in both themes, plus the empty list.
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_plugins_stage_c() {
+    let _serial = screenshot_lock();
+    let dir = out_dir().join("stage-h");
+    std::fs::create_dir_all(&dir).unwrap();
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let download_dir = tmp.path().join("downloads");
+        seeded_library(&data_dir, &download_dir);
+        seed_plugin_screen(&data_dir);
+        {
+            let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(data_dir, download_dir);
+        harness.update(|view, _| view.coordinator_mut().navigate(Screen::SearchPlugins));
+        for (label, width, height) in [
+            ("1280x800", 1280.0f32, 800.0f32),
+            ("1440x900", 1440.0, 900.0),
+            ("1800x1000", 1800.0, 1000.0),
+            ("600x700", 600.0, 700.0),
+        ] {
+            harness.resize(width, height);
+            harness.shot_to(&dir, &format!("plugins-{theme}-{label}"));
+        }
+    }
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        {
+            let db = Database::open(&tmp.path().join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(tmp.path().to_path_buf(), tmp.path().join("downloads"));
+        harness.update(|view, _| view.coordinator_mut().navigate(Screen::SearchPlugins));
+        harness.resize(1440.0, 900.0);
+        harness.shot_to(&dir, &format!("plugins-empty-{theme}-1440x900"));
+    }
+}
+
+/// Stage C evidence for Settings: every category at 1440x900 in both themes,
+/// plus the compact and wide reference sizes.
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_settings_stage_c() {
+    use torrent_video_player::ui::settings::SettingsCategory;
+
+    let _serial = screenshot_lock();
+    let dir = out_dir().join("stage-i");
+    std::fs::create_dir_all(&dir).unwrap();
+    let categories = [
+        ("all", SettingsCategory::All),
+        ("appearance", SettingsCategory::Appearance),
+        ("playback", SettingsCategory::Playback),
+        ("downloads", SettingsCategory::Downloads),
+        ("network", SettingsCategory::Network),
+        ("search", SettingsCategory::Search),
+        ("content", SettingsCategory::Content),
+        ("services", SettingsCategory::Services),
+        ("data", SettingsCategory::Data),
+        ("about", SettingsCategory::About),
+    ];
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let download_dir = tmp.path().join("downloads");
+        seeded_library(&data_dir, &download_dir);
+        {
+            let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(data_dir, download_dir);
+        harness.update(|view, _| view.coordinator_mut().navigate(Screen::Settings));
+        for (slug, category) in categories {
+            harness.update(|view, cx| view.set_settings_category_for_test(category, cx));
+            harness.resize(1440.0, 900.0);
+            harness.shot_to(&dir, &format!("settings-{theme}-1440x900-{slug}"));
+        }
+        // Reference sizes on the default "All" view.
+        harness.update(|view, cx| view.set_settings_category_for_test(SettingsCategory::All, cx));
+        for (label, width, height) in [
+            ("1280x800", 1280.0f32, 800.0f32),
+            ("1800x1000", 1800.0, 1000.0),
+            ("600x700", 600.0, 700.0),
+        ] {
+            harness.resize(width, height);
+            harness.shot_to(&dir, &format!("settings-{theme}-{label}"));
+        }
+    }
+}
+
+/// Stage C evidence for the Player: control layout at the reference sizes in
+/// both themes, with the subtitle and speed menus open.
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_player_stage_c() {
+    let _serial = screenshot_lock();
+    use common::{Seeder, create_torrent_fixture, generate_video};
+    if !common::ffmpeg_available() {
+        eprintln!("skipping: ffmpeg unavailable");
+        return;
+    }
+    let dir = out_dir().join("stage-j");
+    std::fs::create_dir_all(&dir).unwrap();
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let source_dir = tmp.path().join("source");
+        let season = source_dir.join("Season 1");
+        generate_video(&season, "Show.S01E01.mp4", "mp4", 30.0, Some(400));
+        generate_video(&season, "Show.S01E02.mp4", "mp4", 30.0, Some(400));
+        let fixture = create_torrent_fixture(
+            &source_dir,
+            &tmp.path().join("show.torrent"),
+            Some(32 * 1024),
+        );
+        let seeder = Seeder::start(&source_dir, fixture.torrent_bytes.clone(), true);
+        let download_dir = tmp.path().join("downloads");
+        {
+            let data_dir = tmp.path().join("data");
+            std::fs::create_dir_all(&data_dir).unwrap();
+            let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(tmp.path().join("data"), download_dir.clone());
+        let torrent_path = fixture.torrent_path.to_string_lossy().to_string();
+        harness.update(|view, _| {
+            view.coordinator_mut()
+                .ensure_headless_player_for_test()
+                .unwrap();
+            view.coordinator_mut()
+                .set_initial_peers_for_test(vec![seeder.addr]);
+            view.coordinator_mut().execute(Command::AddTorrent {
+                reference: torrent_path,
+                download_dir: Some(download_dir),
+            });
+        });
+        wait_for(&mut harness, "metadata", |harness| {
+            harness.read(|view| {
+                view.coordinator()
+                    .state()
+                    .torrents
+                    .iter()
+                    .any(|torrent| torrent.files.len() == 2)
+            })
+        });
+        let (torrent_id, first) = harness.read(|view| {
+            let state = view.coordinator().state();
+            let torrent = state
+                .torrents
+                .iter()
+                .find(|torrent| torrent.files.len() == 2)
+                .unwrap();
+            let index = torrent
+                .files
+                .iter()
+                .find(|file| file.relative_path.ends_with("S01E01.mp4"))
+                .unwrap()
+                .file_index;
+            (torrent.info_hash.clone(), index)
+        });
+        harness.update(|view, _| {
+            view.coordinator_mut().execute(Command::PlayTorrent {
+                torrent_id,
+                file_index: first,
+            });
+        });
+        wait_for(&mut harness, "playback", |harness| {
+            harness.read(|view| {
+                let player = &view.coordinator().state().player;
+                player.status == PlaybackStatus::Playing && player.position > 1.0
+            })
+        });
+        for (label, width, height) in [
+            ("1280x800", 1280.0f32, 800.0f32),
+            ("1440x900", 1440.0, 900.0),
+            ("1800x1000", 1800.0, 1000.0),
+            ("600x700", 600.0, 700.0),
+        ] {
+            harness.resize(width, height);
+            // Keep the controls on screen for the capture.
+            harness.update(|view, _| view.show_player_controls_for_test());
+            harness.shot_to(&dir, &format!("player-{theme}-{label}"));
+        }
+        harness.resize(1440.0, 900.0);
+        harness.update(|view, _| view.show_player_controls_for_test());
+        let handle = harness.window;
+        harness
+            .cx
+            .update_window(handle, |_, window, cx| {
+                actions::click_element(window, cx, "player.subtitles").expect("subtitles click");
+            })
+            .unwrap();
+        harness.shot_to(&dir, &format!("player-{theme}-subtitles-menu"));
+        harness
+            .cx
+            .update_window(handle, |_, window, cx| {
+                actions::press_key(window, cx, "escape").ok();
+            })
+            .unwrap();
+        harness.update(|view, _| view.show_player_controls_for_test());
+        harness
+            .cx
+            .update_window(handle, |_, window, cx| {
+                actions::click_element(window, cx, "player.speed").expect("speed click");
+            })
+            .unwrap();
+        harness.shot_to(&dir, &format!("player-{theme}-speed-menu"));
+        harness
+            .cx
+            .update_window(handle, |_, window, cx| {
+                actions::press_key(window, cx, "escape").ok();
+            })
+            .unwrap();
+        harness.update(|view, _| view.coordinator_mut().execute(Command::PlaybackPause));
+        harness.update(|view, _| view.show_player_controls_for_test());
+        harness.shot_to(&dir, &format!("player-{theme}-paused"));
+        harness.update(|view, _| view.coordinator_mut().execute(Command::Shutdown));
+        seeder.stop();
+    }
+}
+
+/// Final global polish evidence: every non-player screen at 1440x900 and
+/// 600x700 in both themes, into `target/ui-screens/final/` (kept apart from
+/// the regression baselines).
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_final_collection() {
+    let _serial = screenshot_lock();
+    let dir = out_dir().join("final");
+    std::fs::create_dir_all(&dir).unwrap();
+    for theme in ["light", "dark"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().join("data");
+        let download_dir = tmp.path().join("downloads");
+        seeded_library(&data_dir, &download_dir);
+        seed_plugin_screen(&data_dir);
+        {
+            let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+            db.set_setting("theme", theme).unwrap();
+        }
+        let mut harness = Harness::new(data_dir, download_dir);
+        seed_download_states(&mut harness);
+        harness.update(|view, _| view.show_player_controls_for_test());
+        let screens = [
+            ("home", Screen::Home),
+            ("discover", Screen::Search),
+            ("library", Screen::Library),
+            ("downloads", Screen::Downloads),
+            ("history", Screen::History),
+            ("plugins", Screen::SearchPlugins),
+            ("settings", Screen::Settings),
+        ];
+        for (label, width, height) in [("1440x900", 1440.0f32, 900.0f32), ("600x700", 600.0, 700.0)]
+        {
+            harness.resize(width, height);
+            for (slug, screen) in screens {
+                harness.update(|view, _| view.coordinator_mut().navigate(screen));
+                harness.shot_to(&dir, &format!("{slug}-{theme}-{label}"));
+            }
+            if label == "600x700" {
+                harness.update(|view, cx| {
+                    view.coordinator_mut().navigate(Screen::Home);
+                    view.toggle_compact_nav_for_test(cx);
+                });
+                harness.shot_to(&dir, &format!("drawer-{theme}-600x700"));
+                harness.update(|view, cx| view.toggle_compact_nav_for_test(cx));
+            }
+        }
+        harness.update(|view, _| view.coordinator_mut().execute(Command::Shutdown));
+    }
 }

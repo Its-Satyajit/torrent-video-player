@@ -61,7 +61,7 @@ pub fn underline_tab(
         .flex()
         .items_center()
         .gap(px(6.0))
-        .h(px(36.0))
+        .h(px(crate::ui::layout::CONTROL_HEIGHT))
         .px(px(4.0))
         .border_b_2()
         .border_color(if selected {
@@ -120,6 +120,7 @@ pub fn segmented_option(
         el = el
             .bg(rgb(theme::selected_bg()))
             .border_color(rgb(theme::accent()))
+            .font_weight(FontWeight::SEMIBOLD)
             .text_color(rgb(theme::text()));
     } else {
         el = el
@@ -210,7 +211,7 @@ pub fn page_header(
                         .aria_label(title.clone())
                         .accessibility_id(title_id)
                         .debug_selector(move || title_id.to_string())
-                        .text_3xl()
+                        .text_size(px(theme::TYPE_PAGE_TITLE))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(theme::text()))
                         .child(title),
@@ -253,7 +254,7 @@ pub fn section_heading(
                 .min_w_0()
                 .child(
                     div()
-                        .text_lg()
+                        .text_size(px(theme::TYPE_SECTION_TITLE))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(theme::text()))
                         .child(title),
@@ -362,8 +363,9 @@ pub fn poster_placeholder(title: &str, icon_kind: LucideIcon, large: bool) -> An
         .into_any_element()
 }
 
-/// Premium poster card used by Library and Home shelves. Actions are always
-/// visible below the card metadata (never hover-only).
+/// Poster-first tile used by the Library and the Home shelves: artwork on top,
+/// title and one quieter metadata line directly beneath it, then the actions.
+/// There is no surrounding card surface — the poster itself carries the tile.
 #[allow(clippy::too_many_arguments)]
 pub fn media_poster_card(
     id: impl Into<gpui::ElementId>,
@@ -375,6 +377,7 @@ pub fn media_poster_card(
     poster_height: f32,
     progress: Option<f32>,
     actions: AnyElement,
+    warning: bool,
 ) -> Stateful<gpui::Div> {
     let id = id.into();
     let id_string = id.to_string();
@@ -430,42 +433,45 @@ pub fn media_poster_card(
         .debug_selector(move || debug_id)
         .flex()
         .flex_col()
+        .gap(px(theme::SPACE_2))
         .flex_shrink_0()
         .w(px(width))
-        .rounded(px(theme::RADIUS_LG))
-        .overflow_hidden()
-        .bg(rgb(theme::surface()))
-        .border_1()
-        .border_color(rgba(theme::subtle_border()))
-        .hover(|style| {
-            style
-                .border_color(rgba(theme::accent_alpha(0x66)))
-                .bg(rgb(theme::surface_elevated()))
-        })
         .child(
             div()
                 .relative()
                 .w_full()
                 .h(px(poster_height))
-                .rounded_t(px(theme::RADIUS_LG))
+                .rounded(px(theme::RADIUS_LG))
                 .overflow_hidden()
                 .bg(rgb(theme::elevated()))
+                .border_1()
+                .border_color(if warning {
+                    rgba(theme::warning_alpha(0x80))
+                } else {
+                    rgba(theme::subtle_border())
+                })
+                .hover(|style| {
+                    style.border_color(if warning {
+                        rgba(theme::warning_alpha(0xCC))
+                    } else {
+                        rgba(theme::accent_alpha(0x80))
+                    })
+                })
                 .child(preview)
                 .child(
-                    div()
-                        .absolute()
-                        .top(px(8.0))
-                        .left(px(8.0))
-                        .px(px(7.0))
-                        .py(px(3.0))
-                        .rounded(px(theme::RADIUS_SM))
-                        .bg(badge_bg)
-                        .border_1()
-                        .border_color(badge_border)
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(badge_fg)
-                        .child(badge.clone()),
+                    div().absolute().top(px(8.0)).left(px(8.0)).flex().child(
+                        div()
+                            .px(px(7.0))
+                            .py(px(3.0))
+                            .rounded(px(theme::RADIUS_SM))
+                            .bg(badge_bg)
+                            .border_1()
+                            .border_color(badge_border)
+                            .text_size(px(theme::TYPE_CAPTION))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(badge_fg)
+                            .child(badge.clone()),
+                    ),
                 )
                 .when_some(progress, |el, fraction| {
                     el.child(
@@ -489,26 +495,26 @@ pub fn media_poster_card(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(6.0))
-                .p(px(12.0))
-                .flex_1()
+                .gap(px(2.0))
+                .w_full()
+                .min_w_0()
                 .child(
                     div()
-                        .text_size(px(theme::TYPE_CARD_TITLE))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .line_clamp(2)
+                        .text_size(px(theme::TYPE_BODY))
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(rgb(theme::text()))
-                        .truncate()
                         .child(title),
                 )
                 .child(
                     div()
-                        .text_xs()
+                        .text_size(px(theme::TYPE_CAPTION))
                         .text_color(rgb(theme::text_muted()))
                         .truncate()
                         .child(meta),
-                )
-                .child(div().pt(px(2.0)).child(actions)),
+                ),
         )
+        .child(actions)
 }
 
 /// Footer row for a poster card: the labelled primary action stays on the left
@@ -522,6 +528,9 @@ pub fn card_action_row(primary: Option<AnyElement>, secondary: Vec<AnyElement>) 
         .justify_between()
         .gap(px(4.0))
         .w_full()
+        // Every tile keeps the same action-row height, even when an item shows
+        // a text state instead of a button.
+        .min_h(px(28.0))
         .when_some(primary, |el, primary| el.child(primary))
         .child(
             div()
@@ -653,7 +662,7 @@ pub fn icon_button(
         .flex()
         .items_center()
         .justify_center()
-        .size(px(34.0))
+        .size(px(crate::ui::layout::CONTROL_HEIGHT))
         .rounded(px(theme::RADIUS_MD))
         .border_1()
         .border_color(rgba(0x00000000))

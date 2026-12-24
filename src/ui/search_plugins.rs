@@ -61,6 +61,12 @@ fn format_latency(latency_ms: u64) -> String {
     }
 }
 
+/// Desktop column measures for the provider list. The identity column takes
+/// the remaining width so provider names stay readable.
+const CATEGORIES_COLUMN: f32 = 148.0;
+const STATE_COLUMN: f32 = 128.0;
+const ACTIONS_COLUMN: f32 = 196.0;
+
 /// Reliability panel: a compact score/trust summary on each installed plugin
 /// row, with the outcome breakdown and latency behind a Details toggle.
 fn render_reliability(
@@ -1280,7 +1286,7 @@ impl AppView {
                         .gap_3()
                         .child(
                             div()
-                                .text_lg()
+                                .text_size(px(theme::TYPE_SECTION_TITLE))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(theme::text()))
                                 .child(format!("Installed plugins ({})", plugins.len())),
@@ -1548,24 +1554,73 @@ impl AppView {
                 )
             })
             .collect();
-        plugins_scroll(
-            content.child(
+        // Column names are stated once above the list and share the row
+        // measures, so the state and action columns line up down the list.
+        let column_header = (!compact).then(|| {
+            let head = |label: &'static str, width: f32, end: bool| {
                 div()
-                    .id("plugins.list")
-                    .role(Role::Group)
-                    .aria_label("Installed plugins")
-                    .accessibility_id("plugins.list")
-                    .debug_selector(|| "plugins.list".to_string())
                     .flex()
-                    .flex_col()
-                    .w_full()
-                    .rounded(px(theme::RADIUS_LG))
-                    .bg(rgb(theme::surface()))
-                    .border_1()
-                    .border_color(rgba(theme::subtle_border()))
-                    .overflow_hidden()
-                    .children(rows),
-            ),
+                    .flex_none()
+                    .items_center()
+                    .when(end, |el| el.justify_end())
+                    .w(px(width))
+                    .text_size(px(theme::TYPE_CAPTION))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(theme::text_muted()))
+                    .child(label)
+            };
+            div()
+                .id("plugins.columns")
+                .debug_selector(|| "plugins.columns".to_string())
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .w_full()
+                .px(px(16.0))
+                .pb(px(8.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().w(px(20.0)).flex_none())
+                        .child(div().w(px(30.0)).flex_none())
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(theme::TYPE_CAPTION))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(theme::text_muted()))
+                                .child("Provider"),
+                        )
+                        .child(head("Categories", CATEGORIES_COLUMN, false))
+                        .child(head("State", STATE_COLUMN, false)),
+                )
+                .child(head("Actions", ACTIONS_COLUMN, true))
+        });
+        plugins_scroll(
+            content
+                .when_some(column_header, |el, header| el.child(header))
+                .child(
+                    div()
+                        .id("plugins.list")
+                        .role(Role::Group)
+                        .aria_label("Installed plugins")
+                        .accessibility_id("plugins.list")
+                        .debug_selector(|| "plugins.list".to_string())
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .rounded(px(theme::RADIUS_LG))
+                        .bg(rgb(theme::surface()))
+                        .border_1()
+                        .border_color(rgba(theme::subtle_border()))
+                        .overflow_hidden()
+                        .children(rows),
+                ),
         )
     }
 
@@ -1667,117 +1722,18 @@ impl AppView {
                 )
             };
 
-        let mut meta = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x(px(10.0))
-            .gap_y(px(1.0))
-            .text_xs()
-            .text_color(rgb(theme::text_muted()));
+        // Quiet provider facts: author, version, site (engine is shown with
+        // the title line).
+        let mut secondary_text: Vec<String> = Vec::new();
         if let Some(author) = &plugin.author {
-            meta = meta.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(icon(LucideIcon::User).size(px(12.0)))
-                    .child(author.clone()),
-            );
+            secondary_text.push(author.clone());
         }
         if let Some(version) = &plugin.version {
-            meta = meta.child(format!("v{version}"));
+            secondary_text.push(format!("v{version}"));
         }
         if !plugin.site_url.is_empty() {
-            meta = meta.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .min_w_0()
-                    .child(icon(LucideIcon::Globe).size(px(12.0)))
-                    .child(
-                        div()
-                            .max_w(px(260.0))
-                            .truncate()
-                            .child(plugin.site_url.clone()),
-                    ),
-            );
+            secondary_text.push(plugin.site_url.clone());
         }
-
-        let mut secondary = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x(px(10.0))
-            .gap_y(px(1.0))
-            .min_w_0()
-            .child(
-                div()
-                    .text_xs()
-                    .font_family(theme::FONT_MONO)
-                    .text_color(rgb(theme::text_muted()))
-                    .truncate()
-                    .child(plugin.engine.clone()),
-            );
-        if !plugin.site_url.is_empty() || plugin.version.is_some() || plugin.author.is_some() {
-            secondary = secondary.child(meta);
-        }
-
-        let header = div()
-            .flex()
-            .items_start()
-            .justify_between()
-            .gap_2()
-            .w_full()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(26.0))
-                            .flex_shrink_0()
-                            .rounded(px(theme::RADIUS_MD))
-                            .bg(rgb(theme::selected_bg()))
-                            .border_1()
-                            .border_color(rgba(theme::accent_alpha(0x4D)))
-                            .child(
-                                icon(LucideIcon::Plug)
-                                    .size(px(14.0))
-                                    .text_color(rgb(theme::accent_soft())),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::text()))
-                                    .truncate()
-                                    .child(plugin.name.clone()),
-                            )
-                            .child(secondary),
-                    ),
-            )
-            .child(Self::plugin_state_chip(
-                plugin,
-                state_label,
-                state_aria,
-                state_bg,
-                state_fg,
-                state_icon,
-            ));
 
         let updated_date = format_date(plugin.updated_at);
         let updated_id = format!("plugins.{}.updated", plugin.engine);
@@ -1926,32 +1882,86 @@ impl AppView {
                 }));
         }
 
+        // Secondary facts keep their existing ids but sit on one quiet line.
+        let categories_cell = {
+            let mut cell = div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .flex_none()
+                .w(px(CATEGORIES_COLUMN))
+                .overflow_hidden();
+            if plugin.categories.is_empty() {
+                cell = cell.child(
+                    div()
+                        .text_size(px(theme::TYPE_CAPTION))
+                        .text_color(rgb(theme::text_muted()))
+                        .child("All categories"),
+                );
+            } else {
+                for category in plugin.categories.iter().take(2) {
+                    cell = cell.child(
+                        div()
+                            .px(px(6.0))
+                            .py(px(1.0))
+                            .rounded(px(theme::RADIUS_SM))
+                            .bg(rgb(theme::elevated()))
+                            .text_size(px(theme::TYPE_CAPTION))
+                            .text_color(rgb(theme::text_muted()))
+                            .child(category.clone()),
+                    );
+                }
+                let extra = plugin.categories.len().saturating_sub(2);
+                if extra > 0 {
+                    cell = cell.child(
+                        div()
+                            .text_size(px(theme::TYPE_CAPTION))
+                            .text_color(rgb(theme::text_muted()))
+                            .child(format!("+{extra}")),
+                    );
+                }
+            }
+            cell
+        };
+
         let details = div()
             .flex()
-            .flex_col()
-            .gap_1()
-            .w_full()
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_x(px(12.0))
-                    .gap_y(px(2.0))
-                    .child(updated_row)
-                    .child(installed_row)
-                    .child(categories_block),
-            )
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(12.0))
+            .gap_y(px(2.0))
+            .flex_1()
+            .min_w_0()
+            .child(updated_row)
+            .child(installed_row)
+            .child(categories_block)
             .child(source_row);
 
         let mut info = div()
             .flex()
             .flex_col()
-            .gap(px(6.0))
+            .gap(px(4.0))
             .flex_1()
             .min_w_0()
-            .child(header)
-            .child(details);
+            .child(
+                div()
+                    .text_size(px(theme::TYPE_CARD_TITLE))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(theme::text()))
+                    .truncate()
+                    .child(plugin.name.clone()),
+            )
+            .child(
+                div()
+                    .text_size(px(theme::TYPE_CAPTION))
+                    .text_color(rgb(theme::text_muted()))
+                    .truncate()
+                    .child(format!(
+                        "{} · {}",
+                        plugin.engine,
+                        secondary_text.join(" · ")
+                    )),
+            );
         if let Some(error) = &plugin.last_error {
             info = info.child(
                 div()
@@ -1962,7 +1972,7 @@ impl AppView {
                     .py(px(4.0))
                     .rounded(px(theme::RADIUS_SM))
                     .bg(rgb(theme::danger_bg()))
-                    .text_xs()
+                    .text_size(px(theme::TYPE_CAPTION))
                     .font_family(theme::FONT_MONO)
                     .text_color(rgb(theme::danger_text()))
                     .child(icon(LucideIcon::CircleAlert).size(px(13.0)))
@@ -1976,7 +1986,7 @@ impl AppView {
         let reliability_column = div()
             .flex_none()
             .when(compact, |el| el.w_full())
-            .when(!compact, |el| el.w(px(300.0)))
+            .when(!compact, |el| el.w(px(236.0)))
             .child(reliability_panel);
 
         let checkbox = selection_checkbox(&plugin.engine, &plugin.name, selected).on_click(
@@ -1987,21 +1997,79 @@ impl AppView {
                 cx.notify();
             }),
         );
-        let top = div()
+        let provider_icon = div()
             .flex()
-            .when(compact, |el| el.flex_col().items_start().gap_2())
-            .when(!compact, |el| el.items_start().gap_3())
-            .w_full()
-            .child(div().flex_none().pt(px(4.0)).child(checkbox))
-            .child(info)
-            .child(reliability_column);
+            .items_center()
+            .justify_center()
+            .size(px(30.0))
+            .flex_shrink_0()
+            .rounded(px(theme::RADIUS_MD))
+            .bg(rgb(theme::selected_bg()))
+            .border_1()
+            .border_color(rgba(theme::accent_alpha(0x4D)))
+            .child(
+                icon(LucideIcon::Plug)
+                    .size(px(15.0))
+                    .text_color(rgb(theme::accent_soft())),
+            );
 
-        let actions = div()
+        // Primary trailing action: the enable/disable switch; removal stays
+        // next to it but styled as a destructive icon action.
+        let primary_action = button(
+            format!("plugins.{}.toggle", plugin.engine),
+            if plugin.enabled { "Disable" } else { "Enable" },
+        )
+        .aria_label(format!(
+            "{} {}",
+            if plugin.enabled { "Disable" } else { "Enable" },
+            plugin.name
+        ))
+        .aria_toggled(Toggled::from(plugin.enabled))
+        .on_click(cx.listener(move |view, _, _, cx| {
+            let enabled = view
+                .coordinator
+                .search_plugins()
+                .iter()
+                .find(|p| p.engine == engine_toggle)
+                .map(|p| !p.enabled)
+                .unwrap_or(true);
+            view.coordinator.execute(Command::SearchSetPluginEnabled {
+                engine: engine_toggle.clone(),
+                enabled,
+            });
+            cx.notify();
+        }));
+        let remove_action = components::card_icon_action(
+            format!("plugins.{}.remove", plugin.engine),
+            "Remove",
+            LucideIcon::Trash,
+            true,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.request_confirmation(
+                DestructiveAction::RemovePlugin {
+                    engine: engine.clone(),
+                    name: plugin_name_remove.clone(),
+                },
+                cx,
+            );
+        }));
+
+        let primary_actions_row = div()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(px(8.0))
+            .flex_shrink_0()
+            .when(!compact, |el| el.w(px(ACTIONS_COLUMN)))
+            .child(primary_action)
+            .child(remove_action);
+
+        let secondary_actions = div()
             .flex()
             .flex_wrap()
             .items_center()
-            .gap_2()
-            .w_full()
+            .gap_1()
             .child(
                 ghost_button_with_icon(
                     format!("plugins.{}.test", plugin.engine),
@@ -2051,7 +2119,7 @@ impl AppView {
             )
             .when(has_source, |el| {
                 el.child(
-                    button_with_icon(
+                    ghost_button_with_icon(
                         format!("plugins.{}.update", plugin.engine),
                         "Update",
                         LucideIcon::RefreshCw,
@@ -2065,32 +2133,6 @@ impl AppView {
                     })),
                 )
             })
-            .child(
-                button(
-                    format!("plugins.{}.toggle", plugin.engine),
-                    if plugin.enabled { "Disable" } else { "Enable" },
-                )
-                .aria_label(format!(
-                    "{} {}",
-                    if plugin.enabled { "Disable" } else { "Enable" },
-                    plugin.name
-                ))
-                .aria_toggled(Toggled::from(plugin.enabled))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    let enabled = view
-                        .coordinator
-                        .search_plugins()
-                        .iter()
-                        .find(|p| p.engine == engine_toggle)
-                        .map(|p| !p.enabled)
-                        .unwrap_or(true);
-                    view.coordinator.execute(Command::SearchSetPluginEnabled {
-                        engine: engine_toggle.clone(),
-                        enabled,
-                    });
-                    cx.notify();
-                })),
-            )
             .when(reliability.is_some(), |el| {
                 let engine = plugin.engine.clone();
                 el.child(
@@ -2109,60 +2151,106 @@ impl AppView {
                         );
                     })),
                 )
-            })
-            .child(
-                danger_button_with_icon(
-                    format!("plugins.{}.remove", plugin.engine),
-                    "Remove",
-                    LucideIcon::Trash,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.request_confirmation(
-                        DestructiveAction::RemovePlugin {
-                            engine: engine.clone(),
-                            name: plugin_name_remove.clone(),
-                        },
-                        cx,
-                    );
-                })),
-            );
-
-        let footer = div()
-            .flex()
-            .items_center()
-            .when(compact, |el| el.justify_start())
-            .when(!compact, |el| el.justify_end())
-            .gap_2()
-            .w_full()
-            .pt_2()
-            .border_t_1()
-            .border_color(rgba(theme::subtle_border()))
-            .child(actions);
+            });
 
         let test_panel = plugin_test
             .as_ref()
             .map(|test| render_plugin_test(&plugin.engine, test));
-        let mut row = div()
-            .id(row_id)
-            .role(Role::ListItem)
-            .aria_label(plugin.name.clone())
-            .accessibility_id(accessibility_id)
-            .debug_selector(move || debug_id.clone())
-            .flex()
-            .flex_col()
-            .gap_2()
-            .w_full()
-            .px(px(12.0))
-            .py(px(8.0))
-            .when(!last, |el| {
-                el.border_b_1().border_color(rgba(theme::subtle_border()))
-            })
-            .hover(|style| style.bg(rgb(theme::surface_elevated())))
-            .child(top);
+
+        let row = if compact {
+            div()
+                .id(row_id)
+                .role(Role::ListItem)
+                .aria_label(plugin.name.clone())
+                .accessibility_id(accessibility_id)
+                .debug_selector(move || debug_id.clone())
+                .flex()
+                .flex_col()
+                .gap_2()
+                .w_full()
+                .px(px(12.0))
+                .py(px(10.0))
+                .when(!last, |el| {
+                    el.border_b_1().border_color(rgba(theme::subtle_border()))
+                })
+                .hover(|style| style.bg(rgb(theme::surface_elevated())))
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(10.0))
+                        .w_full()
+                        .child(checkbox)
+                        .child(provider_icon)
+                        .child(info)
+                        .child(Self::plugin_state_chip(
+                            plugin,
+                            state_label,
+                            state_aria,
+                            state_bg,
+                            state_fg,
+                            state_icon,
+                        )),
+                )
+                .child(details)
+                .child(primary_actions_row)
+                .child(secondary_actions)
+                .child(reliability_column)
+        } else {
+            div()
+                .id(row_id)
+                .role(Role::ListItem)
+                .aria_label(plugin.name.clone())
+                .accessibility_id(accessibility_id)
+                .debug_selector(move || debug_id.clone())
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .w_full()
+                .px(px(16.0))
+                .py(px(10.0))
+                .when(!last, |el| {
+                    el.border_b_1().border_color(rgba(theme::subtle_border()))
+                })
+                .hover(|style| style.bg(rgb(theme::surface_elevated())))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .w_full()
+                        .child(checkbox)
+                        .child(provider_icon)
+                        .child(info)
+                        .child(categories_cell)
+                        .child(div().flex_none().w(px(STATE_COLUMN)).child(
+                            Self::plugin_state_chip(
+                                plugin,
+                                state_label,
+                                state_aria,
+                                state_bg,
+                                state_fg,
+                                state_icon,
+                            ),
+                        ))
+                        .child(primary_actions_row),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .w_full()
+                        .child(details)
+                        .child(secondary_actions)
+                        .child(reliability_column),
+                )
+        };
+        let mut row = row;
         if let Some(panel) = test_panel {
             row = row.child(panel);
         }
-        row.child(footer).into_any_element()
+        row.into_any_element()
     }
 }
 

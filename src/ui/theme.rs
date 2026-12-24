@@ -416,6 +416,12 @@ pub const RADIUS_XS: f32 = 4.0;
 pub const FONT_UI: &str = "Geist";
 pub const FONT_MONO: &str = "Geist Mono";
 
+/// OpenType `tnum` feature: numerals keep a constant advance width so sizes,
+/// speeds and percentages do not shift the layout as they update.
+pub fn tabular_numbers() -> gpui::FontFeatures {
+    gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".to_string(), 1)]))
+}
+
 /// Register the locally bundled UI and monospace fonts with GPUI.
 ///
 /// Returns false when the text system rejects a font; the app still runs with

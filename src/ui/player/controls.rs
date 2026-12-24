@@ -845,16 +845,13 @@ impl AppView {
         if let Some(next) = next_episode {
             left = left.child(next);
         }
-        left = left
-            .child(div().w(px(6.0)))
-            .child(time_label)
-            .child(div().w(px(6.0)))
-            .child(mute);
-        if !compact {
-            left = left.child(self.render_volume_slider(player, cx));
-        }
-
+        // Transport stays alone in the leading group; volume belongs to the
+        // trailing group with the other playback settings.
         let mut right = div().flex().items_center().gap(px(2.0));
+        right = right.child(mute);
+        if !compact {
+            right = right.child(self.render_volume_slider(player, cx));
+        }
         if let Some(episodes) = episodes_trigger {
             right = right.child(episodes);
         }
@@ -888,13 +885,25 @@ impl AppView {
             .gap(px(8.0))
             .child(self.render_seek_slider(player, cx))
             .child(
+                // Three groups: transport (leading), time (centre, fixed so a
+                // changing value never shifts the controls), volume and
+                // settings (trailing).
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
                     .gap(px(8.0))
-                    .child(left)
-                    .child(right),
+                    .w_full()
+                    .child(div().flex().items_center().flex_1().min_w_0().child(left))
+                    .child(div().flex_none().child(time_label))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .flex_1()
+                            .min_w_0()
+                            .child(right),
+                    ),
             )
             .into_any_element()
     }

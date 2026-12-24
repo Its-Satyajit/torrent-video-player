@@ -50,14 +50,6 @@ fn category_label(category: &str) -> &'static str {
     }
 }
 
-fn result_count_label(count: usize) -> String {
-    if count == 1 {
-        "1 result".to_string()
-    } else {
-        format!("{count} results")
-    }
-}
-
 /// Enabled-source filter search only appears once the list is too long to
 /// scan as a plain chip row.
 const SOURCE_SEARCH_THRESHOLD: usize = 8;
@@ -482,6 +474,52 @@ fn discover_alert(
     }
 }
 
+/// Column names for the comparison list, rendered once above the rows so the
+/// names are not repeated inside every row. The measure is shared with the
+/// rows: fixed-width numeric columns and an identity column that takes the
+/// remaining space.
+fn discover_column_header(wide: bool) -> AnyElement {
+    let cell = |label: &'static str, width: f32, align_end: bool| {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .when(align_end, |el| el.justify_end())
+            .when(!align_end, |el| el.justify_start())
+            .w(px(width))
+            .text_size(px(theme::TYPE_CAPTION))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(rgb(theme::text_muted()))
+            .child(label)
+    };
+    div()
+        .id("search.results.columns")
+        .debug_selector(|| "search.results.columns".to_string())
+        .flex()
+        .items_center()
+        .gap(px(layout::COLUMN_GAP))
+        .w_full()
+        .px(px(theme::SPACE_4))
+        .pb(px(8.0))
+        .border_b_1()
+        .border_color(rgba(theme::subtle_border()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(theme::TYPE_CAPTION))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(theme::text_muted()))
+                .child("Title"),
+        )
+        .child(cell("Quality", 84.0, false))
+        .child(cell("Size", 88.0, true))
+        .child(cell("Seeders", 84.0, true))
+        .when(wide, |el| el.child(cell("Leechers", 84.0, true)))
+        .child(cell("Actions", 300.0, true))
+        .into_any_element()
+}
+
 fn render_discover_skeleton_list() -> AnyElement {
     div()
         .id("search.skeleton_grid")
@@ -603,28 +641,16 @@ impl AppView {
         row.into_any_element()
     }
 
+    /// One toolbar under the search field: category tabs on the left and the
+    /// existing Filters disclosure on the right. Sort and filter options stay
+    /// inside that panel; nothing new is added here.
     fn render_discover_toolbar(
         &self,
         search: &SearchChrome,
-        summary: &DiscoverSummary,
         categories: AnyElement,
-        sources: AnyElement,
-        compact: bool,
+        _compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let status_text = if search.running {
-            format!(
-                "Searching for “{}”…",
-                search.last_query.as_deref().unwrap_or_default()
-            )
-        } else if let Some(query) = &search.last_query {
-            format!(
-                "{} for “{query}”",
-                result_count_label(summary.entries.len())
-            )
-        } else {
-            "Search across your enabled sources".to_string()
-        };
         let active_count = active_filter_count(search);
         let open = self.discover_filters_open;
         let filters_button = div()
@@ -638,9 +664,9 @@ impl AppView {
             .items_center()
             .gap(px(8.0))
             .flex_shrink_0()
-            .h(px(34.0))
+            .h(px(layout::CONTROL_HEIGHT))
             .px(px(12.0))
-            .rounded(px(9.0))
+            .rounded(px(layout::CONTROL_HEIGHT / 3.0))
             .bg(if open {
                 rgb(theme::elevated())
             } else {
@@ -652,7 +678,7 @@ impl AppView {
             } else {
                 rgb(theme::border())
             })
-            .text_xs()
+            .text_size(px(theme::TYPE_LABEL))
             .font_weight(FontWeight::MEDIUM)
             .text_color(rgb(if open || active_count > 0 {
                 theme::text()
@@ -686,7 +712,7 @@ impl AppView {
                         .px(px(4.0))
                         .rounded(px(5.0))
                         .bg(rgb(theme::accent()))
-                        .text_xs()
+                        .text_size(px(theme::TYPE_CAPTION))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(theme::ink()))
                         .child(active_count.to_string()),
@@ -698,51 +724,13 @@ impl AppView {
             }));
         let filters_button = components::focusable(filters_button);
 
-        // The status line shrinks before the buttons do: a long query or a
-        // narrow window truncates the sentence instead of pushing the controls
-        // off the left edge of the page.
-        let status = div()
-            .flex_1()
-            .min_w_0()
-            .text_xs()
-            .text_color(rgb(theme::text_muted()))
-            .truncate()
-            .child(status_text);
-        let controls = div()
-            .flex()
-            .items_center()
-            .gap(px(12.0))
-            .flex_1()
-            .min_w_0()
-            .child(status)
-            .child(div().flex_none().child(sources))
-            .child(div().flex_none().child(filters_button));
-        if compact {
-            // Narrow windows cannot hold the categories and the controls side
-            // by side without clipping the buttons, so they stack.
-            return div()
-                .flex()
-                .flex_col()
-                .gap(px(10.0))
-                .w_full()
-                .child(div().w_full().child(categories))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .w_full()
-                        .child(controls),
-                )
-                .into_any_element();
-        }
         div()
             .flex()
             .items_center()
             .gap(px(16.0))
             .w_full()
-            .child(categories)
-            .child(controls)
+            .child(div().flex_1().min_w_0().child(categories))
+            .child(div().flex_none().child(filters_button))
             .into_any_element()
     }
 
@@ -1195,6 +1183,10 @@ impl AppView {
     ) -> AnyElement {
         let viewport_width = window.viewport_size().width.as_f32();
         let compact = viewport_width < 720.0;
+        // The leechers column only appears when there is room for it beside a
+        // readable identity column; below that the counts fold into the
+        // identity's secondary line.
+        let wide = viewport_width >= 1440.0;
         // Organising every result is the single most expensive thing this
         // screen could do per frame, so use the cached view. The small clone
         // below keeps the render helpers' `&SearchState` signatures intact.
@@ -1262,6 +1254,7 @@ impl AppView {
             .flex()
             .flex_col()
             .gap(px(4.0))
+            .min_w_0()
             .child(
                 div()
                     .id("search.heading")
@@ -1269,7 +1262,7 @@ impl AppView {
                     .aria_label("Discover")
                     .accessibility_id("search.heading")
                     .debug_selector(|| "search.heading".to_string())
-                    .text_2xl()
+                    .text_size(px(theme::TYPE_PAGE_TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(theme::text()))
                     .child("Discover"),
@@ -1403,21 +1396,30 @@ impl AppView {
                 .on_click(cx.listener(|view, _, _, cx| view.run_discover_search(cx)));
             query_row = query_row.child(components::focusable(submit_button));
         }
-        if compact {
-            content = content.child(header_left);
-            content = content.child(div().w_full().child(query_row));
-        } else {
-            content = content.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(24.0))
-                    .w_full()
-                    .child(header_left)
-                    .child(div().flex_1().min_w_0().max_w(px(560.0)).child(query_row)),
-            );
-        }
+        // Reading order: page header (title + source utilities), then the
+        // search field as the dominant full-width control, then the toolbar.
+        content = content.child(
+            div()
+                .flex()
+                .items_start()
+                .justify_between()
+                .gap(px(16.0))
+                .w_full()
+                .child(header_left)
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .child(manage_plugins),
+                ),
+        );
+        content = content.child(
+            div()
+                .w_full()
+                .when(compact, |el| el.gap(px(8.0)))
+                .child(query_row),
+        );
 
         if let Some(error) = runtime_error.clone() {
             let actions = div()
@@ -1525,14 +1527,7 @@ impl AppView {
         }
 
         let categories = self.render_discover_category_nav(&search.category, compact, cx);
-        content = content.child(self.render_discover_toolbar(
-            &search,
-            &summary,
-            categories,
-            manage_plugins,
-            compact,
-            cx,
-        ));
+        content = content.child(self.render_discover_toolbar(&search, categories, compact, cx));
         if self.discover_filters_open {
             content = content
                 .child(self.render_discover_filters(&search, &plugins, show_adult, compact, cx));
@@ -1726,25 +1721,26 @@ impl AppView {
                 page_entries,
                 move |range, _window, cx| {
                     let mut rows = Vec::with_capacity(range.len());
-                    let updated = view_handle.update(cx, |view, cx| {
-                        for row in range {
-                            let entry = &row_entries.entries[row];
-                            rows.push(
-                                div()
-                                    .id(format!("search.results.row.{row}"))
-                                    .debug_selector({
-                                        let id = format!("search.results.row.{row}");
-                                        move || id.clone()
-                                    })
-                                    .pb(px(8.0))
-                                    .w_full()
-                                    .child(
-                                        view.render_discover_result_row(entry, busy, compact, cx),
-                                    )
-                                    .into_any_element(),
-                            );
-                        }
-                    });
+                    let updated =
+                        view_handle.update(cx, |view, cx| {
+                            for row in range {
+                                let entry = &row_entries.entries[row];
+                                rows.push(
+                                    div()
+                                        .id(format!("search.results.row.{row}"))
+                                        .debug_selector({
+                                            let id = format!("search.results.row.{row}");
+                                            move || id.clone()
+                                        })
+                                        .pb(px(8.0))
+                                        .w_full()
+                                        .child(view.render_discover_result_row(
+                                            entry, busy, compact, wide, cx,
+                                        ))
+                                        .into_any_element(),
+                                );
+                            }
+                        });
                     debug_assert!(updated.is_ok(), "the view is available while rows render");
                     rows
                 },
@@ -1754,6 +1750,11 @@ impl AppView {
             .flex_1()
             .min_h_0()
             .w_full();
+            let column_header = if compact {
+                None
+            } else {
+                Some(discover_column_header(wide))
+            };
             results_pane = Some(
                 div()
                     .id("search.results_grid_wrap")
@@ -1766,6 +1767,7 @@ impl AppView {
                     .flex_1()
                     .min_h_0()
                     .w_full()
+                    .when_some(column_header, |el, header| el.child(header))
                     .child(results_rows)
                     .into_any_element(),
             );

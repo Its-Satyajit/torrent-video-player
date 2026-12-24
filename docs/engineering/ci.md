@@ -102,3 +102,22 @@ The Windows archive is unsigned (SmartScreen warns on first launch).
   untested draft (see [cross-platform.md](cross-platform.md)).
 - Live GUI checks that need a real display server, GPU code path or audio
   device; those stay manual. `docs/DEBUG_BRIDGE.md` describes the tooling.
+
+## Local build cache
+
+`.cargo/config.toml` links with `lld` (`-fuse-ld=lld`), which is the single
+biggest win for the dev loop: each of the 20 integration-test binaries links
+the whole gpui + wgpu stack and every link is expensive with GNU ld. Drop the
+`rustflags` line if `lld` is not installed.
+
+Cargo 1.100 keeps one directory per compilation unit under
+`target/<profile>/build/<pkg>/<hash>/`, and a fresh hash for every rebuild with
+a different flag, feature or env value. Nothing prunes the old ones: the cache
+reached 65 GB in eight days (719 units of this crate alone, 811 copies of the
+app binary). `scripts/tidy-target.sh` removes units older than `--days`
+(default 3) while keeping the newest `--keep` (default 1) per package, and old
+`target/<profile>/incremental/` sessions. `--dry-run` reports before deleting.
+
+`--install` writes and enables the user timer
+`torrent-video-player-tidy.timer` (daily, idle IO); `--uninstall` removes it.
+Without systemd, run the script from cron instead.

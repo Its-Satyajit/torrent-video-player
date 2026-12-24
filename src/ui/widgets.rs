@@ -746,7 +746,7 @@ fn build_button(
         .items_center()
         .justify_center()
         .gap(px(6.0))
-        .h(px(34.0));
+        .h(px(crate::ui::layout::CONTROL_HEIGHT));
     el = match variant {
         ButtonVariant::Default => el
             .px(px(13.0))
@@ -890,7 +890,7 @@ pub fn icon_only_button(
         .flex()
         .items_center()
         .justify_center()
-        .size(px(34.0))
+        .size(px(crate::ui::layout::CONTROL_HEIGHT))
         .rounded(px(theme::RADIUS_MD))
         .bg(rgb(theme::surface_elevated()))
         .border_1()
@@ -983,6 +983,7 @@ fn progress_bar_with_colors(
 pub fn glass_surface() -> Div {
     div()
         .bg(rgba(theme::glass_strong()))
+        .backdrop_blur(px(20.0))
         .border_1()
         .border_color(rgba(theme::subtle_border()))
 }

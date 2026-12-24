@@ -8,10 +8,13 @@ use crate::ui::widgets::{
     TextInput, button, button_with_icon, chip, danger_button_with_icon, primary_button_with_icon,
 };
 use gpui::{
-    AnyElement, Context, FontWeight, PathPromptOptions, ScrollAnchor, Window, div, list,
-    prelude::*, px, rgb, rgba,
+    AnyElement, Context, FontWeight, PathPromptOptions, Role, ScrollAnchor, Toggled, Window, div,
+    list, prelude::*, px, rgb, rgba,
 };
 use gpui_icons::LucideIcon;
+
+/// Width of the desktop Settings category rail.
+const CATEGORY_RAIL_WIDTH: f32 = 232.0;
 
 /// Settings category navigation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -199,7 +202,7 @@ fn setting_row_with_error(
         .items_center()
         .justify_between()
         .gap_6()
-        .py(px(4.0))
+        .py(px(12.0))
         .child(
             div()
                 .flex()
@@ -262,28 +265,26 @@ fn section_panel(
         .debug_selector(move || id.to_string())
         .flex()
         .flex_col()
-        .gap_2()
+        .gap(px(12.0))
         .w_full()
         .flex_shrink_0()
         .child(
             div()
                 .flex()
-                .items_center()
-                .gap_2()
+                .flex_col()
+                .gap(px(2.0))
                 .min_w_0()
                 .child(
                     div()
-                        .flex_shrink_0()
-                        .text_lg()
+                        .text_size(px(theme::TYPE_SECTION_TITLE))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(theme::text()))
                         .child(title),
                 )
                 .child(
                     div()
-                        .text_xs()
+                        .text_size(px(theme::TYPE_BODY_SMALL))
                         .text_color(rgb(theme::text_muted()))
-                        .truncate()
                         .child(description),
                 ),
         )
@@ -816,8 +817,7 @@ impl AppView {
         self.settings_sections
             .iter()
             .position(|section| section.id == section_id)
-            .map(|index| index + 1)
-            .unwrap_or(1)
+            .unwrap_or(0)
     }
 
     pub(crate) fn render_settings(
@@ -870,7 +870,7 @@ impl AppView {
         self.settings_shared = shared;
         self.settings_sections = sections;
         self.settings_no_matches = self.settings_sections.is_empty() && !query.is_empty();
-        let item_count = self.settings_sections.len() + 1 + usize::from(self.settings_no_matches);
+        let item_count = self.settings_sections.len() + usize::from(self.settings_no_matches);
         if self.settings_list_state.item_count() != item_count {
             self.settings_list_state.reset(item_count);
         } else if shape != self.settings_sections_shape {
@@ -889,6 +889,8 @@ impl AppView {
         .flex_1()
         .min_h_0()
         .w_full();
+        // Two-column workspace: the category rail stays beside the settings
+        // form; narrow windows swap the rail for a compact tab strip.
         div()
             .id("settings.screen")
             .role(gpui::Role::Group)
@@ -899,7 +901,157 @@ impl AppView {
             .w_full()
             .flex()
             .flex_col()
-            .child(list)
+            .child(self.render_settings_header(compact, cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .when(!compact, |row| row.child(self.render_settings_rail(cx)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .when(compact, |col| {
+                                col.child(self.render_settings_compact_tabs(cx))
+                            })
+                            .child(self.render_settings_search(compact, cx))
+                            .child(list),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// Left category rail (desktop): one item per existing Settings category
+    /// with the selected one carried by shape and weight as well as colour.
+    fn render_settings_rail(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let query_empty = self.settings_search_input.read(cx).text().trim().is_empty();
+        div()
+            .id("settings.categories")
+            .role(gpui::Role::Navigation)
+            .aria_label("Settings categories")
+            .accessibility_id("settings.categories")
+            .debug_selector(|| "settings.categories".to_string())
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .w(px(CATEGORY_RAIL_WIDTH))
+            .flex_shrink_0()
+            .h_full()
+            .overflow_y_scroll()
+            .px(px(12.0))
+            .py(px(8.0))
+            .child(div().w_full().flex().flex_col().gap(px(2.0)).children(
+                SettingsCategory::tabs().iter().map(|(option, id, label)| {
+                    let selected = self.settings_category == *option && query_empty;
+                    let el = div()
+                        .id(*id)
+                        .role(Role::Button)
+                        .aria_label(*label)
+                        .aria_selected(selected)
+                        .aria_toggled(Toggled::from(selected))
+                        .accessibility_id(*id)
+                        .debug_selector(move || id.to_string())
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .w_full()
+                        .h(px(38.0))
+                        .pl(px(13.0))
+                        .pr(px(10.0))
+                        .rounded(px(theme::RADIUS_MD))
+                        .text_size(px(theme::TYPE_BODY))
+                        .font_weight(if selected {
+                            FontWeight::MEDIUM
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .text_color(rgb(if selected {
+                            theme::text()
+                        } else {
+                            theme::text_muted()
+                        }))
+                        .cursor_pointer()
+                        .hover(|style| {
+                            style
+                                .bg(rgb(theme::surface_elevated()))
+                                .text_color(rgb(theme::text()))
+                        })
+                        .when(selected, |el| el.bg(rgb(theme::selected_bg())))
+                        .when(selected, |el| {
+                            el.child(
+                                div()
+                                    .absolute()
+                                    .left(px(0.0))
+                                    .top(px(10.0))
+                                    .w(px(3.0))
+                                    .h(px(18.0))
+                                    .rounded(px(2.0))
+                                    .bg(rgb(theme::accent())),
+                            )
+                        })
+                        .child(label.to_string())
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.settings_category = *option;
+                            view.settings_search_input.update(cx, |input, cx| {
+                                input.set_text("", cx);
+                            });
+                            cx.notify();
+                        }));
+                    components::focusable(el)
+                }),
+            ))
+            .into_any_element()
+    }
+
+    /// Compact navigation: the same categories as a wrapping row of tabs.
+    fn render_settings_compact_tabs(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let query_empty = self.settings_search_input.read(cx).text().trim().is_empty();
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(16.0))
+            .gap_y(px(4.0))
+            .w_full()
+            .px(px(layout::CONTENT_PADDING_COMPACT))
+            .pt(px(8.0))
+            .children(SettingsCategory::tabs().iter().map(|(option, id, label)| {
+                components::underline_tab(
+                    *id,
+                    *label,
+                    self.settings_category == *option && query_empty,
+                    None,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.settings_category = *option;
+                    view.settings_search_input.update(cx, |input, cx| {
+                        input.set_text("", cx);
+                    });
+                    cx.notify();
+                }))
+            }))
+            .into_any_element()
+    }
+
+    /// Compact search row above the settings form. On desktop the search field
+    /// is part of the page header instead.
+    fn render_settings_search(&mut self, compact: bool, _cx: &mut Context<Self>) -> AnyElement {
+        if !compact {
+            return div().into_any_element();
+        }
+        div()
+            .flex()
+            .items_center()
+            .w_full()
+            .px(px(layout::CONTENT_PADDING_COMPACT))
+            .pt(px(8.0))
+            .pb(px(4.0))
+            .child(div().w_full().child(self.settings_search_input.clone()))
             .into_any_element()
     }
 
@@ -912,10 +1064,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let compact = window.viewport_size().width.as_f32() < 720.0;
-        if index == 0 {
-            return self.render_settings_header(compact, cx);
-        }
-        if index > self.settings_sections.len() {
+        if index >= self.settings_sections.len() {
             let query = self.settings_shared.query.clone();
             return div()
                 .when(compact, |el| el.px(px(layout::CONTENT_PADDING_COMPACT)))
@@ -954,7 +1103,7 @@ impl AppView {
                 )
                 .into_any_element();
         }
-        let Some(section) = self.settings_sections.get(index - 1).cloned() else {
+        let Some(section) = self.settings_sections.get(index).cloned() else {
             return div().into_any_element();
         };
         let shared = self.settings_shared.clone();
@@ -966,7 +1115,7 @@ impl AppView {
         div()
             .when(compact, |el| el.px(px(layout::CONTENT_PADDING_COMPACT)))
             .when(!compact, |el| el.px(px(layout::CONTENT_PADDING_X)))
-            .pb(px(12.0))
+            .pb(px(24.0))
             .w_full()
             .child(panel)
             .into_any_element()
@@ -976,12 +1125,6 @@ impl AppView {
     fn render_settings_header(&mut self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let form = self.settings_form_state(cx);
         let dirty = form.dirty;
-        let query = self
-            .settings_search_input
-            .read(cx)
-            .text()
-            .trim()
-            .to_lowercase();
         // --- Build page -------------------------------------------------------------
         let save_button =
             primary_button_with_icon("settings.save", "Save changes", LucideIcon::Save)
@@ -1008,10 +1151,20 @@ impl AppView {
                         .child("Unsaved changes"),
                 )
             })
-            .child(save_button)
+            .child(save_button);
+        // The search field sits in the page header beside Save changes rather
+        // than floating in its own row above the form.
+        let header_actions = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .when(!compact, |el| {
+                el.child(div().w(px(240.0)).child(self.settings_search_input.clone()))
+            })
+            .child(save_area)
             .into_any_element();
 
-        let mut body = div()
+        let body = div()
             .flex()
             .flex_col()
             .gap(px(12.0))
@@ -1029,40 +1182,8 @@ impl AppView {
                 "settings.heading",
                 "Settings",
                 "Customize your application and playback experience.",
-                Some(save_area),
+                Some(header_actions),
             ));
-
-        // Search and category navigation
-        body = body.child(
-            div()
-                .flex()
-                .when(compact, |el| el.flex_col().items_start().gap_2())
-                .when(!compact, |el| el.items_center().gap_5())
-                .w_full()
-                .child(
-                    div()
-                        .when(compact, |el| el.w_full())
-                        .when(!compact, |el| el.w(px(280.0)).flex_shrink_0())
-                        .child(self.settings_search_input.clone()),
-                )
-                .child(div().flex().flex_wrap().items_center().gap_3().children(
-                    SettingsCategory::tabs().iter().map(|(option, id, label)| {
-                        components::underline_tab(
-                            *id,
-                            *label,
-                            self.settings_category == *option && query.is_empty(),
-                            None,
-                        )
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.settings_category = *option;
-                            view.settings_search_input.update(cx, |input, cx| {
-                                input.set_text("", cx);
-                            });
-                            cx.notify();
-                        }))
-                    }),
-                )),
-        );
 
         body.into_any_element()
     }

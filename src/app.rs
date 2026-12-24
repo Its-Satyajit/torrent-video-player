@@ -1202,6 +1202,31 @@ impl AppView {
         self.up_next_delay = delay;
     }
 
+    /// Reveal the player controls, as pointer activity does. Used by the
+    /// screenshot harness so a capture never lands on a hidden overlay.
+    pub fn show_player_controls_for_test(&mut self) {
+        self.player_controls.record_activity(Instant::now());
+    }
+
+    /// Select a Settings category, as the category rail does. Used by the
+    /// screenshot harness.
+    pub fn set_settings_category_for_test(
+        &mut self,
+        category: crate::ui::settings::SettingsCategory,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_category = category;
+        cx.notify();
+    }
+
+    /// Open or close the compact navigation drawer, as the context-bar
+    /// hamburger does. Used by the screenshot harness.
+    pub fn toggle_compact_nav_for_test(&mut self, cx: &mut Context<Self>) {
+        self.topnav_menu_open = !self.topnav_menu_open;
+        self.profile_menu_open = false;
+        cx.notify();
+    }
+
     /// Advance the player's timed UI logic one step. UI tests call this
     /// directly because the app's event-loop tick is not pumped in tests.
     pub fn tick_player_ui_for_test(&mut self, cx: &mut Context<Self>) -> bool {
@@ -1677,7 +1702,7 @@ impl AppView {
                     .gap_4()
                     .p_6()
                     .rounded(px(theme::RADIUS_XL))
-                    .bg(rgba(theme::glass_strong()))
+                    .bg(rgba(theme::glass_strong())).backdrop_blur(px(20.0))
                     .border_1()
                     .border_color(rgba(theme::subtle_border()))
                     .child(
@@ -1947,7 +1972,7 @@ impl AppView {
                     .gap_4()
                     .p_6()
                     .rounded(px(theme::RADIUS_XL))
-                    .bg(rgba(theme::glass_strong()))
+                    .bg(rgba(theme::glass_strong())).backdrop_blur(px(20.0))
                     .border_1()
                     .border_color(rgba(theme::subtle_border()))
                     .child(
@@ -2552,13 +2577,19 @@ impl Render for AppView {
                 self.player_controls.set_focus_within(false, now);
             }
         }
-        let show_topnav = current != Screen::Player;
-        let top_nav = if show_topnav {
-            Some(self.render_top_nav(current, window, cx))
+        let show_shell = current != Screen::Player;
+        let viewport_width = window.viewport_size().width.as_f32();
+        let compact_nav = crate::ui::shell::is_compact(window);
+        let sidebar = if show_shell && !compact_nav {
+            Some(self.render_sidebar(current, cx))
         } else {
             None
         };
-        let viewport_width = window.viewport_size().width.as_f32();
+        let context_bar = if show_shell {
+            Some(self.render_context_bar(compact_nav, cx))
+        } else {
+            None
+        };
         let compact = viewport_width < 720.0;
         let notification_banner = if current == Screen::Player {
             None
@@ -2773,25 +2804,37 @@ impl Render for AppView {
             .bg(rgb(crate::ui::theme::bg()))
             .text_color(rgb(crate::ui::theme::text()))
             .font_family(crate::ui::theme::FONT_UI)
-            .when_some(top_nav, |root, nav| root.child(nav))
-            .when_some(notification_banner, |root, banner| root.child(banner))
             .child(
                 div()
                     .flex()
-                    .flex_col()
                     .flex_1()
-                    .min_w_0()
                     .min_h_0()
                     .w_full()
-                    .when(current != Screen::Player, |el| el.items_center())
+                    .when_some(sidebar, |row, rail| row.child(rail))
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .flex_1()
+                            .min_w_0()
                             .min_h_0()
-                            .w_full()
-                            .child(div().flex_1().min_h_0().w_full().child(content)),
+                            .h_full()
+                            .when_some(context_bar, |col, bar| col.child(bar))
+                            .when_some(notification_banner, |col, banner| col.child(banner))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .w_full()
+                                    .when(current != Screen::Player, |el| el.items_center())
+                                    .child(
+                                        div().flex().flex_col().flex_1().min_h_0().w_full().child(
+                                            div().flex_1().min_h_0().w_full().child(content),
+                                        ),
+                                    ),
+                            ),
                     ),
             )
             .when_some(notification_overlay, |root, notif| root.child(notif))
@@ -2799,7 +2842,7 @@ impl Render for AppView {
         if self.profile_menu_open {
             root = root.child(self.render_profile_menu(cx));
         }
-        if self.topnav_menu_open {
+        if self.topnav_menu_open && compact_nav {
             root = root.child(self.render_compact_nav_menu(current, cx));
         }
         if self.add_video_open {

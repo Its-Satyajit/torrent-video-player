@@ -45,17 +45,38 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
-        id: "topnav",
+        id: "shell.sidebar",
         component_type: "navigation",
         screen: "*",
-        description: "Primary horizontal top navigation bar",
+        description: "Persistent 232 px left navigation rail",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "shell.identity",
+        component_type: "container",
+        screen: "*",
+        description: "Application identity block at the top of the sidebar",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "shell.context_bar",
+        component_type: "container",
+        screen: "*",
+        description: "52 px workspace context bar holding the global actions",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "topnav.menu_scrim",
+        component_type: "overlay",
+        screen: "*",
+        description: "Scrim behind the compact navigation drawer",
         shortcut: None,
     },
     ComponentSpec {
         id: "topnav.search",
         component_type: "button",
         screen: "*",
-        description: "Open Discover search from the top navigation",
+        description: "Open Discover search from the context bar",
         shortcut: None,
     },
     ComponentSpec {
@@ -3091,7 +3112,9 @@ mod tests {
         assert!(lookup("unknown.component").is_none());
         for id in [
             "nav.home",
-            "topnav",
+            "shell.sidebar",
+            "shell.identity",
+            "shell.context_bar",
             "topnav.profile_menu",
             "topnav.menu_panel",
             "player.seek_bar",
