@@ -510,7 +510,7 @@ pub fn media_poster_card(
                     // across a row of tiles.
                     div()
                         .line_clamp(2)
-                        .min_h(px(46.0))
+                        .min_h(px(36.0))
                         .text_size(px(theme::TYPE_BODY))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgb(theme::text()))
@@ -537,7 +537,7 @@ pub fn card_action_row(primary: Option<AnyElement>, secondary: Vec<AnyElement>) 
     div()
         .flex()
         .items_center()
-        .justify_start()
+        .justify_between()
         .gap(px(6.0))
         .w_full()
         // Every tile keeps the same action-row height, even when an item shows
