@@ -557,6 +557,20 @@ pub const RESULT_PAGE_SIZE: usize = 25;
 /// Default minimum seeder count for Discover searches.
 pub const DEFAULT_MIN_SEEDERS: i64 = 10;
 
+/// Load state of the provider status snapshot. The snapshot is read
+/// synchronously today, so `Loading` is only observable while that read runs;
+/// it exists so an empty `providers` list is never mistaken for "loaded".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ProviderStatusLoad {
+    /// The first status snapshot has not been taken yet.
+    #[default]
+    NotLoaded,
+    /// A status snapshot is being read.
+    Loading,
+    /// `providers` holds a completed snapshot.
+    Loaded,
+}
+
 /// State of the streaming availability lookup for the open media details
 /// dialog (separate capability from metadata lookup).
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -796,6 +810,8 @@ pub struct AppState {
     pub media_rules: MediaRules,
     /// Third-party metadata provider status (never carries API keys).
     pub providers: Vec<ProviderStatus>,
+    /// Authoritative load state for `providers`.
+    pub providers_state: ProviderStatusLoad,
     /// Provider whose key test is currently running, if any.
     pub provider_testing: Option<ProviderId>,
     /// A library backup archive is being written in the background.
@@ -845,6 +861,7 @@ impl AppState {
             media_items: Vec::new(),
             media_rules,
             providers: Vec::new(),
+            providers_state: ProviderStatusLoad::NotLoaded,
             provider_testing: None,
             backup_creating: false,
             backup_restoring: false,

@@ -351,10 +351,7 @@ fn provider_status_color(state: KeyState) -> u32 {
     }
 }
 
-fn provider_usage_text(status: Option<&ProviderStatus>) -> String {
-    let Some(status) = status else {
-        return "Usage not loaded yet".to_string();
-    };
+fn provider_usage_text(status: &ProviderStatus) -> String {
     match status.daily_limit {
         Some(limit) => format!(
             "{} / {} requests today",
@@ -420,7 +417,11 @@ fn provider_row_ids(
 /// Row shown before the provider status snapshot exists: same layout as a
 /// loaded row, but the status and usage are contextual placeholders instead of
 /// a misleading `0 requests today`.
-fn provider_unloaded_row(provider: ProviderId) -> AnyElement {
+fn provider_unloaded_row(
+    provider: ProviderId,
+    status_label: &str,
+    usage_label: &str,
+) -> AnyElement {
     let (status_id, usage_id, _, _, _, _, _) = provider_row_ids(provider);
     div()
         .id(format!("settings.provider.{}.row", provider.as_str()))
@@ -450,7 +451,7 @@ fn provider_unloaded_row(provider: ProviderId) -> AnyElement {
                         )
                         .child(status_text(
                             status_id,
-                            "Loading…".to_string(),
+                            status_label.to_string(),
                             theme::text_muted(),
                         )),
                 )
@@ -462,7 +463,7 @@ fn provider_unloaded_row(provider: ProviderId) -> AnyElement {
                 )
                 .child(status_text(
                     usage_id,
-                    provider_usage_text(None),
+                    usage_label.to_string(),
                     theme::text_muted(),
                 )),
         )
@@ -570,7 +571,7 @@ fn provider_row(
         )
         .child(status_text(
             usage_id,
-            provider_usage_text(Some(status)),
+            provider_usage_text(status),
             theme::text_muted(),
         ));
     if let Some(result) = &status.last_test {
@@ -1195,23 +1196,15 @@ impl AppView {
     fn render_settings_header(&mut self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let form = self.settings_form_state(cx);
         let dirty = form.dirty;
-        let saving = self.settings_saving;
-        let save_disabled = !dirty || saving;
+        let save_disabled = !dirty;
         // --- Build page -------------------------------------------------------------
-        let save_button = primary_button_with_icon(
-            "settings.save",
-            if saving { "Saving…" } else { "Save changes" },
-            if saving {
-                LucideIcon::LoaderCircle
-            } else {
-                LucideIcon::Save
-            },
-        )
-        .aria_disabled(save_disabled)
-        .when(save_disabled, |el| el.opacity(0.5))
-        .when(!save_disabled, |el| {
-            el.on_click(cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)))
-        });
+        let save_button =
+            primary_button_with_icon("settings.save", "Save changes", LucideIcon::Save)
+                .aria_disabled(save_disabled)
+                .when(save_disabled, |el| el.opacity(0.5))
+                .when(!save_disabled, |el| {
+                    el.on_click(cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)))
+                });
         let save_area = div()
             .flex()
             .items_center()
@@ -1942,6 +1935,16 @@ impl AppView {
             }
             let statuses = self.coordinator.provider_statuses();
             let testing = self.coordinator.state().provider_testing;
+            let providers_load = self.coordinator.state().providers_state;
+            let (missing_status, missing_usage) = match providers_load {
+                crate::core::state::ProviderStatusLoad::NotLoaded => {
+                    ("Not loaded yet", "Usage not loaded yet")
+                }
+                crate::core::state::ProviderStatusLoad::Loading => ("Loading…", "Loading usage…"),
+                crate::core::state::ProviderStatusLoad::Loaded => {
+                    ("Unavailable", "Usage unavailable")
+                }
+            };
             for provider in ProviderId::ALL {
                 let Some(status) = statuses.iter().find(|s| s.provider == provider) else {
                     let mut search_values: Vec<&str> = vec![
@@ -1958,7 +1961,11 @@ impl AppView {
                             .map(|capability| capability.label()),
                     );
                     if services_section_match || matches_query(&query, &search_values) {
-                        services_rows.push(provider_unloaded_row(provider));
+                        services_rows.push(provider_unloaded_row(
+                            provider,
+                            missing_status,
+                            missing_usage,
+                        ));
                     }
                     continue;
                 };
@@ -2040,11 +2047,15 @@ impl AppView {
             let label = "Cached provider responses";
             let desc = "Lookup results are reused until they expire (7 days for searches, 30 days for season details, 24 hours for streaming availability) so repeated titles do not spend provider quota. Removing a key or disabling a provider clears its cache.";
             if services_section_match || matches_query(&query, &[label, desc, "cache"]) {
-                let cached_text = if statuses.is_empty() {
-                    "Loading…".to_string()
-                } else {
-                    let cached: usize = statuses.iter().map(|s| s.cached_responses).sum();
-                    format!("{cached} cached")
+                let cached_text = match providers_load {
+                    crate::core::state::ProviderStatusLoad::NotLoaded => {
+                        "Not loaded yet".to_string()
+                    }
+                    crate::core::state::ProviderStatusLoad::Loading => "Loading…".to_string(),
+                    crate::core::state::ProviderStatusLoad::Loaded => {
+                        let cached: usize = statuses.iter().map(|s| s.cached_responses).sum();
+                        format!("{cached} cached")
+                    }
                 };
                 let cached: usize = statuses.iter().map(|s| s.cached_responses).sum();
                 services_rows.push(

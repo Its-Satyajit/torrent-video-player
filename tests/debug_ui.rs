@@ -8111,7 +8111,9 @@ fn player_menus_have_a_close_x_in_the_header() {
 }
 
 #[test]
-fn settings_services_distinguishes_unloaded_usage_from_zero_usage() {
+fn settings_services_distinguishes_loading_from_genuine_empty_data() {
+    use torrent_video_player::core::state::ProviderStatusLoad;
+
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
     click(&mut vcx, "nav.settings");
@@ -8123,11 +8125,73 @@ fn settings_services_distinguishes_unloaded_usage_from_zero_usage() {
         component(&snap, "settings.provider.omdb.usage")["label"],
         "0 / 1,000 requests today"
     );
+    assert_eq!(
+        component(&snap, "settings.provider_cache.count")["label"],
+        "0 cached"
+    );
 
-    // Before the status snapshot exists the row keeps its layout but shows a
-    // contextual placeholder instead of `0 requests today`.
+    // Loaded snapshot with nonzero usage shows the real count.
     root.update(&mut vcx, |view, cx| {
-        view.coordinator_mut().state_mut().providers.clear();
+        if let Some(status) = view
+            .coordinator_mut()
+            .state_mut()
+            .providers
+            .iter_mut()
+            .find(|s| s.provider == torrent_video_player::media::providers::ProviderId::Omdb)
+        {
+            status.usage_today = 5;
+        }
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.usage")["label"],
+        "5 / 1,000 requests today"
+    );
+
+    // A completed snapshot that genuinely carries no provider entries is still
+    // loaded: it must not read as loading, and each row is unavailable.
+    root.update(&mut vcx, |view, cx| {
+        let state = view.coordinator_mut().state_mut();
+        state.providers.clear();
+        state.providers_state = ProviderStatusLoad::Loaded;
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.status")["label"],
+        "Unavailable"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.usage")["label"],
+        "Usage unavailable"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider_cache.count")["label"],
+        "0 cached"
+    );
+
+    // Not-loaded and loading are distinct states with their own wording.
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().state_mut().providers_state = ProviderStatusLoad::NotLoaded;
+        cx.notify();
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.status")["label"],
+        "Not loaded yet"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider.omdb.usage")["label"],
+        "Usage not loaded yet"
+    );
+    assert_eq!(
+        component(&snap, "settings.provider_cache.count")["label"],
+        "Not loaded yet"
+    );
+
+    root.update(&mut vcx, |view, cx| {
+        view.coordinator_mut().state_mut().providers_state = ProviderStatusLoad::Loading;
         cx.notify();
     });
     let snap = ui_snapshot(&root, &mut vcx);
@@ -8137,12 +8201,68 @@ fn settings_services_distinguishes_unloaded_usage_from_zero_usage() {
     );
     assert_eq!(
         component(&snap, "settings.provider.omdb.usage")["label"],
-        "Usage not loaded yet"
+        "Loading usage…"
     );
     assert_eq!(
         component(&snap, "settings.provider_cache.count")["label"],
         "Loading…"
     );
+}
+
+#[test]
+fn settings_save_reports_completion_immediately_and_keeps_dirty_on_failure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.settings");
+
+    // Success: one synchronous click completes the save and clears the dirty
+    // state; there is no lingering "Saving…" frame.
+    click(&mut vcx, "settings.restore_pos_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.unsaved_indicator").is_object());
+    click(&mut vcx, "settings.save");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(!has_component(&snap, "settings.unsaved_indicator"));
+    assert_eq!(component(&snap, "settings.save")["label"], "Save changes");
+    assert_eq!(component(&snap, "settings.save")["enabled"], false);
+    assert!(
+        component(&snap, "notification.banner")["label"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Settings saved")
+    );
+
+    // Failure: a download folder that cannot be created leaves the form dirty
+    // and the user's value intact instead of pretending the save landed.
+    let blocking_file = tmp.path().join("not-a-directory");
+    std::fs::write(&blocking_file, b"x").unwrap();
+    click(&mut vcx, "settings.category.downloads");
+    replace_text(
+        &mut vcx,
+        "settings.download_dir_input",
+        &blocking_file.to_string_lossy(),
+    );
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "settings.unsaved_indicator").is_object());
+    click(&mut vcx, "settings.save");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        component(&snap, "settings.unsaved_indicator").is_object(),
+        "failed persistence keeps the form dirty"
+    );
+    assert_eq!(component(&snap, "settings.save")["enabled"], true);
+    assert!(
+        component(&snap, "notification.banner")["label"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Cannot create download directory"),
+        "failure is reported: {:?}",
+        component(&snap, "notification.banner")
+    );
+    let saved_dir = root.read_with(&vcx, |view, _| {
+        view.coordinator().state().settings.download_dir.clone()
+    });
+    assert_ne!(saved_dir, blocking_file);
 }
 
 #[test]

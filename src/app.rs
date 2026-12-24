@@ -498,10 +498,6 @@ pub struct AppView {
     pub(crate) provider_key_inputs:
         std::collections::HashMap<crate::media::providers::ProviderId, Entity<TextInput>>,
     pub(crate) settings_draft: AppSettings,
-    /// A settings save is being applied. The save itself runs synchronously on
-    /// the UI thread today, so this only guards re-entry and keeps the Save
-    /// control disabled if the save ever moves off the UI thread.
-    pub(crate) settings_saving: bool,
     pub(crate) is_fullscreen: bool,
     /// Explicit light/dark override; `None` follows the platform appearance.
     pub(crate) theme_override: Option<bool>,
@@ -1018,7 +1014,6 @@ impl AppView {
             settings_pending_focus: None,
             provider_key_inputs,
             settings_draft: settings,
-            settings_saving: false,
             is_fullscreen: false,
             theme_override,
             up_next: None,
@@ -2466,16 +2461,14 @@ impl AppView {
             cx.notify();
             return;
         }
-        if self.settings_saving {
-            return;
-        }
         let settings = form.settings;
         self.write_settings_inputs(&settings, cx);
         self.settings_draft = settings.clone();
         self.settings_pending_focus = None;
-        self.settings_saving = true;
+        // Saving runs synchronously on the UI thread: it completes before the
+        // next frame, reports success or failure through the notification, and
+        // leaves the form dirty if persistence fails.
         self.coordinator.execute(Command::SaveSettings { settings });
-        self.settings_saving = false;
         cx.notify();
     }
 

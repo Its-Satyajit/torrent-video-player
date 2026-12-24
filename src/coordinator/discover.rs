@@ -252,7 +252,9 @@ impl AppCoordinator {
 
     /// Mirror provider status into app state (never includes API keys).
     pub(crate) fn refresh_provider_statuses(&mut self) {
+        self.state.providers_state = crate::core::state::ProviderStatusLoad::Loading;
         self.state.providers = self.provider_service.statuses();
+        self.state.providers_state = crate::core::state::ProviderStatusLoad::Loaded;
     }
 
     /// Provider status snapshot for the Settings screen.

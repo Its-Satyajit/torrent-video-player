@@ -6,8 +6,8 @@ use crate::core::errors::{AppError, Result};
 use crate::core::events::{AppEvent, PluginOp};
 use crate::core::state::{
     AppSettings, AppState, ArtworkState, DiscoverSizeFilter, DownloadStats, HistoryEntry,
-    PlaybackStatus, PluginProgress, PluginTestState, Screen, TorrentFileEntry, TorrentStatus,
-    TorrentView, default_download_dir, now_unix,
+    PlaybackStatus, PluginProgress, PluginTestState, ProviderStatusLoad, Screen, TorrentFileEntry,
+    TorrentStatus, TorrentView, default_download_dir, now_unix,
 };
 use crate::library::{LibraryManager, models::LibraryEntry, thumbnails};
 use crate::logging::log;
@@ -323,6 +323,7 @@ impl AppCoordinator {
             state.settings.external_metadata_enabled,
         ));
         state.providers = provider_service.statuses();
+        state.providers_state = ProviderStatusLoad::Loaded;
         let mut coordinator = Self {
             state,
             manager,
@@ -408,6 +409,7 @@ impl AppCoordinator {
             state.settings.external_metadata_enabled,
         ));
         state.providers = provider_service.statuses();
+        state.providers_state = ProviderStatusLoad::Loaded;
         let mut coordinator = Self {
             state,
             manager,
@@ -2073,6 +2075,7 @@ impl AppCoordinator {
         }
         self.state.torrents.clear();
         self.state.selected_torrent = None;
+        self.state.restoring_torrents.clear();
         self.state.media_items.clear();
         self.state.history.clear();
         self.state.search.details_item = None;
@@ -2113,6 +2116,7 @@ impl AppCoordinator {
         {
             self.pending.remove(&request_id);
             self.cancelled_requests.insert(request_id);
+            self.state.restoring_torrents.remove(torrent_id);
             if self.state.selected_torrent.as_deref() == Some(torrent_id) {
                 self.state.selected_torrent = None;
             }
@@ -2156,6 +2160,7 @@ impl AppCoordinator {
                     }
                 }
                 self.state.torrents.retain(|t| t.id != torrent_id);
+                self.state.restoring_torrents.remove(torrent_id);
                 if self.state.selected_torrent.as_deref() == Some(torrent_id) {
                     self.state.selected_torrent = None;
                 }
@@ -3183,6 +3188,8 @@ impl AppCoordinator {
                             "ignoring metadata for cancelled/missing request_id={request_id} id={id}"
                         ),
                     );
+                    self.state.restoring_torrents.remove(&id);
+                    self.state.restoring_torrents.remove(&info_hash);
                     if self.cancelled_requests.remove(&request_id) {
                         let _ = self.manager.remove_torrent(&id, false);
                     }
@@ -3670,9 +3677,9 @@ impl AppCoordinator {
                 match op {
                     PluginOp::Refresh => self.state.search.plugins_refreshing = false,
                     PluginOp::CheckUpdates => self.state.search.plugins_checking_updates = false,
-                    PluginOp::Management | PluginOp::Background => {}
+                    PluginOp::Management => self.state.search.plugin_progress = None,
+                    PluginOp::Background => {}
                 }
-                self.state.search.plugin_progress = None;
                 self.search.reload_from_disk();
                 if !message.is_empty() {
                     self.state.search.plugin_message = Some((message.clone(), !ok));
@@ -4521,6 +4528,50 @@ mod restoring_torrent_tests {
     }
 
     #[test]
+    fn cancelling_a_pending_restore_clears_the_restoring_marker() {
+        use crate::core::state::{DownloadStats, TorrentView};
+        let tmp = tempfile::tempdir().unwrap();
+        let mut coord =
+            AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
+                .unwrap();
+        let hash = "d".repeat(40);
+        coord.state.torrents.push(TorrentView {
+            id: hash.clone(),
+            info_hash: hash.clone(),
+            name: "Saved.mkv".to_string(),
+            source_reference: format!("magnet:?xt=urn:btih:{hash}"),
+            source_engine: None,
+            download_dir: tmp.path().join("downloads"),
+            status: TorrentStatus::Paused,
+            priority: 0,
+            files: Vec::new(),
+            selected_file: None,
+            stats: DownloadStats::default(),
+            error: None,
+            added_at: 0,
+            updated_at: 0,
+        });
+        coord.state.restoring_torrents.insert(hash.clone());
+        coord.pending.insert(
+            "req-cancel".to_string(),
+            PendingRequest {
+                provisional_id: hash.clone(),
+                restore: None,
+                source_engine: None,
+                autoplay: None,
+            },
+        );
+        coord.execute(Command::RemoveTorrent {
+            torrent_id: hash.clone(),
+            delete_files: false,
+        });
+        assert!(
+            !coord.state.restoring_torrents.contains(&hash),
+            "cancelling a pending restore must not leave its marker behind"
+        );
+    }
+
+    #[test]
     fn restore_marker_is_independent_of_the_persisted_status() {
         let tmp = tempfile::tempdir().unwrap();
         let mut coord =
@@ -4532,5 +4583,43 @@ mod restoring_torrent_tests {
         // No TorrentView exists yet for this saved torrent: the marker is its
         // own set so nothing about the persisted status has been touched.
         assert!(coord.state.torrents.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod plugin_progress_isolation_tests {
+    use super::*;
+    use crate::core::state::PluginProgress;
+
+    #[test]
+    fn plugin_refresh_completion_does_not_clear_install_progress() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut coord =
+            AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
+                .unwrap();
+        coord.state.search.plugin_progress = Some(PluginProgress {
+            label: "Installing plugins".to_string(),
+            done: 1,
+            total: 3,
+            current: "demo".to_string(),
+        });
+        coord.state.search.plugins_refreshing = true;
+        coord.apply_event(AppEvent::SearchPluginsChanged {
+            ok: true,
+            message: String::new(),
+            op: PluginOp::Refresh,
+        });
+        assert!(!coord.state.search.plugins_refreshing);
+        assert!(
+            coord.state.search.plugin_progress.is_some(),
+            "a refresh finishing must not clear an in-flight install's progress"
+        );
+
+        coord.apply_event(AppEvent::SearchPluginsChanged {
+            ok: true,
+            message: String::new(),
+            op: PluginOp::Management,
+        });
+        assert!(coord.state.search.plugin_progress.is_none());
     }
 }
