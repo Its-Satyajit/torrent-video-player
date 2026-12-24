@@ -159,7 +159,7 @@ fn active_filter_count(search: &SearchChrome) -> usize {
     if search.size_filter != DiscoverSizeFilter::Any {
         count += 1;
     }
-    if search.sort != SearchSort::Seeds {
+    if search.sort != SearchSort::Recommended {
         count += 1;
     }
     if search.show_all {
@@ -1105,7 +1105,7 @@ impl AppView {
                     filter: "any".to_string(),
                 });
                 view.coordinator.execute(Command::SearchSetSort {
-                    sort: "seeds".to_string(),
+                    sort: "recommended".to_string(),
                 });
                 view.coordinator
                     .execute(Command::SearchSetShowAll { show_all: false });

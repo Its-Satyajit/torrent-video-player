@@ -2417,7 +2417,10 @@ fn discover_filters_media_library_and_content_settings_ui() {
     assert_eq!(component(&snap, "search.size.any")["toggled"], "True");
     filters_section(&mut vcx, 4);
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "True");
+    assert_eq!(
+        component(&snap, "search.sort.recommended")["toggled"],
+        "True"
+    );
     filters_section(&mut vcx, 5);
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.video_only")["toggled"], "True");
@@ -2481,7 +2484,10 @@ fn discover_filters_media_library_and_content_settings_ui() {
     assert_eq!(component(&snap, "search.video_only")["toggled"], "True");
     filters_section(&mut vcx, 4);
     let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "True");
+    assert_eq!(
+        component(&snap, "search.sort.recommended")["toggled"],
+        "True"
+    );
     filters_section(&mut vcx, 2);
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.min_seeders.10")["toggled"], "True");

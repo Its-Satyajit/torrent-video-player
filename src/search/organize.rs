@@ -37,18 +37,22 @@ pub struct DiscoverFilters {
     pub size_filter: DiscoverSizeFilter,
     /// Include non-video, unavailable and not-yet-checked results.
     pub show_all: bool,
+    /// Search term the results were fetched for. Used by the Recommended sort
+    /// to prefer titles close to what the user actually asked for.
+    pub query: String,
 }
 
 impl Default for DiscoverFilters {
     fn default() -> Self {
         Self {
             content_category: "all".to_string(),
-            sort: SearchSort::Seeds,
+            sort: SearchSort::Recommended,
             show_adult: false,
             engine: None,
             min_seeders: 0,
             size_filter: DiscoverSizeFilter::Any,
             show_all: false,
+            query: String::new(),
         }
     }
 }
@@ -81,6 +85,111 @@ pub struct DiscoverSummary {
     pub hidden_adult: usize,
     /// Results beyond the inspection budget (not checked yet).
     pub deferred: usize,
+}
+
+/// Score one entry for the Recommended sort: title closeness to the query,
+/// confirmed-video status, quality markers, seeders/leechers, provider source
+/// count and a sensible file-size band.
+fn recommended_score(entry: &DiscoverEntry, query: &str) -> f64 {
+    let name = entry
+        .inspection
+        .inspection()
+        .and_then(|inspection| inspection.classification.title.clone())
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or_else(|| entry.result.name.clone());
+
+    let inspection_rank = match entry.inspection {
+        ResultInspection::Confirmed(_) => 20.0,
+        ResultInspection::Pending | ResultInspection::Resolving => 0.0,
+        ResultInspection::NoVideo(_)
+        | ResultInspection::Unavailable(_)
+        | ResultInspection::Deferred => -25.0,
+    };
+
+    let size_bytes = entry
+        .inspection
+        .inspection()
+        .map(|inspection| inspection.total_size as i64)
+        .filter(|size| *size > 0)
+        .unwrap_or(entry.result.size_bytes);
+
+    inspection_rank
+        + title_closeness_score(query, &name)
+        + quality_score(&name)
+        + seeders_score(entry.result.seeds)
+        + leechers_score(entry.result.leech)
+        + sources_score(entry.provider_count)
+        + size_suitability_score(size_bytes)
+}
+
+fn title_closeness_score(query: &str, name: &str) -> f64 {
+    let tokens: Vec<String> = query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|token| token.len() > 1)
+        .map(|token| token.to_lowercase())
+        .collect();
+    if tokens.is_empty() {
+        return 0.0;
+    }
+    let name = name.to_lowercase();
+    let matched = tokens.iter().filter(|token| name.contains(*token)).count();
+    (matched as f64 / tokens.len() as f64) * 40.0
+}
+
+fn quality_score(name: &str) -> f64 {
+    let name = name.to_lowercase();
+    let mut score: f64 = 0.0;
+    for (marker, points) in [
+        ("2160p", 10.0),
+        ("4k", 8.0),
+        ("1080p", 7.0),
+        ("720p", 3.0),
+        ("bluray", 4.0),
+        ("blu-ray", 4.0),
+        ("web-dl", 3.0),
+        ("webrip", 2.0),
+        ("hdr", 3.0),
+        ("hevc", 2.0),
+        ("x265", 2.0),
+        ("10bit", 1.0),
+    ] {
+        if name.contains(marker) {
+            score += points;
+        }
+    }
+    score.min(20.0)
+}
+
+fn seeders_score(seeds: i64) -> f64 {
+    ((seeds.max(0) as f64 + 1.0).ln() * 5.0).min(18.0)
+}
+
+fn leechers_score(leech: i64) -> f64 {
+    ((leech.max(0) as f64 + 1.0).ln() * 1.5).min(5.0)
+}
+
+fn sources_score(provider_count: usize) -> f64 {
+    (provider_count.saturating_sub(1) as f64 * 4.0).min(12.0)
+}
+
+fn size_suitability_score(bytes: i64) -> f64 {
+    if bytes <= 0 {
+        return 0.0;
+    }
+    let gb = bytes as f64 / 1_073_741_824.0;
+    if gb < 0.1 {
+        -6.0
+    } else if gb < 0.5 {
+        0.0
+    } else if gb <= 4.0 {
+        8.0
+    } else if gb <= 12.0 {
+        10.0
+    } else if gb <= 25.0 {
+        6.0
+    } else {
+        2.0
+    }
 }
 
 /// Organize search results into the Discover view.
@@ -265,6 +374,13 @@ pub fn organize_results(
 
     // 4. Sort. Relevance keeps the plugin result order.
     match filters.sort {
+        SearchSort::Recommended => kept.sort_by(|a, b| {
+            let score = |entry: &DiscoverEntry| recommended_score(entry, &filters.query);
+            score(b)
+                .partial_cmp(&score(a))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.index.cmp(&b.index))
+        }),
         SearchSort::Relevance => kept.sort_by_key(|entry| entry.index),
         // Confirmed video results stay on top of the default view (ordered by
         // seeds inside the group) so newly arrived unchecked results never push
@@ -482,6 +598,7 @@ mod tests {
             ResultInspection::NoVideo(inspection(hex, "Linux.ISO", &["Linux.ISO"])),
         );
         let filters = DiscoverFilters {
+            sort: SearchSort::Seeds,
             show_all: true,
             ..Default::default()
         };
@@ -846,10 +963,14 @@ mod tests {
                 &["Movie.Mid.2020.1080p.mkv"],
             )),
         );
+        let seeds_sort = DiscoverFilters {
+            sort: SearchSort::Seeds,
+            ..Default::default()
+        };
         let summary = organize_results(
             &[confirmed_low, pending_high, confirmed_mid, pending_mid],
             &inspections,
-            &DiscoverFilters::default(),
+            &seeds_sort,
             |_| None,
         );
         let names: Vec<&str> = summary
@@ -879,9 +1000,7 @@ mod tests {
             .map(|entry| entry.result.clone())
             .collect();
         results.push(newcomer);
-        let summary = organize_results(&results, &inspections, &DiscoverFilters::default(), |_| {
-            None
-        });
+        let summary = organize_results(&results, &inspections, &seeds_sort, |_| None);
         assert_eq!(summary.entries[0].result.name, "Movie.Mid.2020.1080p");
         assert_eq!(summary.entries[1].result.name, "Movie.Low.2020.1080p");
         assert_eq!(summary.entries[2].result.name, "Newcomer.2020.1080p");
@@ -893,6 +1012,7 @@ mod tests {
             ResultInspection::Unavailable("timeout".into()),
         );
         let filters = DiscoverFilters {
+            sort: SearchSort::Seeds,
             show_all: true,
             ..Default::default()
         };
@@ -908,5 +1028,75 @@ mod tests {
         assert_eq!(names[2], "Pending.High.2020.1080p");
         assert_eq!(names[3], "Pending.Mid.2020.1080p");
         assert_eq!(names[4], "Newcomer.2020.1080p");
+    }
+    #[test]
+    fn recommended_prefers_close_titles_with_healthy_sources() {
+        let results = vec![
+            result(
+                "magnet:?xt=urn:btih:1010101010101010101010101010101010101010|Unrelated.Movie.2019.1080p|-1|900|10|e1||-1",
+                "e1",
+            ),
+            result(
+                "magnet:?xt=urn:btih:2020202020202020202020202020202020202020|Dune.2021.2160p.BluRay.x265|-1|120|30|e1||-1",
+                "e1",
+            ),
+            result(
+                "magnet:?xt=urn:btih:3030303030303030303030303030303030303030|Dune.2021.1080p.WEB-DL|-1|400|100|e1||-1",
+                "e1",
+            ),
+        ];
+        let filters = DiscoverFilters {
+            sort: SearchSort::Recommended,
+            query: "dune 2021".into(),
+            ..Default::default()
+        };
+        let summary = organize_results(&results, &HashMap::new(), &filters, |_| None);
+        let first = &summary.entries[0].result;
+        assert!(
+            first.name.starts_with("Dune.2021"),
+            "title match must outrank an unrelated high-seed result: {}",
+            first.name
+        );
+        assert_eq!(
+            summary.entries.last().unwrap().result.name,
+            "Unrelated.Movie.2019.1080p"
+        );
+        let dune: Vec<&SearchResult> = summary
+            .entries
+            .iter()
+            .map(|entry| &entry.result)
+            .filter(|r| r.name.starts_with("Dune.2021"))
+            .collect();
+        assert_eq!(
+            dune[0].name, "Dune.2021.2160p.BluRay.x265",
+            "within the same title, quality and seeders should pick the better release"
+        );
+    }
+
+    #[test]
+    fn recommended_keeps_confirmed_videos_above_unchecked_rows() {
+        let pending = result(
+            "magnet:?xt=urn:btih:4040404040404040404040404040404040404040|Dune.2021.2160p|-1|5000|100|e1||-1",
+            "e1",
+        );
+        let confirmed = result(
+            "magnet:?xt=urn:btih:4141414141414141414141414141414141414141|Dune.2021.1080p|-1|80|20|e1||-1",
+            "e1",
+        );
+        let inspections = HashMap::from([(
+            "btih:4141414141414141414141414141414141414141".to_string(),
+            ResultInspection::Confirmed(inspection(
+                "4141414141414141414141414141414141414141",
+                "Dune.2021.1080p",
+                &["Dune.2021.1080p.mkv"],
+            )),
+        )]);
+        let filters = DiscoverFilters {
+            sort: SearchSort::Recommended,
+            query: "dune".into(),
+            ..Default::default()
+        };
+        let summary = organize_results(&[pending, confirmed], &inspections, &filters, |_| None);
+        assert_eq!(summary.entries[0].result.name, "Dune.2021.1080p");
     }
 }

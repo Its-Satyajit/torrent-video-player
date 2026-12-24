@@ -595,6 +595,12 @@ impl AppCoordinator {
             min_seeders: self.state.search.min_seeders,
             size_filter: self.state.search.size_filter,
             show_all: self.state.search.show_all,
+            query: self
+                .state
+                .search
+                .last_query
+                .clone()
+                .unwrap_or_else(|| self.state.search.query.clone()),
         }
     }
 
@@ -671,6 +677,8 @@ impl AppCoordinator {
         search.size_filter.as_str().hash(&mut hasher);
         search.show_all.hash(&mut hasher);
         search.engine.hash(&mut hasher);
+        search.query.hash(&mut hasher);
+        search.last_query.hash(&mut hasher);
         self.state.settings.show_adult_content.hash(&mut hasher);
         // Poster availability changes the entries without touching the rest.
         self.media_items_fingerprint().hash(&mut hasher);

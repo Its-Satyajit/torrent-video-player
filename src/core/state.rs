@@ -348,7 +348,8 @@ pub struct AppSettings {
     pub video_extensions: Option<String>,
     /// Remembered Discover content filter (`all`, `movie`, `tv_show`, ...).
     pub search_content_category: String,
-    /// Remembered Discover sort (`seeds`, `size`, `date`, `relevance`, `title`).
+    /// Remembered Discover sort (`recommended`, `seeds`, `size`, `date`,
+    /// `relevance`, `title`).
     pub search_sort: String,
     /// UI theme preference: `system`, `light` or `dark`.
     pub theme: String,
@@ -378,7 +379,7 @@ impl Default for AppSettings {
             streaming_availability_region: DEFAULT_REGION.to_string(),
             video_extensions: None,
             search_content_category: "all".to_string(),
-            search_sort: "seeds".to_string(),
+            search_sort: "recommended".to_string(),
             theme: "system".to_string(),
         }
     }
@@ -394,6 +395,7 @@ pub fn default_download_dir() -> PathBuf {
 /// Sort order for Discover results.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchSort {
+    Recommended,
     Relevance,
     Seeds,
     Size,
@@ -403,6 +405,7 @@ pub enum SearchSort {
 
 impl SearchSort {
     pub const ALL: &'static [SearchSort] = &[
+        SearchSort::Recommended,
         SearchSort::Seeds,
         SearchSort::Size,
         SearchSort::Date,
@@ -412,6 +415,7 @@ impl SearchSort {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            SearchSort::Recommended => "recommended",
             SearchSort::Relevance => "relevance",
             SearchSort::Seeds => "seeds",
             SearchSort::Size => "size",
@@ -426,6 +430,7 @@ impl SearchSort {
 
     pub fn label(self) -> &'static str {
         match self {
+            SearchSort::Recommended => "Recommended",
             SearchSort::Relevance => "Relevance",
             SearchSort::Seeds => "Seeders",
             SearchSort::Size => "Size",
@@ -776,7 +781,7 @@ impl Default for SearchState {
             plugin_progress: None,
             plugin_tests: std::collections::HashMap::new(),
             content_category: "all".to_string(),
-            sort: SearchSort::Seeds,
+            sort: SearchSort::Recommended,
             min_seeders: DEFAULT_MIN_SEEDERS,
             size_filter: DiscoverSizeFilter::Any,
             inspections: std::collections::HashMap::new(),
@@ -829,7 +834,7 @@ impl AppState {
         let mut search = SearchState {
             category: settings.search_default_category.clone(),
             content_category: settings.search_content_category.clone(),
-            sort: SearchSort::parse(&settings.search_sort).unwrap_or(SearchSort::Seeds),
+            sort: SearchSort::parse(&settings.search_sort).unwrap_or(SearchSort::Recommended),
             ..Default::default()
         };
         let invalid_default_category = if crate::search::is_discover_category(&search.category) {
