@@ -3922,3 +3922,95 @@ impl Drop for AppCoordinator {
         }
     }
 }
+
+#[cfg(test)]
+mod artwork_state_tests {
+    use super::*;
+
+    fn coordinator() -> (AppCoordinator, tempfile::TempDir) {
+        let tmp = tempfile::tempdir().unwrap();
+        let coord =
+            AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
+                .unwrap();
+        (coord, tmp)
+    }
+
+    #[test]
+    fn cached_thumbnail_is_ready() {
+        let (coord, _tmp) = coordinator();
+        let path = thumbnails::torrent_thumbnail_path(&coord.thumbnail_dir, "hasha", 0);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"png").unwrap();
+        assert_eq!(
+            coord.artwork_state_for_torrent("hasha", 0),
+            ArtworkState::Ready(path)
+        );
+    }
+
+    #[test]
+    fn in_flight_generation_is_pending_and_never_for_a_deferred_file() {
+        let (mut coord, _tmp) = coordinator();
+        // No generation running for a file that is not complete yet.
+        assert_eq!(
+            coord.artwork_state_for_torrent("hashb", 0),
+            ArtworkState::Unavailable
+        );
+        // Once a generation thread is registered the same key is actively
+        // pending.
+        coord.thumbnail_inflight.insert(("hashb".to_string(), 0));
+        assert_eq!(
+            coord.artwork_state_for_torrent("hashb", 0),
+            ArtworkState::Pending
+        );
+    }
+
+    #[test]
+    fn failed_generation_settles_to_unavailable_and_keeps_the_attempt() {
+        let (mut coord, _tmp) = coordinator();
+        coord.thumbnail_inflight.insert(("hashc".to_string(), 0));
+        coord.thumbnail_attempts.insert(("hashc".to_string(), 0));
+        coord.apply_event(AppEvent::ThumbnailFailed {
+            torrent_id: None,
+            file_index: Some(0),
+            local_path: None,
+        });
+        // A failure without a torrent id cannot clear a torrent key, but the
+        // local path form must clear the local in-flight entry.
+        let local = std::path::PathBuf::from("/tmp/movie.mkv");
+        coord.local_thumbnail_inflight.insert(local.clone());
+        coord.local_thumbnail_attempts.insert(local.clone());
+        coord.apply_event(AppEvent::ThumbnailFailed {
+            torrent_id: None,
+            file_index: None,
+            local_path: Some(local.clone()),
+        });
+        assert_eq!(
+            coord.artwork_state_for_local(&local),
+            ArtworkState::Unavailable,
+            "a finished failure must not look pending"
+        );
+        assert!(
+            coord.local_thumbnail_attempts.contains(&local),
+            "the attempt stays recorded so rendering never re-requests it"
+        );
+    }
+
+    #[test]
+    fn ready_event_clears_pending_for_a_local_file() {
+        let (mut coord, _tmp) = coordinator();
+        let local = std::path::PathBuf::from("/tmp/other.mkv");
+        let out = thumbnails::local_thumbnail_path(&coord.thumbnail_dir, &local);
+        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+        std::fs::write(&out, b"png").unwrap();
+        coord.local_thumbnail_inflight.insert(local.clone());
+        coord.apply_event(AppEvent::ThumbnailReady {
+            torrent_id: None,
+            file_index: None,
+            local_path: Some(local.clone()),
+        });
+        assert_eq!(
+            coord.artwork_state_for_local(&local),
+            ArtworkState::Ready(out)
+        );
+    }
+}

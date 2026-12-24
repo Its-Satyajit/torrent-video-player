@@ -1279,6 +1279,36 @@ impl AppView {
         (title, file, None)
     }
 
+    /// Artwork state for a history entry: a cached poster wins, otherwise the
+    /// generated thumbnail's real lifecycle distinguishes pending from
+    /// unavailable.
+    pub(crate) fn history_artwork_state(
+        &self,
+        entry: &HistoryEntry,
+    ) -> crate::core::state::ArtworkState {
+        if let (Some(torrent_id), Some(file_index)) = (&entry.torrent_id, entry.file_index) {
+            if let Some(item) = self.coordinator.media_items().iter().find(|item| {
+                item.torrent_id == *torrent_id && item.video.torrent_file_index == file_index
+            }) && let Some(poster) = item.poster()
+            {
+                return crate::core::state::ArtworkState::Ready(std::path::PathBuf::from(poster));
+            }
+            return self
+                .coordinator
+                .artwork_state_for_torrent(torrent_id, file_index);
+        }
+        match entry
+            .source_path
+            .as_deref()
+            .or(entry.fallback_path.as_deref())
+        {
+            Some(path) => self
+                .coordinator
+                .artwork_state_for_local(std::path::Path::new(path)),
+            None => crate::core::state::ArtworkState::Unavailable,
+        }
+    }
+
     fn history_thumbnail(&self, entry: &HistoryEntry) -> Option<std::path::PathBuf> {
         if let (Some(torrent_id), Some(file_index)) = (&entry.torrent_id, entry.file_index)
             && let Some(path) = self
