@@ -2701,7 +2701,7 @@ fn truncate_title_part(text: &str, max_chars: usize) -> String {
 }
 
 /// Platform window title: the current playback state, live transfer speeds and
-/// the app name, e.g. "Playing · Movie — ↓ 1.2 MB/s  ↑ 200.0 KB/s — Torrent Video Player".
+/// the app name, e.g. "Playing · Movie | ↓ 1.2 MB/s  ↑ 200.0 KB/s | Torrent Video Player".
 fn window_title_for_state(state: &crate::core::state::AppState) -> String {
     const APP_NAME: &str = "Torrent Video Player";
     let mut parts: Vec<String> = Vec::new();
@@ -2738,7 +2738,7 @@ fn window_title_for_state(state: &crate::core::state::AppState) -> String {
     if parts.is_empty() {
         APP_NAME.to_string()
     } else {
-        format!("{} — {APP_NAME}", parts.join(" — "))
+        format!("{} | {APP_NAME}", parts.join(" | "))
     }
 }
 
