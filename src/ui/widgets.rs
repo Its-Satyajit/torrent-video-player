@@ -618,19 +618,22 @@ impl Render for TextInput {
             .w_full()
             .h(px(34.))
             .px_3()
-            .rounded_lg()
+            .rounded(px(theme::RADIUS_MD))
             .border_1()
-            .border_color(rgb(theme::border()))
-            .bg(rgb(theme::elevated()))
+            .border_color(rgba(theme::text_alpha(0x1F)))
+            // Inputs share the glass material of the rest of the controls.
+            .bg(rgba(theme::control_glass()))
+            .backdrop_blur(px(12.0))
             .focus(|style| style.border_color(rgb(theme::focus())))
             .cursor_text();
         if large {
             field = field
                 .h(px(52.0))
                 .px_4()
-                .rounded(px(14.0))
-                .bg(rgb(theme::surface()))
-                .border_color(rgb(theme::border()));
+                .rounded(px(theme::RADIUS_LG))
+                .bg(rgba(theme::control_glass_strong()))
+                .backdrop_blur(px(16.0))
+                .border_color(rgba(theme::text_alpha(0x24)));
         }
         field = field.child(
             canvas(
