@@ -623,6 +623,11 @@ pub struct SearchState {
     pub handoff_pending: Option<String>,
     /// Result of the last plugin management action, shown on the plugin screen.
     pub plugin_message: Option<(String, bool)>,
+    /// Manual "Reload plugins" in flight. Separate from the update check so
+    /// the two independent commands never clear each other's busy state.
+    pub plugins_refreshing: bool,
+    /// Manual "Check for updates" in flight.
+    pub plugins_checking_updates: bool,
     /// Live progress of an in-flight plugin install, shown on the plugin screen.
     pub plugin_progress: Option<PluginProgress>,
     /// Manual self-test state per plugin engine, shown on the plugin screen.
@@ -753,6 +758,8 @@ impl Default for SearchState {
             last_query: None,
             handoff_pending: None,
             plugin_message: None,
+            plugins_refreshing: false,
+            plugins_checking_updates: false,
             plugin_progress: None,
             plugin_tests: std::collections::HashMap::new(),
             content_category: "all".to_string(),

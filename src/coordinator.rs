@@ -3,7 +3,7 @@ mod playback_downloads;
 
 use crate::core::commands::Command;
 use crate::core::errors::{AppError, Result};
-use crate::core::events::AppEvent;
+use crate::core::events::{AppEvent, PluginOp};
 use crate::core::state::{
     AppSettings, AppState, ArtworkState, DiscoverSizeFilter, DownloadStats, HistoryEntry,
     PlaybackStatus, PluginProgress, PluginTestState, Screen, TorrentFileEntry, TorrentStatus,
@@ -1446,7 +1446,10 @@ impl AppCoordinator {
                     );
                     self.spawn_plugin_test(engine);
                 }
-                Command::SearchRefreshPlugins => self.spawn_search_plugin_refresh_notifying(),
+                Command::SearchRefreshPlugins => {
+                    self.state.search.plugins_refreshing = true;
+                    self.spawn_search_plugin_refresh_notifying(PluginOp::Refresh);
+                }
                 Command::SearchRecheckRuntime => self.recheck_search_runtime(),
                 Command::SearchUpdatePlugin { engine } => {
                     self.state.search.plugin_message =
@@ -1456,6 +1459,7 @@ impl AppCoordinator {
                 Command::SearchCheckPluginUpdates => {
                     self.state.search.plugin_message =
                         Some(("Checking plugin updates...".to_string(), false));
+                    self.state.search.plugins_checking_updates = true;
                     self.spawn_plugin_updates_check_notifying();
                 }
                 Command::SearchSetContentCategory { category } => {
@@ -2258,6 +2262,7 @@ impl AppCoordinator {
             let _ = tx.send(AppEvent::SearchPluginsChanged {
                 ok: true,
                 message: String::new(),
+                op: PluginOp::Background,
             });
         });
     }
@@ -2270,7 +2275,7 @@ impl AppCoordinator {
                 log("search", format!("runtime recheck ok: {version}"));
                 self.state.search.plugin_message =
                     Some((format!("{version} detected — reloading plugins…"), false));
-                self.spawn_search_plugin_refresh_notifying();
+                self.spawn_search_plugin_refresh_notifying(PluginOp::Background);
             }
             Err(error) => {
                 log("search", format!("runtime recheck failed: {error}"));
@@ -2280,8 +2285,9 @@ impl AppCoordinator {
         }
     }
 
-    /// Explicit refresh from the plugin screen; reports the result.
-    fn spawn_search_plugin_refresh_notifying(&self) {
+    /// Refresh plugins from disk; reports the result. `op` says whether this
+    /// was user-initiated (clears the refresh busy flag) or background.
+    fn spawn_search_plugin_refresh_notifying(&self, op: PluginOp) {
         let data_dir = self.search_data_dir.clone();
         let db = self.search_db.clone();
         let tx = self.event_tx.clone();
@@ -2296,6 +2302,7 @@ impl AppCoordinator {
             let _ = tx.send(AppEvent::SearchPluginsChanged {
                 ok: true,
                 message: format!("Checked {count} plugin(s)"),
+                op,
             });
         });
     }
@@ -2339,6 +2346,7 @@ impl AppCoordinator {
                 let _ = tx.send(AppEvent::SearchPluginsChanged {
                     ok: false,
                     message: "Enter one or more plugin URLs".to_string(),
+                    op: PluginOp::Management,
                 });
                 return;
             }
@@ -2367,6 +2375,7 @@ impl AppCoordinator {
                     let _ = tx.send(AppEvent::SearchPluginsChanged {
                         ok: true,
                         message: format!("{name} is already installed"),
+                        op: PluginOp::Management,
                     });
                     return;
                 }
@@ -2385,7 +2394,11 @@ impl AppCoordinator {
                     ),
                     Err(error) => (false, error),
                 };
-                let _ = tx.send(AppEvent::SearchPluginsChanged { ok, message });
+                let _ = tx.send(AppEvent::SearchPluginsChanged {
+                    ok,
+                    message,
+                    op: PluginOp::Management,
+                });
                 return;
             }
 
@@ -2442,7 +2455,11 @@ impl AppCoordinator {
             } else {
                 parts.join(" · ")
             };
-            let _ = tx.send(AppEvent::SearchPluginsChanged { ok, message });
+            let _ = tx.send(AppEvent::SearchPluginsChanged {
+                ok,
+                message,
+                op: PluginOp::Management,
+            });
         });
     }
 
@@ -2470,7 +2487,11 @@ impl AppCoordinator {
                 Ok(outcome) => (true, outcome.message()),
                 Err(error) => (false, error),
             };
-            let _ = tx.send(AppEvent::SearchPluginsChanged { ok, message });
+            let _ = tx.send(AppEvent::SearchPluginsChanged {
+                ok,
+                message,
+                op: PluginOp::Management,
+            });
         });
     }
 
@@ -2486,6 +2507,7 @@ impl AppCoordinator {
             let _ = tx.send(AppEvent::SearchPluginsChanged {
                 ok: !summary.has_failures(),
                 message: summary.message(),
+                op: PluginOp::CheckUpdates,
             });
         });
     }
@@ -2521,7 +2543,11 @@ impl AppCoordinator {
                 ),
                 Err(error) => (false, error),
             };
-            let _ = tx.send(AppEvent::SearchPluginsChanged { ok, message });
+            let _ = tx.send(AppEvent::SearchPluginsChanged {
+                ok,
+                message,
+                op: PluginOp::Management,
+            });
         });
     }
 
@@ -3522,7 +3548,12 @@ impl AppCoordinator {
                     }
                 }
             }
-            AppEvent::SearchPluginsChanged { ok, message } => {
+            AppEvent::SearchPluginsChanged { ok, message, op } => {
+                match op {
+                    PluginOp::Refresh => self.state.search.plugins_refreshing = false,
+                    PluginOp::CheckUpdates => self.state.search.plugins_checking_updates = false,
+                    PluginOp::Management | PluginOp::Background => {}
+                }
                 self.state.search.plugin_progress = None;
                 self.search.reload_from_disk();
                 if !message.is_empty() {
@@ -4149,5 +4180,77 @@ mod artwork_state_tests {
             coord.artwork_state_for_local(&local),
             ArtworkState::Ready(out)
         );
+    }
+}
+
+#[cfg(test)]
+mod plugin_busy_tests {
+    use super::*;
+
+    fn coordinator() -> (AppCoordinator, tempfile::TempDir) {
+        let tmp = tempfile::tempdir().unwrap();
+        let coord =
+            AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
+                .unwrap();
+        (coord, tmp)
+    }
+
+    #[test]
+    fn refresh_and_update_check_busy_flags_are_independent() {
+        let (mut coord, _tmp) = coordinator();
+        coord.state.search.plugins_refreshing = true;
+        coord.state.search.plugins_checking_updates = true;
+
+        coord.apply_event(AppEvent::SearchPluginsChanged {
+            ok: true,
+            message: String::new(),
+            op: PluginOp::Refresh,
+        });
+        assert!(!coord.state.search.plugins_refreshing);
+        assert!(
+            coord.state.search.plugins_checking_updates,
+            "a refresh completion must not clear the update check"
+        );
+
+        coord.state.search.plugins_refreshing = true;
+        coord.apply_event(AppEvent::SearchPluginsChanged {
+            ok: false,
+            message: "network down".to_string(),
+            op: PluginOp::CheckUpdates,
+        });
+        assert!(coord.state.search.plugins_refreshing);
+        assert!(
+            !coord.state.search.plugins_checking_updates,
+            "a failed check still clears only its own flag"
+        );
+    }
+
+    #[test]
+    fn management_and_background_completions_never_clear_manual_flags() {
+        let (mut coord, _tmp) = coordinator();
+        coord.state.search.plugins_refreshing = true;
+        coord.state.search.plugins_checking_updates = true;
+        for op in [PluginOp::Management, PluginOp::Background] {
+            coord.apply_event(AppEvent::SearchPluginsChanged {
+                ok: true,
+                message: String::new(),
+                op,
+            });
+            assert!(coord.state.search.plugins_refreshing);
+            assert!(coord.state.search.plugins_checking_updates);
+        }
+    }
+
+    #[test]
+    fn dispatch_sets_the_matching_busy_flag_synchronously() {
+        let (mut coord, _tmp) = coordinator();
+        coord.execute(Command::SearchRefreshPlugins);
+        assert!(coord.state.search.plugins_refreshing);
+        assert!(!coord.state.search.plugins_checking_updates);
+
+        let (mut coord, _tmp) = coordinator();
+        coord.execute(Command::SearchCheckPluginUpdates);
+        assert!(coord.state.search.plugins_checking_updates);
+        assert!(!coord.state.search.plugins_refreshing);
     }
 }

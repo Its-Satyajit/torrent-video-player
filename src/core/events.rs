@@ -4,6 +4,20 @@ use crate::media::{ArtworkType, VideoCategory};
 use crate::search::{EngineReport, SearchResult};
 use std::path::PathBuf;
 
+/// Which plugin operation produced a [`AppEvent::SearchPluginsChanged`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PluginOp {
+    /// Manual reload of installed plugin files from disk.
+    Refresh,
+    /// Manual check for newer URL-installed plugin versions.
+    CheckUpdates,
+    /// Install, remove, toggle, or single-plugin update.
+    Management,
+    /// Silent background reload (startup, runtime recheck): never clears a
+    /// user-started busy flag.
+    Background,
+}
+
 /// Events sent from background workers (Tokio runtime, mpv event thread) to
 /// the UI coordinator. The UI never assumes state from button clicks.
 #[derive(Clone, Debug)]
@@ -88,10 +102,12 @@ pub enum AppEvent {
         outcome: std::result::Result<crate::search::PluginTestReport, String>,
     },
     /// A plugin management operation finished (install, remove, toggle,
-    /// refresh). `ok == false` carries the reason.
+    /// refresh). `ok == false` carries the reason. `op` identifies the
+    /// operation so its busy flag is the only one cleared.
     SearchPluginsChanged {
         ok: bool,
         message: String,
+        op: PluginOp,
     },
     /// An automatic plugin update pass finished. `message` is empty when
     /// nothing changed; failures are logged by the manager instead.
