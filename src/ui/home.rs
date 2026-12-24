@@ -858,20 +858,30 @@ impl AppView {
         } else {
             0.0
         };
-        let thumbnail = self.history_thumbnail(entry);
+        // Same artwork lifecycle as the History rows: cached poster, then the
+        // generated thumbnail's real state (pending shows a skeleton inside the
+        // 2:3 poster box, finished/failed shows the monogram).
+        let artwork_state = self.history_artwork_state(entry);
         let entry_click = entry.clone();
         let (display_title, file_name) = self.history_display(entry);
         let card_aria = match &file_name {
             Some(file) => format!("{display_title}, file {file}"),
             None => display_title.clone(),
         };
-        let preview: AnyElement = match thumbnail {
-            Some(path) => img(path)
+        let preview: AnyElement = match &artwork_state {
+            crate::core::state::ArtworkState::Ready(path) => img(path.clone())
                 .size_full()
                 .rounded(px(theme::RADIUS_LG))
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
-            None => components::poster_placeholder(&display_title, LucideIcon::Film, false),
+            crate::core::state::ArtworkState::Pending => components::artwork_skeleton(
+                TILE_WIDTH,
+                layout::poster_height(TILE_WIDTH),
+                theme::RADIUS_LG,
+            ),
+            crate::core::state::ArtworkState::Unavailable => {
+                components::poster_placeholder(&display_title, LucideIcon::Film, false)
+            }
         };
         div()
             .id(format!("home.history.{}.card", entry.id))

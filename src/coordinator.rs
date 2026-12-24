@@ -4044,7 +4044,46 @@ mod artwork_state_tests {
     }
 
     #[test]
-    fn ready_event_clears_pending_for_a_local_file() {
+    fn unrelated_completion_keeps_other_inflight_entries() {
+        let (mut coord, _tmp) = coordinator();
+        coord.thumbnail_inflight.insert(("hashd".to_string(), 0));
+        let other = std::path::PathBuf::from("/tmp/unrelated.mkv");
+        coord.local_thumbnail_inflight.insert(other.clone());
+        coord.apply_event(AppEvent::ThumbnailReady {
+            torrent_id: None,
+            file_index: None,
+            local_path: Some(other.clone()),
+        });
+        assert_eq!(
+            coord.artwork_state_for_torrent("hashd", 0),
+            ArtworkState::Pending,
+            "finishing one local thumbnail must not clear a torrent entry"
+        );
+        assert_eq!(
+            coord.artwork_state_for_local(&other),
+            ArtworkState::Unavailable
+        );
+    }
+
+    #[test]
+    fn navigation_does_not_change_artwork_state() {
+        let (mut coord, _tmp) = coordinator();
+        coord.thumbnail_inflight.insert(("hashe".to_string(), 0));
+        coord.state.screen = Screen::Library;
+        assert_eq!(
+            coord.artwork_state_for_torrent("hashe", 0),
+            ArtworkState::Pending
+        );
+        coord.state.screen = Screen::History;
+        assert_eq!(
+            coord.artwork_state_for_torrent("hashe", 0),
+            ArtworkState::Pending,
+            "moving screens keeps the in-flight artwork pending"
+        );
+    }
+
+    #[test]
+    fn ready_event_for_a_local_file() {
         let (mut coord, _tmp) = coordinator();
         let local = std::path::PathBuf::from("/tmp/other.mkv");
         let out = thumbnails::local_thumbnail_path(&coord.thumbnail_dir, &local);
