@@ -1376,6 +1376,7 @@ fn render_library_row(
     let preview: AnyElement = match thumbnail {
         Some(path) => img(path)
             .size_full()
+            .rounded(px(theme::RADIUS_MD))
             .object_fit(ObjectFit::Cover)
             .into_any_element(),
         None => components::poster_placeholder(&title, LucideIcon::Film, false),

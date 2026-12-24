@@ -430,6 +430,7 @@ impl AppView {
                 .child(
                     img(path)
                         .size_full()
+                        .rounded(px(theme::RADIUS_XL))
                         .object_fit(ObjectFit::Cover)
                         .into_any_element(),
                 )
@@ -858,6 +859,7 @@ impl AppView {
         let preview: AnyElement = match thumbnail {
             Some(path) => img(path)
                 .size_full()
+                .rounded(px(theme::RADIUS_LG))
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
             None => components::poster_placeholder(&display_title, LucideIcon::Film, false),

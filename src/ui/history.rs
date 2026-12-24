@@ -225,6 +225,7 @@ impl AppView {
             let preview: AnyElement = match &artwork {
                 Some(path) => img(path.clone())
                     .size_full()
+                    .rounded(px(theme::RADIUS_SM))
                     .object_fit(ObjectFit::Cover)
                     .into_any_element(),
                 None => components::poster_placeholder(&display_title, LucideIcon::Film, false),

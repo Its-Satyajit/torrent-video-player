@@ -390,9 +390,14 @@ pub fn media_poster_card(
         Some(path) => div()
             .size_full()
             .overflow_hidden()
+            .rounded(px(theme::RADIUS_LG))
             .child(
                 gpui::img(path)
                     .size_full()
+                    // Round the image itself: overflow_hidden on the parent
+                    // does not clip image quads to the corner radius, which
+                    // left square poster corners poking past the tile.
+                    .rounded(px(theme::RADIUS_LG))
                     .object_fit(ObjectFit::Cover)
                     .into_any_element(),
             )
