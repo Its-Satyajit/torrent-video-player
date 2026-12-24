@@ -2,7 +2,7 @@
 //! deduplication by torrent identity, video-only filtering, content-category
 //! views, adult visibility, provider filtering and sorting.
 
-use crate::core::state::{DiscoverSizeFilter, ResultInspection, SearchSort};
+use crate::core::state::{DiscoverSizeFilter, ResultInspection, SearchSort, now_unix};
 use crate::media::VideoCategory;
 use crate::search::SearchResult;
 use std::collections::HashMap;
@@ -91,6 +91,10 @@ pub struct DiscoverSummary {
 /// confirmed-video status, quality markers, seeders/leechers, provider source
 /// count and a sensible file-size band.
 fn recommended_score(entry: &DiscoverEntry, query: &str) -> f64 {
+    recommended_score_at(entry, query, now_unix())
+}
+
+fn recommended_score_at(entry: &DiscoverEntry, query: &str, now: i64) -> f64 {
     let name = entry
         .inspection
         .inspection()
@@ -120,6 +124,7 @@ fn recommended_score(entry: &DiscoverEntry, query: &str) -> f64 {
         + leechers_score(entry.result.leech)
         + sources_score(entry.provider_count)
         + size_suitability_score(size_bytes)
+        + age_score(entry.result.pub_date, now)
         - release_quality_penalty(&name)
 }
 
@@ -237,6 +242,17 @@ fn size_suitability_score(bytes: i64) -> f64 {
     } else {
         2.0
     }
+}
+
+/// Freshness bonus: newer uploads get a small boost (max 8 points) that
+/// decays over roughly two weeks, so age helps without overpowering title
+/// match and quality.
+fn age_score(pub_date: Option<i64>, now: i64) -> f64 {
+    let Some(published) = pub_date.filter(|date| *date > 0) else {
+        return 0.0;
+    };
+    let age_days = ((now - published).max(0) as f64) / 86_400.0;
+    8.0 * (-age_days / 14.0).exp()
 }
 
 /// Organize search results into the Discover view.
@@ -1204,5 +1220,40 @@ mod tests {
             "1080p only, no HDR bonus"
         );
         assert!(release_quality_penalty(&entry.result.name) > 0.0);
+    }
+    #[test]
+    fn recommended_gives_newer_uploads_a_freshness_bonus() {
+        let now = 1_800_000_000;
+        let make = |hash: &str, date: Option<i64>| {
+            let mut r = result(
+                &format!(
+                    "magnet:?xt=urn:btih:{hash}|Movie.2026.1080p.WEBRip.x264|-1|100|10|e1||-1"
+                ),
+                "e1",
+            );
+            r.pub_date = date;
+            DiscoverEntry {
+                index: 0,
+                result: r,
+                inspection: ResultInspection::Pending,
+                provider_count: 1,
+                poster: None,
+                same_content: 1,
+            }
+        };
+        let fresh = make("8080808080808080808080808080808080808080", Some(now - 3600));
+        let old = make(
+            "8181818181818181818181818181818181818181",
+            Some(now - 60 * 86_400),
+        );
+        let unknown = make("8282828282828282828282828282828282828282", None);
+        let fresh_score = recommended_score_at(&fresh, "movie 2026", now);
+        let old_score = recommended_score_at(&old, "movie 2026", now);
+        let unknown_score = recommended_score_at(&unknown, "movie 2026", now);
+        assert!(fresh_score > old_score, "{fresh_score} vs {old_score}");
+        assert!(fresh_score > unknown_score);
+        assert!((fresh_score - old_score) <= 8.0);
+        assert!(age_score(Some(now), now) <= 8.0);
+        assert_eq!(age_score(None, now), 0.0);
     }
 }
