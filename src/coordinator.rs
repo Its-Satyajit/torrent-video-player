@@ -38,6 +38,65 @@ pub struct AppPaths {
     pub default_download_dir: PathBuf,
 }
 
+/// Write a `.tvpbackup` archive. The save dialog may hand back a path without
+/// our extension, so the extension is added when missing.
+fn create_library_backup_at(
+    data_dir: &Path,
+    download_dir: &Path,
+    db: &Database,
+    target: &Path,
+) -> std::result::Result<crate::backup::BackupManifest, String> {
+    let target = match target.extension() {
+        Some(extension) if extension == crate::backup::BACKUP_EXTENSION => target.to_path_buf(),
+        _ => PathBuf::from(format!(
+            "{}.{}",
+            target.display(),
+            crate::backup::BACKUP_EXTENSION
+        )),
+    };
+    let manifest = crate::backup::create_backup(data_dir, download_dir, db, &target)?;
+    log(
+        "backup",
+        format!(
+            "created target={} entries={} torrents={} plugins={}",
+            target.display(),
+            manifest.entry_count(),
+            manifest.counts.torrents,
+            manifest.counts.plugins
+        ),
+    );
+    Ok(manifest)
+}
+
+/// Restore a `.tvpbackup` over `data_dir`. Writes a `pre-restore-*.tvpbackup`
+/// next to `source` first; the running process keeps its old database until
+/// the app restarts.
+fn restore_library_backup_at(
+    data_dir: &Path,
+    download_dir: &Path,
+    db: &Database,
+    source: &Path,
+) -> std::result::Result<crate::backup::BackupManifest, String> {
+    crate::backup::inspect_backup(source)?;
+    let safety = source.with_file_name(format!(
+        "pre-restore-{}",
+        crate::backup::suggested_file_name()
+    ));
+    create_library_backup_at(data_dir, download_dir, db, &safety)?;
+    let manifest = crate::backup::restore_backup(source, data_dir)?;
+    log(
+        "backup",
+        format!(
+            "restored from={} safety={} torrents={} plugins={}",
+            source.display(),
+            safety.display(),
+            manifest.counts.torrents,
+            manifest.counts.plugins
+        ),
+    );
+    Ok(manifest)
+}
+
 impl AppPaths {
     pub fn app_default() -> Self {
         let data_dir = dirs::data_dir()
@@ -732,72 +791,108 @@ impl AppCoordinator {
         self.state.notify(message);
     }
 
+    fn backup_database(&self) -> std::result::Result<Arc<Database>, String> {
+        self.search_db
+            .clone()
+            .or_else(|| self.library.db().cloned())
+            .ok_or_else(|| "the library database is not available".to_string())
+    }
+
     /// Write a `.tvpbackup` of the library database, plugins, posters and
-    /// torrent resume state into `target`.
+    /// torrent resume state into `target`, on the UI thread.
     pub fn create_library_backup(
         &mut self,
         target: &Path,
     ) -> std::result::Result<crate::backup::BackupManifest, String> {
-        let db = self
-            .search_db
-            .clone()
-            .or_else(|| self.library.db().cloned())
-            .ok_or_else(|| "the library database is not available".to_string())?;
-        // The save dialog may hand back a path without our extension.
-        let target = match target.extension() {
-            Some(extension) if extension == crate::backup::BACKUP_EXTENSION => target.to_path_buf(),
-            _ => PathBuf::from(format!(
-                "{}.{}",
-                target.display(),
-                crate::backup::BACKUP_EXTENSION
-            )),
-        };
-        let target = target.as_path();
-        let manifest = crate::backup::create_backup(
+        let db = self.backup_database()?;
+        create_library_backup_at(
             &self.search_data_dir,
             &self.state.settings.download_dir,
             &db,
             target,
-        )?;
-        log(
-            "backup",
-            format!(
-                "created target={} entries={} torrents={} plugins={}",
-                target.display(),
-                manifest.entry_count(),
-                manifest.counts.torrents,
-                manifest.counts.plugins
-            ),
-        );
-        Ok(manifest)
+        )
     }
 
-    /// Restore a `.tvpbackup` over the current data directory. Writes a
-    /// `pre-restore-*.tvpbackup` next to `source` first; the running process
-    /// keeps its old database until the app restarts.
+    /// Restore a `.tvpbackup` over the current data directory, on the UI
+    /// thread. Writes a `pre-restore-*.tvpbackup` next to `source` first; the
+    /// running process keeps its old database until the app restarts.
     pub fn restore_library_backup(
         &mut self,
         source: &Path,
     ) -> std::result::Result<crate::backup::BackupManifest, String> {
-        crate::backup::inspect_backup(source)?;
-        let safety = source.with_file_name(format!(
-            "pre-restore-{}",
-            crate::backup::suggested_file_name()
-        ));
-        self.create_library_backup(&safety)?;
-        let manifest = crate::backup::restore_backup(source, &self.search_data_dir)?;
-        log(
-            "backup",
-            format!(
-                "restored from={} safety={} torrents={} plugins={}",
-                source.display(),
-                safety.display(),
-                manifest.counts.torrents,
-                manifest.counts.plugins
-            ),
-        );
+        let db = self.backup_database()?;
+        let manifest = restore_library_backup_at(
+            &self.search_data_dir,
+            &self.state.settings.download_dir,
+            &db,
+            source,
+        )?;
         self.search.reload_from_disk();
         Ok(manifest)
+    }
+
+    /// Start a library backup in a background thread; clears
+    /// `backup_creating` when [`AppEvent::BackupCreated`] arrives.
+    fn spawn_library_backup(&mut self, target: PathBuf) {
+        let Some(db) = self.backup_database().ok() else {
+            self.state
+                .error("Backup failed: the library database is not available");
+            self.state.backup_creating = false;
+            return;
+        };
+        let data_dir = self.search_data_dir.clone();
+        let download_dir = self.state.settings.download_dir.clone();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let event = match create_library_backup_at(&data_dir, &download_dir, &db, &target) {
+                Ok(manifest) => AppEvent::BackupCreated {
+                    ok: true,
+                    message: format!(
+                        "Backup saved: {} torrents, {} media items, {} plugins.",
+                        manifest.counts.torrents,
+                        manifest.counts.media_items,
+                        manifest.counts.plugins
+                    ),
+                },
+                Err(error) => AppEvent::BackupCreated {
+                    ok: false,
+                    message: format!("Backup failed: {error}"),
+                },
+            };
+            let _ = tx.send(event);
+        });
+    }
+
+    /// Start a library restore in a background thread; clears
+    /// `backup_restoring` when [`AppEvent::BackupRestored`] arrives.
+    fn spawn_library_restore(&mut self, source: PathBuf) {
+        let Some(db) = self.backup_database().ok() else {
+            self.state
+                .error("Restore failed: the library database is not available");
+            self.state.backup_restoring = false;
+            return;
+        };
+        let data_dir = self.search_data_dir.clone();
+        let download_dir = self.state.settings.download_dir.clone();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let event = match restore_library_backup_at(&data_dir, &download_dir, &db, &source) {
+                Ok(manifest) => AppEvent::BackupRestored {
+                    ok: true,
+                    message: format!(
+                        "Restored {} torrents, {} media items and {} plugins. Restart Torrent Video Player to load the restored library.",
+                        manifest.counts.torrents,
+                        manifest.counts.media_items,
+                        manifest.counts.plugins
+                    ),
+                },
+                Err(error) => AppEvent::BackupRestored {
+                    ok: false,
+                    message: format!("Restore failed: {error}"),
+                },
+            };
+            let _ = tx.send(event);
+        });
     }
 
     /// Persist the user's light/dark theme choice without going through the
@@ -1486,25 +1581,15 @@ impl AppCoordinator {
                     self.close_media_details();
                 }
                 Command::BackupCreate { path } => {
-                    match self.create_library_backup(Path::new(&path)) {
-                        Ok(manifest) => self.report_notice(format!(
-                            "Backup saved: {} torrents, {} media items, {} plugins.",
-                            manifest.counts.torrents,
-                            manifest.counts.media_items,
-                            manifest.counts.plugins
-                        )),
-                        Err(error) => self.report_error(format!("Backup failed: {error}")),
+                    if !self.state.backup_creating {
+                        self.state.backup_creating = true;
+                        self.spawn_library_backup(PathBuf::from(path));
                     }
                 }
                 Command::BackupRestore { path } => {
-                    match self.restore_library_backup(Path::new(&path)) {
-                        Ok(manifest) => self.report_notice(format!(
-                            "Restored {} torrents, {} media items and {} plugins. Restart Torrent Video Player to load the restored library.",
-                            manifest.counts.torrents,
-                            manifest.counts.media_items,
-                            manifest.counts.plugins
-                        )),
-                        Err(error) => self.report_error(format!("Restore failed: {error}")),
+                    if !self.state.backup_restoring {
+                        self.state.backup_restoring = true;
+                        self.spawn_library_restore(PathBuf::from(path));
                     }
                 }
                 Command::MediaSetCategory { item_id, category } => {
@@ -3493,6 +3578,23 @@ impl AppCoordinator {
                     self.queue_inspections_for_results(request_id);
                 }
             }
+            AppEvent::BackupCreated { ok, message } => {
+                self.state.backup_creating = false;
+                if ok {
+                    self.state.notify(message);
+                } else {
+                    self.state.error(message);
+                }
+            }
+            AppEvent::BackupRestored { ok, message } => {
+                self.state.backup_restoring = false;
+                if ok {
+                    self.search.reload_from_disk();
+                    self.state.notify(message);
+                } else {
+                    self.state.error(message);
+                }
+            }
             AppEvent::PluginAutoUpdateFinished { message } => {
                 self.auto_plugin_update_running = false;
                 self.search.reload_from_disk();
@@ -4252,5 +4354,67 @@ mod plugin_busy_tests {
         coord.execute(Command::SearchCheckPluginUpdates);
         assert!(coord.state.search.plugins_checking_updates);
         assert!(!coord.state.search.plugins_refreshing);
+    }
+}
+
+#[cfg(test)]
+mod backup_busy_tests {
+    use super::*;
+
+    fn coordinator() -> (AppCoordinator, tempfile::TempDir) {
+        let tmp = tempfile::tempdir().unwrap();
+        let coord =
+            AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
+                .unwrap();
+        (coord, tmp)
+    }
+
+    #[test]
+    fn backup_and_restore_flags_are_separate_and_clear_on_result() {
+        let (mut coord, _tmp) = coordinator();
+        coord.state.backup_creating = true;
+        coord.state.backup_restoring = true;
+
+        coord.apply_event(AppEvent::BackupCreated {
+            ok: false,
+            message: "Backup failed: disk full".to_string(),
+        });
+        assert!(!coord.state.backup_creating);
+        assert!(
+            coord.state.backup_restoring,
+            "a backup failure must not clear the restore flag"
+        );
+        assert!(
+            coord
+                .state()
+                .notification
+                .as_ref()
+                .is_some_and(|n| n.is_error),
+            "failure is reported to the user"
+        );
+
+        coord.apply_event(AppEvent::BackupRestored {
+            ok: true,
+            message: "Restored".to_string(),
+        });
+        assert!(!coord.state.backup_restoring);
+    }
+
+    #[test]
+    fn dispatch_sets_the_matching_backup_flag() {
+        let (mut coord, tmp) = coordinator();
+        let path = tmp.path().join("b.tvpbackup");
+        coord.execute(Command::BackupCreate {
+            path: path.to_string_lossy().to_string(),
+        });
+        assert!(coord.state.backup_creating);
+        assert!(!coord.state.backup_restoring);
+
+        let (mut coord, _tmp) = coordinator();
+        coord.execute(Command::BackupRestore {
+            path: path.to_string_lossy().to_string(),
+        });
+        assert!(coord.state.backup_restoring);
+        assert!(!coord.state.backup_creating);
     }
 }

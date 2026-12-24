@@ -464,6 +464,9 @@ pub struct AppView {
     pub(crate) plugin_url_input: Entity<TextInput>,
     pub(crate) pending_plugin_install: Option<PluginInstallTarget>,
     pub(crate) pending_confirmation: Option<DestructiveAction>,
+    /// A confirmed restore is running; the dialog stays open until the
+    /// coordinator clears `backup_restoring`.
+    pub(crate) restore_in_dialog: bool,
     pub(crate) confirm_input: Entity<TextInput>,
     pub(crate) confirm_cancel_focus: FocusHandle,
     confirm_focus_pending: bool,
@@ -491,6 +494,10 @@ pub struct AppView {
     pub(crate) provider_key_inputs:
         std::collections::HashMap<crate::media::providers::ProviderId, Entity<TextInput>>,
     pub(crate) settings_draft: AppSettings,
+    /// A settings save is being applied. The save itself runs synchronously on
+    /// the UI thread today, so this only guards re-entry and keeps the Save
+    /// control disabled if the save ever moves off the UI thread.
+    pub(crate) settings_saving: bool,
     pub(crate) is_fullscreen: bool,
     /// Explicit light/dark override; `None` follows the platform appearance.
     pub(crate) theme_override: Option<bool>,
@@ -978,6 +985,7 @@ impl AppView {
             plugin_url_input,
             pending_plugin_install: None,
             pending_confirmation: None,
+            restore_in_dialog: false,
             confirm_input,
             confirm_cancel_focus,
             confirm_focus_pending: false,
@@ -1002,6 +1010,7 @@ impl AppView {
             settings_pending_focus: None,
             provider_key_inputs,
             settings_draft: settings,
+            settings_saving: false,
             is_fullscreen: false,
             theme_override,
             up_next: None,
@@ -1496,6 +1505,9 @@ impl AppView {
     }
 
     pub(crate) fn cancel_confirmation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.restore_in_dialog {
+            return;
+        }
         self.pending_confirmation = None;
         self.confirm_focus_pending = false;
         window.focus(&self.focus_handle, cx);
@@ -1512,6 +1524,19 @@ impl AppView {
                 return;
             }
         }
+        if matches!(action, DestructiveAction::RestoreBackup { .. }) {
+            // Keep the dialog open while the restore runs; the coordinator
+            // clears `backup_restoring` when the result event arrives.
+            if self.restore_in_dialog {
+                return;
+            }
+            self.restore_in_dialog = true;
+            self.confirm_focus_pending = false;
+            action.execute(self, cx);
+            window.focus(&self.focus_handle, cx);
+            cx.notify();
+            return;
+        }
         self.pending_confirmation = None;
         self.confirm_focus_pending = false;
         action.execute(self, cx);
@@ -1521,12 +1546,26 @@ impl AppView {
 
     fn render_confirmation_dialog(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         use crate::ui::theme;
+        if self.restore_in_dialog && !self.coordinator.state().backup_restoring {
+            self.restore_in_dialog = false;
+            self.pending_confirmation = None;
+        }
         let action = self.pending_confirmation.clone()?;
         let title = action.title();
         let body = action.body();
         let detail = action.detail();
-        let confirm_label = action.confirm_label();
-        let confirm_icon = action.confirm_icon();
+        let restore_running =
+            self.restore_in_dialog && matches!(action, DestructiveAction::RestoreBackup { .. });
+        let confirm_label = if restore_running {
+            "Restoring…".to_string()
+        } else {
+            action.confirm_label()
+        };
+        let confirm_icon = if restore_running {
+            LucideIcon::LoaderCircle
+        } else {
+            action.confirm_icon()
+        };
         let typed_word = action.typed_confirmation_word();
         let typed_ok = typed_word.is_none_or(|word| {
             self.confirm_input
@@ -1535,14 +1574,17 @@ impl AppView {
                 .trim()
                 .eq_ignore_ascii_case(word)
         });
+        let accept_ok = typed_ok && !restore_running;
         let accept =
             widgets::danger_button_with_icon("confirm.accept", confirm_label, confirm_icon)
-                .aria_disabled(!typed_ok)
-                .opacity(if typed_ok { 1.0 } else { 0.5 })
+                .aria_disabled(!accept_ok)
+                .opacity(if accept_ok { 1.0 } else { 0.5 })
                 .on_click(cx.listener(|view, _, window, cx| {
                     view.confirm_pending_action(window, cx);
                 }));
         let cancel = widgets::button("confirm.cancel", "Cancel")
+            .aria_disabled(restore_running)
+            .when(restore_running, |el| el.opacity(0.5))
             .track_focus(&self.confirm_cancel_focus)
             .tab_stop(true)
             .on_click(cx.listener(|view, _, window, cx| {
@@ -1629,6 +1671,27 @@ impl AppView {
                     .font_family(theme::FONT_MONO)
                     .text_color(rgb(theme::text_muted()))
                     .child(detail),
+            );
+        }
+        if restore_running {
+            dialog = dialog.child(
+                div()
+                    .id("confirm.restore_progress")
+                    .role(gpui::Role::Status)
+                    .aria_label("Restoring backup")
+                    .accessibility_id("confirm.restore_progress")
+                    .debug_selector(|| "confirm.restore_progress".to_string())
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child(
+                        widgets::icon(LucideIcon::LoaderCircle)
+                            .size(px(13.0))
+                            .text_color(rgb(theme::accent_soft())),
+                    )
+                    .child("Restoring backup…"),
             );
         }
         if let Some(word) = typed_word {
@@ -2318,11 +2381,16 @@ impl AppView {
             cx.notify();
             return;
         }
+        if self.settings_saving {
+            return;
+        }
         let settings = form.settings;
         self.write_settings_inputs(&settings, cx);
         self.settings_draft = settings.clone();
         self.settings_pending_focus = None;
+        self.settings_saving = true;
         self.coordinator.execute(Command::SaveSettings { settings });
+        self.settings_saving = false;
         cx.notify();
     }
 

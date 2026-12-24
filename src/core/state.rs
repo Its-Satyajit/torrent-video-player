@@ -798,6 +798,10 @@ pub struct AppState {
     pub providers: Vec<ProviderStatus>,
     /// Provider whose key test is currently running, if any.
     pub provider_testing: Option<ProviderId>,
+    /// A library backup archive is being written in the background.
+    pub backup_creating: bool,
+    /// A backup restore is running in the background.
+    pub backup_restoring: bool,
 }
 
 impl AppState {
@@ -838,6 +842,8 @@ impl AppState {
             media_rules,
             providers: Vec::new(),
             provider_testing: None,
+            backup_creating: false,
+            backup_restoring: false,
         };
         if let Some(value) = invalid_default_category {
             state.error(crate::search::unsupported_default_category_message(&value));

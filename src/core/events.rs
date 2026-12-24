@@ -96,6 +96,16 @@ pub enum AppEvent {
         total: usize,
         current: String,
     },
+    /// A library backup finished (success or failure).
+    BackupCreated {
+        ok: bool,
+        message: String,
+    },
+    /// A library restore finished (success or failure).
+    BackupRestored {
+        ok: bool,
+        message: String,
+    },
     /// A manual plugin self-test on the Plugins page finished.
     PluginTestFinished {
         engine: String,

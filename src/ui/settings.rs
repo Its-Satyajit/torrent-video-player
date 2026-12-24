@@ -1125,14 +1125,23 @@ impl AppView {
     fn render_settings_header(&mut self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let form = self.settings_form_state(cx);
         let dirty = form.dirty;
+        let saving = self.settings_saving;
+        let save_disabled = !dirty || saving;
         // --- Build page -------------------------------------------------------------
-        let save_button =
-            primary_button_with_icon("settings.save", "Save changes", LucideIcon::Save)
-                .aria_disabled(!dirty)
-                .when(!dirty, |el| el.opacity(0.5))
-                .when(dirty, |el| {
-                    el.on_click(cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)))
-                });
+        let save_button = primary_button_with_icon(
+            "settings.save",
+            if saving { "Saving…" } else { "Save changes" },
+            if saving {
+                LucideIcon::LoaderCircle
+            } else {
+                LucideIcon::Save
+            },
+        )
+        .aria_disabled(save_disabled)
+        .when(save_disabled, |el| el.opacity(0.5))
+        .when(!save_disabled, |el| {
+            el.on_click(cx.listener(|view, _, _, cx| view.apply_settings_from_inputs(cx)))
+        });
         let save_area = div()
             .flex()
             .items_center()
@@ -2081,6 +2090,8 @@ impl AppView {
             }
         }
         {
+            let backup_creating = self.coordinator.state().backup_creating;
+            let backup_restoring = self.coordinator.state().backup_restoring;
             let label = "Back up library and plugins";
             let desc = "Saves library metadata, playback history, plugins, posters and torrent state to one .tvpbackup file. Downloaded videos are not included — they can be downloaded again.";
             if data_section_match || matches_query(&query, &[label, desc, "backup", "export"]) {
@@ -2091,40 +2102,50 @@ impl AppView {
                         .child(
                             button_with_icon(
                                 "settings.backup.create",
-                                "Back up…",
-                                LucideIcon::DatabaseBackup,
-                            )
-                            .on_click(cx.listener(
-                                |_view, _, _, cx| {
-                                    let directory = dirs::home_dir()
-                                        .unwrap_or_else(|| std::path::PathBuf::from("."));
-                                    let suggested = crate::backup::suggested_file_name();
-                                    let receiver =
-                                        cx.prompt_for_new_path(&directory, Some(&suggested));
-                                    cx.spawn(async move |view, cx| match receiver.await {
-                                        Ok(Ok(Some(path))) => {
-                                            let _ = view.update(cx, |view, cx| {
-                                                view.coordinator.execute(Command::BackupCreate {
-                                                    path: path.to_string_lossy().to_string(),
-                                                });
-                                                cx.notify();
-                                            });
-                                        }
-                                        Ok(Ok(None)) => {}
-                                        Ok(Err(error)) => {
-                                            let _ = view.update(cx, |view, cx| {
-                                                view.coordinator.report_error(format!(
-                                                    "Save dialog unavailable: {error}"
-                                                ));
-                                                cx.notify();
-                                            });
-                                        }
-                                        Err(_) => {}
-                                    })
-                                    .detach();
-                                    cx.notify();
+                                if backup_creating {
+                                    "Backing up…"
+                                } else {
+                                    "Back up…"
                                 },
-                            )),
+                                if backup_creating {
+                                    LucideIcon::LoaderCircle
+                                } else {
+                                    LucideIcon::DatabaseBackup
+                                },
+                            )
+                            .aria_disabled(backup_creating)
+                            .when(backup_creating, |el| el.opacity(0.6))
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                if view.coordinator.state().backup_creating {
+                                    return;
+                                }
+                                let directory = dirs::home_dir()
+                                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                                let suggested = crate::backup::suggested_file_name();
+                                let receiver = cx.prompt_for_new_path(&directory, Some(&suggested));
+                                cx.spawn(async move |view, cx| match receiver.await {
+                                    Ok(Ok(Some(path))) => {
+                                        let _ = view.update(cx, |view, cx| {
+                                            view.coordinator.execute(Command::BackupCreate {
+                                                path: path.to_string_lossy().to_string(),
+                                            });
+                                            cx.notify();
+                                        });
+                                    }
+                                    Ok(Ok(None)) => {}
+                                    Ok(Err(error)) => {
+                                        let _ = view.update(cx, |view, cx| {
+                                            view.coordinator.report_error(format!(
+                                                "Save dialog unavailable: {error}"
+                                            ));
+                                            cx.notify();
+                                        });
+                                    }
+                                    Err(_) => {}
+                                })
+                                .detach();
+                                cx.notify();
+                            })),
                         )
                         .into_any_element(),
                 ));
@@ -2139,49 +2160,58 @@ impl AppView {
                         .child(
                             button_with_icon(
                                 "settings.backup.restore",
-                                "Restore…",
-                                LucideIcon::Undo2,
+                                if backup_restoring {
+                                    "Restoring…"
+                                } else {
+                                    "Restore…"
+                                },
+                                if backup_restoring {
+                                    LucideIcon::LoaderCircle
+                                } else {
+                                    LucideIcon::Undo2
+                                },
                             )
-                            .on_click(cx.listener(
-                                |_view, _, _, cx| {
-                                    let receiver = cx.prompt_for_paths(PathPromptOptions {
-                                        files: true,
-                                        directories: false,
-                                        multiple: false,
-                                        prompt: Some(gpui::SharedString::from(
-                                            "Open a .tvpbackup file",
-                                        )),
-                                    });
-                                    cx.spawn(async move |view, cx| match receiver.await {
-                                        Ok(Ok(Some(paths))) => {
-                                            if let Some(path) = paths.into_iter().next() {
-                                                let _ = view.update(cx, |view, cx| {
-                                                    view.request_confirmation(
-                                                        DestructiveAction::RestoreBackup {
-                                                            path: path
-                                                                .to_string_lossy()
-                                                                .to_string(),
-                                                        },
-                                                        cx,
-                                                    );
-                                                });
-                                            }
-                                        }
-                                        Ok(Ok(None)) => {}
-                                        Ok(Err(error)) => {
+                            .aria_disabled(backup_restoring)
+                            .when(backup_restoring, |el| el.opacity(0.6))
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                if view.coordinator.state().backup_restoring {
+                                    return;
+                                }
+                                let receiver = cx.prompt_for_paths(PathPromptOptions {
+                                    files: true,
+                                    directories: false,
+                                    multiple: false,
+                                    prompt: Some(gpui::SharedString::from(
+                                        "Open a .tvpbackup file",
+                                    )),
+                                });
+                                cx.spawn(async move |view, cx| match receiver.await {
+                                    Ok(Ok(Some(paths))) => {
+                                        if let Some(path) = paths.into_iter().next() {
                                             let _ = view.update(cx, |view, cx| {
-                                                view.coordinator.report_error(format!(
-                                                    "File dialog unavailable: {error}"
-                                                ));
-                                                cx.notify();
+                                                view.request_confirmation(
+                                                    DestructiveAction::RestoreBackup {
+                                                        path: path.to_string_lossy().to_string(),
+                                                    },
+                                                    cx,
+                                                );
                                             });
                                         }
-                                        Err(_) => {}
-                                    })
-                                    .detach();
-                                    cx.notify();
-                                },
-                            )),
+                                    }
+                                    Ok(Ok(None)) => {}
+                                    Ok(Err(error)) => {
+                                        let _ = view.update(cx, |view, cx| {
+                                            view.coordinator.report_error(format!(
+                                                "File dialog unavailable: {error}"
+                                            ));
+                                            cx.notify();
+                                        });
+                                    }
+                                    Err(_) => {}
+                                })
+                                .detach();
+                                cx.notify();
+                            })),
                         )
                         .into_any_element(),
                 ));
