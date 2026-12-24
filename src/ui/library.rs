@@ -257,58 +257,62 @@ impl AppView {
 
         let data = self.library_data_cached(filter, source, sort, &query);
 
-        let content_width = viewport_width;
+        // The grid is measured against the workspace, not the whole window:
+        // the 232 px navigation rail is not available to the poster grid.
+        let workspace_width = if compact {
+            viewport_width
+        } else {
+            (viewport_width - layout::SIDEBAR_WIDTH).max(320.0)
+        };
         let horizontal_padding = if compact {
             layout::CONTENT_PADDING_COMPACT * 2.0
         } else {
             layout::CONTENT_PADDING_X * 2.0
         };
-        let available = (content_width - horizontal_padding).max(180.0);
-        let grid_gap = 16.0;
-        let grid_cols = layout::responsive_columns(viewport_width, 180.0, grid_gap, 24).max(1);
+        let available = (workspace_width - horizontal_padding).max(180.0);
+        let grid_gap = layout::CARD_GAP;
+        const MIN_POSTER_WIDTH: f32 = 168.0;
+        let grid_cols =
+            (((available + grid_gap) / (MIN_POSTER_WIDTH + grid_gap)).floor() as usize).clamp(1, 8);
         let card_width = ((available - grid_gap * (grid_cols.saturating_sub(1) as f32))
             / grid_cols as f32)
-            .clamp(148.0, 230.0);
-        let poster_height = (card_width * 1.36).clamp(200.0, 310.0);
+            .clamp(148.0, 220.0);
+        // Every poster tile keeps the 2:3 artwork ratio.
+        let poster_height = layout::poster_height(card_width);
 
-        let header_action = div()
+        let view_toggle = div()
             .flex()
             .items_center()
-            .gap_2()
-            .when(!compact, |el| {
-                el.child(div().w(px(250.0)).child(self.library_search_input.clone()))
-            })
+            .gap_1()
+            .p(px(2.0))
+            .rounded(px(theme::RADIUS_MD))
+            .bg(rgb(theme::surface()))
+            .border_1()
+            .border_color(rgba(theme::subtle_border()))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        components::segmented_option(
-                            "library.view.grid",
-                            "Grid",
-                            view_mode == LibraryView::Grid,
-                        )
-                        .aria_label("Grid view")
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.library_view = LibraryView::Grid;
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        components::segmented_option(
-                            "library.view.list",
-                            "List",
-                            view_mode == LibraryView::List,
-                        )
-                        .aria_label("List view")
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.library_view = LibraryView::List;
-                            cx.notify();
-                        })),
-                    ),
+                components::segmented_option(
+                    "library.view.grid",
+                    "Grid",
+                    view_mode == LibraryView::Grid,
+                )
+                .aria_label("Grid view")
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.library_view = LibraryView::Grid;
+                    cx.notify();
+                })),
             )
-            .into_any_element();
+            .child(
+                components::segmented_option(
+                    "library.view.list",
+                    "List",
+                    view_mode == LibraryView::List,
+                )
+                .aria_label("List view")
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.library_view = LibraryView::List;
+                    cx.notify();
+                })),
+            );
 
         let mut content = div()
             .when(compact, |el| {
@@ -327,20 +331,24 @@ impl AppView {
                 "library.heading",
                 "Library",
                 "Your media collection, all in one place.",
-                Some(header_action),
+                None,
             ));
 
         if compact {
             content = content.child(div().w_full().child(self.library_search_input.clone()));
         }
 
-        // Media category tabs, sort and the independent source filter.
+        // Toolbar row 1: category tabs on the left, library search and the
+        // grid/list switch on the right.
         let mut category_row = div()
             .flex()
-            .when(compact, |el| el.flex_col().items_start().gap_3())
-            .when(!compact, |el| el.items_center().justify_between())
+            .items_center()
             .gap_4()
-            .w_full();
+            .w_full()
+            .min_w_0()
+            // Tabs stay on the left; search and the view switch sit at the
+            // trailing edge of the same toolbar row.
+            .when(!compact, |el| el.justify_between());
         if source.shows_media() {
             category_row =
                 category_row.child(div().flex().flex_wrap().items_center().gap_3().children(
@@ -354,94 +362,151 @@ impl AppView {
                     }),
                 ));
         }
-        category_row = category_row.child(
+        if !compact {
+            category_row = category_row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_shrink_0()
+                    .child(div().w(px(240.0)).child(self.library_search_input.clone()))
+                    .child(view_toggle),
+            );
+        } else {
+            category_row = category_row.child(div().w_full().child(view_toggle));
+        }
+        content = content.child(
             div()
                 .flex()
                 .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(theme::text_muted()))
-                        .child("Sort"),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .p(px(2.0))
-                        .rounded(px(theme::RADIUS_MD))
-                        .bg(rgb(theme::surface()))
-                        .border_1()
-                        .border_color(rgba(theme::subtle_border()))
-                        .child(
-                            components::segmented_option(
-                                "library.sort.recent",
-                                "Recent",
-                                sort == LibrarySort::Recent,
-                            )
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.library_sort = LibrarySort::Recent;
-                                cx.notify();
-                            })),
-                        )
-                        .child(
-                            components::segmented_option(
-                                "library.sort.name",
-                                "Name",
-                                sort == LibrarySort::Name,
-                            )
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.library_sort = LibrarySort::Name;
-                                cx.notify();
-                            })),
-                        )
-                        .child(
-                            components::segmented_option(
-                                "library.sort.size",
-                                "Size",
-                                sort == LibrarySort::Size,
-                            )
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.library_sort = LibrarySort::Size;
-                                cx.notify();
-                            })),
-                        ),
-                ),
+                .gap_4()
+                .w_full()
+                .min_w_0()
+                .when(compact, |el| el.flex_wrap())
+                .child(category_row),
         );
-        content = content.child(category_row);
+
+        let sort_control = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child("Sort"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .p(px(2.0))
+                    .rounded(px(theme::RADIUS_MD))
+                    .bg(rgb(theme::surface()))
+                    .border_1()
+                    .border_color(rgba(theme::subtle_border()))
+                    .child(
+                        components::segmented_option(
+                            "library.sort.recent",
+                            "Recent",
+                            sort == LibrarySort::Recent,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.library_sort = LibrarySort::Recent;
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        components::segmented_option(
+                            "library.sort.name",
+                            "Name",
+                            sort == LibrarySort::Name,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.library_sort = LibrarySort::Name;
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        components::segmented_option(
+                            "library.sort.size",
+                            "Size",
+                            sort == LibrarySort::Size,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.library_sort = LibrarySort::Size;
+                            cx.notify();
+                        })),
+                    ),
+            );
+        let source_control = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::text_muted()))
+                    .child("Source"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .p(px(2.0))
+                    .rounded(px(theme::RADIUS_MD))
+                    .bg(rgb(theme::surface()))
+                    .border_1()
+                    .border_color(rgba(theme::subtle_border()))
+                    .children(LibrarySource::options().iter().map(|(option, id, label)| {
+                        components::segmented_option(*id, *label, source == *option).on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                view.library_source = *option;
+                                cx.notify();
+                            }),
+                        )
+                    })),
+            );
+        // Toolbar row 2: independent source filter, sort order (with the
+        // summary beside it). They stay together instead of floating apart.
         content = content.child(
             div()
                 .flex()
                 .flex_wrap()
                 .items_center()
-                .gap_2()
                 .w_full()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(theme::text_muted()))
-                        .child("Source"),
-                )
+                .gap_4()
+                .when(compact, |el| el.items_start().gap_3())
+                .when(!compact, |el| el.justify_between())
+                .child(source_control)
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap_1()
-                        .p(px(2.0))
-                        .rounded(px(theme::RADIUS_MD))
-                        .bg(rgb(theme::surface()))
-                        .border_1()
-                        .border_color(rgba(theme::subtle_border()))
-                        .children(LibrarySource::options().iter().map(|(option, id, label)| {
-                            components::segmented_option(*id, *label, source == *option).on_click(
-                                cx.listener(move |view, _, _, cx| {
-                                    view.library_source = *option;
-                                    cx.notify();
-                                }),
-                            )
-                        })),
+                        .gap_4()
+                        .child({
+                            let shown = data.media.movies.len()
+                                + data.media.series.len()
+                                + data.media.other.len()
+                                + data.torrents.len()
+                                + if raw_open { data.raw_torrents.len() } else { 0 }
+                                + data.local.len();
+                            div()
+                                .id("library.count")
+                                .role(gpui::Role::Status)
+                                .aria_label(format!("{shown} items"))
+                                .accessibility_id("library.count")
+                                .debug_selector(|| "library.count".to_string())
+                                .flex_shrink_0()
+                                .text_size(px(theme::TYPE_LABEL))
+                                .font_features(theme::tabular_numbers())
+                                .text_color(rgb(theme::text_muted()))
+                                .child(format!("{shown} item{}", if shown == 1 { "" } else { "s" }))
+                        })
+                        .child(sort_control),
                 ),
         );
 
@@ -465,7 +530,7 @@ impl AppView {
             columns: if view_mode == LibraryView::List {
                 1
             } else {
-                grid_cols as usize
+                grid_cols
             },
         };
         let rows = Rc::new(library_rows(
@@ -772,7 +837,9 @@ impl AppView {
         let torrent_id = item.torrent_id.clone();
         let file_index = item.video.torrent_file_index;
         let action = self.media_item_action(item);
-        let mut subtitle_parts: Vec<String> = vec![item.category.label().to_string()];
+        // The category is already the poster badge, so the secondary line
+        // carries the remaining facts only.
+        let mut subtitle_parts: Vec<String> = Vec::new();
         if item.is_uncertain() {
             subtitle_parts.push("uncertain".to_string());
         }
@@ -793,67 +860,62 @@ impl AppView {
             .filter(|history| history.duration > 0.0)
             .map(|history| (history.position / history.duration).clamp(0.0, 1.0) as f32);
         let restore_id = item.id.clone();
-        let actions = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .min_w_0()
-            .gap_2()
-            .when(action == components::MediaItemAction::Playable, |el| {
-                el.child(
-                    primary_button_with_icon(
-                        format!("library.item.{index}.play"),
-                        "Play",
-                        LucideIcon::Play,
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::PlayTorrent {
-                                torrent_id: torrent_id.clone(),
-                                file_index,
-                            },
-                            cx,
-                        );
-                    })),
-                )
-            })
-            .when(action == components::MediaItemAction::Restorable, |el| {
-                el.child(
-                    primary_button_with_icon(
-                        format!("library.item.{index}.restore"),
-                        "Re-download",
-                        LucideIcon::Download,
-                    )
-                    .tooltip(tooltip_text(
-                        "Re-download: adds the saved magnet or torrent link again and downloads only this item",
-                    ))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::RestoreMediaSource {
-                                item_id: restore_id.clone(),
-                            },
-                            cx,
-                        );
-                    })),
-                )
-            })
-            .when(action == components::MediaItemAction::Unavailable, |el| {
-                el.child(source_unavailable_label(format!(
-                    "library.item.{index}.source_unavailable"
-                )))
-            })
-            .child(
-                button_with_icon(
-                    format!("library.item.{index}.details"),
-                    "Details",
-                    LucideIcon::Info,
+        let primary = if action == components::MediaItemAction::Playable {
+            Some(
+                components::card_primary_action(
+                    format!("library.item.{index}.play"),
+                    "Play",
+                    LucideIcon::Play,
                 )
                 .on_click(cx.listener(move |view, _, _, cx| {
-                    view.coordinator.open_media_details(&id_details);
-                    cx.notify();
-                })),
+                    view.handle_command(
+                        Command::PlayTorrent {
+                            torrent_id: torrent_id.clone(),
+                            file_index,
+                        },
+                        cx,
+                    );
+                }))
+                .into_any_element(),
             )
-            .into_any_element();
+        } else if action == components::MediaItemAction::Restorable {
+            Some(
+                components::card_primary_action(
+                    format!("library.item.{index}.restore"),
+                    "Re-download",
+                    LucideIcon::Download,
+                )
+                .tooltip(tooltip_text(
+                    "Re-download: adds the saved magnet or torrent link again and downloads only this item",
+                ))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.handle_command(
+                        Command::RestoreMediaSource {
+                            item_id: restore_id.clone(),
+                        },
+                        cx,
+                    );
+                }))
+                .into_any_element(),
+            )
+        } else {
+            Some(
+                source_unavailable_label(format!("library.item.{index}.source_unavailable"))
+                    .into_any_element(),
+            )
+        };
+        let details = components::card_icon_action(
+            format!("library.item.{index}.details"),
+            "Details",
+            LucideIcon::Info,
+            false,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.coordinator.open_media_details(&id_details);
+            cx.notify();
+        }))
+        .into_any_element();
+        let actions = components::card_action_row(primary, vec![details]);
         let poster = item.poster().map(std::path::PathBuf::from);
         if view_mode == LibraryView::List {
             return render_library_row(
@@ -868,6 +930,9 @@ impl AppView {
                 "library.item",
             );
         }
+        // An item whose torrent and saved source are both gone takes a warning
+        // boundary on its poster, so it never reads as a playable title at a
+        // glance (spec §8.4).
         components::media_poster_card(
             format!("library.item.{index}.card"),
             item.title.clone(),
@@ -878,6 +943,7 @@ impl AppView {
             poster_height,
             progress,
             actions,
+            action == components::MediaItemAction::Unavailable,
         )
         .into_any_element()
     }
@@ -902,22 +968,17 @@ impl AppView {
             series.episode_count,
             if series.episode_count == 1 { "" } else { "s" }
         );
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                button_with_icon(
-                    format!("library.series.{index}.details"),
-                    "Episodes",
-                    LucideIcon::ListVideo,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.coordinator.state_mut().search.details_series_key = Some(key.clone());
-                    cx.notify();
-                })),
-            )
-            .into_any_element();
+        let episodes = button_with_icon(
+            format!("library.series.{index}.details"),
+            "Episodes",
+            LucideIcon::ListVideo,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.coordinator.state_mut().search.details_series_key = Some(key.clone());
+            cx.notify();
+        }))
+        .into_any_element();
+        let actions = components::card_action_row(Some(episodes), Vec::new());
         let poster = series.poster_path.clone().map(std::path::PathBuf::from);
         if view_mode == LibraryView::List {
             return render_library_row(
@@ -942,6 +1003,7 @@ impl AppView {
             poster_height,
             None,
             actions,
+            false,
         )
         .into_any_element()
     }
@@ -976,6 +1038,8 @@ impl AppView {
                 .file_index
                 .and_then(|fi| self.coordinator.thumbnail_for_torrent(&entry.id, fi))
         });
+        // The title already names the file when a single file is selected, so
+        // the secondary line carries the size only in that case.
         let subtitle = if entry.selected_count > 1 {
             format!(
                 "{} files selected · {}",
@@ -983,104 +1047,105 @@ impl AppView {
                 format_bytes(entry.total_bytes)
             )
         } else {
-            format!(
-                "{} · {}",
-                entry
-                    .selected_filename
-                    .clone()
-                    .unwrap_or_else(|| "No file selected".to_string()),
-                format_bytes(entry.total_bytes)
-            )
+            match entry.selected_filename.clone() {
+                Some(file) if file != entry.name => {
+                    format!("{file} · {}", format_bytes(entry.total_bytes))
+                }
+                _ => format_bytes(entry.total_bytes),
+            }
         };
-        let actions = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .when(playable, |el| {
-                el.child(
-                    primary_button_with_icon(
-                        format!("library.torrent.{}.play", entry.id),
-                        "Play",
-                        LucideIcon::Play,
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if let Some(fi) = file_index {
-                            view.handle_command(
-                                Command::PlayTorrent {
-                                    torrent_id: id_play.clone(),
-                                    file_index: fi,
-                                },
-                                cx,
-                            );
-                        }
-                    })),
-                )
-            })
-            .when(can_pause, |el| {
-                el.child(
-                    button_with_icon(
-                        format!("library.torrent.{}.pause", entry.id),
-                        "Pause",
-                        LucideIcon::Pause,
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::PauseDownload {
-                                torrent_id: id_pause.clone(),
-                            },
-                            cx,
-                        );
-                    })),
-                )
-            })
-            .when(can_resume, |el| {
-                el.child(
-                    button_with_icon(
-                        format!("library.torrent.{}.resume", entry.id),
-                        "Resume",
-                        LucideIcon::Play,
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::ResumeDownload {
-                                torrent_id: id_resume.clone(),
-                            },
-                            cx,
-                        );
-                    })),
-                )
-            })
-            .child(
-                button_with_icon(
-                    format!("library.torrent.{}.details", entry.id),
-                    "Details",
-                    LucideIcon::Info,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.coordinator.select_torrent(id_details.clone());
-                    cx.notify();
-                })),
+        let primary = playable.then(|| {
+            components::card_primary_action(
+                format!("library.torrent.{}.play", entry.id),
+                "Play",
+                LucideIcon::Play,
             )
-            .child(
-                button_with_icon(
-                    format!("library.torrent.{}.remove", entry.id),
-                    "Remove",
-                    LucideIcon::Trash,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.request_confirmation(
-                        DestructiveAction::RemoveTorrent {
-                            torrent_id: id_remove.clone(),
-                            name: name_remove.clone(),
-                            download_dir: dir_remove.clone(),
-                            delete_files: false,
+            .on_click(cx.listener(move |view, _, _, cx| {
+                if let Some(fi) = file_index {
+                    view.handle_command(
+                        Command::PlayTorrent {
+                            torrent_id: id_play.clone(),
+                            file_index: fi,
                         },
                         cx,
                     );
-                })),
+                }
+            }))
+            .into_any_element()
+        });
+        let mut secondary: Vec<AnyElement> = Vec::new();
+        if can_pause {
+            secondary.push(
+                components::card_icon_action(
+                    format!("library.torrent.{}.pause", entry.id),
+                    "Pause",
+                    LucideIcon::Pause,
+                    false,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.handle_command(
+                        Command::PauseDownload {
+                            torrent_id: id_pause.clone(),
+                        },
+                        cx,
+                    );
+                }))
+                .into_any_element(),
+            );
+        }
+        if can_resume {
+            secondary.push(
+                components::card_icon_action(
+                    format!("library.torrent.{}.resume", entry.id),
+                    "Resume",
+                    LucideIcon::Play,
+                    false,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.handle_command(
+                        Command::ResumeDownload {
+                            torrent_id: id_resume.clone(),
+                        },
+                        cx,
+                    );
+                }))
+                .into_any_element(),
+            );
+        }
+        secondary.push(
+            components::card_icon_action(
+                format!("library.torrent.{}.details", entry.id),
+                "Details",
+                LucideIcon::Info,
+                false,
             )
-            .into_any_element();
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.coordinator.select_torrent(id_details.clone());
+                cx.notify();
+            }))
+            .into_any_element(),
+        );
+        secondary.push(
+            components::card_icon_action(
+                format!("library.torrent.{}.remove", entry.id),
+                "Remove",
+                LucideIcon::Trash,
+                true,
+            )
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.request_confirmation(
+                    DestructiveAction::RemoveTorrent {
+                        torrent_id: id_remove.clone(),
+                        name: name_remove.clone(),
+                        download_dir: dir_remove.clone(),
+                        delete_files: false,
+                    },
+                    cx,
+                );
+            }))
+            .into_any_element(),
+        );
+        let actions = components::card_action_row(primary, secondary);
         if view_mode == LibraryView::List {
             return render_library_row(
                 format!("library.torrent.{}.row", entry.id),
@@ -1104,6 +1169,7 @@ impl AppView {
             poster_height,
             Some(entry.progress_fraction),
             actions,
+            false,
         )
         .into_any_element()
     }
@@ -1121,28 +1187,25 @@ impl AppView {
             .local_path
             .as_ref()
             .and_then(|p| self.coordinator.thumbnail_for_local(p));
+        // The title is the file name itself, so the path is not repeated:
+        // the secondary line shows where the file lives.
         let subtitle = entry
             .local_path
             .as_ref()
-            .map(|p| p.display().to_string())
+            .and_then(|p| p.parent().map(|dir| dir.display().to_string()))
             .unwrap_or_else(|| entry.name.clone());
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                primary_button_with_icon(
-                    format!("library.local.{}.play", entry.id),
-                    "Play",
-                    LucideIcon::Play,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    if let Some(path) = path.clone() {
-                        view.handle_command(Command::OpenLocalFile { path }, cx);
-                    }
-                })),
-            )
-            .into_any_element();
+        let play = components::card_primary_action(
+            format!("library.local.{}.play", entry.id),
+            "Play",
+            LucideIcon::Play,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            if let Some(path) = path.clone() {
+                view.handle_command(Command::OpenLocalFile { path }, cx);
+            }
+        }))
+        .into_any_element();
+        let actions = components::card_action_row(Some(play), Vec::new());
         if view_mode == LibraryView::List {
             return render_library_row(
                 format!("library.local.{}.row", entry.id),
@@ -1166,6 +1229,7 @@ impl AppView {
             poster_height,
             None,
             actions,
+            false,
         )
         .into_any_element()
     }
@@ -1315,6 +1379,7 @@ fn render_library_row(
             .into_any_element(),
         None => components::poster_placeholder(&title, LucideIcon::Film, false),
     };
+    let percent = progress.map(|f| format!("{:.0}%", f.clamp(0.0, 1.0) * 100.0));
     div()
         .id(id)
         .role(gpui::Role::Group)
@@ -1322,37 +1387,44 @@ fn render_library_row(
         .accessibility_id(id_string)
         .debug_selector(move || debug_id)
         .flex()
-        .when(compact, |el| el.flex_col().items_start().gap_3())
-        .when(!compact, |el| el.items_center().gap_4())
+        .when(compact, |el| el.flex_col().items_start().gap_3().p_3())
+        .when(!compact, |el| {
+            el.items_center().gap_4().px(px(12.0)).py(px(10.0))
+        })
         .w_full()
-        .p_3()
         .hover(|style| style.bg(rgb(theme::surface_elevated())))
         .child(
             div()
                 .relative()
                 .flex_shrink_0()
-                .w(px(if compact { 100.0 } else { 84.0 }))
-                .h(px(if compact { 56.0 } else { 112.0 }))
+                // List view uses a 2:3 poster so the artwork reads as a media
+                // tile rather than a wide banner.
+                .w(px(if compact { 72.0 } else { 56.0 }))
+                .h(px(if compact { 108.0 } else { 84.0 }))
                 .rounded(px(theme::RADIUS_MD))
                 .overflow_hidden()
                 .bg(rgb(theme::elevated()))
+                .border_1()
+                .border_color(rgba(theme::subtle_border()))
                 .child(preview),
         )
         .child(
             div()
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap(px(6.0))
                 .flex_1()
                 .min_w_0()
+                .w_full()
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap(px(8.0))
+                        .min_w_0()
                         .child(
                             div()
-                                .text_sm()
+                                .text_size(px(theme::TYPE_CARD_TITLE))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(theme::text()))
                                 .truncate()
@@ -1361,27 +1433,53 @@ fn render_library_row(
                         .child(
                             div()
                                 .flex_shrink_0()
-                                .px_2()
-                                .py_0p5()
+                                .px(px(7.0))
+                                .py(px(2.0))
                                 .rounded(px(theme::RADIUS_SM))
                                 .bg(rgb(theme::elevated()))
-                                .text_xs()
+                                .text_size(px(theme::TYPE_CAPTION))
                                 .text_color(rgb(theme::text_muted()))
                                 .child(badge),
                         ),
                 )
                 .child(
                     div()
-                        .text_xs()
+                        .text_size(px(theme::TYPE_LABEL))
                         .text_color(rgb(theme::text_muted()))
                         .truncate()
                         .child(subtitle),
                 )
                 .when_some(progress, |el, fraction| {
-                    el.child(div().max_w(px(280.0)).child(progress_bar(fraction)))
+                    el.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .w_full()
+                            .pt(px(2.0))
+                            .child(div().flex_1().min_w_0().child(progress_bar(fraction)))
+                            .when_some(percent, |row, percent| {
+                                row.child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(theme::TYPE_CAPTION))
+                                        .font_family(theme::FONT_MONO)
+                                        .font_features(theme::tabular_numbers())
+                                        .text_color(rgb(theme::text_muted()))
+                                        .child(percent),
+                                )
+                            }),
+                    )
                 }),
         )
-        .child(div().flex().flex_wrap().gap_2().child(actions))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .flex_shrink_0()
+                .child(actions),
+        )
         .into_any_element()
 }
 
@@ -1641,7 +1739,7 @@ impl LibraryRowData {
             } => {
                 let heading = div().flex().flex_col().gap_1().child(
                     div()
-                        .text_lg()
+                        .text_size(px(theme::TYPE_SECTION_TITLE))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(theme::text()))
                         .child(*title),

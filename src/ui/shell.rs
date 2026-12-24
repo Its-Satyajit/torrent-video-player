@@ -1,3 +1,13 @@
+//! Application shell: the persistent left navigation rail and the workspace
+//! context bar that carries the global actions.
+//!
+//! Layout contract (spec section 22.3): a full-height 232 px sidebar holds the
+//! application identity, the primary destinations and a quieter utility group;
+//! the workspace to its right starts with a 52 px context bar whose trailing
+//! edge holds the four global actions in a fixed order (Add Video, Discover
+//! search, theme toggle, profile menu). Page titles and page-specific actions
+//! live in the page headers, never here.
+
 use crate::app::AppView;
 use crate::core::state::Screen;
 use crate::ui::components;
@@ -10,14 +20,14 @@ use gpui::{
 };
 use gpui_icons::LucideIcon;
 
-/// Below this width the primary navigation collapses into the hamburger menu.
-/// Measured: seven text links with the brand and right-side actions fit from
-/// 1280 px up; narrower widths would clip the right-side controls.
-const COMPACT_NAV_BREAKPOINT: f32 = 1280.0;
+/// Below this width the sidebar collapses into an overlay drawer opened from
+/// the context bar. Measured: the 232 px rail plus a usable content column
+/// fits from 1280 px up.
+pub(crate) const COMPACT_NAV_BREAKPOINT: f32 = 1280.0;
 
-/// Primary navigation destinations shared by the desktop top bar and the
-/// compact menu, in display order: `(screen, label, component id, icon)`.
-const PRIMARY_NAV: [(Screen, &str, &str, LucideIcon); 7] = [
+/// Primary destinations in the rail, in display order:
+/// `(screen, label, component id, icon)`.
+const PRIMARY_NAV: [(Screen, &str, &str, LucideIcon); 5] = [
     (Screen::Home, "Home", "nav.home", LucideIcon::House),
     (
         Screen::Search,
@@ -43,6 +53,11 @@ const PRIMARY_NAV: [(Screen, &str, &str, LucideIcon); 7] = [
         "nav.history",
         LucideIcon::RotateCcwClock,
     ),
+];
+
+/// Utility destinations, pinned to the bottom of the rail and kept visually
+/// quieter than the primary group.
+const UTILITY_NAV: [(Screen, &str, &str, LucideIcon); 2] = [
     (
         Screen::SearchPlugins,
         "Plugins",
@@ -63,31 +78,98 @@ fn nav_screen_selected(current: Screen, screen: Screen) -> bool {
     current == screen || (current == Screen::TorrentDetails && screen == Screen::Downloads)
 }
 
-impl AppView {
-    pub(crate) fn render_top_nav(
-        &self,
-        current: Screen,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let compact = window.viewport_size().width.as_f32() < COMPACT_NAV_BREAKPOINT;
+/// Whether the shell is below its compact width.
+pub(crate) fn is_compact(window: &Window) -> bool {
+    window.viewport_size().width.as_f32() < COMPACT_NAV_BREAKPOINT
+}
 
-        let brand = div()
+impl AppView {
+    /// The persistent 232 px navigation rail.
+    pub(crate) fn render_sidebar(&self, current: Screen, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("shell.sidebar")
+            .role(Role::Navigation)
+            .aria_label("Primary navigation")
+            .accessibility_id("shell.sidebar")
+            .debug_selector(|| "shell.sidebar".to_string())
+            .flex()
+            .flex_col()
+            .w(px(layout::SIDEBAR_WIDTH))
+            .h_full()
+            .flex_shrink_0()
+            .bg(rgba(theme::glass()))
+            .backdrop_blur(px(18.0))
+            .border_r_1()
+            .border_color(rgba(theme::subtle_border()))
+            .child(self.render_sidebar_identity(false))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(2.0))
+                    .px(px(12.0))
+                    .py(px(12.0))
+                    .children(
+                        PRIMARY_NAV
+                            .into_iter()
+                            .map(|(screen, label, id, icon_kind)| {
+                                self.sidebar_nav_item(screen, label, id, icon_kind, current, cx)
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .px(px(12.0))
+                    .py(px(12.0))
+                    .border_t_1()
+                    .border_color(rgba(theme::subtle_border()))
+                    .children(
+                        UTILITY_NAV
+                            .into_iter()
+                            .map(|(screen, label, id, icon_kind)| {
+                                self.sidebar_nav_item(screen, label, id, icon_kind, current, cx)
+                            }),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// Application identity: brand mark plus product name. Shares the context
+    /// bar's height so the two top edges line up across the shell.
+    fn render_sidebar_identity(&self, compact: bool) -> AnyElement {
+        div()
+            .id("shell.identity")
+            .role(Role::Group)
+            .aria_label("Torrent Video Player")
+            .accessibility_id("shell.identity")
+            .debug_selector(|| "shell.identity".to_string())
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(10.0))
+            .h(px(layout::CONTEXT_BAR_HEIGHT))
             .flex_shrink_0()
+            .when(compact, |el| el.px(px(14.0)))
+            .when(!compact, |el| el.px(px(16.0)))
+            .when(!compact, |el| {
+                el.border_b_1().border_color(rgba(theme::subtle_border()))
+            })
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(px(30.0))
+                    .size(px(28.0))
+                    .flex_shrink_0()
                     .rounded(px(theme::RADIUS_MD))
                     .bg(rgb(theme::accent()))
                     .child(
                         icon(LucideIcon::Clapperboard)
-                            .size(px(16.0))
+                            .size(px(15.0))
                             .text_color(rgb(theme::ink())),
                     ),
             )
@@ -96,30 +178,116 @@ impl AppView {
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(theme::text()))
-                    .child(if compact {
-                        "TVP"
-                    } else {
-                        "Torrent Video Player"
-                    }),
-            );
+                    .truncate()
+                    .child("Torrent Video Player"),
+            )
+            .into_any_element()
+    }
 
-        let center = if compact {
-            div().flex_1()
-        } else {
-            div()
-                .flex()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .gap(px(2.0))
-                .children(
-                    PRIMARY_NAV
-                        .into_iter()
-                        .map(|(screen, label, id, icon_kind)| {
-                            self.top_nav_link(screen, label, id, icon_kind, current, cx)
-                        }),
+    /// One navigation row. The selected state is carried by shape and weight as
+    /// well as colour: accent-tinted fill, a 3 px leading indicator and a
+    /// medium weight label.
+    fn sidebar_nav_item(
+        &self,
+        screen: Screen,
+        label: &'static str,
+        id: &'static str,
+        icon_kind: LucideIcon,
+        current: Screen,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let selected = nav_screen_selected(current, screen);
+        let el = div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(label)
+            .aria_selected(selected)
+            .aria_toggled(Toggled::from(selected))
+            .accessibility_id(id)
+            .debug_selector(move || id.to_string())
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .w_full()
+            .h(px(38.0))
+            .pl(px(13.0))
+            .pr(px(10.0))
+            .rounded(px(theme::RADIUS_MD))
+            .text_sm()
+            .font_weight(if selected {
+                FontWeight::MEDIUM
+            } else {
+                FontWeight::NORMAL
+            })
+            .text_color(rgb(if selected {
+                theme::text()
+            } else {
+                theme::text_muted()
+            }))
+            .cursor_pointer()
+            .hover(|style| {
+                style
+                    .bg(rgb(theme::surface_elevated()))
+                    .text_color(rgb(theme::text()))
+            })
+            .when(selected, |el| el.bg(rgb(theme::selected_bg())))
+            .when(selected, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .left(px(0.0))
+                        .top(px(10.0))
+                        .w(px(3.0))
+                        .h(px(18.0))
+                        .rounded(px(2.0))
+                        .bg(rgb(theme::accent())),
                 )
-        };
+            })
+            .child(icon(icon_kind).size(px(16.0)).text_color(rgb(if selected {
+                theme::accent_soft()
+            } else {
+                theme::text_muted()
+            })))
+            .child(label)
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.profile_menu_open = false;
+                view.topnav_menu_open = false;
+                view.navigate(screen, cx);
+            }));
+        components::focusable(el).into_any_element()
+    }
+
+    /// The 52 px workspace context bar. Global actions only, in fixed order:
+    /// Add Video, Discover search, theme toggle, profile menu.
+    pub(crate) fn render_context_bar(
+        &mut self,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut left = div().flex().items_center().gap(px(8.0)).min_w_0();
+        if compact {
+            let menu_button = self
+                .top_nav_icon_button(
+                    "topnav.menu",
+                    "Navigation menu",
+                    LucideIcon::Menu,
+                    self.topnav_menu_open,
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.topnav_menu_open = !view.topnav_menu_open;
+                    view.profile_menu_open = false;
+                    cx.notify();
+                }));
+            left = left.child(menu_button).child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(theme::text()))
+                    .truncate()
+                    .child("Torrent Video Player"),
+            );
+        }
 
         let add_video = div()
             .id("shell.add_video")
@@ -204,115 +372,38 @@ impl AppView {
                 cx.notify();
             }));
 
-        let mut right = div()
+        let right = div()
             .flex()
             .items_center()
             .gap_2()
             .flex_shrink_0()
             .child(add_video)
-            .child(search_action);
-        right = right.child(theme_action).child(profile_action);
-        if compact {
-            let menu_button = self
-                .top_nav_icon_button(
-                    "topnav.menu",
-                    "Menu",
-                    LucideIcon::Menu,
-                    self.topnav_menu_open,
-                )
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.topnav_menu_open = !view.topnav_menu_open;
-                    view.profile_menu_open = false;
-                    cx.notify();
-                }));
-            right = right.child(menu_button);
-        }
+            .child(search_action)
+            .child(theme_action)
+            .child(profile_action);
 
         div()
-            .id("topnav")
-            .role(Role::Navigation)
-            .aria_label("Primary navigation")
-            .accessibility_id("topnav")
-            .debug_selector(|| "topnav".to_string())
+            .id("shell.context_bar")
+            .role(Role::Group)
+            .aria_label("Global actions")
+            .accessibility_id("shell.context_bar")
+            .debug_selector(|| "shell.context_bar".to_string())
             .relative()
             .flex()
             .items_center()
             .justify_between()
             .gap_4()
             .w_full()
-            .h(px(layout::TOP_NAV_HEIGHT))
+            .h(px(layout::CONTEXT_BAR_HEIGHT))
             .flex_shrink_0()
-            .px(px(if compact { 14.0 } else { 20.0 }))
-            .bg(gpui::rgba(theme::with_alpha(theme::bg(), 0xF5)))
+            .px(px(if compact { 12.0 } else { 20.0 }))
+            .bg(rgba(theme::glass()))
+            .backdrop_blur(px(18.0))
             .border_b_1()
             .border_color(rgba(theme::subtle_border()))
-            .child(brand)
-            .child(center)
+            .child(left)
             .child(right)
             .into_any_element()
-    }
-
-    fn top_nav_link(
-        &self,
-        screen: Screen,
-        label: &'static str,
-        id: &'static str,
-        icon_kind: LucideIcon,
-        current: Screen,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let selected = nav_screen_selected(current, screen);
-        let fg = if selected {
-            theme::text()
-        } else {
-            theme::text_muted()
-        };
-        let el = div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(label)
-            .aria_selected(selected)
-            .aria_toggled(Toggled::from(selected))
-            .accessibility_id(id)
-            .debug_selector(move || id.to_string())
-            .flex()
-            .items_center()
-            .gap(px(7.0))
-            .h(px(36.0))
-            .px(px(9.0))
-            .rounded(px(theme::RADIUS_MD))
-            .border_1()
-            .border_color(if selected {
-                rgba(theme::accent_alpha(0x4D))
-            } else {
-                rgba(0x00000000)
-            })
-            .text_sm()
-            .font_weight(if selected {
-                FontWeight::MEDIUM
-            } else {
-                FontWeight::NORMAL
-            })
-            .text_color(rgb(fg))
-            .cursor_pointer()
-            .hover(|style| {
-                style
-                    .bg(rgb(theme::surface_elevated()))
-                    .text_color(rgb(theme::text()))
-            })
-            .when(selected, |el| el.bg(rgb(theme::selected_bg())))
-            .child(icon(icon_kind).size(px(15.0)).text_color(rgb(if selected {
-                theme::accent_soft()
-            } else {
-                theme::text_muted()
-            })))
-            .child(label)
-            .on_click(cx.listener(move |view, _, _, cx| {
-                view.profile_menu_open = false;
-                view.topnav_menu_open = false;
-                view.navigate(screen, cx);
-            }));
-        components::focusable(el).into_any_element()
     }
 
     fn top_nav_icon_button(
@@ -334,7 +425,7 @@ impl AppView {
             .accessibility_id("topnav.profile_menu")
             .debug_selector(|| "topnav.profile_menu".to_string())
             .absolute()
-            .top(px(layout::TOP_NAV_HEIGHT + 8.0))
+            .top(px(layout::CONTEXT_BAR_HEIGHT + 8.0))
             .right(px(20.0))
             .w(px(236.0))
             .flex()
@@ -407,74 +498,83 @@ impl AppView {
             .into_any_element()
     }
 
+    /// Compact navigation: the sidebar as an overlay drawer over a scrim. The
+    /// rail is never hidden without a way back in.
     pub(crate) fn render_compact_nav_menu(
         &mut self,
         current: Screen,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
+        let rail = div()
             .id("topnav.menu_panel")
             .role(Role::Menu)
             .aria_label("Navigation menu")
             .accessibility_id("topnav.menu_panel")
             .debug_selector(|| "topnav.menu_panel".to_string())
-            .absolute()
-            .top(px(layout::TOP_NAV_HEIGHT))
-            .left_0()
-            .right_0()
+            .occlude()
             .flex()
             .flex_col()
-            .gap_1()
-            .p_4()
+            .absolute()
+            .top_0()
+            .left_0()
+            .bottom_0()
+            .w(px(layout::SIDEBAR_WIDTH + 32.0))
             .bg(rgb(theme::surface()))
-            .border_b_1()
+            .border_r_1()
             .border_color(rgba(theme::subtle_border()))
-            .occlude()
-            .children(
-                PRIMARY_NAV
-                    .into_iter()
-                    .map(|(screen, label, id, icon_kind)| {
-                        let selected = nav_screen_selected(current, screen);
-                        let el = div()
-                            .id(id)
-                            .role(Role::Button)
-                            .aria_label(label)
-                            .aria_selected(selected)
-                            .aria_toggled(Toggled::from(selected))
-                            .accessibility_id(id)
-                            .debug_selector(move || id.to_string())
-                            .flex()
-                            .items_center()
-                            .gap(px(10.0))
-                            .w_full()
-                            .px_3()
-                            .py_2()
-                            .rounded(px(theme::RADIUS_MD))
-                            .border_1()
-                            .border_color(if selected {
-                                rgba(theme::accent_alpha(0x66))
-                            } else {
-                                rgba(0x00000000)
-                            })
-                            .text_sm()
-                            .text_color(rgb(theme::text()))
-                            .when(selected, |el| el.bg(rgba(theme::accent_alpha(0x24))))
-                            .cursor_pointer()
-                            .hover(|style| style.bg(rgb(theme::surface_elevated())))
-                            .child(icon(icon_kind).size(px(16.0)).text_color(rgb(if selected {
-                                theme::accent_soft()
-                            } else {
-                                theme::text_muted()
-                            })))
-                            .child(label)
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.topnav_menu_open = false;
-                                view.profile_menu_open = false;
-                                view.navigate(screen, cx);
-                            }));
-                        components::focusable(el)
-                    }),
+            .child(self.render_sidebar_identity(true))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(2.0))
+                    .px(px(12.0))
+                    .py(px(12.0))
+                    .children(
+                        PRIMARY_NAV
+                            .into_iter()
+                            .map(|(screen, label, id, icon_kind)| {
+                                self.sidebar_nav_item(screen, label, id, icon_kind, current, cx)
+                            }),
+                    ),
             )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .px(px(12.0))
+                    .py(px(12.0))
+                    .border_t_1()
+                    .border_color(rgba(theme::subtle_border()))
+                    .children(
+                        UTILITY_NAV
+                            .into_iter()
+                            .map(|(screen, label, id, icon_kind)| {
+                                self.sidebar_nav_item(screen, label, id, icon_kind, current, cx)
+                            }),
+                    ),
+            );
+
+        // The scrim starts below the context bar so the hamburger that opened
+        // the drawer stays clickable to close it again.
+        div()
+            .id("topnav.menu_scrim")
+            .debug_selector(|| "topnav.menu_scrim".to_string())
+            .absolute()
+            .top(px(layout::CONTEXT_BAR_HEIGHT))
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .bg(rgba(theme::scrim()))
+            .occlude()
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.topnav_menu_open = false;
+                cx.notify();
+            }))
+            .child(rail)
             .into_any_element()
     }
 }

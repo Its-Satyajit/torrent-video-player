@@ -1,0 +1,6 @@
+# Local build configuration. Committed, so every checkout gets the same fast path.
+
+[build]
+# lld links the ~500 MB dev binaries several times faster than GNU ld.
+# Drop this line if lld is not installed (apt install lld / pacman -S lld).
+rustflags = ["-C", "link-arg=-fuse-ld=lld"]

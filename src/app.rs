@@ -8,7 +8,7 @@ use crate::ui::widgets::{self, TextInput};
 use gpui::{
     AnyElement, App, Context, DragMoveEvent, Entity, ExternalPaths, FileDropEvent, FocusHandle,
     KeyBinding, PathPromptOptions, Render, SharedString, Subscription, Task, Window,
-    WindowAppearance, actions, div, prelude::*, px, relative, rgb,
+    WindowAppearance, actions, div, prelude::*, px, relative, rgb, rgba,
 };
 use gpui_icons::LucideIcon;
 use std::path::PathBuf;
@@ -359,9 +359,9 @@ impl DestructiveAction {
     /// button becomes active.
     fn typed_confirmation_word(&self) -> Option<&'static str> {
         match self {
-            Self::RemoveTorrent {
-                delete_files: true, ..
-            } => Some("DELETE"),
+            // Removing one download and its files is a normal confirmation; the
+            // typed word is reserved for the whole-library clears in Settings.
+            Self::ClearLibrary { .. } => Some("CLEAR"),
             Self::RestoreBackup { .. } => Some("RESTORE"),
             _ => None,
         }
@@ -511,6 +511,8 @@ pub struct AppView {
     pub(crate) plugins_selected: std::collections::HashSet<String>,
     /// Plugin engines whose reliability breakdown is expanded on Plugins.
     pub(crate) plugins_reliability_open: std::collections::HashSet<String>,
+    /// Plugins whose details strip is collapsed (expanded by default).
+    pub(crate) plugins_details_collapsed: std::collections::HashSet<String>,
     pub(crate) settings_category: crate::ui::settings::SettingsCategory,
     pub(crate) player_menu: Option<PlayerMenu>,
     pub(crate) player_diagnostics_open: bool,
@@ -540,6 +542,8 @@ pub struct AppView {
         u64,
     ),
     pub(crate) discover_filters_open: bool,
+    /// Which section of the Discover advanced-filters dialog is showing.
+    pub(crate) discover_filters_section: usize,
     /// Scroll position of the Discover list, used to reveal the next page of
     /// results when the user reaches the bottom.
     pub(crate) discover_scroll: gpui::ScrollHandle,
@@ -1016,6 +1020,7 @@ impl AppView {
             plugins_sort: crate::ui::search_plugins::PluginsSort::Name,
             plugins_selected: std::collections::HashSet::new(),
             plugins_reliability_open: std::collections::HashSet::new(),
+            plugins_details_collapsed: std::collections::HashSet::new(),
             settings_category: crate::ui::settings::SettingsCategory::All,
             player_menu: None,
             player_diagnostics_open: false,
@@ -1035,6 +1040,7 @@ impl AppView {
                 0,
             ),
             discover_filters_open: false,
+            discover_filters_section: 0,
             discover_scroll: gpui::ScrollHandle::new(),
             discover_list_scroll: gpui::UniformListScrollHandle::new(),
             library_list_state: gpui::ListState::new(0, gpui::ListAlignment::Top, px(600.0)),
@@ -1089,15 +1095,32 @@ impl AppView {
     /// Toggle between the light and dark palettes and remember the choice.
     pub(crate) fn toggle_theme(&mut self, cx: &mut Context<Self>) {
         let dark = !crate::ui::theme::is_dark();
-        self.theme_override = Some(dark);
-        crate::ui::theme::set_dark(dark);
-        cx.set_window_appearance(Some(if dark {
-            WindowAppearance::Dark
-        } else {
-            WindowAppearance::Light
-        }));
-        self.coordinator
-            .set_theme_preference(if dark { "dark" } else { "light" });
+        self.set_theme_preference(if dark { "dark" } else { "light" }, cx);
+    }
+
+    /// Apply and persist an appearance preference: `system` follows the
+    /// platform appearance again, `dark`/`light` pin it. The palette, the
+    /// window appearance and the saved setting always move together.
+    pub(crate) fn set_theme_preference(&mut self, preference: &str, cx: &mut Context<Self>) {
+        self.theme_override = match preference {
+            "light" => Some(false),
+            "dark" => Some(true),
+            _ => None,
+        };
+        match self.theme_override {
+            Some(dark) => {
+                crate::ui::theme::set_dark(dark);
+                cx.set_window_appearance(Some(if dark {
+                    WindowAppearance::Dark
+                } else {
+                    WindowAppearance::Light
+                }));
+            }
+            // Handing the appearance back to the platform is what makes
+            // System live-observable again after a pinned choice.
+            None => cx.set_window_appearance(None),
+        }
+        self.coordinator.set_theme_preference(preference);
         cx.notify();
     }
 
@@ -1183,6 +1206,31 @@ impl AppView {
     /// Shorten the "Up next" countdown so tests do not wait for it.
     pub fn set_up_next_delay_for_test(&mut self, delay: std::time::Duration) {
         self.up_next_delay = delay;
+    }
+
+    /// Reveal the player controls, as pointer activity does. Used by the
+    /// screenshot harness so a capture never lands on a hidden overlay.
+    pub fn show_player_controls_for_test(&mut self) {
+        self.player_controls.record_activity(Instant::now());
+    }
+
+    /// Select a Settings category, as the category rail does. Used by the
+    /// screenshot harness.
+    pub fn set_settings_category_for_test(
+        &mut self,
+        category: crate::ui::settings::SettingsCategory,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_category = category;
+        cx.notify();
+    }
+
+    /// Open or close the compact navigation drawer, as the context-bar
+    /// hamburger does. Used by the screenshot harness.
+    pub fn toggle_compact_nav_for_test(&mut self, cx: &mut Context<Self>) {
+        self.topnav_menu_open = !self.topnav_menu_open;
+        self.profile_menu_open = false;
+        cx.notify();
     }
 
     /// Advance the player's timed UI logic one step. UI tests call this
@@ -1618,7 +1666,7 @@ impl AppView {
                 .items_center()
                 .justify_center()
                 .p_6()
-                .bg(gpui::rgba(theme::with_alpha(theme::overlay(), 0xE6)))
+                .bg(rgba(theme::scrim()))
                 .occlude()
                 .child(dialog)
                 .into_any_element(),
@@ -1641,7 +1689,7 @@ impl AppView {
             .items_center()
             .justify_center()
             .p_6()
-            .bg(gpui::rgba(theme::with_alpha(theme::overlay(), 0xE6)))
+            .bg(rgba(theme::scrim()))
             .occlude()
             .child(
                 div()
@@ -1660,9 +1708,9 @@ impl AppView {
                     .gap_4()
                     .p_6()
                     .rounded(px(theme::RADIUS_XL))
-                    .bg(rgb(theme::surface()))
+                    .bg(rgba(theme::glass_strong())).backdrop_blur(px(20.0))
                     .border_1()
-                    .border_color(rgb(theme::elevated()))
+                    .border_color(rgba(theme::subtle_border()))
                     .child(
                         div()
                             .flex()
@@ -1907,7 +1955,7 @@ impl AppView {
             .items_center()
             .justify_center()
             .p_6()
-            .bg(gpui::rgba(theme::with_alpha(theme::overlay(), 0xE6)))
+            .bg(rgba(theme::scrim()))
             .occlude()
             .child(
                 div()
@@ -1930,9 +1978,9 @@ impl AppView {
                     .gap_4()
                     .p_6()
                     .rounded(px(theme::RADIUS_XL))
-                    .bg(rgb(theme::surface()))
+                    .bg(rgba(theme::glass_strong())).backdrop_blur(px(20.0))
                     .border_1()
-                    .border_color(rgb(theme::elevated()))
+                    .border_color(rgba(theme::subtle_border()))
                     .child(
                         div()
                             .flex_shrink_0()
@@ -2535,13 +2583,19 @@ impl Render for AppView {
                 self.player_controls.set_focus_within(false, now);
             }
         }
-        let show_topnav = current != Screen::Player;
-        let top_nav = if show_topnav {
-            Some(self.render_top_nav(current, window, cx))
+        let show_shell = current != Screen::Player;
+        let viewport_width = window.viewport_size().width.as_f32();
+        let compact_nav = crate::ui::shell::is_compact(window);
+        let sidebar = if show_shell && !compact_nav {
+            Some(self.render_sidebar(current, cx))
         } else {
             None
         };
-        let viewport_width = window.viewport_size().width.as_f32();
+        let context_bar = if show_shell {
+            Some(self.render_context_bar(compact_nav, cx))
+        } else {
+            None
+        };
         let compact = viewport_width < 720.0;
         let notification_banner = if current == Screen::Player {
             None
@@ -2756,25 +2810,37 @@ impl Render for AppView {
             .bg(rgb(crate::ui::theme::bg()))
             .text_color(rgb(crate::ui::theme::text()))
             .font_family(crate::ui::theme::FONT_UI)
-            .when_some(top_nav, |root, nav| root.child(nav))
-            .when_some(notification_banner, |root, banner| root.child(banner))
             .child(
                 div()
                     .flex()
-                    .flex_col()
                     .flex_1()
-                    .min_w_0()
                     .min_h_0()
                     .w_full()
-                    .when(current != Screen::Player, |el| el.items_center())
+                    .when_some(sidebar, |row, rail| row.child(rail))
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .flex_1()
+                            .min_w_0()
                             .min_h_0()
-                            .w_full()
-                            .child(div().flex_1().min_h_0().w_full().child(content)),
+                            .h_full()
+                            .when_some(context_bar, |col, bar| col.child(bar))
+                            .when_some(notification_banner, |col, banner| col.child(banner))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .w_full()
+                                    .when(current != Screen::Player, |el| el.items_center())
+                                    .child(
+                                        div().flex().flex_col().flex_1().min_h_0().w_full().child(
+                                            div().flex_1().min_h_0().w_full().child(content),
+                                        ),
+                                    ),
+                            ),
                     ),
             )
             .when_some(notification_overlay, |root, notif| root.child(notif))
@@ -2782,7 +2848,7 @@ impl Render for AppView {
         if self.profile_menu_open {
             root = root.child(self.render_profile_menu(cx));
         }
-        if self.topnav_menu_open {
+        if self.topnav_menu_open && compact_nav {
             root = root.child(self.render_compact_nav_menu(current, cx));
         }
         if self.add_video_open {

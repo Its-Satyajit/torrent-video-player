@@ -50,14 +50,6 @@ fn category_label(category: &str) -> &'static str {
     }
 }
 
-fn result_count_label(count: usize) -> String {
-    if count == 1 {
-        "1 result".to_string()
-    } else {
-        format!("{count} results")
-    }
-}
-
 /// Enabled-source filter search only appears once the list is too long to
 /// scan as a plain chip row.
 const SOURCE_SEARCH_THRESHOLD: usize = 8;
@@ -482,6 +474,66 @@ fn discover_alert(
     }
 }
 
+/// Column names for the comparison list, rendered once above the rows so the
+/// names are not repeated inside every row. The measure is shared with the
+/// rows: fixed-width numeric columns and an identity column that takes the
+/// remaining space.
+/// Layers the advanced-filters dialog over the Discover page.
+fn with_search_dialog(base: AnyElement, dialog: Option<AnyElement>) -> AnyElement {
+    match dialog {
+        Some(dialog) => div()
+            .relative()
+            .size_full()
+            .w_full()
+            .child(base)
+            .child(dialog)
+            .into_any_element(),
+        None => base,
+    }
+}
+
+fn discover_column_header(wide: bool) -> AnyElement {
+    let cell = |label: &'static str, width: f32, align_end: bool| {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .when(align_end, |el| el.justify_end())
+            .when(!align_end, |el| el.justify_start())
+            .w(px(width))
+            .text_size(px(theme::TYPE_CAPTION))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(rgb(theme::text_muted()))
+            .child(label)
+    };
+    div()
+        .id("search.results.columns")
+        .debug_selector(|| "search.results.columns".to_string())
+        .flex()
+        .items_center()
+        .gap(px(layout::COLUMN_GAP))
+        .w_full()
+        .px(px(theme::SPACE_4))
+        .pb(px(8.0))
+        .border_b_1()
+        .border_color(rgba(theme::subtle_border()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(theme::TYPE_CAPTION))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(theme::text_muted()))
+                .child("Title"),
+        )
+        .child(cell("Quality", 84.0, false))
+        .child(cell("Size", 88.0, true))
+        .child(cell("Seeders", 84.0, true))
+        .when(wide, |el| el.child(cell("Leechers", 84.0, true)))
+        .child(cell("Actions", 300.0, true))
+        .into_any_element()
+}
+
 fn render_discover_skeleton_list() -> AnyElement {
     div()
         .id("search.skeleton_grid")
@@ -603,28 +655,16 @@ impl AppView {
         row.into_any_element()
     }
 
+    /// One toolbar under the search field: category tabs on the left and the
+    /// existing Filters disclosure on the right. Sort and filter options stay
+    /// inside that panel; nothing new is added here.
     fn render_discover_toolbar(
         &self,
         search: &SearchChrome,
-        summary: &DiscoverSummary,
         categories: AnyElement,
-        sources: AnyElement,
-        compact: bool,
+        _compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let status_text = if search.running {
-            format!(
-                "Searching for “{}”…",
-                search.last_query.as_deref().unwrap_or_default()
-            )
-        } else if let Some(query) = &search.last_query {
-            format!(
-                "{} for “{query}”",
-                result_count_label(summary.entries.len())
-            )
-        } else {
-            "Search across your enabled sources".to_string()
-        };
         let active_count = active_filter_count(search);
         let open = self.discover_filters_open;
         let filters_button = div()
@@ -638,9 +678,9 @@ impl AppView {
             .items_center()
             .gap(px(8.0))
             .flex_shrink_0()
-            .h(px(34.0))
+            .h(px(layout::CONTROL_HEIGHT))
             .px(px(12.0))
-            .rounded(px(9.0))
+            .rounded(px(layout::CONTROL_HEIGHT / 3.0))
             .bg(if open {
                 rgb(theme::elevated())
             } else {
@@ -652,7 +692,7 @@ impl AppView {
             } else {
                 rgb(theme::border())
             })
-            .text_xs()
+            .text_size(px(theme::TYPE_LABEL))
             .font_weight(FontWeight::MEDIUM)
             .text_color(rgb(if open || active_count > 0 {
                 theme::text()
@@ -686,7 +726,7 @@ impl AppView {
                         .px(px(4.0))
                         .rounded(px(5.0))
                         .bg(rgb(theme::accent()))
-                        .text_xs()
+                        .text_size(px(theme::TYPE_CAPTION))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(theme::ink()))
                         .child(active_count.to_string()),
@@ -698,45 +738,13 @@ impl AppView {
             }));
         let filters_button = components::focusable(filters_button);
 
-        let status = div()
-            .flex_none()
-            .text_xs()
-            .text_color(rgb(theme::text_muted()))
-            .truncate()
-            .child(status_text);
-        let controls = div()
-            .flex()
-            .items_center()
-            .gap(px(12.0))
-            .child(status)
-            .child(div().flex_none().child(sources))
-            .child(div().flex_none().child(filters_button));
-        if compact {
-            // Narrow windows cannot hold the categories and the controls side
-            // by side without clipping the buttons, so they stack.
-            return div()
-                .flex()
-                .flex_col()
-                .gap(px(10.0))
-                .w_full()
-                .child(div().w_full().child(categories))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .w_full()
-                        .child(controls),
-                )
-                .into_any_element();
-        }
         div()
             .flex()
             .items_center()
             .gap(px(16.0))
             .w_full()
-            .child(categories)
-            .child(controls)
+            .child(div().flex_1().min_w_0().child(categories))
+            .child(div().flex_none().child(filters_button))
             .into_any_element()
     }
 
@@ -812,6 +820,9 @@ impl AppView {
             div()
                 .flex()
                 .flex_col()
+                // items_start keeps the "All enabled" chip content-sized; the
+                // search row and list still span the section via w_full.
+                .items_start()
                 .gap(px(8.0))
                 .child(
                     div()
@@ -820,13 +831,15 @@ impl AppView {
                         .text_color(rgb(theme::text_muted()))
                         .child("Torrent sources"),
                 )
-                .child(all_sources)
+                // Filtering the source list belongs at the top of the section,
+                // above the options it narrows.
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap(px(8.0))
                         .w_full()
+                        .pt(px(2.0))
                         .child(
                             div()
                                 .flex_1()
@@ -846,6 +859,7 @@ impl AppView {
                                 .child(source_count_text),
                         ),
                 )
+                .child(all_sources)
                 .child(
                     div()
                         .id("search.engine.list")
@@ -995,6 +1009,8 @@ impl AppView {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
+                    .flex_1()
+                    .min_w_0()
                     .child(
                         div()
                             .text_sm()
@@ -1011,6 +1027,7 @@ impl AppView {
                             .accessibility_id("search.video_only_note")
                             .debug_selector(|| "search.video_only_note".to_string())
                             .text_xs()
+                            .whitespace_normal()
                             .text_color(rgb(theme::text_muted()))
                             .child(
                                 "Hide results without video, unavailable metadata and results not checked yet.",
@@ -1128,18 +1145,113 @@ impl AppView {
             }));
         let close_button = components::focusable(close_button);
 
-        let groups = div()
-            .grid()
-            .grid_cols(if compact { 1 } else { 3 })
-            .gap(px(if compact { 18.0 } else { 22.0 }))
-            .children([
-                sources_group,
+        // Each filter group is one entry here: the dialog shows a section rail
+        // beside the selected group's controls, so another group can be added
+        // without touching the layout.
+        let sections: [(&'static str, AnyElement); 6] = [
+            ("Sources", sources_group),
+            (
+                "Content types",
                 filter_group("Content types", content_options),
+            ),
+            (
+                "Minimum seeders",
                 filter_group("Minimum seeders", seeder_options),
-                filter_group("File size", size_options),
-                filter_group("Sort by", sort_options),
+            ),
+            ("File size", filter_group("File size", size_options)),
+            ("Sort by", filter_group("Sort by", sort_options)),
+            (
+                "Visibility",
                 filter_group("Visibility", vec![video_only_toggle]),
-            ]);
+            ),
+        ];
+        let selected_section = self
+            .discover_filters_section
+            .min(sections.len().saturating_sub(1));
+        let rail = div()
+            .id("search.filters.sections")
+            .flex()
+            .when(compact, |el| el.flex_row().flex_wrap().gap(px(6.0)))
+            .when(!compact, |el| {
+                el.flex_col().gap(px(2.0)).w(px(200.0)).flex_shrink_0()
+            })
+            .children(sections.iter().enumerate().map(|(index, (label, _))| {
+                let active = index == selected_section;
+                let section_id = format!("search.filters.section.{index}");
+                let debug_id = section_id.clone();
+                let button = div()
+                    .id(section_id.clone())
+                    .role(Role::Button)
+                    .aria_label(*label)
+                    .aria_selected(active)
+                    .accessibility_id(section_id)
+                    .debug_selector(move || debug_id.clone())
+                    .flex()
+                    .items_center()
+                    .when(compact, |el| {
+                        el.h(px(30.0)).px(px(10.0)).rounded(px(theme::RADIUS_MD))
+                    })
+                    .when(!compact, |el| {
+                        el.h(px(38.0))
+                            .w_full()
+                            .pl(px(12.0))
+                            .pr(px(10.0))
+                            .rounded(px(theme::RADIUS_MD))
+                    })
+                    .text_size(px(theme::TYPE_LABEL))
+                    .font_weight(if active {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(rgb(if active {
+                        theme::text()
+                    } else {
+                        theme::text_muted()
+                    }))
+                    .cursor_pointer()
+                    .when(active, |el| el.bg(rgb(theme::selected_bg())))
+                    .when(!active, |el| {
+                        el.hover(|style| {
+                            style
+                                .bg(rgb(theme::surface_elevated()))
+                                .text_color(rgb(theme::text()))
+                        })
+                    })
+                    .child(label.to_string())
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.discover_filters_section = index;
+                        cx.notify();
+                    }));
+                components::focusable(button)
+            }));
+
+        let active_content = sections
+            .into_iter()
+            .nth(selected_section)
+            .map(|(_, content)| content)
+            .unwrap_or_else(|| div().into_any_element());
+        let body = div()
+            .flex()
+            .when(compact, |el| el.flex_col().gap(px(12.0)))
+            .when(!compact, |el| el.flex_row().gap(px(20.0)))
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(rail)
+            .child(
+                div()
+                    .id("search.filters_body")
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .restrict_scroll_to_axis()
+                    .gap(px(14.0))
+                    .child(active_content),
+            );
 
         div()
             .id("search.filters_panel")
@@ -1151,9 +1263,12 @@ impl AppView {
             .flex_col()
             .gap(px(18.0))
             .w_full()
+            .max_w(px(880.0))
+            .max_h(px(660.0))
             .p(px(if compact { 16.0 } else { 20.0 }))
-            .rounded(px(14.0))
-            .bg(rgb(theme::surface()))
+            .rounded(px(theme::RADIUS_XL))
+            .bg(rgba(theme::glass_strong()))
+            .backdrop_blur(px(20.0))
             .border_1()
             .border_color(rgba(theme::subtle_border()))
             .child(
@@ -1178,7 +1293,35 @@ impl AppView {
                             .child(close_button),
                     ),
             )
-            .child(groups)
+            .child(body)
+            .into_any_element()
+    }
+
+    /// Wraps the advanced-filters panel in a modal: a scrim over the whole
+    /// page with the panel centred and scrollable.
+    fn render_discover_filters_dialog(
+        &mut self,
+        search: &SearchChrome,
+        plugins: &[InstalledPlugin],
+        show_adult: bool,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let panel = self.render_discover_filters(search, plugins, show_adult, compact, cx);
+        div()
+            .id("search.filters_overlay")
+            .debug_selector(|| "search.filters_overlay".to_string())
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(px(if compact { 12.0 } else { 32.0 }))
+            .bg(rgba(theme::scrim()))
+            .occlude()
+            .child(panel)
             .into_any_element()
     }
 
@@ -1189,6 +1332,10 @@ impl AppView {
     ) -> AnyElement {
         let viewport_width = window.viewport_size().width.as_f32();
         let compact = viewport_width < 720.0;
+        // The leechers column only appears when there is room for it beside a
+        // readable identity column; below that the counts fold into the
+        // identity's secondary line.
+        let wide = viewport_width >= 1440.0;
         // Organising every result is the single most expensive thing this
         // screen could do per frame, so use the cached view. The small clone
         // below keeps the render helpers' `&SearchState` signatures intact.
@@ -1256,6 +1403,7 @@ impl AppView {
             .flex()
             .flex_col()
             .gap(px(4.0))
+            .min_w_0()
             .child(
                 div()
                     .id("search.heading")
@@ -1263,7 +1411,7 @@ impl AppView {
                     .aria_label("Discover")
                     .accessibility_id("search.heading")
                     .debug_selector(|| "search.heading".to_string())
-                    .text_2xl()
+                    .text_size(px(theme::TYPE_PAGE_TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(theme::text()))
                     .child("Discover"),
@@ -1397,21 +1545,30 @@ impl AppView {
                 .on_click(cx.listener(|view, _, _, cx| view.run_discover_search(cx)));
             query_row = query_row.child(components::focusable(submit_button));
         }
-        if compact {
-            content = content.child(header_left);
-            content = content.child(div().w_full().child(query_row));
-        } else {
-            content = content.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(24.0))
-                    .w_full()
-                    .child(header_left)
-                    .child(div().flex_1().min_w_0().max_w(px(560.0)).child(query_row)),
-            );
-        }
+        // Reading order: page header (title + source utilities), then the
+        // search field as the dominant full-width control, then the toolbar.
+        content = content.child(
+            div()
+                .flex()
+                .items_start()
+                .justify_between()
+                .gap(px(16.0))
+                .w_full()
+                .child(header_left)
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .child(manage_plugins),
+                ),
+        );
+        content = content.child(
+            div()
+                .w_full()
+                .when(compact, |el| el.gap(px(8.0)))
+                .child(query_row),
+        );
 
         if let Some(error) = runtime_error.clone() {
             let actions = div()
@@ -1519,18 +1676,13 @@ impl AppView {
         }
 
         let categories = self.render_discover_category_nav(&search.category, compact, cx);
-        content = content.child(self.render_discover_toolbar(
-            &search,
-            &summary,
-            categories,
-            manage_plugins,
-            compact,
-            cx,
-        ));
-        if self.discover_filters_open {
-            content = content
-                .child(self.render_discover_filters(&search, &plugins, show_adult, compact, cx));
-        }
+        content = content.child(self.render_discover_toolbar(&search, categories, compact, cx));
+        // The advanced filters live in a modal dialog over the results.
+        let filters_dialog = if self.discover_filters_open {
+            Some(self.render_discover_filters_dialog(&search, &plugins, show_adult, compact, cx))
+        } else {
+            None
+        };
 
         // A whole-search failure (no runtime, no matching plugin) deserves a
         // banner; one engine failing does not. Engine errors are logged and
@@ -1720,25 +1872,26 @@ impl AppView {
                 page_entries,
                 move |range, _window, cx| {
                     let mut rows = Vec::with_capacity(range.len());
-                    let updated = view_handle.update(cx, |view, cx| {
-                        for row in range {
-                            let entry = &row_entries.entries[row];
-                            rows.push(
-                                div()
-                                    .id(format!("search.results.row.{row}"))
-                                    .debug_selector({
-                                        let id = format!("search.results.row.{row}");
-                                        move || id.clone()
-                                    })
-                                    .pb(px(8.0))
-                                    .w_full()
-                                    .child(
-                                        view.render_discover_result_row(entry, busy, compact, cx),
-                                    )
-                                    .into_any_element(),
-                            );
-                        }
-                    });
+                    let updated =
+                        view_handle.update(cx, |view, cx| {
+                            for row in range {
+                                let entry = &row_entries.entries[row];
+                                rows.push(
+                                    div()
+                                        .id(format!("search.results.row.{row}"))
+                                        .debug_selector({
+                                            let id = format!("search.results.row.{row}");
+                                            move || id.clone()
+                                        })
+                                        .pb(px(8.0))
+                                        .w_full()
+                                        .child(view.render_discover_result_row(
+                                            entry, busy, compact, wide, cx,
+                                        ))
+                                        .into_any_element(),
+                                );
+                            }
+                        });
                     debug_assert!(updated.is_ok(), "the view is available while rows render");
                     rows
                 },
@@ -1748,6 +1901,11 @@ impl AppView {
             .flex_1()
             .min_h_0()
             .w_full();
+            let column_header = if compact {
+                None
+            } else {
+                Some(discover_column_header(wide))
+            };
             results_pane = Some(
                 div()
                     .id("search.results_grid_wrap")
@@ -1760,6 +1918,7 @@ impl AppView {
                     .flex_1()
                     .min_h_0()
                     .w_full()
+                    .when_some(column_header, |el, header| el.child(header))
                     .child(results_rows)
                     .into_any_element(),
             );
@@ -1892,9 +2051,12 @@ impl AppView {
                 .w_full()
                 .child(content)
                 .child(results);
-            return search_page(page);
+            return with_search_dialog(search_page(page), filters_dialog);
         }
-        search_scroll(content, &scroll_handle, on_wheel)
+        with_search_dialog(
+            search_scroll(content, &scroll_handle, on_wheel),
+            filters_dialog,
+        )
     }
 }
 

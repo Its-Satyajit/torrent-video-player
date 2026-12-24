@@ -8,11 +8,11 @@ use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
     button_with_icon, empty_state, ghost_button_with_icon, primary_button_with_icon, progress_bar,
-    progress_bar_on_media, source_unavailable_label, tooltip_text,
+    source_unavailable_label, tooltip_text,
 };
 use gpui::{
-    AnyElement, Context, FontWeight, ObjectFit, Window, div, img, linear_color_stop,
-    linear_gradient, prelude::*, px, relative, rgb, rgba,
+    AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, relative, rgb,
+    rgba,
 };
 use gpui_icons::LucideIcon;
 
@@ -66,7 +66,7 @@ impl AppView {
                             .aria_label("Home")
                             .accessibility_id("home.heading")
                             .debug_selector(|| "home.heading".to_string())
-                            .text_3xl()
+                            .text_size(px(theme::TYPE_PAGE_TITLE))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(theme::text()))
                             .child("Home"),
@@ -153,15 +153,23 @@ impl AppView {
             )));
         }
 
-        // --- Hero: continue watching, or real featured library content ----------
+        // --- Continue watching hero + compact Active downloads rail ----------
+        // Two columns at desktop widths: the hero takes the open column and the
+        // download rail keeps a fixed 344 px measure beside it. Narrower windows
+        // stack the same two regions instead of squeezing both.
+        let two_columns = !compact && window.viewport_size().width.as_f32() >= 1240.0;
+        let mut hero_block: Option<AnyElement> = None;
         if let Some(entry) = history.first().cloned() {
-            content = content.child(
+            hero_block = Some(
                 div()
                     .flex()
                     .flex_col()
                     .gap_3()
                     .w_full()
-                    .flex_shrink_0()
+                    .min_w_0()
+                    // The block fills its stretched column so the hero card can
+                    // grow to the Active downloads rail height.
+                    .when(two_columns, |el| el.h_full())
                     .child(components::section_heading(
                         "home.section.continue",
                         "Continue watching",
@@ -178,11 +186,120 @@ impl AppView {
                             .into_any_element(),
                         ),
                     ))
-                    .child(self.render_continue_hero(&entry, compact, cx)),
+                    .child(self.render_continue_hero(&entry, compact, two_columns, cx))
+                    .into_any_element(),
             );
         } else if let Some((title, meta, poster, action)) = self.featured_library_hero(cx) {
-            content =
-                content.child(self.render_featured_hero(title, meta, poster, action, compact));
+            hero_block =
+                Some(self.render_featured_hero(title, meta, poster, action, compact, two_columns));
+        }
+
+        let downloads_block: Option<AnyElement> = if active.is_empty() {
+            None
+        } else {
+            let shown = active.len().min(4);
+            let rows: Vec<AnyElement> = active
+                .iter()
+                .take(shown)
+                .map(|t| self.render_home_download_row(t, cx))
+                .collect();
+            let more = active.len().saturating_sub(shown);
+            Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .w_full()
+                    .flex_shrink_0()
+                    // In the two-column layout the rail stretches to the hero's
+                    // height, so both columns end on the same line.
+                    .when(two_columns, |el| el.h_full())
+                    .child(components::section_heading(
+                        "home.section.downloading",
+                        "Active downloads",
+                        None,
+                        Some(
+                            ghost_button_with_icon(
+                                "home.go_downloads",
+                                "Open Downloads",
+                                LucideIcon::Download,
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.navigate(Screen::Downloads, cx);
+                            }))
+                            .into_any_element(),
+                        ),
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .w_full()
+                            .when(two_columns, |el| el.flex_1())
+                            .rounded(px(theme::RADIUS_LG))
+                            .overflow_hidden()
+                            .bg(rgb(theme::surface()))
+                            .border_1()
+                            .border_color(rgba(theme::subtle_border()))
+                            .children(rows.into_iter().enumerate().map(|(i, row)| {
+                                div()
+                                    .when(i > 0, |el| {
+                                        el.border_t_1().border_color(rgba(theme::subtle_border()))
+                                    })
+                                    .child(row)
+                            }))
+                            .when(more > 0, |el| {
+                                el.child(
+                                    div()
+                                        .px(px(16.0))
+                                        .py(px(10.0))
+                                        .border_t_1()
+                                        .border_color(rgba(theme::subtle_border()))
+                                        .text_xs()
+                                        .text_color(rgb(theme::text_muted()))
+                                        .child(format!(
+                                            "+{more} more active transfer{}",
+                                            if more == 1 { "" } else { "s" }
+                                        )),
+                                )
+                            }),
+                    )
+                    .into_any_element(),
+            )
+        };
+
+        match (hero_block, downloads_block) {
+            (Some(hero), Some(downloads)) if two_columns => {
+                content = content.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        // stretch: the hero card matches the Active downloads
+                        // rail height, so both columns end on one line.
+                        .items_stretch()
+                        .gap(px(theme::SPACE_6))
+                        .w_full()
+                        .flex_shrink_0()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .min_h_0()
+                                .child(hero),
+                        )
+                        .child(div().w(px(344.0)).flex_shrink_0().child(downloads)),
+                );
+            }
+            (hero, downloads) => {
+                if let Some(hero) = hero {
+                    content = content.child(hero);
+                }
+                if let Some(downloads) = downloads {
+                    content = content.child(downloads);
+                }
+            }
         }
 
         // --- Recently watched shelf (remaining history) --------------------------
@@ -210,77 +327,7 @@ impl AppView {
             );
         }
 
-        // --- Active downloads summary -------------------------------------------
-        if !active.is_empty() {
-            let rows: Vec<AnyElement> = active
-                .iter()
-                .take(4)
-                .map(|t| self.render_home_download_row(t, cx))
-                .collect();
-            let more = active.len().saturating_sub(4);
-            content = content.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(components::section_heading(
-                        "home.section.downloading",
-                        "Active downloads",
-                        Some(if more > 0 {
-                            "Transfer progress updates live. Open Downloads to see every transfer."
-                        } else {
-                            "Transfer progress updates live."
-                        }),
-                        Some(
-                            ghost_button_with_icon(
-                                "home.go_downloads",
-                                "Open Downloads",
-                                LucideIcon::Download,
-                            )
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.navigate(Screen::Downloads, cx);
-                            }))
-                            .into_any_element(),
-                        ),
-                    ))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .rounded(px(theme::RADIUS_LG))
-                            .bg(rgb(theme::surface()))
-                            .border_1()
-                            .border_color(rgba(theme::subtle_border()))
-                            .when(!rows.is_empty(), |el| {
-                                el.child(div().flex().flex_col().children(
-                                    rows.into_iter().enumerate().map(|(i, row)| {
-                                        div()
-                                            .when(i > 0, |el| {
-                                                el.border_t_1()
-                                                    .border_color(rgba(theme::subtle_border()))
-                                            })
-                                            .child(row)
-                                    }),
-                                ))
-                            })
-                            .when(more > 0, |el| {
-                                el.child(
-                                    div()
-                                        .px_4()
-                                        .py_2()
-                                        .border_t_1()
-                                        .border_color(rgba(theme::subtle_border()))
-                                        .text_xs()
-                                        .text_color(rgb(theme::text_muted()))
-                                        .child(format!(
-                                            "+{more} more active transfer{}",
-                                            if more == 1 { "" } else { "s" }
-                                        )),
-                                )
-                            }),
-                    ),
-            );
-        }
+        // --- Library shelves -----------------------------------------------------
 
         // --- Recently added library ---------------------------------------------
         let mut library_cards: Vec<AnyElement> = Vec::new();
@@ -354,10 +401,14 @@ impl AppView {
         home_scroll(content)
     }
 
+    /// Continue Watching hero: artwork on top, title and resume action in a
+    /// solid footer band below it. The band replaces the full-card gradient
+    /// scrim so the title keeps its contrast over any artwork in both themes.
     fn render_continue_hero(
         &self,
         entry: &HistoryEntry,
         compact: bool,
+        fill: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let fraction = if entry.duration > 0.0 {
@@ -385,6 +436,29 @@ impl AppView {
                 .into_any_element(),
             None => components::hero_backdrop(&hero_title, LucideIcon::Film),
         };
+        let badge = div()
+            .id("home.hero.badge")
+            .role(gpui::Role::Label)
+            .aria_label("CONTINUE WATCHING")
+            .accessibility_id("home.hero.badge")
+            .debug_selector(|| "home.hero.badge".to_string())
+            .px(px(8.0))
+            .py(px(3.0))
+            .rounded(px(theme::RADIUS_SM))
+            .bg(rgba(theme::media_scrim(0xD9)))
+            .text_size(px(theme::TYPE_CAPTION))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(theme::MEDIA_TEXT))
+            .child("CONTINUE WATCHING");
+
+        let played = format!(
+            "{} / {}  ·  Last played {}",
+            format_time(entry.position),
+            format_time(entry.duration),
+            format_human_date(entry.last_played_at)
+        );
+        let played_aria = played.clone();
+
         div()
             .id("home.continue_hero")
             .role(gpui::Role::Group)
@@ -394,59 +468,70 @@ impl AppView {
             .relative()
             .w_full()
             .flex_shrink_0()
-            .h(px(if compact { 340.0 } else { 300.0 }))
+            .flex()
+            .flex_col()
+            .when(fill, |el| el.flex_1().min_h(px(330.0)))
+            .when(!fill, |el| el.h(px(if compact { 300.0 } else { 330.0 })))
             .rounded(px(theme::RADIUS_XL))
             .overflow_hidden()
             .border_1()
             .border_color(rgba(theme::subtle_border()))
-            .bg(rgb(theme::elevated()))
-            .child(backdrop)
+            .bg(rgb(theme::surface()))
             .child(
+                // Artwork: the dominant region of the card.
                 div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .bg(linear_gradient(
-                        0.0,
-                        linear_color_stop(rgba(theme::media_scrim(0xFA)), 0.0),
-                        linear_color_stop(rgba(theme::media_scrim(0x00)), 0.95),
-                    )),
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_hidden()
+                    .bg(rgb(theme::elevated()))
+                    .child(backdrop)
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(16.0))
+                            .left(px(16.0))
+                            .flex()
+                            .child(badge),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .h(px(4.0))
+                            .bg(rgba(theme::media_scrim(0xA6)))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(relative(fraction))
+                                    .bg(rgb(theme::MEDIA_ACCENT)),
+                            ),
+                    ),
             )
             .child(
+                // Solid footer band: title, metadata and the resume action.
                 div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
                     .flex()
-                    .flex_col()
-                    .justify_end()
-                    .p(px(if compact { 18.0 } else { 26.0 }))
+                    .items_center()
+                    .justify_between()
+                    .gap(px(theme::SPACE_4))
+                    .w_full()
+                    .flex_shrink_0()
+                    .px(px(if compact { 16.0 } else { 20.0 }))
+                    .py(px(16.0))
+                    .bg(rgb(theme::surface()))
+                    .border_t_1()
+                    .border_color(rgba(theme::subtle_border()))
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .gap_2()
-                            .max_w(px(620.0))
-                            .child(
-                                div()
-                                    .id("home.hero.badge")
-                                    .role(gpui::Role::Label)
-                                    .aria_label("CONTINUE WATCHING")
-                                    .accessibility_id("home.hero.badge")
-                                    .debug_selector(|| "home.hero.badge".to_string())
-                                    .px(px(8.0))
-                                    .py(px(2.0))
-                                    .rounded(px(theme::RADIUS_SM))
-                                    .bg(rgba(theme::media_scrim(0xCC)))
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::MEDIA_TEXT))
-                                    .child("CONTINUE WATCHING"),
-                            )
+                            .gap(px(4.0))
+                            .min_w_0()
+                            .flex_1()
                             .child(
                                 div()
                                     .id("home.hero.title")
@@ -454,10 +539,13 @@ impl AppView {
                                     .aria_label(hero_title.clone())
                                     .accessibility_id("home.hero.title")
                                     .debug_selector(|| "home.hero.title".to_string())
-                                    .when(compact, |el| el.text_2xl())
-                                    .when(!compact, |el| el.text_3xl())
+                                    .text_size(px(if compact {
+                                        theme::TYPE_SECTION_TITLE
+                                    } else {
+                                        24.0
+                                    }))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::MEDIA_TEXT))
+                                    .text_color(rgb(theme::text()))
                                     .truncate()
                                     .child(hero_title),
                             )
@@ -470,62 +558,58 @@ impl AppView {
                                         .aria_label(aria)
                                         .accessibility_id("home.hero.file")
                                         .debug_selector(|| "home.hero.file".to_string())
-                                        .text_xs()
+                                        .text_size(px(theme::TYPE_LABEL))
                                         .font_family(theme::FONT_MONO)
-                                        .text_color(rgb(theme::MEDIA_TEXT_MUTED))
+                                        .text_color(rgb(theme::text_muted()))
                                         .truncate()
                                         .child(file),
                                 )
                             })
-                            .when_some(hero_meta, |el, meta| {
-                                el.child(
-                                    div()
-                                        .text_sm()
-                                        .text_color(rgb(theme::MEDIA_TEXT_MUTED))
-                                        .child(meta),
-                                )
-                            })
-                            .child({
-                                let played = format!(
-                                    "{} / {}  ·  Last played {}",
-                                    format_time(entry.position),
-                                    format_time(entry.duration),
-                                    format_human_date(entry.last_played_at)
-                                );
-                                let aria = played.clone();
-                                div()
-                                    .id("home.hero.last_played")
-                                    .role(gpui::Role::Label)
-                                    .aria_label(aria)
-                                    .accessibility_id("home.hero.last_played")
-                                    .debug_selector(|| "home.hero.last_played".to_string())
-                                    .text_xs()
-                                    .font_family(theme::FONT_MONO)
-                                    .text_color(rgb(theme::MEDIA_TEXT_MUTED))
-                                    .child(played)
-                            })
                             .child(
                                 div()
-                                    .w_full()
-                                    .max_w(px(380.0))
-                                    .pt_1()
-                                    .child(progress_bar_on_media(fraction)),
-                            )
-                            .child(
-                                div().pt_2().flex().items_center().gap_2().child(
-                                    primary_button_with_icon(
-                                        "home.hero.resume",
-                                        "Resume",
-                                        LucideIcon::Play,
-                                    )
-                                    .on_click(cx.listener(
-                                        move |view, _, _, cx| {
-                                            view.coordinator.continue_history(&entry_click);
-                                            cx.notify();
-                                        },
-                                    )),
-                                ),
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(theme::SPACE_2))
+                                    .min_w_0()
+                                    .when_some(hero_meta, |el, meta| {
+                                        el.child(
+                                            div()
+                                                .text_size(px(theme::TYPE_LABEL))
+                                                .text_color(rgb(theme::text_muted()))
+                                                .truncate()
+                                                .child(meta),
+                                        )
+                                    })
+                                    .child(
+                                        div()
+                                            .id("home.hero.last_played")
+                                            .role(gpui::Role::Label)
+                                            .aria_label(played_aria)
+                                            .accessibility_id("home.hero.last_played")
+                                            .debug_selector(|| "home.hero.last_played".to_string())
+                                            .text_size(px(theme::TYPE_LABEL))
+                                            .font_family(theme::FONT_MONO)
+                                            .font_features(theme::tabular_numbers())
+                                            .text_color(rgb(theme::text_muted()))
+                                            .truncate()
+                                            .child(played),
+                                    ),
                             ),
+                    )
+                    .child(
+                        div().flex_shrink_0().child(
+                            primary_button_with_icon(
+                                "home.hero.resume",
+                                "Resume",
+                                LucideIcon::Play,
+                            )
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.coordinator.continue_history(&entry_click);
+                                    cx.notify();
+                                },
+                            )),
+                        ),
                     ),
             )
             .into_any_element()
@@ -640,6 +724,9 @@ impl AppView {
         None
     }
 
+    /// Fallback hero (no watch history yet): real library content in the same
+    /// anatomy as Continue watching — artwork above, a solid footer band with
+    /// the title, metadata and the existing action below.
     fn render_featured_hero(
         &self,
         title: String,
@@ -647,14 +734,30 @@ impl AppView {
         poster: Option<std::path::PathBuf>,
         action: AnyElement,
         compact: bool,
+        fill: bool,
     ) -> AnyElement {
         let backdrop: AnyElement = match poster {
-            Some(path) => img(path)
+            Some(path) => div()
                 .size_full()
-                .object_fit(ObjectFit::Cover)
+                .overflow_hidden()
+                .child(
+                    img(path)
+                        .size_full()
+                        .object_fit(ObjectFit::Cover)
+                        .into_any_element(),
+                )
                 .into_any_element(),
             None => components::hero_backdrop(&title, LucideIcon::Clapperboard),
         };
+        let badge = div()
+            .px(px(8.0))
+            .py(px(3.0))
+            .rounded(px(theme::RADIUS_SM))
+            .bg(rgba(theme::media_scrim(0xD9)))
+            .text_size(px(theme::TYPE_CAPTION))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(theme::MEDIA_TEXT))
+            .child("FEATURED IN YOUR LIBRARY");
         div()
             .id("home.featured_hero")
             .role(gpui::Role::Group)
@@ -664,75 +767,82 @@ impl AppView {
             .relative()
             .w_full()
             .flex_shrink_0()
-            .h(px(if compact { 300.0 } else { 260.0 }))
+            .flex()
+            .flex_col()
+            .when(fill, |el| el.flex_1().min_h(px(330.0)))
+            .when(!fill, |el| el.h(px(if compact { 300.0 } else { 330.0 })))
             .rounded(px(theme::RADIUS_XL))
             .overflow_hidden()
             .border_1()
             .border_color(rgba(theme::subtle_border()))
-            .bg(rgb(theme::elevated()))
+            .bg(rgb(theme::surface()))
             .child(
                 div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
                     .overflow_hidden()
-                    .child(backdrop),
+                    .bg(rgb(theme::elevated()))
+                    .child(backdrop)
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(16.0))
+                            .left(px(16.0))
+                            .flex()
+                            .child(badge),
+                    ),
             )
             .child(
                 div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .bg(linear_gradient(
-                        0.0,
-                        linear_color_stop(rgba(theme::media_scrim(0xFA)), 0.0),
-                        linear_color_stop(rgba(theme::media_scrim(0x00)), 0.95),
-                    )),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
                     .flex()
-                    .flex_col()
-                    .justify_end()
-                    .p(px(if compact { 18.0 } else { 24.0 }))
-                    .gap_2()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(theme::SPACE_4))
+                    .w_full()
+                    .flex_shrink_0()
+                    .px(px(if compact { 16.0 } else { 20.0 }))
+                    .py(px(16.0))
+                    .bg(rgb(theme::surface()))
+                    .border_t_1()
+                    .border_color(rgba(theme::subtle_border()))
                     .child(
                         div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::MEDIA_TEXT))
-                            .child("FEATURED IN YOUR LIBRARY"),
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .min_w_0()
+                            .flex_1()
+                            .child(
+                                div()
+                                    .text_size(px(if compact {
+                                        theme::TYPE_SECTION_TITLE
+                                    } else {
+                                        24.0
+                                    }))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(theme::text()))
+                                    .truncate()
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(theme::TYPE_LABEL))
+                                    .text_color(rgb(theme::text_muted()))
+                                    .truncate()
+                                    .child(meta),
+                            ),
                     )
-                    .child(
-                        div()
-                            .when(compact, |el| el.text_2xl())
-                            .when(!compact, |el| el.text_3xl())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::MEDIA_TEXT))
-                            .truncate()
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(theme::MEDIA_TEXT_MUTED))
-                            .child(meta),
-                    )
-                    .child(div().pt_1().flex().items_center().gap_2().child(action)),
+                    .child(div().flex_shrink_0().child(action)),
             )
             .into_any_element()
     }
 
+    /// A Recently watched tile: 2:3 artwork with the title directly beneath
+    /// it. No surrounding card surface, so the artwork carries the tile.
     fn render_history_card(&self, entry: &HistoryEntry, cx: &mut Context<Self>) -> AnyElement {
+        const TILE_WIDTH: f32 = 176.0;
         let fraction = if entry.duration > 0.0 {
             (entry.position / entry.duration).clamp(0.0, 1.0) as f32
         } else {
@@ -761,22 +871,21 @@ impl AppView {
                 let id = format!("home.history.{}.card", entry.id);
                 move || id.clone()
             })
-            .w(px(260.0))
+            .w(px(TILE_WIDTH))
             .flex()
             .flex_col()
+            .gap(px(theme::SPACE_2))
             .flex_shrink_0()
-            .rounded(px(theme::RADIUS_LG))
-            .overflow_hidden()
-            .bg(rgb(theme::surface()))
-            .border_1()
-            .border_color(rgba(theme::subtle_border()))
             .child(
                 div()
                     .relative()
                     .w_full()
-                    .h(px(146.0))
-                    .bg(rgb(theme::elevated()))
+                    .h(px(layout::poster_height(TILE_WIDTH)))
+                    .rounded(px(theme::RADIUS_LG))
                     .overflow_hidden()
+                    .border_1()
+                    .border_color(rgba(theme::subtle_border()))
+                    .bg(rgb(theme::elevated()))
                     .child(preview)
                     .child(
                         div()
@@ -798,11 +907,11 @@ impl AppView {
                 div()
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .p_3()
+                    .gap(px(2.0))
+                    .w_full()
                     .child(
                         div()
-                            .text_sm()
+                            .text_size(px(theme::TYPE_BODY))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(theme::text()))
                             .truncate()
@@ -819,7 +928,7 @@ impl AppView {
                                 .aria_label(aria)
                                 .accessibility_id(file_id)
                                 .debug_selector(move || file_debug.clone())
-                                .text_xs()
+                                .text_size(px(theme::TYPE_CAPTION))
                                 .font_family(theme::FONT_MONO)
                                 .text_color(rgb(theme::text_muted()))
                                 .truncate()
@@ -842,14 +951,15 @@ impl AppView {
                             .aria_label(aria)
                             .accessibility_id(played_id)
                             .debug_selector(move || played_debug.clone())
-                            .text_xs()
+                            .text_size(px(theme::TYPE_CAPTION))
                             .font_family(theme::FONT_MONO)
+                            .font_features(theme::tabular_numbers())
                             .text_color(rgb(theme::text_muted()))
                             .truncate()
                             .child(played)
                     })
                     .child(
-                        div().pt_1().flex().child(
+                        div().pt(px(6.0)).flex().child(
                             primary_button_with_icon(
                                 format!("home.history.{}.continue", entry.id),
                                 "Resume",
@@ -892,75 +1002,75 @@ impl AppView {
             .history_for(&item.torrent_id, item.video.torrent_file_index)
             .filter(|history| history.duration > 0.0)
             .map(|history| (history.position / history.duration).clamp(0.0, 1.0) as f32);
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .when(action == components::MediaItemAction::Playable, |el| {
-                el.child(
-                    primary_button_with_icon(
-                        format!("home.media.{index}.play"),
-                        "Play",
-                        LucideIcon::Play,
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::PlayTorrent {
-                                torrent_id: torrent_id.clone(),
-                                file_index,
-                            },
-                            cx,
-                        );
-                    })),
-                )
-            })
-            .when(action == components::MediaItemAction::Restorable, |el| {
-                el.child(
-                    primary_button_with_icon(
-                        format!("home.media.{index}.restore"),
-                        "Re-download",
-                        LucideIcon::Download,
-                    )
-                    .tooltip(tooltip_text(
-                        "Re-download: adds the saved magnet or torrent link again and downloads only this item",
-                    ))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.handle_command(
-                            Command::RestoreMediaSource {
-                                item_id: restore_id.clone(),
-                            },
-                            cx,
-                        );
-                    })),
-                )
-            })
-            .when(action == components::MediaItemAction::Unavailable, |el| {
-                el.child(source_unavailable_label(format!(
-                    "home.media.{index}.source_unavailable"
-                )))
-            })
-            .child(
-                button_with_icon(
-                    format!("home.media.{index}.details"),
-                    "Details",
-                    LucideIcon::Info,
+        let primary = if action == components::MediaItemAction::Playable {
+            Some(
+                components::card_primary_action(
+                    format!("home.media.{index}.play"),
+                    "Play",
+                    LucideIcon::Play,
                 )
                 .on_click(cx.listener(move |view, _, _, cx| {
-                    view.coordinator.state_mut().search.details_item = Some(item_id.clone());
-                    cx.notify();
-                })),
+                    view.handle_command(
+                        Command::PlayTorrent {
+                            torrent_id: torrent_id.clone(),
+                            file_index,
+                        },
+                        cx,
+                    );
+                }))
+                .into_any_element(),
             )
-            .into_any_element();
+        } else if action == components::MediaItemAction::Restorable {
+            Some(
+                components::card_primary_action(
+                    format!("home.media.{index}.restore"),
+                    "Re-download",
+                    LucideIcon::Download,
+                )
+                .tooltip(tooltip_text(
+                    "Re-download: adds the saved magnet or torrent link again and downloads only this item",
+                ))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.handle_command(
+                        Command::RestoreMediaSource {
+                            item_id: restore_id.clone(),
+                        },
+                        cx,
+                    );
+                }))
+                .into_any_element(),
+            )
+        } else {
+            Some(
+                source_unavailable_label(format!("home.media.{index}.source_unavailable"))
+                    .into_any_element(),
+            )
+        };
+        let details = components::card_icon_action(
+            format!("home.media.{index}.details"),
+            "Details",
+            LucideIcon::Info,
+            false,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.coordinator.state_mut().search.details_item = Some(item_id.clone());
+            cx.notify();
+        }))
+        .into_any_element();
+        let actions = components::card_action_row(primary, vec![details]);
+        // Same warning boundary as the Library tile for an item whose source is
+        // gone (spec §8.4).
         components::media_poster_card(
             format!("home.media.{index}.card"),
             item.title.clone(),
             meta.join(" · "),
             item.category.label(),
             item.poster().map(std::path::PathBuf::from),
-            if compact { 168.0 } else { 186.0 },
-            if compact { 226.0 } else { 250.0 },
+            if compact { 150.0 } else { 168.0 },
+            if compact { 225.0 } else { 252.0 },
             progress,
             actions,
+            action == components::MediaItemAction::Unavailable,
         )
         .into_any_element()
     }
@@ -981,32 +1091,28 @@ impl AppView {
             series.episode_count,
             if series.episode_count == 1 { "" } else { "s" }
         );
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                button_with_icon(
-                    format!("home.series.{index}.details"),
-                    "Episodes",
-                    LucideIcon::ListVideo,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.coordinator.state_mut().search.details_series_key = Some(key.clone());
-                    cx.notify();
-                })),
-            )
-            .into_any_element();
+        let episodes = button_with_icon(
+            format!("home.series.{index}.details"),
+            "Episodes",
+            LucideIcon::ListVideo,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.coordinator.state_mut().search.details_series_key = Some(key.clone());
+            cx.notify();
+        }))
+        .into_any_element();
+        let actions = components::card_action_row(Some(episodes), Vec::new());
         components::media_poster_card(
             format!("home.series.{index}.card"),
             series.title.clone(),
             meta,
             series.category.label(),
             series.poster_path.clone().map(std::path::PathBuf::from),
-            if compact { 168.0 } else { 186.0 },
-            if compact { 226.0 } else { 250.0 },
+            if compact { 150.0 } else { 168.0 },
+            if compact { 225.0 } else { 252.0 },
             None,
             actions,
+            false,
         )
         .into_any_element()
     }
@@ -1031,52 +1137,46 @@ impl AppView {
             .selected_file_entry()
             .map(|f| f.relative_path.clone())
             .unwrap_or_else(|| t.name.clone());
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .when(file_index.is_some(), |el| {
-                el.child(
-                    primary_button_with_icon(
-                        format!("home.library.{}.play", t.id),
-                        "Play",
-                        LucideIcon::Play,
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if let Some(fi) = file_index {
-                            view.handle_command(
-                                Command::PlayTorrent {
-                                    torrent_id: id_play.clone(),
-                                    file_index: fi,
-                                },
-                                cx,
-                            );
-                        }
-                    })),
-                )
-            })
-            .child(
-                button_with_icon(
-                    format!("home.library.{}.details", t.id),
-                    "Details",
-                    LucideIcon::Info,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.coordinator.select_torrent(id_details.clone());
-                    cx.notify();
-                })),
+        let primary = file_index.map(|fi| {
+            components::card_primary_action(
+                format!("home.library.{}.play", t.id),
+                "Play",
+                LucideIcon::Play,
             )
-            .into_any_element();
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.handle_command(
+                    Command::PlayTorrent {
+                        torrent_id: id_play.clone(),
+                        file_index: fi,
+                    },
+                    cx,
+                );
+            }))
+            .into_any_element()
+        });
+        let details = components::card_icon_action(
+            format!("home.library.{}.details", t.id),
+            "Details",
+            LucideIcon::Info,
+            false,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.coordinator.select_torrent(id_details.clone());
+            cx.notify();
+        }))
+        .into_any_element();
+        let actions = components::card_action_row(primary, vec![details]);
         components::media_poster_card(
             format!("home.library.{}.card", t.id),
             t.name.clone(),
             format!("{} · {}", selected_name, format_bytes(t.stats.total_bytes)),
             "Downloaded",
             thumbnail,
-            if compact { 168.0 } else { 186.0 },
-            if compact { 226.0 } else { 250.0 },
+            if compact { 150.0 } else { 168.0 },
+            if compact { 225.0 } else { 252.0 },
             None,
             actions,
+            false,
         )
         .into_any_element()
     }
@@ -1092,38 +1192,34 @@ impl AppView {
             .local_path
             .as_ref()
             .and_then(|p| self.coordinator.thumbnail_for_local(p));
-        let actions = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                primary_button_with_icon(
-                    format!("home.local.{}.play", entry.id),
-                    "Play",
-                    LucideIcon::Play,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    if let Some(path) = path.clone() {
-                        view.handle_command(Command::OpenLocalFile { path }, cx);
-                    }
-                })),
-            )
-            .into_any_element();
+        let play = components::card_primary_action(
+            format!("home.local.{}.play", entry.id),
+            "Play",
+            LucideIcon::Play,
+        )
+        .on_click(cx.listener(move |view, _, _, cx| {
+            if let Some(path) = path.clone() {
+                view.handle_command(Command::OpenLocalFile { path }, cx);
+            }
+        }))
+        .into_any_element();
+        let actions = components::card_action_row(Some(play), Vec::new());
         components::media_poster_card(
             format!("home.local.{}.card", entry.id),
             entry.name.clone(),
-            format!("{} · {}", entry.name, format_bytes(entry.total_bytes)),
+            format_bytes(entry.total_bytes),
             "Local",
             thumbnail,
-            if compact { 168.0 } else { 186.0 },
-            if compact { 226.0 } else { 250.0 },
+            if compact { 150.0 } else { 168.0 },
+            if compact { 225.0 } else { 252.0 },
             None,
             actions,
+            false,
         )
         .into_any_element()
     }
 
-    fn history_artwork(&self, entry: &HistoryEntry) -> Option<std::path::PathBuf> {
+    pub(crate) fn history_artwork(&self, entry: &HistoryEntry) -> Option<std::path::PathBuf> {
         if let (Some(torrent_id), Some(file_index)) = (&entry.torrent_id, entry.file_index)
             && let Some(item) = self.coordinator.media_items().iter().find(|item| {
                 item.torrent_id == *torrent_id && item.video.torrent_file_index == file_index
@@ -1197,6 +1293,8 @@ impl AppView {
         self.coordinator.thumbnail_for_local(&local)
     }
 
+    /// One compact row of the Active downloads rail: title, real progress,
+    /// the actual download state and the existing per-transfer actions.
     fn render_home_download_row(&self, t: &TorrentView, cx: &mut Context<Self>) -> AnyElement {
         let fraction = t.stats.progress_fraction();
         let id_details = t.id.clone();
@@ -1218,48 +1316,77 @@ impl AppView {
         div()
             .flex()
             .flex_col()
-            .gap_2()
-            .p_4()
+            .gap(px(theme::SPACE_2))
+            .px(px(theme::SPACE_4))
+            .py(px(theme::SPACE_3))
+            .w_full()
+            .child(
+                div()
+                    .text_size(px(theme::TYPE_BODY))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(theme::text()))
+                    .truncate()
+                    .child(t.name.clone()),
+            )
+            .child(progress_bar(fraction))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap_3()
+                    .gap(px(theme::SPACE_2))
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(theme::text()))
-                                    .truncate()
-                                    .child(t.name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_family(theme::FONT_MONO)
-                                    .text_color(rgb(theme::text_muted()))
-                                    .child(format!(
-                                        "{} / {}  ·  {}  ·  ↓ {}/s",
-                                        format_bytes(t.stats.progress_bytes),
-                                        format_bytes(total),
-                                        t.status.label(),
-                                        format_bytes(t.stats.download_bps)
-                                    )),
-                            ),
+                            .font_family(theme::FONT_MONO)
+                            .font_features(theme::tabular_numbers())
+                            .text_size(px(theme::TYPE_CAPTION))
+                            .text_color(rgb(theme::text_muted()))
+                            .truncate()
+                            .child(format!(
+                                "{} / {}",
+                                format_bytes(t.stats.progress_bytes),
+                                format_bytes(total)
+                            )),
                     )
                     .child(
                         div()
-                            .flex()
+                            .font_family(theme::FONT_MONO)
+                            .font_features(theme::tabular_numbers())
+                            .text_size(px(theme::TYPE_CAPTION))
+                            .text_color(rgb(theme::text_muted()))
                             .flex_shrink_0()
+                            .child(format!(
+                                "{} · ↓ {}/s",
+                                t.status.label(),
+                                format_bytes(t.stats.download_bps)
+                            )),
+                    ),
+            )
+            .when_some(t.error.clone(), |el, err| {
+                el.child(
+                    div()
+                        .text_size(px(theme::TYPE_LABEL))
+                        .text_color(rgb(theme::danger_text()))
+                        .child(err),
+                )
+            })
+            .child(
+                // Playback (watch the selected file now) is grouped apart from
+                // the transfer controls (pause/resume the download); navigation
+                // to the details screen stays at the trailing edge.
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(theme::SPACE_2))
+                    .pt(px(2.0))
+                    .w_full()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
                             .items_center()
-                            .gap_2()
+                            .gap(px(theme::SPACE_2))
                             .when(can_play, |el| {
                                 el.child(
                                     primary_button_with_icon(
@@ -1280,6 +1407,14 @@ impl AppView {
                                             }
                                         },
                                     )),
+                                )
+                            })
+                            .when(can_play && (can_pause || can_resume), |el| {
+                                el.child(
+                                    div()
+                                        .w(px(1.0))
+                                        .h(px(20.0))
+                                        .bg(rgba(theme::subtle_border())),
                                 )
                             })
                             .when(can_pause, |el| {
@@ -1319,31 +1454,20 @@ impl AppView {
                                         },
                                     )),
                                 )
-                            })
-                            .child(
-                                ghost_button_with_icon(
-                                    format!("home.torrent.{}.details", t.id),
-                                    "Details",
-                                    LucideIcon::Info,
-                                )
-                                .on_click(cx.listener(
-                                    move |view, _, _, cx| {
-                                        view.coordinator.select_torrent(id_details.clone());
-                                        cx.notify();
-                                    },
-                                )),
-                            ),
+                            }),
+                    )
+                    .child(
+                        ghost_button_with_icon(
+                            format!("home.torrent.{}.details", t.id),
+                            "Details",
+                            LucideIcon::Info,
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.coordinator.select_torrent(id_details.clone());
+                            cx.notify();
+                        })),
                     ),
             )
-            .child(progress_bar(fraction))
-            .when_some(t.error.clone(), |el, err| {
-                el.child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(theme::danger_text()))
-                        .child(err),
-                )
-            })
             .into_any_element()
     }
 }
@@ -1373,7 +1497,7 @@ fn horizontal_shelf(id: &'static str, cards: Vec<AnyElement>) -> AnyElement {
         .flex_row()
         .flex_wrap()
         .items_start()
-        .gap_4()
+        .gap(px(layout::CARD_GAP))
         .w_full()
         .flex_shrink_0()
         .children(cards.into_iter().map(|card| div().flex_none().child(card)))

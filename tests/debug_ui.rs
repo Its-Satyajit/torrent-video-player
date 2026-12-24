@@ -78,6 +78,72 @@ fn ui_snapshot(root: &Entity<AppView>, vcx: &mut VisualTestContext) -> Value {
     })
 }
 
+/// Forces every current search result into the confirmed state so a rendered
+/// row does not depend on the asynchronous magnet inspection: the fixture
+/// magnet has no metadata offline, so its inspection ends as "Unavailable"
+/// and the row would vanish before a snapshot taken after it completes.
+fn confirm_current_results(root: &Entity<AppView>, vcx: &mut VisualTestContext) {
+    use torrent_video_player::core::state::ResultInspection;
+    use torrent_video_player::media::inspect::Inspection;
+    use torrent_video_player::media::{MediaFile, MediaRules};
+    use torrent_video_player::search::organize::result_key;
+
+    root.update(vcx, |view, cx| {
+        // Drain the queued engine events first: an inspection result that
+        // lands after this write would overwrite the confirmed state.
+        view.coordinator_mut().process_events();
+        let state = view.coordinator_mut().state_mut();
+        let inspections: Vec<(String, String)> = state
+            .search
+            .results
+            .iter()
+            .map(|result| (result_key(result), result.name.clone()))
+            .collect();
+        let rules = MediaRules::default();
+        let mut map = std::collections::HashMap::new();
+        for (key, name) in inspections {
+            let hash = key.trim_start_matches("btih:").to_string();
+            let inspection = Inspection::from_files(
+                &hash,
+                &name,
+                &[MediaFile::new(0, "Fixture.1080p.mkv", 1_048_576)],
+                &rules,
+            );
+            map.insert(
+                key,
+                ResultInspection::Confirmed(std::sync::Arc::new(inspection)),
+            );
+        }
+        state.search.inspections = map;
+        cx.notify();
+    });
+}
+
+/// Re-renders until `id` appears in the snapshot. Search and inspection
+/// results are delivered asynchronously, so the first frame after the state
+/// changes can still show the previous summary.
+/// The advanced-filters dialog shows one section at a time; pick it from the
+/// section rail (0 Sources, 1 Content types, 2 Minimum seeders, 3 File size,
+/// 4 Sort by, 5 Visibility).
+fn filters_section(vcx: &mut VisualTestContext, index: usize) {
+    click(vcx, &format!("search.filters.section.{index}"));
+}
+
+fn wait_for_component(root: &Entity<AppView>, vcx: &mut VisualTestContext, id: &str) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let snap = ui_snapshot(root, vcx);
+        if has_component(&snap, id) {
+            return snap;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for component {id}"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
 /// Poll the coordinator until `condition` holds, processing events each round.
 fn wait_for(
     root: &Entity<AppView>,
@@ -167,15 +233,23 @@ fn debug_snapshot_lists_stable_ids_bounds_focus_and_navigation_works() {
     // A new user sees the guided empty state and the global Add Video action.
     assert!(component(&snap, "home.empty").is_object());
     assert_eq!(component(&snap, "shell.add_video")["label"], "Add Video");
-    // Sidebar is gone; the horizontal top navigation spans the full window.
-    assert!(!has_component(&snap, "sidebar"));
-    let topnav = component(&snap, "topnav");
+    // The shell is a left navigation rail plus the workspace context bar.
+    let sidebar = component(&snap, "shell.sidebar");
+    let context_bar = component(&snap, "shell.context_bar");
     let root_bounds = &component(&snap, "app.root")["bounds"];
-    assert_eq!(topnav["bounds"]["width"], root_bounds["width"]);
-    assert_eq!(topnav["bounds"]["x"], 0.0);
-    assert!(topnav["bounds"]["height"].as_f64().unwrap() <= 64.0);
+    let root_width = root_bounds["width"].as_f64().unwrap();
+    let root_height = root_bounds["height"].as_f64().unwrap();
+    assert_eq!(sidebar["bounds"]["x"], 0.0);
+    assert_eq!(sidebar["bounds"]["width"].as_f64().unwrap(), 232.0);
+    assert_eq!(sidebar["bounds"]["height"].as_f64().unwrap(), root_height);
+    assert_eq!(context_bar["bounds"]["x"].as_f64().unwrap(), 232.0);
+    assert_eq!(
+        context_bar["bounds"]["width"].as_f64().unwrap(),
+        root_width - 232.0
+    );
+    assert!(context_bar["bounds"]["height"].as_f64().unwrap() <= 56.0);
     for id in ["nav.home", "nav.search", "nav.library", "nav.downloads"] {
-        assert!(has_component(&snap, id), "missing top navigation link {id}");
+        assert!(has_component(&snap, id), "missing sidebar link {id}");
     }
     for id in [
         "topnav.search",
@@ -213,11 +287,10 @@ fn debug_snapshot_lists_stable_ids_bounds_focus_and_navigation_works() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(snap["screen"], "library");
     assert!(component(&snap, "library.screen").is_object());
-    // Content is centered below the top navigation bar rather than offset by
-    // a left sidebar.
+    // Content sits below the context bar and to the right of the rail.
     let library_bounds = &component(&snap, "library.screen")["bounds"];
-    assert!(library_bounds["y"].as_f64().unwrap() >= 56.0);
-    assert!(library_bounds["x"].as_f64().unwrap() >= 0.0);
+    assert!(library_bounds["y"].as_f64().unwrap() >= 52.0);
+    assert!(library_bounds["x"].as_f64().unwrap() >= 232.0);
     vcx.read_entity(&root, |view, _| {
         assert_eq!(view.coordinator().state().screen, Screen::Library)
     });
@@ -932,7 +1005,8 @@ fn enter_submits_discover_search() {
         assert_eq!(state.search.last_query.as_deref(), Some("fixture"));
     });
     // The results list keeps the same horizontal gutter as the header.
-    let snap = ui_snapshot(&root, &mut vcx);
+    confirm_current_results(&root, &mut vcx);
+    let snap = wait_for_component(&root, &mut vcx, "search.result.0");
     let heading = &component(&snap, "search.heading")["bounds"];
     let first_card = &component(&snap, "search.result.0")["bounds"];
     assert_eq!(
@@ -945,8 +1019,13 @@ fn enter_submits_discover_search() {
     let grid = &component(&snap, "search.results_grid")["bounds"];
     let grid_right = grid["x"].as_f64().unwrap() + grid["width"].as_f64().unwrap();
     let grid_bottom = grid["y"].as_f64().unwrap() + grid["height"].as_f64().unwrap();
+    // The workspace starts to the right of the 232 px sidebar rail, and the
+    // grid keeps the same 32 px gutter on its right edge.
+    let sidebar = &component(&snap, "shell.sidebar")["bounds"];
+    let workspace_right =
+        sidebar["x"].as_f64().unwrap() + sidebar["width"].as_f64().unwrap() + (width - gutter);
     assert!(
-        (grid_right - (width - gutter)).abs() < 0.5,
+        (grid_right - workspace_right).abs() < 0.5,
         "results grid ends at the right gutter: {grid:?} in {width}"
     );
     assert!(
@@ -1025,8 +1104,8 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
     // row container even with Update + Disable + Reset score + Remove.
     let card_bounds = &component(&snap, "plugins.discover.row")["bounds"];
     assert!(
-        card_bounds["height"].as_f64().unwrap() <= 175.0,
-        "plugin rows stay compact without dropping details: {card_bounds:?}"
+        card_bounds["height"].as_f64().unwrap() <= 260.0,
+        "plugin cards stay compact without dropping details: {card_bounds:?}"
     );
     for id in [
         "plugins.discover.reliability",
@@ -2094,6 +2173,7 @@ fn library_filter_chips_and_grouped_settings_sections() {
     // Sections are rendered as they scroll into view, so walk the page rather
     // than expecting every card in one snapshot.
     for id in [
+        "settings.section.appearance",
         "settings.section.playback",
         "settings.section.downloads",
         "settings.section.network",
@@ -2321,32 +2401,59 @@ fn discover_filters_media_library_and_content_settings_ui() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "search.filters_panel").is_object());
     assert_eq!(component(&snap, "search.filters_toggle")["toggled"], "True");
-    assert_eq!(component(&snap, "search.content.all")["toggled"], "True");
-    assert!(!has_component(&snap, "search.content.adult"));
-    assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "True");
-    assert_eq!(component(&snap, "search.video_only")["toggled"], "True");
-    assert_eq!(component(&snap, "search.min_seeders.10")["toggled"], "True");
-    assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "False");
-    assert_eq!(component(&snap, "search.size.any")["toggled"], "True");
+    // Sources is the first section of the dialog.
     assert_eq!(component(&snap, "search.engine.all")["toggled"], "True");
     assert!(component(&snap, "search.engine.discover").is_object());
+    filters_section(&mut vcx, 1);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.content.all")["toggled"], "True");
+    assert!(!has_component(&snap, "search.content.adult"));
+    filters_section(&mut vcx, 2);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.min_seeders.10")["toggled"], "True");
+    assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "False");
+    filters_section(&mut vcx, 3);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.size.any")["toggled"], "True");
+    filters_section(&mut vcx, 4);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "True");
+    filters_section(&mut vcx, 5);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.video_only")["toggled"], "True");
 
     click(&mut vcx, "search.video_only");
+    filters_section(&mut vcx, 4);
     click(&mut vcx, "search.sort.size");
+    filters_section(&mut vcx, 2);
     click(&mut vcx, "search.min_seeders.0");
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "True");
     click(&mut vcx, "search.min_seeders.10");
+    filters_section(&mut vcx, 3);
     click(&mut vcx, "search.size.500mb_2gb");
+    filters_section(&mut vcx, 1);
     click(&mut vcx, "search.content.movie");
+    filters_section(&mut vcx, 0);
     click(&mut vcx, "search.engine.discover");
+    filters_section(&mut vcx, 5);
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.video_only")["toggled"], "False");
+    filters_section(&mut vcx, 4);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.sort.size")["toggled"], "True");
     assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "False");
+    filters_section(&mut vcx, 2);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.min_seeders.10")["toggled"], "True");
+    filters_section(&mut vcx, 3);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.size.500mb_2gb")["toggled"], "True");
+    filters_section(&mut vcx, 1);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.content.movie")["toggled"], "True");
+    filters_section(&mut vcx, 0);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(
         component(&snap, "search.engine.discover")["toggled"],
         "True"
@@ -2369,17 +2476,30 @@ fn discover_filters_media_library_and_content_settings_ui() {
 
     // Reset clears every advanced filter back to defaults.
     click(&mut vcx, "search.filters_reset");
+    filters_section(&mut vcx, 5);
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.video_only")["toggled"], "True");
+    filters_section(&mut vcx, 4);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "True");
+    filters_section(&mut vcx, 2);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.min_seeders.10")["toggled"], "True");
     assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "False");
+    filters_section(&mut vcx, 3);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.size.any")["toggled"], "True");
+    filters_section(&mut vcx, 1);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.content.all")["toggled"], "True");
+    filters_section(&mut vcx, 0);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.engine.all")["toggled"], "True");
 
     // Keep a non-default sort and show-all to verify remembered prefs below.
+    filters_section(&mut vcx, 5);
     click(&mut vcx, "search.video_only");
+    filters_section(&mut vcx, 4);
     click(&mut vcx, "search.sort.size");
     click(&mut vcx, "search.filters_close");
     let snap = ui_snapshot(&root, &mut vcx);
@@ -2438,9 +2558,14 @@ fn discover_filters_media_library_and_content_settings_ui() {
     // drawer and the remembered sort/video-only selections are still clear.
     click(&mut vcx, "nav.search");
     click(&mut vcx, "search.filters_toggle");
+    filters_section(&mut vcx, 1);
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "search.content.adult").is_object());
+    filters_section(&mut vcx, 4);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.sort.size")["toggled"], "True");
+    filters_section(&mut vcx, 5);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.video_only")["toggled"], "False");
 }
 
@@ -2613,29 +2738,17 @@ fn discover_categories_results_grid_skeletons_and_empty_states() {
         actions::type_text(window, cx, Some("search.query_input"), "fixture").unwrap();
     });
     click(&mut vcx, "search.category.tv");
-    let deadline = Instant::now() + Duration::from_secs(40);
-    loop {
-        root.update(&mut vcx, |view, cx| {
-            view.coordinator_mut().process_events();
-            cx.notify();
-        });
-        let done = root.read_with(&vcx, |view, _| {
+    // Wait for the streamed results before pinning their inspection state.
+    wait_for(&root, &mut vcx, "category results", |vcx| {
+        root.read_with(vcx, |view, _| {
             let search = &view.coordinator().state().search;
-            // Wait for the streamed results too: `running` clears on the final
-            // event, which can land in a slow frame before the rows are pushed.
             !search.running
                 && search.last_query.as_deref() == Some("fixture")
                 && !search.results.is_empty()
-        });
-        if done {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for category search"
-        );
-        std::thread::sleep(Duration::from_millis(25));
-    }
+        })
+    });
+    confirm_current_results(&root, &mut vcx);
+    wait_for_component(&root, &mut vcx, "search.result.0");
     vcx.read_entity(&root, |view, _| {
         let state = view.coordinator().state();
         assert_eq!(state.search.category, "tv");
@@ -3099,8 +3212,9 @@ fn top_navigation_profile_and_compact_menus_work() {
     let home_bounds = &component(&snap, "home.screen")["bounds"];
     let home_width = home_bounds["width"].as_f64().unwrap() as f32;
     let home_x = home_bounds["x"].as_f64().unwrap() as f32;
-    assert!((home_width - window_width).abs() < 2.0);
-    assert!(home_x.abs() < 2.0);
+    // The page fills the workspace beside the 232 px sidebar rail.
+    assert!((home_width - (window_width - 232.0)).abs() < 2.0);
+    assert!((home_x - 232.0).abs() < 2.0);
 
     // The Local profile menu shows local profile info and version only;
     // navigation lives in the primary navigation instead of being duplicated.
@@ -3208,45 +3322,47 @@ fn history_navigation_is_primary_and_consistent_across_layouts() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
 
-    // Desktop layouts from 1280 px up show the full seven-item top navigation,
-    // with no overlap and no clipping of the right-side actions.
+    // Desktop layouts from 1280 px up show the full seven-item sidebar rail,
+    // stacked vertically inside the 232 px column, with the global actions in
+    // the context bar and no overlap or clipping.
     for width in [1920.0f32, 1440.0, 1280.0] {
         resize_window(&mut vcx, width, 900.0);
         let snap = ui_snapshot(&root, &mut vcx);
         assert!(!has_component(&snap, "topnav.menu"), "desktop at {width}");
         assert!(!has_component(&snap, "topnav.menu_panel"));
-        let (add_x, _, _, _) = component_bounds(&snap, "shell.add_video");
-        let mut previous_right: f64 = 0.0;
-        let mut previous_y: Option<f64> = None;
+        let (add_x, add_y, add_w, _) = component_bounds(&snap, "shell.add_video");
+        assert!(
+            add_x + add_w <= width as f64 + 0.5,
+            "Add Video clipped at {width}"
+        );
+        assert!(add_y <= 56.0, "Add Video left the context bar at {width}");
+        let mut previous_bottom: f64 = 0.0;
+        let mut previous_x: Option<f64> = None;
         for (id, label) in expected_nav {
             let c = component(&snap, id);
             assert_eq!(c["label"], label, "{id} label at {width}");
             let (x, y, w, h) = component_bounds(&snap, id);
             assert!(x >= 0.0, "{id} starts off-screen at {width}");
             assert!(
-                x + w <= width as f64 + 0.5,
-                "{id} clips the window at {width}: {x}+{w}"
+                x + w <= 232.5,
+                "{id} leaves the sidebar column at {width}: {x}+{w}"
             );
-            assert!(
-                x >= previous_right - 0.5,
-                "{id} overlaps the previous link at {width}"
-            );
-            if let Some(py) = previous_y {
-                assert!((y - py).abs() < 1.0, "{id} left the top bar row at {width}");
+            if let Some(px) = previous_x {
+                assert!(
+                    (x - px).abs() < 1.0,
+                    "{id} not aligned with the rail at {width}"
+                );
             }
-            previous_y = Some(y);
-            assert!(h > 0.0);
-            previous_right = x + w;
+            previous_x = Some(x);
+            assert!(
+                y >= previous_bottom - 0.5,
+                "{id} overlaps the item above at {width}"
+            );
+            previous_bottom = y + h;
         }
-        let (settings_x, _, settings_w, _) = component_bounds(&snap, "nav.settings");
         assert!(
-            settings_x + settings_w <= add_x - 8.0,
-            "nav ends at {} but Add Video starts at {add_x} at {width}",
-            settings_x + settings_w
-        );
-        assert!(
-            add_x + 120.0 <= width as f64,
-            "right actions clipped at {width}"
+            component_bounds(&snap, "nav.settings").1 > add_y,
+            "settings belongs to the lower utility group at {width}"
         );
         assert_eq!(component(&snap, "nav.home")["toggled"], "True");
         assert_eq!(component(&snap, "nav.history")["toggled"], "False");
@@ -3521,7 +3637,10 @@ fn redesign_pages_have_search_filters_and_keyboard_tab_activation() {
     click(&mut vcx, "nav.downloads");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "downloads.heading").is_object());
-    assert!(component(&snap, "downloads.add_video").is_object());
+    // The Add Video action lives once in the shell context bar, not duplicated
+    // in the page header.
+    assert!(component(&snap, "shell.add_video").is_object());
+    assert!(!has_component(&snap, "downloads.add_video"));
     assert!(component(&snap, "downloads.empty").is_object());
 }
 
@@ -3798,6 +3917,7 @@ fn discover_filters_and_one_reveal_action_stay_truthful_while_unchecked() {
     assert!(!has_component(&snap, "search.inspect_more"));
 
     click(&mut vcx, "search.filters_toggle");
+    filters_section(&mut vcx, 5);
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(
         component(&snap, "search.video_only_note")["label"],
@@ -4363,16 +4483,12 @@ fn plugins_page_shows_and_resets_reliability_scores() {
         label.contains("Learning 1/3") && label.contains("1 search"),
         "the reliability summary shows trust state and search count: {label}"
     );
+    // The breakdown is always visible; the row's own details toggle is the
+    // only disclosure.
     assert!(
-        !has_component(&snap, "plugins.discover.reliability_details"),
-        "telemetry breakdown starts collapsed"
+        !has_component(&snap, "plugins.discover.reliability_toggle"),
+        "no nested reliability toggle"
     );
-    assert_eq!(
-        component(&snap, "plugins.discover.reliability_toggle")["label"],
-        "Details"
-    );
-    click(&mut vcx, "plugins.discover.reliability_toggle");
-    let snap = ui_snapshot(&root, &mut vcx);
     let details = component(&snap, "plugins.discover.reliability_details");
     let details_label = details["label"].as_str().unwrap_or_default().to_string();
     assert!(
@@ -4382,10 +4498,6 @@ fn plugins_page_shows_and_resets_reliability_scores() {
     assert!(
         details_label.contains("avg ") && details_label.contains("last result"),
         "the reliability breakdown shows average/last latency and last-run results: {details_label}"
-    );
-    assert_eq!(
-        component(&snap, "plugins.discover.reliability_toggle")["label"],
-        "Hide details"
     );
     assert!(has_component(&snap, "plugins.discover.reset_score"));
 
@@ -4837,6 +4949,20 @@ fn settings_clear_library_clears_home_and_library_and_keeps_files() {
         component(&snap, "confirm.accept")["label"],
         "Clear Home and Library"
     );
+
+    // Clearing the whole Home and Library needs the typed word first.
+    assert!(component(&snap, "confirm.input").is_object());
+    assert_eq!(
+        component(&snap, "confirm.accept")["enabled"],
+        false,
+        "confirm is disabled until CLEAR is typed"
+    );
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("confirm.input"), "CLEAR").unwrap();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "confirm.accept")["enabled"], true);
 
     click(&mut vcx, "confirm.accept");
     let snap = ui_snapshot(&root, &mut vcx);
@@ -6192,6 +6318,9 @@ fn settings_navigation_guard_keeps_or_discards_unsaved_changes() {
         component(&snap, "settings.restore_pos_toggle")["toggled"],
         initial_toggle
     );
+    // Sections render lazily, so reveal the one holding the text field before
+    // reading it back.
+    let snap = scroll_settings_to(&root, &mut vcx, "settings.video_extensions_input");
     assert_eq!(
         component(&snap, "settings.video_extensions_input")["value"],
         original_extensions.as_str()
@@ -6202,6 +6331,43 @@ fn settings_navigation_guard_keeps_or_discards_unsaved_changes() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(snap["screen"], "home");
     assert!(!has_component(&snap, "confirm.dialog"));
+
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+/// The Appearance section offers all three choices (spec §5.1) and each one is
+/// applied and persisted through the existing settings mechanism.
+#[test]
+fn settings_appearance_offers_system_dark_and_light() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    click(&mut vcx, "nav.settings");
+    let snap = scroll_settings_to(&root, &mut vcx, "settings.section.appearance");
+    assert_eq!(component(&snap, "settings.theme.system")["toggled"], "True");
+    assert_eq!(component(&snap, "settings.theme.dark")["toggled"], "False");
+    assert_eq!(component(&snap, "settings.theme.light")["toggled"], "False");
+
+    let saved = |vcx: &mut VisualTestContext, root: &Entity<AppView>| -> String {
+        vcx.read_entity(root, |view, _| {
+            view.coordinator().state().settings.theme.clone()
+        })
+    };
+    click(&mut vcx, "settings.theme.dark");
+    assert_eq!(saved(&mut vcx, &root), "dark");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "settings.theme.dark")["toggled"], "True");
+
+    click(&mut vcx, "settings.theme.light");
+    assert_eq!(saved(&mut vcx, &root), "light");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "settings.theme.light")["toggled"], "True");
+    assert_eq!(component(&snap, "settings.theme.dark")["toggled"], "False");
+
+    click(&mut vcx, "settings.theme.system");
+    assert_eq!(saved(&mut vcx, &root), "system");
 
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
@@ -6851,11 +7017,10 @@ fn destructive_actions_require_confirmation_and_typed_acknowledgement() {
         component(&snap, "confirm.accept")["label"],
         "Delete torrent and files"
     );
-    assert!(component(&snap, "confirm.input").is_object());
-    assert_eq!(
-        snap["focused"]["element_id"], "confirm.input",
-        "permanent destructive dialogs focus the typed confirmation field"
-    );
+    // Removing one download is a plain confirmation: no typed word, the
+    // confirm button is live straight away.
+    assert!(!has_component(&snap, "confirm.input"));
+    assert_eq!(component(&snap, "confirm.accept")["enabled"], true);
 
     // Escape cancels without deleting anything.
     vcx.simulate_keystrokes("escape");
@@ -6867,27 +7032,9 @@ fn destructive_actions_require_confirmation_and_typed_acknowledgement() {
         1
     );
 
-    // The permanent action needs the typed word before the confirm button acts.
     click(&mut vcx, &format!("downloads.torrent.{torrent_id}.delete"));
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "confirm.dialog").is_object());
-    assert_eq!(
-        component(&snap, "confirm.accept")["enabled"],
-        false,
-        "confirm is disabled until DELETE is typed"
-    );
-    assert_eq!(
-        root.read_with(&vcx, |view, _| view.coordinator().state().torrents.len()),
-        1,
-        "confirm must not fire before DELETE is typed"
-    );
-
-    vcx.update(|window, cx| {
-        actions::type_text(window, cx, Some("confirm.input"), "DELETE").unwrap();
-    });
-    refresh(&mut vcx);
-    let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "confirm.accept")["enabled"], true);
     click(&mut vcx, "confirm.accept");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(!has_component(&snap, "confirm.dialog"));

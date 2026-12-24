@@ -72,40 +72,45 @@ pub struct Palette {
     pub player_border: u32,
     pub player_hover: u32,
     pub player_selected: u32,
+    // Glassmorphism surface tokens (spec §5.3): translucent fills + modal scrim.
+    pub glass: u32,
+    pub glass_strong: u32,
+    pub scrim: u32,
+    pub info: u32,
 }
 
 impl Palette {
     /// Ocean-inspired light palette: white canvas, slate surfaces, blue action.
     pub const fn light() -> Self {
         Self {
-            bg: 0xFFFFFF,
-            elevated: 0xF8FAFC,
-            surface: 0xF1F5F9,
-            surface_elevated: 0xE2E8F0,
-            surface_hover: 0xE2E8F0,
-            accent: 0x1D4ED8,
-            accent_hover: 0x1E40AF,
-            accent_active: 0x1E3A8A,
-            accent_soft: 0x1D4ED8,
-            focus: 0x1D4ED8,
-            text: 0x0F172A,
-            text_muted: 0x475569,
-            border: 0x64748B,
-            subtle_border: 0x0F172A1F,
-            selected_bg: 0xDBEAFE,
-            accent_tint: 0x1D4ED826,
+            bg: 0xF3F5F9,
+            elevated: 0xEAEFF6,
+            surface: 0xFFFFFF,
+            surface_elevated: 0xFFFFFF,
+            surface_hover: 0xE4EAF3,
+            accent: 0x4759CC,
+            accent_hover: 0x3F50BE,
+            accent_active: 0x3646A8,
+            accent_soft: 0x3F50BE,
+            focus: 0x405BCB,
+            text: 0x182235,
+            text_muted: 0x48566D,
+            border: 0x788699,
+            subtle_border: 0xE4E9F0FF,
+            selected_bg: 0xE9EDFF,
+            accent_tint: 0x4759CC26,
             ink: 0xFFFFFF,
             success_bg: 0xDCFCE7,
-            success: 0x166534,
+            success: 0x16764F,
             danger_bg: 0xFEE2E2,
             danger_hover: 0xFECACA,
-            danger_text: 0x991B1B,
+            danger_text: 0xB42332,
             warning_bg: 0xFEF3C7,
-            warning: 0x92400E,
-            overlay: 0x0F172A,
-            link: 0x1D4ED8,
-            placeholder_highlight: 0xDBEAFE,
-            placeholder_base: 0xE2E8F0,
+            warning: 0x96600B,
+            overlay: 0xFBFCFE,
+            link: 0x4759CC,
+            placeholder_highlight: 0xE9EDFF,
+            placeholder_base: 0xE4E9F0,
             // The cinematic player overlays arbitrary video, so its chrome
             // keeps a dark media palette in both app appearances.
             player_bg: 0x080E1A,
@@ -121,40 +126,44 @@ impl Palette {
             player_border: 0xF1F5F91F,
             player_hover: 0xFFFFFF1A,
             player_selected: 0x60A5FA26,
+            glass: 0xFFFFFFD1,
+            glass_strong: 0xFFFFFFED,
+            scrim: 0x121B2A61,
+            info: 0x245D9E,
         }
     }
 
     /// Ocean-inspired dark palette: navy canvas, layered surfaces, bright blue.
     pub const fn dark() -> Self {
         Self {
-            bg: 0x0B1220,
-            elevated: 0x0F1A2E,
-            surface: 0x16213A,
-            surface_elevated: 0x1E2C4A,
-            surface_hover: 0x24345A,
-            accent: 0x60A5FA,
-            accent_hover: 0x7CB8FB,
-            accent_active: 0x3B82F6,
-            accent_soft: 0x93C5FD,
-            focus: 0x93C5FD,
-            text: 0xF1F5F9,
-            text_muted: 0xA3B1C6,
-            border: 0x7C8BA3,
-            subtle_border: 0xF1F5F91F,
-            selected_bg: 0x1E3A5F,
-            accent_tint: 0x60A5FA26,
-            ink: 0x0B1220,
+            bg: 0x0B0F16,
+            elevated: 0x101722,
+            surface: 0x141C28,
+            surface_elevated: 0x1B2635,
+            surface_hover: 0x243247,
+            accent: 0x8297FF,
+            accent_hover: 0x9BACFF,
+            accent_active: 0x6F83EA,
+            accent_soft: 0x9BACFF,
+            focus: 0xA6B5FF,
+            text: 0xF3F6FB,
+            text_muted: 0xB8C3D4,
+            border: 0x667894,
+            subtle_border: 0x263447FF,
+            selected_bg: 0x202B49,
+            accent_tint: 0x8297FF26,
+            ink: 0x0B0F16,
             success_bg: 0x123326,
-            success: 0x6EE7B7,
+            success: 0x65D6A0,
             danger_bg: 0x3A1A21,
             danger_hover: 0x4D222C,
-            danger_text: 0xFCA5A5,
+            danger_text: 0xFF7D86,
             warning_bg: 0x3A2E16,
-            warning: 0xFCD34D,
-            overlay: 0x050A14,
-            link: 0x93C5FD,
-            placeholder_highlight: 0x1E2C4A,
-            placeholder_base: 0x101A2E,
+            warning: 0xF1BD70,
+            overlay: 0x202D3E,
+            link: 0x9BACFF,
+            placeholder_highlight: 0x202B49,
+            placeholder_base: 0x101722,
             player_bg: 0x080E1A,
             player_elevated: 0x0F1A2E,
             player_surface: 0x16213A,
@@ -168,11 +177,15 @@ impl Palette {
             player_border: 0xF1F5F91F,
             player_hover: 0xFFFFFF1A,
             player_selected: 0x60A5FA26,
+            glass: 0x141E2DD1,
+            glass_strong: 0x111926EB,
+            scrim: 0x00000094,
+            info: 0x7CB8FF,
         }
     }
 
     pub const fn is_light(&self) -> bool {
-        self.bg == 0xFFFFFF
+        self.surface == 0xFFFFFF
     }
 }
 
@@ -355,13 +368,59 @@ pub const fn media_alpha(alpha: u8) -> u32 {
 }
 
 // Corner radius scale (logical pixels).
+// Glassmorphism surface accessors (spec §5.3/§7.1). Translucent by design:
+// callers must keep a solid fallback underneath in both themes.
+pub fn glass() -> u32 {
+    palette().glass
+}
+pub fn glass_strong() -> u32 {
+    palette().glass_strong
+}
+pub fn scrim() -> u32 {
+    palette().scrim
+}
+pub fn info() -> u32 {
+    palette().info
+}
+
+// Spacing scale (spec §6.1), logical pixels.
+pub const SPACE_1: f32 = 4.0;
+pub const SPACE_2: f32 = 8.0;
+pub const SPACE_3: f32 = 12.0;
+pub const SPACE_4: f32 = 16.0;
+pub const SPACE_6: f32 = 24.0;
+pub const SPACE_8: f32 = 32.0;
+pub const SPACE_12: f32 = 48.0;
+
+// Typography scale (spec §6.5), logical pixels.
+pub const TYPE_DISPLAY: f32 = 32.0;
+pub const TYPE_PAGE_TITLE: f32 = 28.0;
+pub const TYPE_SECTION_TITLE: f32 = 20.0;
+pub const TYPE_SUBSECTION_TITLE: f32 = 16.0;
+pub const TYPE_CARD_TITLE: f32 = 15.0;
+pub const TYPE_BODY: f32 = 14.0;
+pub const TYPE_BODY_SMALL: f32 = 13.0;
+pub const TYPE_LABEL: f32 = 12.0;
+pub const TYPE_CAPTION: f32 = 11.0;
+
+// Motion timing (spec §10.4), milliseconds.
+pub const MOTION_FAST_MS: u64 = 140;
+pub const MOTION_BASE_MS: u64 = 180;
+
 pub const RADIUS_SM: f32 = 6.0;
 pub const RADIUS_MD: f32 = 10.0;
 pub const RADIUS_LG: f32 = 14.0;
 pub const RADIUS_XL: f32 = 18.0;
+pub const RADIUS_XS: f32 = 4.0;
 
 pub const FONT_UI: &str = "Geist";
 pub const FONT_MONO: &str = "Geist Mono";
+
+/// OpenType `tnum` feature: numerals keep a constant advance width so sizes,
+/// speeds and percentages do not shift the layout as they update.
+pub fn tabular_numbers() -> gpui::FontFeatures {
+    gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".to_string(), 1)]))
+}
 
 /// Register the locally bundled UI and monospace fonts with GPUI.
 ///
@@ -509,6 +568,94 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Blends an `0xRRGGBBAA` tint over an opaque `0xRRGGBB` surface, the way the
+    /// renderer composites a chip fill over a panel.
+    fn over(tint: u32, surface: u32) -> u32 {
+        // The tint is `0xRRGGBBAA`, the surface `0xRRGGBB`.
+        let alpha = (tint & 0xFF) as f64 / 255.0;
+        let mix = |tint_shift: u32, surface_shift: u32| {
+            let fg = ((tint >> tint_shift) & 0xFF) as f64;
+            let bg = ((surface >> surface_shift) & 0xFF) as f64;
+            (fg * alpha + bg * (1.0 - alpha)).round() as u32
+        };
+        (mix(24, 16) << 16) | (mix(16, 8) << 8) | mix(8, 0)
+    }
+
+    /// Every status chip the app paints (Discover inspection states, Downloads
+    /// torrent states, plugin states) is text on a tinted fill; each pair must
+    /// still meet AA once the tint is composited.
+    #[test]
+    fn status_chip_text_stays_readable_on_its_tint() {
+        for palette in [Palette::light(), Palette::dark()] {
+            let mode = if palette.is_light() { "light" } else { "dark" };
+            for surface in [palette.surface, palette.surface_elevated] {
+                let checks = [
+                    (
+                        "accent on accent tint",
+                        palette.accent_soft,
+                        palette.accent_tint,
+                    ),
+                    (
+                        "info on info tint",
+                        palette.info,
+                        with_alpha(palette.info, 0x26),
+                    ),
+                    (
+                        "success on success fill",
+                        palette.success,
+                        with_alpha(palette.success_bg, 0xFF),
+                    ),
+                    (
+                        "danger on danger fill",
+                        palette.danger_text,
+                        with_alpha(palette.danger_bg, 0xFF),
+                    ),
+                    (
+                        "warning on warning fill",
+                        palette.warning,
+                        with_alpha(palette.warning_bg, 0xFF),
+                    ),
+                    (
+                        "muted on elevated",
+                        palette.text_muted,
+                        with_alpha(palette.elevated, 0xFF),
+                    ),
+                ];
+                for (name, fg, tint) in checks {
+                    let background = over(tint, surface);
+                    assert!(
+                        contrast(fg, background) >= 4.5,
+                        "{mode}: {name} on {background:#x} should meet AA"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The player is an immersive surface: its chrome stays dark over video in
+    /// both app themes (spec §5.7, §8.10), so no player or media-overlay token
+    /// may vary with the app theme.
+    #[test]
+    fn player_surface_tokens_do_not_follow_the_app_theme() {
+        let (light, dark) = (Palette::light(), Palette::dark());
+        assert_eq!(light.player_bg, dark.player_bg, "player canvas");
+        assert_eq!(light.player_elevated, dark.player_elevated, "player menu");
+        assert_eq!(light.player_surface, dark.player_surface, "player surface");
+        assert_eq!(light.player_text, dark.player_text);
+        assert_eq!(light.player_text_muted, dark.player_text_muted);
+        assert_eq!(light.player_accent, dark.player_accent);
+        assert_eq!(light.player_progress_track, dark.player_progress_track);
+        assert_eq!(light.player_progress_fill, dark.player_progress_fill);
+        assert_eq!(
+            light.player_progress_buffered,
+            dark.player_progress_buffered
+        );
+        assert_eq!(light.player_focus, dark.player_focus);
+        assert_eq!(light.player_border, dark.player_border);
+        assert_eq!(light.player_hover, dark.player_hover);
+        assert_eq!(light.player_selected, dark.player_selected);
     }
 
     #[test]
