@@ -652,37 +652,44 @@ fn render_state_overlay(
                     .into_any_element(),
             )
         }
-        status if !has_software_frame => overlay_label(status).map(|label| {
+        status
+            if overlay_label(status).is_some()
+                && (!has_software_frame
+                    || matches!(status, PlaybackStatus::Opening | PlaybackStatus::Buffering)) =>
+        {
+            let label = overlay_label(status).unwrap_or_default();
             let icon_kind = LucideIcon::LoaderCircle;
-            div()
-                .id("player.state_overlay")
-                .role(gpui::Role::Status)
-                .aria_label(label)
-                .accessibility_id("player.state_overlay")
-                .debug_selector(|| "player.state_overlay".to_string())
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .px(px(16.0))
-                .py(px(10.0))
-                .rounded(px(14.0))
-                .bg(rgba(theme::with_alpha(theme::player_elevated(), 0xE6)))
-                .border_1()
-                .border_color(rgba(theme::player_border()))
-                .child(
-                    icon(icon_kind)
-                        .size(px(16.0))
-                        .text_color(rgb(theme::player_progress_fill())),
-                )
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::player_text()))
-                        .child(label),
-                )
-                .into_any_element()
-        }),
+            Some(
+                div()
+                    .id("player.state_overlay")
+                    .role(gpui::Role::Status)
+                    .aria_label(label)
+                    .accessibility_id("player.state_overlay")
+                    .debug_selector(|| "player.state_overlay".to_string())
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .px(px(16.0))
+                    .py(px(10.0))
+                    .rounded(px(14.0))
+                    .bg(rgba(theme::with_alpha(theme::player_elevated(), 0xE6)))
+                    .border_1()
+                    .border_color(rgba(theme::player_border()))
+                    .child(
+                        icon(icon_kind)
+                            .size(px(16.0))
+                            .text_color(rgb(theme::player_progress_fill())),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(theme::player_text()))
+                            .child(label),
+                    )
+                    .into_any_element(),
+            )
+        }
         _ => {
             let _ = media_item;
             None
@@ -717,5 +724,24 @@ mod tests {
         assert_eq!(overlay_label(PlaybackStatus::Playing), None);
         assert_eq!(overlay_label(PlaybackStatus::Paused), None);
         assert_eq!(overlay_label(PlaybackStatus::Idle), None);
+    }
+
+    #[test]
+    fn opening_and_buffering_overlays_show_even_with_a_stale_frame() {
+        let mut player = PlayerState {
+            status: PlaybackStatus::Opening,
+            ..PlayerState::default()
+        };
+        assert!(
+            render_state_overlay(&player, None, true).is_some(),
+            "opening shows a spinner instead of a previous frame"
+        );
+        player.status = PlaybackStatus::Buffering;
+        assert!(render_state_overlay(&player, None, true).is_some());
+        player.status = PlaybackStatus::Seeking;
+        assert!(
+            render_state_overlay(&player, None, true).is_none(),
+            "seeking can keep the current frame"
+        );
     }
 }

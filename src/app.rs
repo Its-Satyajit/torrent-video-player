@@ -1299,7 +1299,8 @@ impl AppView {
             return;
         }
         let screen = self.coordinator.state().screen;
-        let visible = screen == Screen::Player;
+        let status = self.coordinator.state().player.status;
+        let visible = video_surface_visible(screen, status);
         if !visible {
             self.coordinator.player_mut().set_surface_visible(false);
             return;
@@ -2689,6 +2690,20 @@ impl AppView {
     }
 }
 
+/// Whether the native video surface should be mapped. While a new video is
+/// opening or the stream is buffering the old frame must not stay on screen:
+/// unmap the surface so the GPUI canvas can show the current status overlay.
+fn video_surface_visible(screen: Screen, status: crate::core::state::PlaybackStatus) -> bool {
+    screen == Screen::Player
+        && !matches!(
+            status,
+            crate::core::state::PlaybackStatus::Opening
+                | crate::core::state::PlaybackStatus::Buffering
+                | crate::core::state::PlaybackStatus::Idle
+                | crate::core::state::PlaybackStatus::Failed
+        )
+}
+
 /// Keep long media/torrent names from stretching the window title.
 fn truncate_title_part(text: &str, max_chars: usize) -> String {
     let mut chars = text.chars();
@@ -3126,7 +3141,37 @@ impl Render for AppView {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_plugin_urls;
+    use super::{parse_plugin_urls, video_surface_visible};
+    use crate::core::state::{PlaybackStatus, Screen};
+
+    #[test]
+    fn native_surface_hides_while_opening_or_buffering() {
+        assert!(!video_surface_visible(
+            Screen::Player,
+            PlaybackStatus::Opening
+        ));
+        assert!(!video_surface_visible(
+            Screen::Player,
+            PlaybackStatus::Buffering
+        ));
+        assert!(!video_surface_visible(Screen::Player, PlaybackStatus::Idle));
+        assert!(!video_surface_visible(
+            Screen::Player,
+            PlaybackStatus::Failed
+        ));
+        assert!(video_surface_visible(
+            Screen::Player,
+            PlaybackStatus::Playing
+        ));
+        assert!(video_surface_visible(
+            Screen::Player,
+            PlaybackStatus::Paused
+        ));
+        assert!(!video_surface_visible(
+            Screen::Library,
+            PlaybackStatus::Playing
+        ));
+    }
 
     #[test]
     fn plugin_urls_parse_commas_newlines_and_duplicates() {

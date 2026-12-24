@@ -230,6 +230,7 @@ impl PlayerController {
     /// Render a pending mpv software frame. Returns true when a new frame is
     /// available for painting; superseded frames are queued for atlas cleanup.
     pub fn update_software_frame(&mut self) -> bool {
+        let opening = matches!(self.state.status, PlaybackStatus::Opening);
         let Some(software) = self.software.as_mut() else {
             return false;
         };
@@ -239,10 +240,18 @@ impl PlayerController {
         match software.render(width, height) {
             Ok(Some(frame)) => match frame.into_render_image() {
                 Ok(image) => {
-                    if let Some(old) = self.software_frame.replace(image) {
-                        self.stale_frames.push(old);
+                    if opening {
+                        // mpv can re-render the previous file's last frame
+                        // while the next file is still opening. Never publish
+                        // it as the new video's frame.
+                        self.clear_software_frame();
+                        false
+                    } else {
+                        if let Some(old) = self.software_frame.replace(image) {
+                            self.stale_frames.push(old);
+                        }
+                        true
                     }
-                    true
                 }
                 Err(e) => {
                     tracing::warn!("failed to wrap software video frame: {e}");

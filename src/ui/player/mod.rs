@@ -752,6 +752,14 @@ impl AppView {
         let is_fullscreen = window.is_fullscreen();
         let software_frame = self.coordinator.player().software_frame();
         let has_software_frame = software_frame.is_some();
+        // While opening or buffering, show the current status rather than a
+        // frame left over from the previous video.
+        let software_frame = software_frame.filter(|_| {
+            !matches!(
+                player.status,
+                PlaybackStatus::Opening | PlaybackStatus::Buffering
+            )
+        });
         let streaming_torrent = player
             .torrent_id
             .as_ref()
