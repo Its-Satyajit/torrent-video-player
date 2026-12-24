@@ -196,6 +196,11 @@ pub enum Command {
         item_id: String,
         artwork_id: String,
     },
+    /// Download an image from a URL and use it as the item's poster.
+    MediaSetPosterFromUrl {
+        item_id: String,
+        url: String,
+    },
     MediaResetPoster {
         item_id: String,
     },

@@ -39,6 +39,9 @@ pub const MAX_INSPECTION_WORKERS: usize = 8;
 pub const MAX_CACHED_INSPECTIONS: usize = 500;
 /// Artwork index used for external-provider posters (no torrent file index).
 pub const EXTERNAL_ARTWORK_INDEX: usize = usize::MAX;
+
+/// Artwork id suffix for a poster the user supplied as a URL.
+pub const USER_POSTER_SUFFIX: &str = ":art:user-url";
 const INSPECTION_TIMEOUT: Duration = Duration::from_secs(12);
 const FETCH_ARTWORK_TIMEOUT: Duration = Duration::from_secs(45);
 const FETCH_SUBTITLE_TIMEOUT: Duration = Duration::from_secs(90);
@@ -1565,6 +1568,7 @@ impl AppCoordinator {
                     ),
                 );
                 let mut changed_items = Vec::new();
+                let mut selected_user_poster = false;
                 for item in self
                     .state
                     .media_items
@@ -1572,6 +1576,7 @@ impl AppCoordinator {
                     .filter(|item| item.info_hash == info_hash)
                 {
                     let mut touched = false;
+                    let mut user_selected = false;
                     for art in &mut item.artwork {
                         let matches = art.id == artwork_id
                             || (file_index.is_some()
@@ -1585,15 +1590,24 @@ impl AppCoordinator {
                         art.height = Some(result.height);
                         art.validated = true;
                         art.role = result.role;
+                        user_selected |= art.user_selected;
                         touched = true;
                     }
                     if touched {
-                        item.apply_automatic_poster();
+                        if user_selected {
+                            item.set_user_poster(artwork_id);
+                            selected_user_poster = true;
+                        } else {
+                            item.apply_automatic_poster();
+                        }
                         changed_items.push(item.clone());
                     }
                 }
                 for item in changed_items {
                     self.persist_media_item(&item);
+                }
+                if selected_user_poster {
+                    self.state.notify("Poster updated from URL");
                 }
             }
             Err(message) => {
@@ -1603,6 +1617,26 @@ impl AppCoordinator {
                         "artwork unavailable info_hash={info_hash} artwork={artwork_id}: {message}"
                     ),
                 );
+                if artwork_id.ends_with(USER_POSTER_SUFFIX) {
+                    let mut changed_items = Vec::new();
+                    for item in self
+                        .state
+                        .media_items
+                        .iter_mut()
+                        .filter(|item| item.info_hash == info_hash)
+                    {
+                        let before = item.artwork.len();
+                        item.artwork.retain(|art| art.id != artwork_id);
+                        if item.artwork.len() != before {
+                            item.apply_automatic_poster();
+                            changed_items.push(item.clone());
+                        }
+                    }
+                    for item in changed_items {
+                        self.persist_media_item(&item);
+                    }
+                    self.state.error(format!("Could not set poster: {message}"));
+                }
             }
         }
     }
@@ -1911,11 +1945,22 @@ impl AppCoordinator {
 
     fn spawn_external_poster_fetch(&mut self, info_hash: &str, url: &str, role: ArtworkType) {
         let artwork_id = format!("{info_hash}:art:external");
-        if self.artwork_inflight.contains(&artwork_id) {
+        self.spawn_poster_fetch(info_hash, &artwork_id, url, role);
+    }
+
+    fn spawn_poster_fetch(
+        &mut self,
+        info_hash: &str,
+        artwork_id: &str,
+        url: &str,
+        role: ArtworkType,
+    ) {
+        if self.artwork_inflight.contains(artwork_id) {
             return;
         }
-        self.artwork_inflight.insert(artwork_id.clone());
+        self.artwork_inflight.insert(artwork_id.to_string());
         let hash = info_hash.to_string();
+        let artwork_id = artwork_id.to_string();
         let url = url.to_string();
         let tx = self.event_tx.clone();
         let artwork_dir = self.artwork_dir.clone();
@@ -2009,6 +2054,75 @@ impl AppCoordinator {
         self.persist_media_item(&item);
         self.state
             .notify(format!("Category set to {}", category.label()));
+    }
+
+    pub(crate) fn set_media_poster_from_url(&mut self, item_id: &str, url: &str) {
+        let url = url.trim();
+        let valid_url = url::Url::parse(url)
+            .ok()
+            .is_some_and(|parsed| matches!(parsed.scheme(), "http" | "https"));
+        if url.is_empty() || !valid_url {
+            self.state.error("Enter a valid http(s) poster image URL");
+            return;
+        }
+        let Some(item) = self
+            .state
+            .media_items
+            .iter()
+            .find(|item| item.id == item_id)
+        else {
+            self.state.error("Media item not found");
+            return;
+        };
+        let info_hash = item.info_hash.clone();
+        let role = if item.is_series() {
+            ArtworkType::SeriesPoster
+        } else {
+            ArtworkType::MoviePoster
+        };
+        let artwork_id = format!("{info_hash}{USER_POSTER_SUFFIX}");
+        if self.artwork_inflight.contains(&artwork_id) {
+            self.state.notify("Poster is already downloading");
+            return;
+        }
+        for item in self
+            .state
+            .media_items
+            .iter_mut()
+            .filter(|item| item.info_hash == info_hash)
+        {
+            item.artwork.retain(|art| art.id != artwork_id);
+            item.artwork.push(crate::media::model::ArtworkAssetRecord {
+                id: artwork_id.clone(),
+                torrent_file_index: EXTERNAL_ARTWORK_INDEX,
+                relative_path: format!("external:{url}"),
+                role,
+                season: item.season,
+                episode: None,
+                display_path: None,
+                original_path: None,
+                width: None,
+                height: None,
+                validated: false,
+                user_selected: true,
+                confidence: 1.0,
+                external_url: Some(url.to_string()),
+            });
+            item.updated_at = crate::core::state::now_unix();
+        }
+        let changed: Vec<MediaItem> = self
+            .state
+            .media_items
+            .iter()
+            .filter(|other| other.info_hash == info_hash)
+            .cloned()
+            .collect();
+        for item in changed {
+            self.persist_media_item(&item);
+        }
+        self.spawn_poster_fetch(&info_hash, &artwork_id, url, role);
+        log("media", "downloading poster from user URL");
+        self.state.notify("Downloading poster…");
     }
 
     pub(crate) fn set_media_poster(&mut self, item_id: &str, artwork_id: &str) {

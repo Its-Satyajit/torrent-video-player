@@ -8512,3 +8512,35 @@ fn leaving_the_player_screen_exits_fullscreen() {
         "leaving the player must leave fullscreen"
     );
 }
+
+#[test]
+fn media_details_accepts_a_poster_url_and_rejects_invalid_ones() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    resize_window(&mut vcx, 1400.0, 1000.0);
+    refresh(&mut vcx);
+    seed_detached_library_items(&root, &mut vcx);
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let details = component_ids_with_prefix(&snap, "library.item.", ".details");
+    click(&mut vcx, &details[0]);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(component(&snap, "media_details.poster.url_input").is_object());
+    assert!(component(&snap, "media_details.poster.use_url").is_object());
+
+    vcx.update(|window, cx| {
+        actions::type_text(
+            window,
+            cx,
+            Some("media_details.poster.url_input"),
+            "not-a-url",
+        )
+        .unwrap()
+    });
+    click(&mut vcx, "media_details.poster.use_url");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let notice = component(&snap, "notification.banner")["label"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(notice.contains("poster image URL"), "{notice:?}");
+}

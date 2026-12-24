@@ -1669,6 +1669,20 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         shortcut: None,
     },
     ComponentSpec {
+        id: "media_details.poster.url_input",
+        component_type: "text_input",
+        screen: "library",
+        description: "Poster image URL to download and use for the media item",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "media_details.poster.use_url",
+        component_type: "button",
+        screen: "library",
+        description: "Download the poster URL and use it as the item poster",
+        shortcut: None,
+    },
+    ComponentSpec {
         id: "series_details.dialog",
         component_type: "dialog",
         screen: "library",

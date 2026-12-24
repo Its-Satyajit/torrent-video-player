@@ -466,6 +466,7 @@ pub struct AppView {
     pub(crate) plugins_search_input: Entity<TextInput>,
     pub(crate) settings_search_input: Entity<TextInput>,
     pub(crate) plugin_url_input: Entity<TextInput>,
+    pub(crate) poster_url_input: Entity<TextInput>,
     pub(crate) pending_plugin_install: Option<PluginInstallTarget>,
     pub(crate) pending_confirmation: Option<DestructiveAction>,
     /// A confirmed restore is running; the dialog stays open until the
@@ -704,6 +705,14 @@ impl AppView {
         let library_search_sub = cx.observe(&library_search_input, |_, _, cx| cx.notify());
         let plugins_search_sub = cx.observe(&plugins_search_input, |_, _, cx| cx.notify());
         let settings_search_sub = cx.observe(&settings_search_input, |_, _, cx| cx.notify());
+        let poster_url_input = cx.new(|cx| {
+            TextInput::new(
+                cx,
+                "media_details.poster.url_input",
+                "Paste a poster image URL (https://...)",
+            )
+        });
+        let poster_url_sub = cx.observe(&poster_url_input, |_, _, cx| cx.notify());
         let plugin_url_input = cx.new(|cx| {
             TextInput::new(
                 cx,
@@ -989,6 +998,7 @@ impl AppView {
             plugins_search_input,
             settings_search_input,
             plugin_url_input,
+            poster_url_input,
             pending_plugin_install: None,
             pending_confirmation: None,
             restore_in_dialog: false,
@@ -1103,6 +1113,7 @@ impl AppView {
                 settings_ul_limit_sub,
                 settings_video_extensions_sub,
                 settings_availability_region_sub,
+                poster_url_sub,
             ],
         }
     }

@@ -1638,6 +1638,9 @@ impl AppCoordinator {
                 } => {
                     self.set_media_poster(&item_id, &artwork_id);
                 }
+                Command::MediaSetPosterFromUrl { item_id, url } => {
+                    self.set_media_poster_from_url(&item_id, &url);
+                }
                 Command::MediaResetPoster { item_id } => self.reset_media_poster(&item_id),
                 Command::MediaRefreshArtwork { item_id } => self.refresh_media_artwork(&item_id),
                 Command::MediaSetPreferredSubtitle {

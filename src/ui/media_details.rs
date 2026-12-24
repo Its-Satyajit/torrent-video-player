@@ -744,6 +744,31 @@ impl AppView {
                         ),
                 ),
         );
+        let url_item_id = item.id.clone();
+        artwork_section = artwork_section.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(self.poster_url_input.clone()),
+                )
+                .child(
+                    button_with_icon("media_details.poster.use_url", "Use URL", LucideIcon::Link)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            let url = view.poster_url_input.read(cx).text().trim().to_string();
+                            view.coordinator.execute(Command::MediaSetPosterFromUrl {
+                                item_id: url_item_id.clone(),
+                                url,
+                            });
+                            cx.notify();
+                        })),
+                ),
+        );
         if artwork_rows.is_empty() {
             artwork_section = artwork_section.child(
                 div()
