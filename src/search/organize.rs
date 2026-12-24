@@ -120,6 +120,7 @@ fn recommended_score(entry: &DiscoverEntry, query: &str) -> f64 {
         + leechers_score(entry.result.leech)
         + sources_score(entry.provider_count)
         + size_suitability_score(size_bytes)
+        - release_quality_penalty(&name)
 }
 
 fn title_closeness_score(query: &str, name: &str) -> f64 {
@@ -136,8 +137,18 @@ fn title_closeness_score(query: &str, name: &str) -> f64 {
     (matched as f64 / tokens.len() as f64) * 40.0
 }
 
+fn title_tokens(name: &str) -> Vec<String> {
+    name.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 fn quality_score(name: &str) -> f64 {
     let name = name.to_lowercase();
+    let tokens = title_tokens(&name);
+    let has = |marker: &str| tokens.iter().any(|token| token == marker);
     let mut score: f64 = 0.0;
     for (marker, points) in [
         ("2160p", 10.0),
@@ -145,19 +156,55 @@ fn quality_score(name: &str) -> f64 {
         ("1080p", 7.0),
         ("720p", 3.0),
         ("bluray", 4.0),
-        ("blu-ray", 4.0),
-        ("web-dl", 3.0),
         ("webrip", 2.0),
-        ("hdr", 3.0),
         ("hevc", 2.0),
         ("x265", 2.0),
         ("10bit", 1.0),
     ] {
-        if name.contains(marker) {
+        if has(marker) {
             score += points;
         }
     }
+    if has("web") && has("dl") || name.contains("web-dl") {
+        score += 3.0;
+    }
+    // `HDR` must be its own token/prefix: `HDRip` is not an HDR release.
+    if tokens
+        .iter()
+        .any(|token| token == "hdr" || token.starts_with("hdr10"))
+    {
+        score += 3.0;
+    }
     score.min(20.0)
+}
+
+/// Confidence-damaging release types (camera/telecine/hall prints) must not
+/// outrank clean WEB/Blu-ray rips just because they have many seeders.
+fn release_quality_penalty(name: &str) -> f64 {
+    let tokens = title_tokens(name);
+    let has = |marker: &str| tokens.iter().any(|token| token == marker);
+    let mut penalty: f64 = 0.0;
+    if has("cam") || has("camrip") || has("hdcam") {
+        penalty += 35.0;
+    }
+    if has("ts")
+        || has("hdts")
+        || has("hdtd")
+        || has("tc")
+        || has("hdtc")
+        || has("telesync")
+        || has("telecine")
+    {
+        penalty += 35.0;
+    }
+    if has("hallprint")
+        || tokens
+            .windows(2)
+            .any(|pair| pair == ["hall", "print"] || pair == ["hall", "prints"])
+    {
+        penalty += 30.0;
+    }
+    penalty.min(40.0)
 }
 
 fn seeders_score(seeds: i64) -> f64 {
@@ -1098,5 +1145,64 @@ mod tests {
         };
         let summary = organize_results(&[pending, confirmed], &inspections, &filters, |_| None);
         assert_eq!(summary.entries[0].result.name, "Dune.2021.1080p");
+    }
+    #[test]
+    fn cam_and_hall_print_releases_are_penalized_below_clean_rips() {
+        let results = vec![
+            result(
+                "magnet:?xt=urn:btih:6060606060606060606060606060606060606060|Avengers.Doomsday.2026.1080p.CAM.EN-OnlyFlix|-1|4480|1904|e1||-1",
+                "e1",
+            ),
+            result(
+                "magnet:?xt=urn:btih:6161616161616161616161616161616161616161|Movie.2026.HDTS.Hall.Print.1080p|-1|9000|2000|e1||-1",
+                "e1",
+            ),
+            result(
+                "magnet:?xt=urn:btih:6262626262626262626262626262626262626262|Clean.Movie.2026.1080p.WEB-DL.x265|-1|50|10|e1||-1",
+                "e1",
+            ),
+        ];
+        let filters = DiscoverFilters {
+            sort: SearchSort::Recommended,
+            query: "movie 2026".into(),
+            ..Default::default()
+        };
+        let summary = organize_results(&results, &HashMap::new(), &filters, |_| None);
+        let names: Vec<&str> = summary
+            .entries
+            .iter()
+            .map(|entry| entry.result.name.as_str())
+            .collect();
+        assert!(
+            names[0].starts_with("Clean.Movie.2026"),
+            "clean rip outranks CAM/HDTS: {names:?}"
+        );
+        assert!(names[1].contains("HDTS") || names[1].contains("CAM"));
+        assert!(!recommended_score(&summary.entries[0], "movie 2026").is_nan());
+    }
+
+    #[test]
+    fn hdrip_does_not_get_an_hdr_bonus() {
+        let plain = result(
+            "magnet:?xt=urn:btih:7070707070707070707070707070707070707070|Movie.2026.1080p.HDRip.HDTS|-1|100|10|e1||-1",
+            "e1",
+        );
+        let summary = organize_results(
+            &[plain],
+            &HashMap::new(),
+            &DiscoverFilters {
+                sort: SearchSort::Recommended,
+                query: "movie 2026".into(),
+                ..Default::default()
+            },
+            |_| None,
+        );
+        let entry = &summary.entries[0];
+        assert_eq!(
+            quality_score(&entry.result.name),
+            7.0,
+            "1080p only, no HDR bonus"
+        );
+        assert!(release_quality_penalty(&entry.result.name) > 0.0);
     }
 }
