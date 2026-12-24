@@ -1213,13 +1213,17 @@ impl AppView {
                 .when(!completed, |el| el.child(speed_column))
                 .child(actions)
         } else {
+            // min-height + padding instead of a fixed height: the two density
+            // settings keep even vertical rhythm and a three-line identity
+            // never clips against the row edge.
             div()
                 .flex()
                 .items_center()
                 .gap(px(COLUMN_GAP))
                 .w_full()
                 .px(px(16.0))
-                .h(px(if compact_mode { 56.0 } else { 72.0 }))
+                .py(px(if compact_mode { 8.0 } else { 12.0 }))
+                .min_h(px(if compact_mode { 56.0 } else { 72.0 }))
                 .child(identity)
                 .child(progress_column)
                 .when(!compact_mode, |el| el.child(speed_column))
@@ -1231,7 +1235,7 @@ impl AppView {
         let mut wrapper = div()
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(if compact_mode && !compact { 6.0 } else { 10.0 }))
             .w_full()
             .pb(px(if has_footer { 12.0 } else { 0.0 }))
             .child(row);

@@ -122,6 +122,13 @@ fn confirm_current_results(root: &Entity<AppView>, vcx: &mut VisualTestContext) 
 /// Re-renders until `id` appears in the snapshot. Search and inspection
 /// results are delivered asynchronously, so the first frame after the state
 /// changes can still show the previous summary.
+/// The advanced-filters dialog shows one section at a time; pick it from the
+/// section rail (0 Sources, 1 Content types, 2 Minimum seeders, 3 File size,
+/// 4 Sort by, 5 Visibility).
+fn filters_section(vcx: &mut VisualTestContext, index: usize) {
+    click(vcx, &format!("search.filters.section.{index}"));
+}
+
 fn wait_for_component(root: &Entity<AppView>, vcx: &mut VisualTestContext, id: &str) -> Value {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
@@ -1097,8 +1104,8 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
     // row container even with Update + Disable + Reset score + Remove.
     let card_bounds = &component(&snap, "plugins.discover.row")["bounds"];
     assert!(
-        card_bounds["height"].as_f64().unwrap() <= 175.0,
-        "plugin rows stay compact without dropping details: {card_bounds:?}"
+        card_bounds["height"].as_f64().unwrap() <= 260.0,
+        "plugin cards stay compact without dropping details: {card_bounds:?}"
     );
     for id in [
         "plugins.discover.reliability",
@@ -2394,32 +2401,59 @@ fn discover_filters_media_library_and_content_settings_ui() {
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "search.filters_panel").is_object());
     assert_eq!(component(&snap, "search.filters_toggle")["toggled"], "True");
-    assert_eq!(component(&snap, "search.content.all")["toggled"], "True");
-    assert!(!has_component(&snap, "search.content.adult"));
-    assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "True");
-    assert_eq!(component(&snap, "search.video_only")["toggled"], "True");
-    assert_eq!(component(&snap, "search.min_seeders.10")["toggled"], "True");
-    assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "False");
-    assert_eq!(component(&snap, "search.size.any")["toggled"], "True");
+    // Sources is the first section of the dialog.
     assert_eq!(component(&snap, "search.engine.all")["toggled"], "True");
     assert!(component(&snap, "search.engine.discover").is_object());
+    filters_section(&mut vcx, 1);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.content.all")["toggled"], "True");
+    assert!(!has_component(&snap, "search.content.adult"));
+    filters_section(&mut vcx, 2);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.min_seeders.10")["toggled"], "True");
+    assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "False");
+    filters_section(&mut vcx, 3);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.size.any")["toggled"], "True");
+    filters_section(&mut vcx, 4);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "True");
+    filters_section(&mut vcx, 5);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "search.video_only")["toggled"], "True");
 
     click(&mut vcx, "search.video_only");
+    filters_section(&mut vcx, 4);
     click(&mut vcx, "search.sort.size");
+    filters_section(&mut vcx, 2);
     click(&mut vcx, "search.min_seeders.0");
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "True");
     click(&mut vcx, "search.min_seeders.10");
+    filters_section(&mut vcx, 3);
     click(&mut vcx, "search.size.500mb_2gb");
+    filters_section(&mut vcx, 1);
     click(&mut vcx, "search.content.movie");
+    filters_section(&mut vcx, 0);
     click(&mut vcx, "search.engine.discover");
+    filters_section(&mut vcx, 5);
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.video_only")["toggled"], "False");
+    filters_section(&mut vcx, 4);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.sort.size")["toggled"], "True");
     assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "False");
+    filters_section(&mut vcx, 2);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.min_seeders.10")["toggled"], "True");
+    filters_section(&mut vcx, 3);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.size.500mb_2gb")["toggled"], "True");
+    filters_section(&mut vcx, 1);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.content.movie")["toggled"], "True");
+    filters_section(&mut vcx, 0);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(
         component(&snap, "search.engine.discover")["toggled"],
         "True"
@@ -2442,17 +2476,30 @@ fn discover_filters_media_library_and_content_settings_ui() {
 
     // Reset clears every advanced filter back to defaults.
     click(&mut vcx, "search.filters_reset");
+    filters_section(&mut vcx, 5);
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.video_only")["toggled"], "True");
+    filters_section(&mut vcx, 4);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.sort.seeds")["toggled"], "True");
+    filters_section(&mut vcx, 2);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.min_seeders.10")["toggled"], "True");
     assert_eq!(component(&snap, "search.min_seeders.0")["toggled"], "False");
+    filters_section(&mut vcx, 3);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.size.any")["toggled"], "True");
+    filters_section(&mut vcx, 1);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.content.all")["toggled"], "True");
+    filters_section(&mut vcx, 0);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.engine.all")["toggled"], "True");
 
     // Keep a non-default sort and show-all to verify remembered prefs below.
+    filters_section(&mut vcx, 5);
     click(&mut vcx, "search.video_only");
+    filters_section(&mut vcx, 4);
     click(&mut vcx, "search.sort.size");
     click(&mut vcx, "search.filters_close");
     let snap = ui_snapshot(&root, &mut vcx);
@@ -2511,9 +2558,14 @@ fn discover_filters_media_library_and_content_settings_ui() {
     // drawer and the remembered sort/video-only selections are still clear.
     click(&mut vcx, "nav.search");
     click(&mut vcx, "search.filters_toggle");
+    filters_section(&mut vcx, 1);
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "search.content.adult").is_object());
+    filters_section(&mut vcx, 4);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.sort.size")["toggled"], "True");
+    filters_section(&mut vcx, 5);
+    let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(component(&snap, "search.video_only")["toggled"], "False");
 }
 
@@ -3865,6 +3917,7 @@ fn discover_filters_and_one_reveal_action_stay_truthful_while_unchecked() {
     assert!(!has_component(&snap, "search.inspect_more"));
 
     click(&mut vcx, "search.filters_toggle");
+    filters_section(&mut vcx, 5);
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(
         component(&snap, "search.video_only_note")["label"],
@@ -4430,16 +4483,12 @@ fn plugins_page_shows_and_resets_reliability_scores() {
         label.contains("Learning 1/3") && label.contains("1 search"),
         "the reliability summary shows trust state and search count: {label}"
     );
+    // The breakdown is always visible; the row's own details toggle is the
+    // only disclosure.
     assert!(
-        !has_component(&snap, "plugins.discover.reliability_details"),
-        "telemetry breakdown starts collapsed"
+        !has_component(&snap, "plugins.discover.reliability_toggle"),
+        "no nested reliability toggle"
     );
-    assert_eq!(
-        component(&snap, "plugins.discover.reliability_toggle")["label"],
-        "Details"
-    );
-    click(&mut vcx, "plugins.discover.reliability_toggle");
-    let snap = ui_snapshot(&root, &mut vcx);
     let details = component(&snap, "plugins.discover.reliability_details");
     let details_label = details["label"].as_str().unwrap_or_default().to_string();
     assert!(
@@ -4449,10 +4498,6 @@ fn plugins_page_shows_and_resets_reliability_scores() {
     assert!(
         details_label.contains("avg ") && details_label.contains("last result"),
         "the reliability breakdown shows average/last latency and last-run results: {details_label}"
-    );
-    assert_eq!(
-        component(&snap, "plugins.discover.reliability_toggle")["label"],
-        "Hide details"
     );
     assert!(has_component(&snap, "plugins.discover.reset_score"));
 
@@ -4904,6 +4949,20 @@ fn settings_clear_library_clears_home_and_library_and_keeps_files() {
         component(&snap, "confirm.accept")["label"],
         "Clear Home and Library"
     );
+
+    // Clearing the whole Home and Library needs the typed word first.
+    assert!(component(&snap, "confirm.input").is_object());
+    assert_eq!(
+        component(&snap, "confirm.accept")["enabled"],
+        false,
+        "confirm is disabled until CLEAR is typed"
+    );
+    vcx.update(|window, cx| {
+        actions::type_text(window, cx, Some("confirm.input"), "CLEAR").unwrap();
+    });
+    refresh(&mut vcx);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "confirm.accept")["enabled"], true);
 
     click(&mut vcx, "confirm.accept");
     let snap = ui_snapshot(&root, &mut vcx);
@@ -6958,11 +7017,10 @@ fn destructive_actions_require_confirmation_and_typed_acknowledgement() {
         component(&snap, "confirm.accept")["label"],
         "Delete torrent and files"
     );
-    assert!(component(&snap, "confirm.input").is_object());
-    assert_eq!(
-        snap["focused"]["element_id"], "confirm.input",
-        "permanent destructive dialogs focus the typed confirmation field"
-    );
+    // Removing one download is a plain confirmation: no typed word, the
+    // confirm button is live straight away.
+    assert!(!has_component(&snap, "confirm.input"));
+    assert_eq!(component(&snap, "confirm.accept")["enabled"], true);
 
     // Escape cancels without deleting anything.
     vcx.simulate_keystrokes("escape");
@@ -6974,27 +7032,9 @@ fn destructive_actions_require_confirmation_and_typed_acknowledgement() {
         1
     );
 
-    // The permanent action needs the typed word before the confirm button acts.
     click(&mut vcx, &format!("downloads.torrent.{torrent_id}.delete"));
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "confirm.dialog").is_object());
-    assert_eq!(
-        component(&snap, "confirm.accept")["enabled"],
-        false,
-        "confirm is disabled until DELETE is typed"
-    );
-    assert_eq!(
-        root.read_with(&vcx, |view, _| view.coordinator().state().torrents.len()),
-        1,
-        "confirm must not fire before DELETE is typed"
-    );
-
-    vcx.update(|window, cx| {
-        actions::type_text(window, cx, Some("confirm.input"), "DELETE").unwrap();
-    });
-    refresh(&mut vcx);
-    let snap = ui_snapshot(&root, &mut vcx);
-    assert_eq!(component(&snap, "confirm.accept")["enabled"], true);
     click(&mut vcx, "confirm.accept");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(!has_component(&snap, "confirm.dialog"));

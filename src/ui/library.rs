@@ -340,7 +340,15 @@ impl AppView {
 
         // Toolbar row 1: category tabs on the left, library search and the
         // grid/list switch on the right.
-        let mut category_row = div().flex().items_center().gap_4().w_full().min_w_0();
+        let mut category_row = div()
+            .flex()
+            .items_center()
+            .gap_4()
+            .w_full()
+            .min_w_0()
+            // Tabs stay on the left; search and the view switch sit at the
+            // trailing edge of the same toolbar row.
+            .when(!compact, |el| el.justify_between());
         if source.shows_media() {
             category_row =
                 category_row.child(div().flex().flex_wrap().items_center().gap_3().children(
@@ -1371,6 +1379,7 @@ fn render_library_row(
             .into_any_element(),
         None => components::poster_placeholder(&title, LucideIcon::Film, false),
     };
+    let percent = progress.map(|f| format!("{:.0}%", f.clamp(0.0, 1.0) * 100.0));
     div()
         .id(id)
         .role(gpui::Role::Group)
@@ -1378,37 +1387,44 @@ fn render_library_row(
         .accessibility_id(id_string)
         .debug_selector(move || debug_id)
         .flex()
-        .when(compact, |el| el.flex_col().items_start().gap_3())
-        .when(!compact, |el| el.items_center().gap_4())
+        .when(compact, |el| el.flex_col().items_start().gap_3().p_3())
+        .when(!compact, |el| {
+            el.items_center().gap_4().px(px(12.0)).py(px(10.0))
+        })
         .w_full()
-        .p_3()
         .hover(|style| style.bg(rgb(theme::surface_elevated())))
         .child(
             div()
                 .relative()
                 .flex_shrink_0()
-                .w(px(if compact { 100.0 } else { 84.0 }))
-                .h(px(if compact { 56.0 } else { 112.0 }))
+                // List view uses a 2:3 poster so the artwork reads as a media
+                // tile rather than a wide banner.
+                .w(px(if compact { 72.0 } else { 56.0 }))
+                .h(px(if compact { 108.0 } else { 84.0 }))
                 .rounded(px(theme::RADIUS_MD))
                 .overflow_hidden()
                 .bg(rgb(theme::elevated()))
+                .border_1()
+                .border_color(rgba(theme::subtle_border()))
                 .child(preview),
         )
         .child(
             div()
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap(px(6.0))
                 .flex_1()
                 .min_w_0()
+                .w_full()
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap(px(8.0))
+                        .min_w_0()
                         .child(
                             div()
-                                .text_sm()
+                                .text_size(px(theme::TYPE_CARD_TITLE))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(theme::text()))
                                 .truncate()
@@ -1417,27 +1433,53 @@ fn render_library_row(
                         .child(
                             div()
                                 .flex_shrink_0()
-                                .px_2()
-                                .py_0p5()
+                                .px(px(7.0))
+                                .py(px(2.0))
                                 .rounded(px(theme::RADIUS_SM))
                                 .bg(rgb(theme::elevated()))
-                                .text_xs()
+                                .text_size(px(theme::TYPE_CAPTION))
                                 .text_color(rgb(theme::text_muted()))
                                 .child(badge),
                         ),
                 )
                 .child(
                     div()
-                        .text_xs()
+                        .text_size(px(theme::TYPE_LABEL))
                         .text_color(rgb(theme::text_muted()))
                         .truncate()
                         .child(subtitle),
                 )
                 .when_some(progress, |el, fraction| {
-                    el.child(div().max_w(px(280.0)).child(progress_bar(fraction)))
+                    el.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .w_full()
+                            .pt(px(2.0))
+                            .child(div().flex_1().min_w_0().child(progress_bar(fraction)))
+                            .when_some(percent, |row, percent| {
+                                row.child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(theme::TYPE_CAPTION))
+                                        .font_family(theme::FONT_MONO)
+                                        .font_features(theme::tabular_numbers())
+                                        .text_color(rgb(theme::text_muted()))
+                                        .child(percent),
+                                )
+                            }),
+                    )
                 }),
         )
-        .child(div().flex().flex_wrap().gap_2().child(actions))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .flex_shrink_0()
+                .child(actions),
+        )
         .into_any_element()
 }
 

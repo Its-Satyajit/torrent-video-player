@@ -154,6 +154,10 @@ impl AppView {
         }
 
         // --- Continue watching hero + compact Active downloads rail ----------
+        // Two columns at desktop widths: the hero takes the open column and the
+        // download rail keeps a fixed 344 px measure beside it. Narrower windows
+        // stack the same two regions instead of squeezing both.
+        let two_columns = !compact && window.viewport_size().width.as_f32() >= 1240.0;
         let mut hero_block: Option<AnyElement> = None;
         if let Some(entry) = history.first().cloned() {
             hero_block = Some(
@@ -163,6 +167,9 @@ impl AppView {
                     .gap_3()
                     .w_full()
                     .min_w_0()
+                    // The block fills its stretched column so the hero card can
+                    // grow to the Active downloads rail height.
+                    .when(two_columns, |el| el.h_full())
                     .child(components::section_heading(
                         "home.section.continue",
                         "Continue watching",
@@ -179,11 +186,12 @@ impl AppView {
                             .into_any_element(),
                         ),
                     ))
-                    .child(self.render_continue_hero(&entry, compact, cx))
+                    .child(self.render_continue_hero(&entry, compact, two_columns, cx))
                     .into_any_element(),
             );
         } else if let Some((title, meta, poster, action)) = self.featured_library_hero(cx) {
-            hero_block = Some(self.render_featured_hero(title, meta, poster, action, compact));
+            hero_block =
+                Some(self.render_featured_hero(title, meta, poster, action, compact, two_columns));
         }
 
         let downloads_block: Option<AnyElement> = if active.is_empty() {
@@ -203,6 +211,9 @@ impl AppView {
                     .gap_3()
                     .w_full()
                     .flex_shrink_0()
+                    // In the two-column layout the rail stretches to the hero's
+                    // height, so both columns end on the same line.
+                    .when(two_columns, |el| el.h_full())
                     .child(components::section_heading(
                         "home.section.downloading",
                         "Active downloads",
@@ -224,6 +235,7 @@ impl AppView {
                             .flex()
                             .flex_col()
                             .w_full()
+                            .when(two_columns, |el| el.flex_1())
                             .rounded(px(theme::RADIUS_LG))
                             .overflow_hidden()
                             .bg(rgb(theme::surface()))
@@ -256,21 +268,27 @@ impl AppView {
             )
         };
 
-        // Two columns at desktop widths: the hero takes the open column and
-        // the download rail keeps a fixed 320 px measure beside it. Narrower
-        // windows stack the same two regions instead of squeezing both.
-        let two_columns = !compact && window.viewport_size().width.as_f32() >= 1240.0;
         match (hero_block, downloads_block) {
             (Some(hero), Some(downloads)) if two_columns => {
                 content = content.child(
                     div()
                         .flex()
                         .flex_row()
-                        .items_start()
+                        // stretch: the hero card matches the Active downloads
+                        // rail height, so both columns end on one line.
+                        .items_stretch()
                         .gap(px(theme::SPACE_6))
                         .w_full()
                         .flex_shrink_0()
-                        .child(div().flex_1().min_w_0().child(hero))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .min_h_0()
+                                .child(hero),
+                        )
                         .child(div().w(px(344.0)).flex_shrink_0().child(downloads)),
                 );
             }
@@ -390,6 +408,7 @@ impl AppView {
         &self,
         entry: &HistoryEntry,
         compact: bool,
+        fill: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let fraction = if entry.duration > 0.0 {
@@ -451,7 +470,8 @@ impl AppView {
             .flex_shrink_0()
             .flex()
             .flex_col()
-            .h(px(if compact { 300.0 } else { 330.0 }))
+            .when(fill, |el| el.flex_1().min_h(px(330.0)))
+            .when(!fill, |el| el.h(px(if compact { 300.0 } else { 330.0 })))
             .rounded(px(theme::RADIUS_XL))
             .overflow_hidden()
             .border_1()
@@ -714,6 +734,7 @@ impl AppView {
         poster: Option<std::path::PathBuf>,
         action: AnyElement,
         compact: bool,
+        fill: bool,
     ) -> AnyElement {
         let backdrop: AnyElement = match poster {
             Some(path) => div()
@@ -748,7 +769,8 @@ impl AppView {
             .flex_shrink_0()
             .flex()
             .flex_col()
-            .h(px(if compact { 300.0 } else { 330.0 }))
+            .when(fill, |el| el.flex_1().min_h(px(330.0)))
+            .when(!fill, |el| el.h(px(if compact { 300.0 } else { 330.0 })))
             .rounded(px(theme::RADIUS_XL))
             .overflow_hidden()
             .border_1()

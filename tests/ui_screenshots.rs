@@ -1217,6 +1217,27 @@ fn seed_active_downloads(harness: &mut Harness) {
             63,
             0,
         ),
+        (
+            "active-2",
+            "Queued.Show.2019.1080p.mkv",
+            TorrentStatus::Queued,
+            0,
+            0,
+        ),
+        (
+            "active-3",
+            "Failed.Show.2015.1080p.mkv",
+            TorrentStatus::Failed,
+            8,
+            0,
+        ),
+        (
+            "active-4",
+            "Resolving.Show.2018.1080p.mkv",
+            TorrentStatus::ResolvingMetadata,
+            0,
+            0,
+        ),
     ];
     harness.update(|view, _| {
         let state = view.coordinator_mut().state_mut();
@@ -1355,6 +1376,23 @@ fn render_discover_stage_c() {
             harness.resize(width, height);
             harness.shot_to(&dir, &format!("discover-{theme}-{label}"));
         }
+        // Advanced filters open as a modal dialog over the results.
+        harness.resize(1440.0, 900.0);
+        let handle = harness.window;
+        harness
+            .cx
+            .update_window(handle, |_, window, cx| {
+                actions::click_element(window, cx, "search.filters_toggle")
+                    .expect("filters toggle");
+            })
+            .unwrap();
+        harness.shot_to(&dir, &format!("discover-{theme}-filters-dialog"));
+        harness
+            .cx
+            .update_window(handle, |_, window, cx| {
+                actions::click_element(window, cx, "search.filters_close").expect("filters close");
+            })
+            .unwrap();
         // Loading state: an in-flight search with no results yet.
         harness.resize(1440.0, 900.0);
         harness.update(|view, _| {

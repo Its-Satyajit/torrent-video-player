@@ -11,7 +11,7 @@ use crate::ui::search::{
 };
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button, button_with_icon, danger_button_with_icon, empty_state, ghost_button_with_icon, icon,
+    button_with_icon, danger_button_with_icon, empty_state, ghost_button_with_icon, icon,
     primary_button_with_icon, progress_bar, tooltip_text,
 };
 use gpui::{
@@ -61,19 +61,13 @@ fn format_latency(latency_ms: u64) -> String {
     }
 }
 
-/// Desktop column measures for the provider list. The identity column takes
-/// the remaining width so provider names stay readable.
-const CATEGORIES_COLUMN: f32 = 148.0;
-const STATE_COLUMN: f32 = 128.0;
-const ACTIONS_COLUMN: f32 = 196.0;
-
 /// Reliability panel: a compact score/trust summary on each installed plugin
 /// row, with the outcome breakdown and latency behind a Details toggle.
 fn render_reliability(
     engine: &str,
     reliability: Option<Reliability>,
     expanded: bool,
-    cx: &mut Context<AppView>,
+    _cx: &mut Context<AppView>,
 ) -> AnyElement {
     let id = format!("plugins.{engine}.reliability");
     let debug_id = id.clone();
@@ -85,12 +79,10 @@ fn render_reliability(
         .flex()
         .flex_col()
         .gap(px(4.0))
-        .px(px(10.0))
-        .py(px(8.0))
-        .rounded(px(theme::RADIUS_MD))
-        .bg(rgb(theme::elevated()))
-        .border_1()
-        .border_color(rgba(theme::subtle_border()));
+        // Inline in the provider row: no boxed panel, so the score reads as
+        // metadata rather than a nested card.
+        .px(px(0.0))
+        .py(px(0.0));
     let Some(score) = reliability else {
         return panel
             .aria_label("Reliability not scored: fills in after your next search")
@@ -238,24 +230,6 @@ fn render_reliability(
         performance = performance.child(div().child(last_results));
     }
 
-    let toggle_id = format!("plugins.{engine}.reliability_toggle");
-    let toggle_engine = engine.to_string();
-    let toggle = ghost_button_with_icon(
-        toggle_id,
-        if expanded { "Hide details" } else { "Details" },
-        if expanded {
-            LucideIcon::ChevronUp
-        } else {
-            LucideIcon::ChevronDown
-        },
-    )
-    .tooltip(tooltip_text("Show or hide the reliability breakdown"))
-    .on_click(cx.listener(move |view, _, _, cx| {
-        if !view.plugins_reliability_open.remove(&toggle_engine) {
-            view.plugins_reliability_open.insert(toggle_engine.clone());
-        }
-        cx.notify();
-    }));
     let summary = div()
         .flex()
         .items_center()
@@ -298,12 +272,11 @@ fn render_reliability(
                         .text_color(rgb(color))
                         .child(format!("{:.0}%", score.score * 100.0)),
                 ),
-        )
-        .child(toggle);
+        );
+    // The reliability breakdown is always shown; the plugin row's own details
+    // toggle is the only disclosure, so a second one here was redundant.
+    let _ = expanded;
     let panel = panel.aria_label(summary_aria).child(summary);
-    if !expanded {
-        return panel.into_any_element();
-    }
     let details_id = format!("plugins.{engine}.reliability_details");
     let details_debug = details_id.clone();
     panel
@@ -734,6 +707,42 @@ fn setup_steps_panel() -> AnyElement {
                 )),
         )
         .into_any_element()
+}
+
+/// Text action inside a plugin's detail strip (Test / Folder / Update / Reset).
+fn plugin_action_button(
+    id: String,
+    label: &'static str,
+    icon_kind: LucideIcon,
+) -> gpui::Stateful<gpui::Div> {
+    let debug_id = id.clone();
+    div()
+        .id(id.clone())
+        .role(Role::Button)
+        .aria_label(label)
+        .accessibility_id(id.clone())
+        .debug_selector(move || debug_id.clone())
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(6.0))
+        .h(px(30.0))
+        .px(px(10.0))
+        .rounded(px(theme::RADIUS_MD))
+        .bg(rgb(theme::elevated()))
+        .border_1()
+        .border_color(rgba(theme::subtle_border()))
+        .text_size(px(theme::TYPE_LABEL))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(theme::text()))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(theme::surface_elevated())))
+        .child(
+            icon(icon_kind)
+                .size(px(13.0))
+                .text_color(rgb(theme::text_muted())),
+        )
+        .child(label)
 }
 
 impl AppView {
@@ -1556,71 +1565,20 @@ impl AppView {
             .collect();
         // Column names are stated once above the list and share the row
         // measures, so the state and action columns line up down the list.
-        let column_header = (!compact).then(|| {
-            let head = |label: &'static str, width: f32, end: bool| {
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .when(end, |el| el.justify_end())
-                    .w(px(width))
-                    .text_size(px(theme::TYPE_CAPTION))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(theme::text_muted()))
-                    .child(label)
-            };
-            div()
-                .id("plugins.columns")
-                .debug_selector(|| "plugins.columns".to_string())
-                .flex()
-                .items_center()
-                .gap(px(12.0))
-                .w_full()
-                .px(px(16.0))
-                .pb(px(8.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(12.0))
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().w(px(20.0)).flex_none())
-                        .child(div().w(px(30.0)).flex_none())
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(theme::TYPE_CAPTION))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(theme::text_muted()))
-                                .child("Provider"),
-                        )
-                        .child(head("Categories", CATEGORIES_COLUMN, false))
-                        .child(head("State", STATE_COLUMN, false)),
-                )
-                .child(head("Actions", ACTIONS_COLUMN, true))
-        });
         plugins_scroll(
-            content
-                .when_some(column_header, |el, header| el.child(header))
-                .child(
-                    div()
-                        .id("plugins.list")
-                        .role(Role::Group)
-                        .aria_label("Installed plugins")
-                        .accessibility_id("plugins.list")
-                        .debug_selector(|| "plugins.list".to_string())
-                        .flex()
-                        .flex_col()
-                        .w_full()
-                        .rounded(px(theme::RADIUS_LG))
-                        .bg(rgb(theme::surface()))
-                        .border_1()
-                        .border_color(rgba(theme::subtle_border()))
-                        .overflow_hidden()
-                        .children(rows),
-                ),
+            content.child(
+                div()
+                    .id("plugins.list")
+                    .role(Role::Group)
+                    .aria_label("Installed plugins")
+                    .accessibility_id("plugins.list")
+                    .debug_selector(|| "plugins.list".to_string())
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .w_full()
+                    .children(rows),
+            ),
         )
     }
 
@@ -1883,60 +1841,6 @@ impl AppView {
         }
 
         // Secondary facts keep their existing ids but sit on one quiet line.
-        let categories_cell = {
-            let mut cell = div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .flex_none()
-                .w(px(CATEGORIES_COLUMN))
-                .overflow_hidden();
-            if plugin.categories.is_empty() {
-                cell = cell.child(
-                    div()
-                        .text_size(px(theme::TYPE_CAPTION))
-                        .text_color(rgb(theme::text_muted()))
-                        .child("All categories"),
-                );
-            } else {
-                for category in plugin.categories.iter().take(2) {
-                    cell = cell.child(
-                        div()
-                            .px(px(6.0))
-                            .py(px(1.0))
-                            .rounded(px(theme::RADIUS_SM))
-                            .bg(rgb(theme::elevated()))
-                            .text_size(px(theme::TYPE_CAPTION))
-                            .text_color(rgb(theme::text_muted()))
-                            .child(category.clone()),
-                    );
-                }
-                let extra = plugin.categories.len().saturating_sub(2);
-                if extra > 0 {
-                    cell = cell.child(
-                        div()
-                            .text_size(px(theme::TYPE_CAPTION))
-                            .text_color(rgb(theme::text_muted()))
-                            .child(format!("+{extra}")),
-                    );
-                }
-            }
-            cell
-        };
-
-        let details = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_x(px(12.0))
-            .gap_y(px(2.0))
-            .flex_1()
-            .min_w_0()
-            .child(updated_row)
-            .child(installed_row)
-            .child(categories_block)
-            .child(source_row);
-
         let mut info = div()
             .flex()
             .flex_col()
@@ -1983,12 +1887,6 @@ impl AppView {
         let reliability_open = self.plugins_reliability_open.contains(&plugin.engine);
         let reliability_panel =
             render_reliability(&plugin.engine, reliability, reliability_open, cx);
-        let reliability_column = div()
-            .flex_none()
-            .when(compact, |el| el.w_full())
-            .when(!compact, |el| el.w(px(236.0)))
-            .child(reliability_panel);
-
         let checkbox = selection_checkbox(&plugin.engine, &plugin.name, selected).on_click(
             cx.listener(move |view, _, _, cx| {
                 if !view.plugins_selected.insert(select_engine.clone()) {
@@ -2015,16 +1913,13 @@ impl AppView {
 
         // Primary trailing action: the enable/disable switch; removal stays
         // next to it but styled as a destructive icon action.
-        let primary_action = button(
+        // Header trailing controls: the enable switch, the details disclosure
+        // and the destructive remove action, as in the reference plugin card.
+        let enabled_switch = components::switch(
             format!("plugins.{}.toggle", plugin.engine),
-            if plugin.enabled { "Disable" } else { "Enable" },
+            &format!("Enable {}", plugin.name),
+            plugin.enabled,
         )
-        .aria_label(format!(
-            "{} {}",
-            if plugin.enabled { "Disable" } else { "Enable" },
-            plugin.name
-        ))
-        .aria_toggled(Toggled::from(plugin.enabled))
         .on_click(cx.listener(move |view, _, _, cx| {
             let enabled = view
                 .coordinator
@@ -2039,6 +1934,62 @@ impl AppView {
             });
             cx.notify();
         }));
+
+        let collapsed_engine = plugin.engine.clone();
+        let details_collapsed = self.plugins_details_collapsed.contains(&plugin.engine);
+        let details_toggle = components::focusable(
+            div()
+                .id(format!("plugins.{}.details_toggle", plugin.engine))
+                .role(Role::Button)
+                .aria_label(if details_collapsed {
+                    "Show details"
+                } else {
+                    "Hide details"
+                })
+                .aria_toggled(Toggled::from(!details_collapsed))
+                .accessibility_id(format!("plugins.{}.details_toggle", plugin.engine))
+                .debug_selector({
+                    let id = format!("plugins.{}.details_toggle", plugin.engine);
+                    move || id.clone()
+                })
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .h(px(30.0))
+                .px(px(8.0))
+                .rounded(px(theme::RADIUS_MD))
+                .text_size(px(theme::TYPE_LABEL))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(theme::text_muted()))
+                .cursor_pointer()
+                .hover(|style| {
+                    style
+                        .bg(rgb(theme::surface_elevated()))
+                        .text_color(rgb(theme::text()))
+                })
+                .child(if details_collapsed {
+                    "Show details"
+                } else {
+                    "Hide details"
+                })
+                .child(
+                    icon(if details_collapsed {
+                        LucideIcon::ChevronDown
+                    } else {
+                        LucideIcon::ChevronUp
+                    })
+                    .size(px(13.0))
+                    .text_color(rgb(theme::text_muted())),
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if !view.plugins_details_collapsed.remove(&collapsed_engine) {
+                        view.plugins_details_collapsed
+                            .insert(collapsed_engine.clone());
+                    }
+                    cx.notify();
+                })),
+        );
+
         let remove_action = components::card_icon_action(
             format!("plugins.{}.remove", plugin.engine),
             "Remove",
@@ -2055,33 +2006,62 @@ impl AppView {
             );
         }));
 
-        let primary_actions_row = div()
-            .flex()
-            .items_center()
-            .justify_end()
-            .gap(px(8.0))
-            .flex_shrink_0()
-            .when(!compact, |el| el.w(px(ACTIONS_COLUMN)))
-            .child(primary_action)
-            .child(remove_action);
+        // Trust pill next to the state, mirroring the reliability score.
+        let trust_pill = reliability.map(|score| {
+            let trusted = score.trusted();
+            let label = if trusted {
+                format!("{:.0}% Trusted", score.score * 100.0)
+            } else {
+                format!(
+                    "Learning {}/{}",
+                    score.samples.min(MIN_TRUSTED_SAMPLES),
+                    MIN_TRUSTED_SAMPLES
+                )
+            };
+            div()
+                .px(px(8.0))
+                .py(px(3.0))
+                .rounded_full()
+                .bg(rgb(if trusted {
+                    theme::success_bg()
+                } else {
+                    theme::warning_bg()
+                }))
+                .text_size(px(theme::TYPE_CAPTION))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(if trusted {
+                    theme::success()
+                } else {
+                    theme::warning()
+                }))
+                .child(label)
+        });
 
-        let secondary_actions = div()
+        // Detail strip: metadata on the left, reliability in the middle and the
+        // management actions on the right.
+        let meta_column = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .flex_1()
+            .min_w_0()
+            .child(updated_row)
+            .child(installed_row)
+            .child(categories_block)
+            .child(source_row);
+
+        let details_actions = div()
             .flex()
             .flex_wrap()
             .items_center()
-            .gap_1()
+            .gap(px(6.0))
+            .flex_none()
             .child(
-                ghost_button_with_icon(
+                plugin_action_button(
                     format!("plugins.{}.test", plugin.engine),
                     if test_running { "Testing…" } else { "Test" },
                     LucideIcon::FlaskConical,
                 )
-                .aria_label(format!(
-                    "Test {} with predefined video searches",
-                    plugin.name
-                ))
-                .aria_disabled(test_running)
-                .when(test_running, |el| el.opacity(0.6))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if view
                         .coordinator
@@ -2100,15 +2080,12 @@ impl AppView {
                 })),
             )
             .child(
-                ghost_button_with_icon(
+                plugin_action_button(
                     format!("plugins.{}.folder", plugin.engine),
-                    "Open folder",
+                    "Folder",
                     LucideIcon::FolderOpen,
                 )
                 .aria_label(format!("Open plugin folder for {}", plugin.name))
-                .tooltip(tooltip_text(
-                    "Open the plugin folder to edit files or add a JSON config",
-                ))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     let folder = view.coordinator.search_plugins_dir().to_path_buf();
                     if let Err(error) = open_in_file_manager(&folder) {
@@ -2119,12 +2096,11 @@ impl AppView {
             )
             .when(has_source, |el| {
                 el.child(
-                    ghost_button_with_icon(
+                    plugin_action_button(
                         format!("plugins.{}.update", plugin.engine),
                         "Update",
                         LucideIcon::RefreshCw,
                     )
-                    .aria_label(format!("Update {} from its source URL", plugin.name))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.coordinator.execute(Command::SearchUpdatePlugin {
                             engine: engine_update.clone(),
@@ -2136,9 +2112,9 @@ impl AppView {
             .when(reliability.is_some(), |el| {
                 let engine = plugin.engine.clone();
                 el.child(
-                    ghost_button_with_icon(
+                    plugin_action_button(
                         format!("plugins.{}.reset_score", plugin.engine),
-                        "Reset score",
+                        "Reset",
                         LucideIcon::RotateCcw,
                     )
                     .on_click(cx.listener(move |view, _, _, cx| {
@@ -2157,99 +2133,78 @@ impl AppView {
             .as_ref()
             .map(|test| render_plugin_test(&plugin.engine, test));
 
-        let row = if compact {
-            div()
-                .id(row_id)
-                .role(Role::ListItem)
-                .aria_label(plugin.name.clone())
-                .accessibility_id(accessibility_id)
-                .debug_selector(move || debug_id.clone())
-                .flex()
-                .flex_col()
-                .gap_2()
-                .w_full()
-                .px(px(12.0))
-                .py(px(10.0))
-                .when(!last, |el| {
-                    el.border_b_1().border_color(rgba(theme::subtle_border()))
-                })
-                .hover(|style| style.bg(rgb(theme::surface_elevated())))
-                .child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(px(10.0))
-                        .w_full()
-                        .child(checkbox)
-                        .child(provider_icon)
-                        .child(info)
-                        .child(Self::plugin_state_chip(
-                            plugin,
-                            state_label,
-                            state_aria,
-                            state_bg,
-                            state_fg,
-                            state_icon,
-                        )),
-                )
-                .child(details)
-                .child(primary_actions_row)
-                .child(secondary_actions)
-                .child(reliability_column)
-        } else {
-            div()
-                .id(row_id)
-                .role(Role::ListItem)
-                .aria_label(plugin.name.clone())
-                .accessibility_id(accessibility_id)
-                .debug_selector(move || debug_id.clone())
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .w_full()
-                .px(px(16.0))
-                .py(px(10.0))
-                .when(!last, |el| {
-                    el.border_b_1().border_color(rgba(theme::subtle_border()))
-                })
-                .hover(|style| style.bg(rgb(theme::surface_elevated())))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(12.0))
-                        .w_full()
-                        .child(checkbox)
-                        .child(provider_icon)
-                        .child(info)
-                        .child(categories_cell)
-                        .child(div().flex_none().w(px(STATE_COLUMN)).child(
-                            Self::plugin_state_chip(
-                                plugin,
-                                state_label,
-                                state_aria,
-                                state_bg,
-                                state_fg,
-                                state_icon,
-                            ),
-                        ))
-                        .child(primary_actions_row),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(12.0))
-                        .w_full()
-                        .child(details)
-                        .child(secondary_actions)
-                        .child(reliability_column),
-                )
-        };
-        let mut row = row;
+        let header = div()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .w_full()
+            .when(compact, |el| el.flex_wrap())
+            .child(checkbox)
+            .child(provider_icon)
+            .child(info)
+            .child(Self::plugin_state_chip(
+                plugin,
+                state_label,
+                state_aria,
+                state_bg,
+                state_fg,
+                state_icon,
+            ))
+            .when_some(trust_pill, |el, pill| el.child(pill))
+            .child(enabled_switch)
+            .child(details_toggle)
+            .child(remove_action);
+
+        let detail_strip = div()
+            .flex()
+            .when(compact, |el| el.flex_col().gap(px(10.0)))
+            .when(!compact, |el| el.flex_row().items_start().gap(px(20.0)))
+            .w_full()
+            .pt(px(10.0))
+            .border_t_1()
+            .border_color(rgba(theme::subtle_border()))
+            .child(meta_column)
+            .child(
+                div()
+                    .flex_none()
+                    .when(!compact, |el| el.w(px(240.0)))
+                    .child(reliability_panel),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .when(compact, |el| el.items_start())
+                    .flex_none()
+                    .child(details_actions),
+            );
+
+        let mut row = div()
+            .id(row_id)
+            .role(Role::ListItem)
+            .aria_label(plugin.name.clone())
+            .accessibility_id(accessibility_id)
+            .debug_selector(move || debug_id.clone())
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .w_full()
+            .px(px(16.0))
+            .py(px(12.0))
+            .rounded(px(theme::RADIUS_LG))
+            .bg(rgb(theme::surface()))
+            .border_1()
+            .border_color(rgba(theme::subtle_border()))
+            .hover(|style| style.bg(rgb(theme::surface_elevated())))
+            .child(header);
+        if !details_collapsed {
+            row = row.child(detail_strip);
+        }
         if let Some(panel) = test_panel {
             row = row.child(panel);
         }
+        let _ = last;
         row.into_any_element()
     }
 }

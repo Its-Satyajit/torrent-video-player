@@ -499,8 +499,12 @@ pub fn media_poster_card(
                 .w_full()
                 .min_w_0()
                 .child(
+                    // Reserve two lines so a one-line title and a two-line
+                    // title keep the metadata and actions on the same baseline
+                    // across a row of tiles.
                     div()
                         .line_clamp(2)
+                        .min_h(px(36.0))
                         .text_size(px(theme::TYPE_BODY))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgb(theme::text()))

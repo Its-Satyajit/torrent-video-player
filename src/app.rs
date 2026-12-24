@@ -359,9 +359,9 @@ impl DestructiveAction {
     /// button becomes active.
     fn typed_confirmation_word(&self) -> Option<&'static str> {
         match self {
-            Self::RemoveTorrent {
-                delete_files: true, ..
-            } => Some("DELETE"),
+            // Removing one download and its files is a normal confirmation; the
+            // typed word is reserved for the whole-library clears in Settings.
+            Self::ClearLibrary { .. } => Some("CLEAR"),
             Self::RestoreBackup { .. } => Some("RESTORE"),
             _ => None,
         }
@@ -511,6 +511,8 @@ pub struct AppView {
     pub(crate) plugins_selected: std::collections::HashSet<String>,
     /// Plugin engines whose reliability breakdown is expanded on Plugins.
     pub(crate) plugins_reliability_open: std::collections::HashSet<String>,
+    /// Plugins whose details strip is collapsed (expanded by default).
+    pub(crate) plugins_details_collapsed: std::collections::HashSet<String>,
     pub(crate) settings_category: crate::ui::settings::SettingsCategory,
     pub(crate) player_menu: Option<PlayerMenu>,
     pub(crate) player_diagnostics_open: bool,
@@ -540,6 +542,8 @@ pub struct AppView {
         u64,
     ),
     pub(crate) discover_filters_open: bool,
+    /// Which section of the Discover advanced-filters dialog is showing.
+    pub(crate) discover_filters_section: usize,
     /// Scroll position of the Discover list, used to reveal the next page of
     /// results when the user reaches the bottom.
     pub(crate) discover_scroll: gpui::ScrollHandle,
@@ -1016,6 +1020,7 @@ impl AppView {
             plugins_sort: crate::ui::search_plugins::PluginsSort::Name,
             plugins_selected: std::collections::HashSet::new(),
             plugins_reliability_open: std::collections::HashSet::new(),
+            plugins_details_collapsed: std::collections::HashSet::new(),
             settings_category: crate::ui::settings::SettingsCategory::All,
             player_menu: None,
             player_diagnostics_open: false,
@@ -1035,6 +1040,7 @@ impl AppView {
                 0,
             ),
             discover_filters_open: false,
+            discover_filters_section: 0,
             discover_scroll: gpui::ScrollHandle::new(),
             discover_list_scroll: gpui::UniformListScrollHandle::new(),
             library_list_state: gpui::ListState::new(0, gpui::ListAlignment::Top, px(600.0)),
