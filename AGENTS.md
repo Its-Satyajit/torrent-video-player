@@ -27,6 +27,19 @@ See `docs/agents/domain.md`.
   `shortcut: <ceiling>, <upgrade path>`.
 - After a section or feature is complete, run compaction.
 
+## Context hygiene
+
+- Never `read` a raw image (PNG/JPEG/WebP) straight into context — every read stays in
+  history, and a 2–3 MB screenshot alone can fill the context window
+  (`context_too_long`). Shrink it first: `smallshot <file>` (writes a ≤200 KB JPEG to
+  `/tmp`), then `read` that copy; or crop to the region that matters.
+- On text-only models (e.g. deepseek), use `look_at_image` instead of `read` on images.
+- Read at most one image per turn, and never re-read an image already in the conversation.
+- Truncate large command output with `head`/`grep`/`jq`; use the context-mode `ctx_*`
+  MCP tools for long command output.
+- If a session reports "This conversation is too long": run `/compact`, or `/new` if
+  compaction still fails.
+
 ## Verification gate
 
 Before calling anything done:
