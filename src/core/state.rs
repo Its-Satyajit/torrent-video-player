@@ -826,10 +826,11 @@ pub struct AppState {
     pub backup_creating: bool,
     /// A backup restore is running in the background.
     pub backup_restoring: bool,
-    /// Persisted torrents being re-attached to the engine after a restart.
-    /// Kept separate from `TorrentStatus` so the saved status is never
-    /// overwritten by the transient restore step.
-    pub restoring_torrents: std::collections::HashSet<String>,
+    /// Persisted torrents being re-attached to the engine after a restart,
+    /// keyed by the torrent request id and mapped to the info hash it will
+    /// resolve to. Kept separate from `TorrentStatus` so the saved status is
+    /// never overwritten by the transient restore step.
+    pub restoring_torrents: std::collections::HashMap<String, String>,
     /// Torrents whose managed files were cleaned and can be streamed again by
     /// restoring from their saved source. Keyed by infohash.
     pub cleaned_torrents: std::collections::HashSet<String>,
@@ -876,7 +877,7 @@ impl AppState {
             provider_testing: None,
             backup_creating: false,
             backup_restoring: false,
-            restoring_torrents: std::collections::HashSet::new(),
+            restoring_torrents: std::collections::HashMap::new(),
             cleaned_torrents: std::collections::HashSet::new(),
         };
         if let Some(value) = invalid_default_category {
