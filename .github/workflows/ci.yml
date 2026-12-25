@@ -68,7 +68,7 @@ jobs:
 
   checks-windows:
     name: clippy and tests (Windows)
-    runs-on: windows-2022
+    runs-on: windows-2025
     defaults:
       run:
         shell: pwsh
