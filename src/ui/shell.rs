@@ -218,14 +218,13 @@ impl AppView {
                     .justify_center()
                     .size(px(28.0))
                     .flex_shrink_0()
+                    .rounded(px(theme::RADIUS_MD))
+                    .bg(rgb(theme::accent()))
                     .child(
                         gpui::svg()
-                            .path(if theme::is_dark() {
-                                "icons/app-icon-dark.svg"
-                            } else {
-                                "icons/app-icon.svg"
-                            })
-                            .size(px(28.0)),
+                            .path("icons/app-mark.svg")
+                            .size(px(17.0))
+                            .text_color(rgb(theme::ink())),
                     ),
             )
             .child(
@@ -235,7 +234,7 @@ impl AppView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(theme::text()))
                     .truncate()
-                    .child("Torrent Video Player"),
+                    .child("TVP"),
             );
         let header = div()
             .id("shell.identity")
