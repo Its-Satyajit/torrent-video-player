@@ -2081,16 +2081,38 @@ fn cleaned_media_cards_show_re_download_badge_on_home_and_library() {
     );
 
     let movie_hash = "a".repeat(40);
+    let show_hash = "b".repeat(40);
     root.update(&mut vcx, |view, _| {
-        view.coordinator_mut()
-            .state_mut()
-            .cleaned_torrents
-            .insert(movie_hash.clone());
+        let cleaned = &mut view.coordinator_mut().state_mut().cleaned_torrents;
+        cleaned.insert(movie_hash.clone());
+        cleaned.insert(show_hash.clone());
         view.coordinator_mut().navigate(Screen::Library);
     });
     let snap = ui_snapshot(&root, &mut vcx);
     let badge = component(&snap, "library.item.0.card.status-badge");
     assert_eq!(badge["label"], "Cleaned · re-download");
+
+    // Opening the item details shows the same cleaned status.
+    click(&mut vcx, "library.item.0.details");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "media_details.cleaned_badge")["label"],
+        "Cleaned · re-download"
+    );
+    click(&mut vcx, "media_details.close_x");
+
+    // Cleaning a series shows the badge on each episode row.
+    click(&mut vcx, "library.series.0.details");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(
+        component(&snap, "series_details.episode.1.cleaned_badge")["label"],
+        "Cleaned · re-download"
+    );
+    assert_eq!(
+        component(&snap, "series_details.episode.2.cleaned_badge")["label"],
+        "Cleaned · re-download"
+    );
+    click(&mut vcx, "series_details.close_x");
 
     // The same badge appears on the Home shelf card.
     root.update(&mut vcx, |view, _| {

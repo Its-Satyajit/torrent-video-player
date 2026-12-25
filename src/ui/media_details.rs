@@ -15,6 +15,27 @@ use crate::ui::widgets::{
 use gpui::{AnyElement, Context, FontWeight, div, img, prelude::*, px, relative, rgb, rgba};
 use gpui_icons::LucideIcon;
 
+fn cleaned_status_badge(id: String) -> AnyElement {
+    let debug_id = id.clone();
+    div()
+        .id(id.clone())
+        .role(gpui::Role::Status)
+        .aria_label("Cleaned · re-download")
+        .accessibility_id(id)
+        .debug_selector(move || debug_id.clone())
+        .px(px(7.0))
+        .py(px(2.0))
+        .rounded(px(theme::RADIUS_SM))
+        .bg(rgba(theme::with_alpha(theme::bg(), 0xF2)))
+        .border_1()
+        .border_color(rgba(theme::subtle_border()))
+        .text_size(px(theme::TYPE_CAPTION))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(theme::accent()))
+        .child("Cleaned · re-download")
+        .into_any_element()
+}
+
 /// Shared overlay + dialog frame for every media dialog.
 fn dialog_frame(
     id: &'static str,
@@ -268,6 +289,7 @@ impl AppView {
         let item: MediaItem = self.coordinator.media_item(item_id)?.clone();
         let show_adult = self.coordinator.state().settings.show_adult_content;
         let action = self.media_item_action(&item);
+        let cleaned = self.media_item_cleaned(&item);
         let enrichment_pending = self.coordinator.metadata_enrichment_in_flight(&item.id);
 
         // --- Header summary ---------------------------------------------------
@@ -326,6 +348,11 @@ impl AppView {
                             crate::core::state::format_bytes(item.video.size)
                         )),
                 )
+                .when(cleaned, |el| {
+                    el.child(cleaned_status_badge(
+                        "media_details.cleaned_badge".to_string(),
+                    ))
+                })
                 .when_some(item.overview.clone(), |el, overview| {
                     el.child(div().text_sm().text_color(rgb(theme::text())).child(overview))
                 })
@@ -998,6 +1025,7 @@ impl AppView {
                 .position(|item| item.id == episode.id)
                 .unwrap_or(0);
             let action = self.media_item_action(episode);
+            let cleaned = self.media_item_cleaned(episode);
             let thumbnail = episode
                 .artwork
                 .iter()
@@ -1054,12 +1082,28 @@ impl AppView {
                             .gap_0p5()
                             .flex_1()
                             .min_w_0()
-                            .child(div().text_sm().text_color(rgb(theme::text())).child(
-                                match episode.episode_label() {
-                                    Some(label) => format!("{label}  ·  {}", episode.title),
-                                    None => episode.title.clone(),
-                                },
-                            ))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(rgb(theme::text()))
+                                            .child(match episode.episode_label() {
+                                                Some(label) => {
+                                                    format!("{label}  ·  {}", episode.title)
+                                                }
+                                                None => episode.title.clone(),
+                                            }),
+                                    )
+                                    .when(cleaned, |el| {
+                                        el.child(cleaned_status_badge(format!(
+                                            "series_details.episode.{index}.cleaned_badge"
+                                        )))
+                                    }),
+                            )
                             .child(div().text_xs().text_color(rgb(theme::text_muted())).child(
                                 match (&subtitle_note, &episode.resolution) {
                                     (Some(subs), Some(res)) => format!("{res}  ·  {subs}"),
