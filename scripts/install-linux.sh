@@ -3,7 +3,7 @@
 #
 # Usage:
 #   ./install-linux.sh
-#   TVP_VERSION=v0.1.1 ./install-linux.sh
+#   TVP_VERSION=v0.1.2 ./install-linux.sh
 #   TVP_INSTALL_DIR="$HOME/.local/bin" ./install-linux.sh
 #
 # The script downloads the release archive and SHA256SUMS from GitHub Releases,
