@@ -4774,12 +4774,91 @@ mod restoring_torrent_tests {
                 autoplay: None,
             },
         );
+        coord.pending_restores.insert(
+            "req-restore".to_string(),
+            PendingRestore {
+                info_hash: hash.clone(),
+                file_index: 0,
+                autoplay: true,
+                start_position: None,
+            },
+        );
         coord.apply_event(AppEvent::TorrentResolveFailed {
             request_id: "req-restore".to_string(),
             reference: "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
             error: "no peers".to_string(),
         });
         assert!(coord.state.restoring_torrents.is_empty());
+        assert!(
+            coord.pending_restores.is_empty(),
+            "a failed restore must not leave its library re-download armed"
+        );
+    }
+
+    #[test]
+    fn failed_restore_only_clears_its_own_pending_entry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut coord =
+            AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
+                .unwrap();
+        let old_hash = "1".repeat(40);
+        let new_hash = "2".repeat(40);
+        coord.pending.insert(
+            "req-new".to_string(),
+            PendingRequest {
+                provisional_id: "new".to_string(),
+                restore: None,
+                source_engine: None,
+                autoplay: None,
+            },
+        );
+        for (request_id, info_hash) in [
+            ("req-old", old_hash.as_str()),
+            ("req-new", new_hash.as_str()),
+        ] {
+            coord.pending_restores.insert(
+                request_id.to_string(),
+                PendingRestore {
+                    info_hash: info_hash.to_string(),
+                    file_index: 0,
+                    autoplay: true,
+                    start_position: None,
+                },
+            );
+        }
+        coord.apply_event(AppEvent::TorrentResolveFailed {
+            request_id: "req-new".to_string(),
+            reference: format!("magnet:?xt=urn:btih:{new_hash}"),
+            error: "timed out".to_string(),
+        });
+        assert!(
+            coord.pending_restores.contains_key("req-old"),
+            "a newer failed request must not clear an older restore"
+        );
+        assert!(!coord.pending_restores.contains_key("req-new"));
+    }
+
+    #[test]
+    fn complete_pending_restore_consumes_only_its_request_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut coord =
+            AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
+                .unwrap();
+        let hash = "3".repeat(40);
+        coord.pending_restores.insert(
+            "req-old".to_string(),
+            PendingRestore {
+                info_hash: hash.clone(),
+                file_index: 0,
+                autoplay: true,
+                start_position: None,
+            },
+        );
+        coord.complete_pending_restore("torrent-id", &hash, "req-new");
+        assert!(
+            coord.pending_restores.contains_key("req-old"),
+            "another request must not consume a pending restore"
+        );
     }
 
     #[test]
@@ -4819,6 +4898,15 @@ mod restoring_torrent_tests {
                 autoplay: None,
             },
         );
+        coord.pending_restores.insert(
+            "req-cancel".to_string(),
+            PendingRestore {
+                info_hash: hash.clone(),
+                file_index: 0,
+                autoplay: true,
+                start_position: None,
+            },
+        );
         coord.execute(Command::RemoveTorrent {
             torrent_id: hash.clone(),
             delete_files: false,
@@ -4826,6 +4914,10 @@ mod restoring_torrent_tests {
         assert!(
             coord.state.restoring_torrents.is_empty(),
             "cancelling a pending restore must not leave its marker behind"
+        );
+        assert!(
+            coord.pending_restores.is_empty(),
+            "cancelling a pending restore must clear its library re-download"
         );
     }
 
