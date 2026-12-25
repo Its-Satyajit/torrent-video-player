@@ -44,11 +44,7 @@ Windows supports x86_64. Close the app before you run the installer for an
 update:
 
 ```powershell
-$installer = "$env:TEMP\install-windows.ps1"
-Invoke-WebRequest -UseBasicParsing `
-  -Uri "https://github.com/Its-Satyajit/torrent-video-player/releases/latest/download/install-windows.ps1" `
-  -OutFile $installer
-powershell -ExecutionPolicy Bypass -File $installer
+Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/Its-Satyajit/torrent-video-player/releases/latest/download/install-windows.ps1" -OutFile "$env:TEMP\install-windows.ps1"; powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-windows.ps1"
 ```
 
 Release assets also include the archives for manual installation:
