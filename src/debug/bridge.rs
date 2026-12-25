@@ -224,7 +224,7 @@ pub fn start_bridge(window: &Window, cx: &Context<AppView>) -> Option<Task<()>> 
             "debug",
             "debug bridge transport is Unix-socket only in this build; skipping",
         );
-        return None;
+        None
     }
     #[cfg(unix)]
     match start_server() {
@@ -263,6 +263,7 @@ pub fn start_bridge(window: &Window, cx: &Context<AppView>) -> Option<Task<()>> 
     }
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 fn screen_id(view: &WeakEntity<AppView>, app: &App) -> Result<String, BridgeError> {
     let entity = view
         .upgrade()
@@ -276,6 +277,7 @@ fn screen_id(view: &WeakEntity<AppView>, app: &App) -> Result<String, BridgeErro
         .to_string())
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 fn finish_action(
     window: &mut Window,
     app: &mut App,
@@ -292,6 +294,7 @@ fn finish_action(
     Ok(value)
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 fn handle_request(
     view: WeakEntity<AppView>,
     window: &mut Window,

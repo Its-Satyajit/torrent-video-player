@@ -673,6 +673,7 @@ fn readonly_download_directory_reports_error() {
     );
 }
 
+#[cfg(unix)]
 fn nix_is_root() -> bool {
     std::process::Command::new("id")
         .arg("-u")

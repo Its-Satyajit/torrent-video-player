@@ -166,6 +166,46 @@ fn convert_pixels(
         .ok_or_else(|| screenshot_error("failed to build screenshot image buffer"))
 }
 
+/// Capture the window pixels through the platform backend.
+///
+/// Only X11/XWayland windows can be captured today; every other platform gets
+/// a structured `unsupported` error.
+#[cfg(target_os = "linux")]
+fn capture_backend(
+    window: &Window,
+    raw: RawWindowHandle,
+) -> Result<(image::RgbaImage, &'static str, Option<u32>), BridgeError> {
+    match raw {
+        RawWindowHandle::Xlib(handle) => {
+            let xid = handle.window as u32;
+            Ok((capture_x11(window, xid)?, "x11", Some(xid)))
+        }
+        RawWindowHandle::Xcb(handle) => {
+            let xid = handle.window.get();
+            Ok((capture_x11(window, xid)?, "x11", Some(xid)))
+        }
+        RawWindowHandle::Wayland(_) => Err(BridgeError::new(
+            "unsupported",
+            "window screenshot capture is only supported on X11/XWayland; native Wayland capture is not implemented",
+        )),
+        _ => Err(BridgeError::new(
+            "unsupported",
+            "window screenshot capture is not supported for this windowing backend",
+        )),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn capture_backend(
+    _window: &Window,
+    _raw: RawWindowHandle,
+) -> Result<(image::RgbaImage, &'static str, Option<u32>), BridgeError> {
+    Err(BridgeError::new(
+        "unsupported",
+        "window screenshot capture is only implemented on Linux X11 in this build",
+    ))
+}
+
 /// Capture the current window to a PNG under `data_dir/debug/screenshots/`.
 #[allow(clippy::too_many_arguments)]
 pub fn capture_window(
@@ -185,38 +225,7 @@ pub fn capture_window(
         )
     })?;
     let raw = handle.as_raw();
-    #[cfg(target_os = "linux")]
-    let (image, backend, x11_window) = match raw {
-        RawWindowHandle::Xlib(handle) => {
-            let xid = handle.window as u32;
-            (capture_x11(window, xid)?, "x11", Some(xid))
-        }
-        RawWindowHandle::Xcb(handle) => {
-            let xid = handle.window.get();
-            (capture_x11(window, xid)?, "x11", Some(xid))
-        }
-        RawWindowHandle::Wayland(_) => {
-            return Err(BridgeError::new(
-                "unsupported",
-                "window screenshot capture is only supported on X11/XWayland; native Wayland capture is not implemented",
-            ));
-        }
-        _ => {
-            return Err(BridgeError::new(
-                "unsupported",
-                "window screenshot capture is not supported for this windowing backend",
-            ));
-        }
-    };
-    #[cfg(not(target_os = "linux"))]
-    let (image, backend, x11_window): (image::RgbaImage, &str, Option<u32>) = {
-        let _ = (window, raw);
-        return Err(BridgeError::new(
-            "unsupported",
-            "window screenshot capture is only implemented on Linux X11 in this build",
-        ));
-    };
-
+    let (image, backend, x11_window) = capture_backend(window, raw)?;
     let directory: PathBuf = data_dir.join("debug").join("screenshots");
     std::fs::create_dir_all(&directory)
         .map_err(|e| screenshot_error(format!("failed to create {}: {e}", directory.display())))?;

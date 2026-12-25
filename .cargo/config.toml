@@ -1,6 +1,7 @@
 # Local build configuration. Committed, so every checkout gets the same fast path.
 
-[build]
 # lld links the ~500 MB dev binaries several times faster than GNU ld.
 # Drop this line if lld is not installed (apt install lld / pacman -S lld).
+# Linux-only: the Windows MSVC linker rejects `-fuse-ld=lld`.
+[target.'cfg(target_os = "linux")']
 rustflags = ["-C", "link-arg=-fuse-ld=lld"]
