@@ -51,6 +51,27 @@ Invoke-WebRequest -UseBasicParsing `
 powershell -ExecutionPolicy Bypass -File $installer
 ```
 
+Release assets also include the archives for manual installation:
+`torrent-video-player-<version>-linux-x86_64.tar.gz` and
+`torrent-video-player-<version>-windows-x86_64.zip`, plus both installer scripts
+and `SHA256SUMS`.
+
+### Windows notes
+
+Windows builds support x86_64 Windows 10 and Windows 11. The portable ZIP
+contains `torrent-video-player.exe` and `libmpv-2.dll`. Keep both files in the
+same folder. The app loads `libmpv-2.dll` from the executable's directory.
+
+If you use the installer script, it extracts the package to
+`%LOCALAPPDATA%\Programs\TorrentVideoPlayer` and creates a **Torrent Video Player**
+shortcut in the Start Menu. It does not require administrator rights. Close the
+app before running the installer again to update.
+
+Windows releases are not code signed yet, so SmartScreen may warn on first
+launch. Choose **More info** and **Run anyway** if you trust the release. The
+Windows package includes the mpv runtime and codecs. Python 3.13 or later is
+needed only for qBittorrent search plugins.
+
 For prerequisites, building from source and the first launch, see
 [`docs/getting-started/installation.md`](docs/getting-started/installation.md).
 For the first-run experience, see
@@ -254,7 +275,12 @@ previews resolve faster.
 
 ## Data locations
 
-- Metadata database: `~/.local/share/torrent-video-player/library.sqlite3`
+On Linux, app data lives under `~/.local/share/torrent-video-player`. On Windows,
+app data lives under `%APPDATA%\torrent-video-player`. The default download
+folder is `~/Downloads/TorrentVideoPlayer` on Linux and
+`%USERPROFILE%\Downloads\TorrentVideoPlayer` on Windows.
+
+- Metadata database: `~/.local/share/torrent-video-player/library.sqlite3` on Linux, `%APPDATA%\torrent-video-player\library.sqlite3` on Windows
 - Search plugins: `~/.local/share/torrent-video-player/search/`
   - `nova3/` contains the vendored Nova runtime and `engines/`
   - `plugin-home/` is the `$HOME` that plugin processes see
@@ -273,8 +299,9 @@ previews resolve faster.
   `~/.local/share/torrent-video-player/debug/debug.sock`
 - Debug screenshots in debug builds:
   `~/.local/share/torrent-video-player/debug/screenshots/`
-- Default downloads: `~/Downloads/TorrentVideoPlayer`, from `dirs::download_dir()`
-  and configurable in Settings
+- Default downloads: `~/Downloads/TorrentVideoPlayer` on Linux or
+  `%USERPROFILE%\Downloads\TorrentVideoPlayer` on Windows, from
+  `dirs::download_dir()` and configurable in Settings
 
 ## Licence
 
