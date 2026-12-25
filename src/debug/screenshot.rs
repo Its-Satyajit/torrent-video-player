@@ -10,6 +10,8 @@ use crate::debug::protocol::BridgeError;
 use crate::debug::snapshot;
 use crate::logging;
 use gpui::Window;
+// Window handles are only read on the X11 capture path.
+#[cfg(target_os = "linux")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -169,13 +171,18 @@ fn convert_pixels(
 /// Capture the window pixels through the platform backend.
 ///
 /// Only X11/XWayland windows can be captured today; every other platform gets
-/// a structured `unsupported` error.
+/// a structured `unsupported` error without touching the window handle.
 #[cfg(target_os = "linux")]
 fn capture_backend(
     window: &Window,
-    raw: RawWindowHandle,
 ) -> Result<(image::RgbaImage, &'static str, Option<u32>), BridgeError> {
-    match raw {
+    let handle = <Window as HasWindowHandle>::window_handle(window).map_err(|e| {
+        BridgeError::new(
+            "unsupported",
+            format!("window does not expose a raw window handle: {e}"),
+        )
+    })?;
+    match handle.as_raw() {
         RawWindowHandle::Xlib(handle) => {
             let xid = handle.window as u32;
             Ok((capture_x11(window, xid)?, "x11", Some(xid)))
@@ -198,7 +205,6 @@ fn capture_backend(
 #[cfg(not(target_os = "linux"))]
 fn capture_backend(
     _window: &Window,
-    _raw: RawWindowHandle,
 ) -> Result<(image::RgbaImage, &'static str, Option<u32>), BridgeError> {
     Err(BridgeError::new(
         "unsupported",
@@ -218,14 +224,7 @@ pub fn capture_window(
 ) -> Result<Value, BridgeError> {
     let window_bounds = window.bounds();
     let viewport = window.viewport_size();
-    let handle = <Window as HasWindowHandle>::window_handle(window).map_err(|e| {
-        BridgeError::new(
-            "unsupported",
-            format!("window does not expose a raw window handle: {e}"),
-        )
-    })?;
-    let raw = handle.as_raw();
-    let (image, backend, x11_window) = capture_backend(window, raw)?;
+    let (image, backend, x11_window) = capture_backend(window)?;
     let directory: PathBuf = data_dir.join("debug").join("screenshots");
     std::fs::create_dir_all(&directory)
         .map_err(|e| screenshot_error(format!("failed to create {}: {e}", directory.display())))?;
