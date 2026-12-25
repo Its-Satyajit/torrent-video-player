@@ -1021,6 +1021,9 @@ impl AppView {
         let torrent_id = item.torrent_id.clone();
         let file_index = item.video.torrent_file_index;
         let action = self.media_item_action(item);
+        let status_badge: Option<gpui::SharedString> = self
+            .media_item_cleaned(item)
+            .then(|| "Cleaned · re-download".into());
         let item_id = item.id.clone();
         let restore_id = item.id.clone();
         let mut meta = vec![item.category.label().to_string()];
@@ -1105,6 +1108,7 @@ impl AppView {
             progress,
             actions,
             action == components::MediaItemAction::Unavailable,
+            status_badge,
         )
         .into_any_element()
     }
@@ -1147,6 +1151,7 @@ impl AppView {
             None,
             actions,
             false,
+            None,
         )
         .into_any_element()
     }
@@ -1203,17 +1208,28 @@ impl AppView {
         }))
         .into_any_element();
         let actions = components::card_action_row(primary, vec![details]);
+        let badge = if self
+            .coordinator
+            .state()
+            .cleaned_torrents
+            .contains(&t.info_hash)
+        {
+            "Cleaned · re-download"
+        } else {
+            "Downloaded"
+        };
         components::media_poster_card(
             format!("home.library.{}.card", t.id),
             t.name.clone(),
             format!("{} · {}", selected_name, format_bytes(t.stats.total_bytes)),
-            "Downloaded",
+            badge,
             thumbnail_state.clone(),
             if compact { 150.0 } else { 168.0 },
             if compact { 225.0 } else { 252.0 },
             None,
             actions,
             false,
+            None,
         )
         .into_any_element()
     }
@@ -1252,6 +1268,7 @@ impl AppView {
             None,
             actions,
             false,
+            None,
         )
         .into_any_element()
     }

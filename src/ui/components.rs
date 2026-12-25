@@ -412,10 +412,12 @@ pub fn media_poster_card(
     progress: Option<f32>,
     actions: AnyElement,
     warning: bool,
+    status_badge: Option<SharedString>,
 ) -> Stateful<gpui::Div> {
     let id = id.into();
     let id_string = id.to_string();
     let debug_id = id_string.clone();
+    let status_debug_id = format!("{id_string}.status-badge");
     let title = title.into();
     let card_label = title.to_string();
     let has_artwork = matches!(poster, crate::core::state::ArtworkState::Ready(_));
@@ -517,6 +519,35 @@ pub fn media_poster_card(
                             .child(badge.clone()),
                     ),
                 )
+                .when_some(status_badge, |el, status| {
+                    let debug_status = status_debug_id.clone();
+                    let status_label = status.to_string();
+                    el.child(
+                        div()
+                            .id(status_debug_id.clone())
+                            .role(Role::Status)
+                            .aria_label(status_label)
+                            .accessibility_id(status_debug_id.clone())
+                            .debug_selector(move || debug_status.clone())
+                            .absolute()
+                            .top(px(8.0))
+                            .right(px(8.0))
+                            .px(px(7.0))
+                            .py(px(3.0))
+                            .rounded(px(theme::RADIUS_SM))
+                            .bg(badge_bg)
+                            .border_1()
+                            .border_color(badge_border)
+                            .text_size(px(theme::TYPE_CAPTION))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if has_artwork {
+                                rgb(theme::MEDIA_ACCENT)
+                            } else {
+                                rgb(theme::accent())
+                            })
+                            .child(status),
+                    )
+                })
                 .when_some(progress, |el, fraction| {
                     el.child(
                         div()
