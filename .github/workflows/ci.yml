@@ -45,7 +45,7 @@ jobs:
       # The search-plugin runtime needs CPython 3.13+ (Nova 3 pins it).
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.15"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -78,7 +78,7 @@ jobs:
       # The search-plugin runtime needs CPython 3.13+ (Nova 3 pins it).
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.15"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -129,7 +129,7 @@ jobs:
       # runtime, exactly like the checks job.
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.15"
 
       - uses: dtolnay/rust-toolchain@stable
 
