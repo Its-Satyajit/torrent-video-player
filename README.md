@@ -19,6 +19,18 @@ All documentation is indexed in [`docs/README.md`](docs/README.md). The roadmap 
 
 ## Install and run
 
+Per-user installer scripts download the latest GitHub release, verify `SHA256SUMS` and install without sudo/admin rights:
+
+```sh
+# Linux (x86_64 / aarch64)
+./scripts/install-linux.sh
+```
+
+```powershell
+# Windows (x86_64)
+powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+```
+
 Prerequisites, build and first launch: [`docs/getting-started/installation.md`](docs/getting-started/installation.md).
 What a new user sees: [`docs/getting-started/first-run.md`](docs/getting-started/first-run.md).
 

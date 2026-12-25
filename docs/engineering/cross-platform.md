@@ -132,6 +132,25 @@ portable folder.
 
 ## Install (user-local)
 
+For end users, the installer scripts fetch the latest GitHub release archives
+and verify `SHA256SUMS` before installing a per-user copy:
+
+```sh
+./scripts/install-linux.sh          # Linux x86_64 / aarch64
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1   # Windows x86_64
+```
+
+The Linux script installs the binary to `~/.local/bin` and desktop assets to
+`~/.local/share`. The Windows script extracts to
+`%LOCALAPPDATA%\Programs\TorrentVideoPlayer` and adds a Start Menu shortcut.
+Neither needs administrator/root rights. The release workflow also attaches
+both scripts to each GitHub Release.
+
+Manual Linux install:
+
 ```sh
 tar -xzf dist/torrent-video-player-*-linux-*.tar.gz -C /tmp/tvp
 install -Dm755 /tmp/tvp/bin/torrent-video-player ~/.local/bin/torrent-video-player
