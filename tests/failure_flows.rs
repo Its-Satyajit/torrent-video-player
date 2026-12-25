@@ -332,6 +332,8 @@ fn resume_recovers_failed_torrent_with_errored_handle() {
 
     let data_dir = tmp.path().join("data");
     let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir.clone()).unwrap();
+    // This test exercises download/resume, not automatic cleanup.
+    coordinator.state_mut().settings.keep_downloaded_files = true;
     coordinator.set_initial_peers_for_test(vec![seeder.addr]);
     coordinator.execute(Command::AddTorrent {
         reference: fixture.torrent_path.to_string_lossy().to_string(),
