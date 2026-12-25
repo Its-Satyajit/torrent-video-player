@@ -4,6 +4,7 @@ use crate::torrent::files::{build_file_entries, safe_join};
 use crate::torrent::metadata::{
     MAX_TORRENT_METADATA_BYTES, TorrentInput, fetch_limited_url, read_limited_file,
 };
+use crate::torrent::ownership::ManagedFileTracker;
 use crate::torrent::storage::boxed_lazy_fs_factory;
 use crate::torrent::trackers::{TrackerList, append_trackers_to_magnet};
 use librqbit::api::TorrentIdOrHash;
@@ -65,10 +66,18 @@ pub struct TorrentSession {
     http: reqwest::Client,
     trackers: Arc<TrackerList>,
     trackers_enabled: bool,
+    ownership_tracker: Option<Arc<dyn ManagedFileTracker>>,
 }
 
 impl TorrentSession {
     pub fn new(config: SessionConfig) -> Result<Self> {
+        Self::new_with_tracker(config, None)
+    }
+
+    pub fn new_with_tracker(
+        config: SessionConfig,
+        ownership_tracker: Option<Arc<dyn ManagedFileTracker>>,
+    ) -> Result<Self> {
         let runtime = Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("tvp-torrent")
@@ -127,6 +136,7 @@ impl TorrentSession {
             http,
             trackers,
             trackers_enabled,
+            ownership_tracker,
         })
     }
 
@@ -239,7 +249,10 @@ impl TorrentSession {
             // until a specific file is opened; selection happens after the
             // user inspects the file list.
             only_files: Some(Vec::new()),
-            storage_factory: Some(boxed_lazy_fs_factory(download_dir.to_path_buf())),
+            storage_factory: Some(boxed_lazy_fs_factory(
+                download_dir.to_path_buf(),
+                self.ownership_tracker.clone(),
+            )),
             disable_trackers: params.disable_trackers,
             ratelimits: params.ratelimits,
             initial_peers: params.initial_peers,

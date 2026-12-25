@@ -2099,3 +2099,105 @@ fn render_artwork_pending_states() {
         }
     }
 }
+
+/// Managed download cleanup evidence: cleaned Library/Home items still show
+/// their normal cards, Downloads shows the cleaned state, and Settings shows
+/// the "Keep downloaded files" toggle in both states and both themes.
+#[test]
+#[ignore = "writes screenshots; run explicitly"]
+fn render_managed_download_cleanup_states() {
+    use torrent_video_player::core::state::Screen;
+
+    let _serial = screenshot_lock();
+    let dir = out_dir().join("managed-cleanup");
+    std::fs::create_dir_all(&dir).unwrap();
+    let movie_hash = "a".repeat(40);
+
+    for theme in ["light", "dark"] {
+        // --- Keep downloaded files OFF (default) -------------------------
+        {
+            let tmp = tempfile::tempdir().unwrap();
+            let data_dir = tmp.path().join("data");
+            let download_dir = tmp.path().join("downloads");
+            std::fs::create_dir_all(&data_dir).unwrap();
+            {
+                let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+                db.set_setting("theme", theme).unwrap();
+                let root =
+                    std::fs::canonicalize(&download_dir).unwrap_or_else(|_| download_dir.clone());
+                std::fs::create_dir_all(&root).unwrap();
+                let relative = "Another.Movie.2021.1080p.mkv";
+                let abs = root.join(relative);
+                std::fs::write(&abs, vec![0u8; 64]).unwrap();
+                let meta = std::fs::metadata(&abs).unwrap();
+                let fp =
+                    torrent_video_player::torrent::ownership::FileFingerprint::from_metadata(&meta);
+                db.record_managed_download_created(
+                    &movie_hash,
+                    0,
+                    &root.to_string_lossy(),
+                    relative,
+                    &std::fs::canonicalize(&abs).unwrap().to_string_lossy(),
+                    fp.size,
+                    fp.mtime_ns,
+                    fp.dev,
+                    fp.ino,
+                    1,
+                )
+                .unwrap();
+                let record = db
+                    .list_managed_downloads_for(&movie_hash)
+                    .unwrap()
+                    .remove(0);
+                db.mark_managed_download_cleaned(record.id, 2).unwrap();
+                std::fs::remove_file(&abs).unwrap();
+            }
+            let mut harness = Harness::new(data_dir, download_dir);
+            harness.resize(1440.0, 900.0);
+            seed_library_screen(&mut harness);
+            harness.update(|view, _| {
+                view.coordinator_mut()
+                    .state_mut()
+                    .cleaned_torrents
+                    .insert(movie_hash.clone());
+            });
+
+            harness.update(|view, _| view.coordinator_mut().navigate(Screen::Home));
+            harness.shot_to(&dir, &format!("cleanup-home-{theme}-1440x900"));
+            harness.update(|view, _| view.coordinator_mut().navigate(Screen::Library));
+            harness.shot_to(&dir, &format!("cleanup-library-{theme}-1440x900"));
+            harness.update(|view, _| view.coordinator_mut().navigate(Screen::Downloads));
+            harness.shot_to(&dir, &format!("cleanup-downloads-{theme}-1440x900"));
+            harness.update(|view, cx| {
+                view.coordinator_mut().navigate(Screen::Settings);
+                view.set_settings_category_for_test(
+                    torrent_video_player::ui::settings::SettingsCategory::Downloads,
+                    cx,
+                );
+            });
+            harness.shot_to(&dir, &format!("cleanup-settings-off-{theme}-1440x900"));
+        }
+        // --- Keep downloaded files ON ------------------------------------
+        {
+            let tmp = tempfile::tempdir().unwrap();
+            let data_dir = tmp.path().join("data");
+            let download_dir = tmp.path().join("downloads");
+            std::fs::create_dir_all(&data_dir).unwrap();
+            {
+                let db = Database::open(&data_dir.join("library.sqlite3")).unwrap();
+                db.set_setting("theme", theme).unwrap();
+                db.set_setting("keep_downloaded_files", "true").unwrap();
+            }
+            let mut harness = Harness::new(data_dir, download_dir);
+            harness.resize(1440.0, 900.0);
+            harness.update(|view, cx| {
+                view.coordinator_mut().navigate(Screen::Settings);
+                view.set_settings_category_for_test(
+                    torrent_video_player::ui::settings::SettingsCategory::Downloads,
+                    cx,
+                );
+            });
+            harness.shot_to(&dir, &format!("cleanup-settings-on-{theme}-1440x900"));
+        }
+    }
+}

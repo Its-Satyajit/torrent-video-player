@@ -2,6 +2,7 @@ pub mod files;
 pub mod inspect;
 pub mod manager;
 pub mod metadata;
+pub mod ownership;
 pub mod session;
 pub mod stats;
 pub mod storage;

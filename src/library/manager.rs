@@ -132,6 +132,9 @@ impl LibraryManager {
         {
             settings.theme = v;
         }
+        if let Some(v) = get("keep_downloaded_files").and_then(|v| v.parse().ok()) {
+            settings.keep_downloaded_files = v;
+        }
         (settings, issues)
     }
 
@@ -215,6 +218,10 @@ impl LibraryManager {
         db.set_setting("search_content_category", &settings.search_content_category)?;
         db.set_setting("search_sort", &settings.search_sort)?;
         db.set_setting("theme", &settings.theme)?;
+        db.set_setting(
+            "keep_downloaded_files",
+            &settings.keep_downloaded_files.to_string(),
+        )?;
         Ok(())
     }
 

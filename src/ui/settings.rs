@@ -1488,6 +1488,23 @@ impl AppView {
                         .into_any_element(),
                 ));
             }
+            let label = "Keep downloaded files";
+            let desc = "When enabled, downloaded torrent files are kept on your device. When disabled, the app automatically cleans up eligible downloaded files while preserving their library entries.";
+            if downloads_section_match || matches_query(&query, &[label, desc]) {
+                downloads_rows.push(setting_row(
+                    label,
+                    desc,
+                    div()
+                        .child(toggle(
+                            "settings.keep_downloaded_toggle",
+                            "Keep downloaded files",
+                            draft.keep_downloaded_files,
+                            |s| &mut s.keep_downloaded_files,
+                            cx,
+                        ))
+                        .into_any_element(),
+                ));
+            }
         }
 
         downloads_rows

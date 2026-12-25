@@ -67,6 +67,8 @@ fn multi_selection_downloads_persists_restores_and_keeps_selection_on_play() {
     {
         let mut coord =
             AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
+        // This test exercises multi-selection downloads, not automatic cleanup.
+        coord.state_mut().settings.keep_downloaded_files = true;
         coord.set_initial_peers_for_test(vec![seeder.addr]);
         coord.execute(Command::AddTorrent {
             reference: fixture.torrent_path.to_string_lossy().to_string(),

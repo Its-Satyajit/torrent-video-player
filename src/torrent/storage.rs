@@ -1,4 +1,5 @@
 use crate::torrent::files::safe_join;
+use crate::torrent::ownership::{FileFingerprint, ManagedFileTracker};
 use anyhow::{Context, bail};
 use librqbit::storage::filesystem::{FilesystemStorageFactory, OurFileExt};
 use librqbit::storage::{BoxStorageFactory, StorageFactory, StorageFactoryExt, TorrentStorage};
@@ -17,6 +18,8 @@ use std::sync::{Arc, Mutex, RwLock};
 /// has no filesystem side effects.
 struct LazyFsInner {
     output_folder: PathBuf,
+    info_hash: String,
+    tracker: Option<Arc<dyn ManagedFileTracker>>,
     override_overwrite: bool,
     paths: RwLock<Vec<Option<PathBuf>>>,
     files: Mutex<HashMap<usize, Arc<File>>>,
@@ -30,16 +33,23 @@ struct LazyFilesystemStorage {
 #[derive(Clone)]
 struct LazyFilesystemStorageFactory {
     output_folder: PathBuf,
+    tracker: Option<Arc<dyn ManagedFileTracker>>,
 }
 
 impl LazyFilesystemStorageFactory {
-    fn new(output_folder: PathBuf) -> Self {
-        Self { output_folder }
+    fn new(output_folder: PathBuf, tracker: Option<Arc<dyn ManagedFileTracker>>) -> Self {
+        Self {
+            output_folder,
+            tracker,
+        }
     }
 }
 
-pub fn boxed_lazy_fs_factory(output_folder: PathBuf) -> BoxStorageFactory {
-    LazyFilesystemStorageFactory::new(output_folder).boxed()
+pub fn boxed_lazy_fs_factory(
+    output_folder: PathBuf,
+    tracker: Option<Arc<dyn ManagedFileTracker>>,
+) -> BoxStorageFactory {
+    LazyFilesystemStorageFactory::new(output_folder, tracker).boxed()
 }
 
 impl LazyFsInner {
@@ -74,25 +84,63 @@ impl LazyFsInner {
             // introduced since validation.
             let path = safe_join(&self.output_folder, &relative)
                 .map_err(|e| anyhow::anyhow!(e.to_string()))?;
-            let file = if self.override_overwrite {
-                OpenOptions::new()
-                    .create(true)
-                    .truncate(false)
-                    .read(true)
-                    .write(true)
-                    .open(&path)
-                    .with_context(|| {
-                        format!("error opening {} in read/write mode", path.display())
-                    })?
-            } else {
-                OpenOptions::new()
-                    .create_new(true)
-                    .read(true)
-                    .write(true)
-                    .open(&path)
-                    .with_context(|| format!("error creating new file {}", path.display()))?
+            // Ownership is claimed only when create_new succeeds atomically.
+            // A pre-existing file (user-owned, legacy, or unverified) is
+            // opened without overwriting and is never claimed.
+            let created_now = match OpenOptions::new()
+                .create_new(true)
+                .read(true)
+                .write(true)
+                .open(&path)
+            {
+                Ok(file) => Some(Arc::new(file)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => None,
+                Err(e) => {
+                    return Err(anyhow::anyhow!(
+                        "error creating new file {}: {e}",
+                        path.display()
+                    ));
+                }
             };
-            let file = Arc::new(file);
+            let file = match created_now {
+                Some(file) => {
+                    if let Some(tracker) = &self.tracker {
+                        let canonical_root = std::fs::canonicalize(&self.output_folder)
+                            .unwrap_or_else(|_| self.output_folder.clone());
+                        let canonical_file =
+                            std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+                        if let Some(fingerprint) = FileFingerprint::of_file(&file) {
+                            tracker.record_created(
+                                &self.info_hash,
+                                file_id,
+                                &canonical_root,
+                                &relative,
+                                &canonical_file,
+                                fingerprint,
+                            );
+                        }
+                    }
+                    file
+                }
+                None => {
+                    if self.override_overwrite {
+                        Arc::new(
+                            OpenOptions::new()
+                                .read(true)
+                                .write(true)
+                                .open(&path)
+                                .with_context(|| {
+                                    format!("error opening {} in read/write mode", path.display())
+                                })?,
+                        )
+                    } else {
+                        return Err(anyhow::anyhow!(
+                            "refusing to overwrite existing file {}",
+                            path.display()
+                        ));
+                    }
+                }
+            };
             files.insert(file_id, file.clone());
             return Ok(file);
         }
@@ -114,12 +162,14 @@ impl StorageFactory for LazyFilesystemStorageFactory {
 
     fn create(
         &self,
-        _shared: &ManagedTorrentShared,
+        shared: &ManagedTorrentShared,
         _metadata: &TorrentMetadata,
     ) -> anyhow::Result<Self::Storage> {
         Ok(LazyFilesystemStorage {
             inner: Arc::new(LazyFsInner {
                 output_folder: self.output_folder.clone(),
+                info_hash: shared.info_hash.as_string(),
+                tracker: self.tracker.clone(),
                 // App torrents are re-added/resumed with the same paths; the
                 // app validates every path before download starts.
                 override_overwrite: true,

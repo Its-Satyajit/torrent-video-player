@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Dark-theme small-size variant (16/24 px). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="26" fill="#101014"/>
+  <polygon points="40,28 40,100 98,64" fill="#f4f4f5"/>
+  <rect x="38" y="59" width="62" height="9" fill="#101014"/>
+</svg>

@@ -972,8 +972,15 @@ impl AppView {
         } else {
             format_eta(remaining, t.stats.download_bps)
         };
+        let cleaned = self
+            .coordinator
+            .state()
+            .cleaned_torrents
+            .contains(&t.info_hash);
         let status_text = if t.status == TorrentStatus::ResolvingMetadata {
             "Resolving metadata".to_string()
+        } else if cleaned {
+            "Cleaned · stream again".to_string()
         } else {
             t.status.label().to_string()
         };

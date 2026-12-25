@@ -29,7 +29,10 @@ fn database_migrations_settings_torrents_and_history() {
     let tmp = tempfile::tempdir().unwrap();
     let db_path = tmp.path().join("state/library.sqlite3");
     let db = Database::open(&db_path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 10);
+    assert_eq!(
+        db.schema_version().unwrap(),
+        torrent_video_player::persistence::migrations::LATEST_VERSION
+    );
     db.set_setting("volume", "42").unwrap();
     assert_eq!(db.get_setting("volume").unwrap().as_deref(), Some("42"));
 
@@ -649,7 +652,10 @@ PRAGMA user_version = 2;
     }
 
     let db = Database::open(&db_path).unwrap();
-    assert_eq!(db.schema_version().unwrap(), 10);
+    assert_eq!(
+        db.schema_version().unwrap(),
+        torrent_video_player::persistence::migrations::LATEST_VERSION
+    );
     let torrents = db.list_torrents().unwrap();
     assert_eq!(torrents.len(), 1);
     assert_eq!(torrents[0].torrent_name, "Old torrent");

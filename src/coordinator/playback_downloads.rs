@@ -32,6 +32,11 @@ impl AppCoordinator {
         self.state.settings.auto_download_management && self.playback_downloads.playing.is_some()
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_prefetch_for_test(&mut self, torrent_id: &str, file_index: usize) {
+        self.playback_downloads.prefetch = Some((torrent_id.to_string(), file_index));
+    }
+
     /// The torrents automatic management keeps downloading while playing.
     pub(crate) fn playback_download_targets(&self) -> Vec<String> {
         let mut targets = Vec::new();
@@ -108,6 +113,7 @@ impl AppCoordinator {
     /// downloads this mode took over.
     pub(crate) fn playback_downloads_stopped(&mut self) {
         if self.playback_downloads.playing.is_none()
+            && self.playback_downloads.prefetch.is_none()
             && self.playback_downloads.paused.is_empty()
             && self.playback_downloads.priorities.is_empty()
         {

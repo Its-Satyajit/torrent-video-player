@@ -148,6 +148,32 @@ ALTER TABLE engine_reliability ADD COLUMN timeouts INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE engine_reliability ADD COLUMN last_latency_ms INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE engine_reliability ADD COLUMN last_results INTEGER NOT NULL DEFAULT 0;
 "#,
+    // v11: explicit ownership records for files the app's torrent engine
+    // created, plus cleanup bookkeeping. Only verified rows may be cleaned.
+    r#"
+CREATE TABLE IF NOT EXISTS managed_downloads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    info_hash TEXT NOT NULL,
+    file_index INTEGER NOT NULL,
+    managed_root TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    managed_file_path TEXT NOT NULL,
+    file_size INTEGER,
+    file_mtime_ns INTEGER,
+    file_dev INTEGER,
+    file_ino INTEGER,
+    ownership_verified INTEGER NOT NULL DEFAULT 0,
+    cleanup_started_at INTEGER,
+    cleaned_at INTEGER,
+    last_cleanup_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(info_hash, file_index)
+);
+
+CREATE INDEX IF NOT EXISTS idx_managed_downloads_info_hash
+    ON managed_downloads(info_hash);
+"#,
 ];
 
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;

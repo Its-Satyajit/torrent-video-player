@@ -1,3 +1,4 @@
+mod cleanup;
 mod discover;
 mod playback_downloads;
 
@@ -20,6 +21,7 @@ use crate::playback::PlayerController;
 use crate::search::{SearchPluginManager, SearchRequest};
 use crate::torrent::manager::TorrentManager;
 use crate::torrent::metadata::{TorrentInput, parse_torrent_input, torrent_file_infohash};
+use crate::torrent::ownership::DatabaseFileTracker;
 use crate::torrent::session::{AddTorrentParams, SessionConfig};
 use librqbit::limits::LimitsConfig;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -145,6 +147,16 @@ struct RestoreTarget {
     resume: bool,
 }
 
+#[derive(Clone, Debug)]
+struct PendingRestore {
+    file_index: usize,
+    /// When true, open playback for the restored file as soon as the stream is
+    /// ready (opening a cleaned item). False keeps the old download-only
+    /// Re-download behaviour.
+    autoplay: bool,
+    start_position: Option<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum PlaybackIdentity {
     Torrent {
@@ -169,9 +181,8 @@ pub struct AppCoordinator {
     event_tx: Sender<AppEvent>,
     event_rx: Receiver<AppEvent>,
     pending: HashMap<String, PendingRequest>,
-    /// Library restores waiting for metadata, keyed by infohash: the file to
-    /// select and download once the torrent resolves again.
-    pending_restores: HashMap<String, usize>,
+    /// Library restores waiting for metadata, keyed by infohash.
+    pending_restores: HashMap<String, PendingRestore>,
     cancelled_requests: HashSet<String>,
     next_request_id: u64,
     last_stats_poll: Instant,
@@ -290,7 +301,8 @@ impl AppCoordinator {
             settings.download_dir.clone(),
             Some(paths.torrent_state_dir.clone()),
         );
-        let manager = TorrentManager::new(session_config)
+        let ownership_tracker = Arc::new(DatabaseFileTracker::new(db.clone()));
+        let manager = TorrentManager::with_tracker(session_config, Some(ownership_tracker))
             .map_err(|e| AppError::Torrent(format!("failed to start torrent engine: {e}")))?;
         log(
             "torrent",
@@ -377,6 +389,7 @@ impl AppCoordinator {
             coordinator.spawn_search_plugin_auto_update();
         }
         coordinator.restore_saved_torrents();
+        coordinator.recover_managed_cleanup();
         coordinator.load_media_library();
         log("coordinator", "AppCoordinator ready");
         Ok(coordinator)
@@ -390,11 +403,13 @@ impl AppCoordinator {
         let db = Database::open(&paths.database_path).ok().map(Arc::new);
         let search_db = db.clone();
         let provider_db = db.clone();
+        let ownership_db = db.clone();
         let library = LibraryManager::new(db);
         let (settings, settings_issues) = library.load_settings_report();
         let session_config =
             SessionConfig::local_test(download_dir, Some(([127, 0, 0, 1], 0).into()));
-        let manager = TorrentManager::new(session_config)?;
+        let ownership_tracker = Arc::new(DatabaseFileTracker::new(ownership_db));
+        let manager = TorrentManager::with_tracker(session_config, Some(ownership_tracker))?;
         let (event_tx, event_rx) = mpsc::channel();
         let player = PlayerController::new();
         let mut state = AppState::new(settings);
@@ -466,6 +481,7 @@ impl AppCoordinator {
             coordinator.spawn_search_plugin_auto_update();
         }
         coordinator.restore_saved_torrents();
+        coordinator.recover_managed_cleanup();
         coordinator.load_media_library();
         Ok(coordinator)
     }
@@ -781,6 +797,7 @@ impl AppCoordinator {
                 self.sync_player_state();
                 self.state.screen = target;
                 log("ui", format!("screen -> {target:?} (player closed)"));
+                self.cleanup_managed_downloads("player closed");
             }
         }
     }
@@ -1036,6 +1053,21 @@ impl AppCoordinator {
                     item.source_reference
                 ),
             );
+            if self.saved_torrent_is_cleaned(&item.info_hash, &selected_files) {
+                // Its managed files were cleaned: keep the library/torrent row
+                // for metadata and re-download, but do not restore/re-download
+                // it automatically at startup.
+                self.state.upsert_torrent(view);
+                self.state.cleaned_torrents.insert(item.info_hash.clone());
+                log(
+                    "restore",
+                    format!(
+                        "skipping cleaned torrent id={} until the user opens it",
+                        item.info_hash
+                    ),
+                );
+                continue;
+            }
             self.state.upsert_torrent(view);
 
             let input = match parse_torrent_input(&item.source_reference) {
@@ -1129,12 +1161,18 @@ impl AppCoordinator {
         self.submit_torrent_with_source(reference, download_dir, autoplay, Some(source_engine));
     }
 
-    /// The already-resolved torrent for this infohash, when the app manages one.
+    /// The already-resolved torrent for this infohash, when the app manages one
+    /// in the live engine. Cleaned torrents keep their database row, but have
+    /// no handle until they are restored, so they are not reusable as-is.
     fn reusable_torrent(&self, info_hash: &str) -> Option<TorrentView> {
         self.state
             .torrents
             .iter()
-            .find(|t| t.info_hash == info_hash && !t.files.is_empty())
+            .find(|t| {
+                t.info_hash == info_hash
+                    && !t.files.is_empty()
+                    && self.manager.handle(&t.id).is_some()
+            })
             .cloned()
     }
 
@@ -1398,6 +1436,7 @@ impl AppCoordinator {
                     self.sync_player_state();
                     self.state.screen = Screen::Home;
                     log("ui", "screen -> Home (playback stopped)");
+                    self.cleanup_managed_downloads("playback stopped");
                 }
                 Command::SaveSettings { settings } => self.save_settings(settings),
                 Command::SearchSetQuery { query } => {
@@ -2257,6 +2296,14 @@ impl AppCoordinator {
             self.play_torrent(&existing.id, file_index, None);
             return;
         }
+        // Keep the previously managed download directory so a restored item
+        // lands in the same managed root it was cleaned from.
+        let saved_dir = self
+            .state
+            .torrents
+            .iter()
+            .find(|t| t.info_hash == item.info_hash)
+            .map(|t| t.download_dir.clone());
         log(
             "library",
             format!(
@@ -2264,18 +2311,25 @@ impl AppCoordinator {
                 item.info_hash
             ),
         );
-        self.pending_restores
-            .insert(item.info_hash.clone(), file_index);
+        self.pending_restores.insert(
+            item.info_hash.clone(),
+            PendingRestore {
+                file_index,
+                autoplay: false,
+                start_position: None,
+            },
+        );
         self.state.notify(format!("Re-downloading {}", item.title));
-        self.submit_torrent_with(reference, None, Some(false));
+        self.submit_torrent_with(reference, saved_dir, Some(false));
     }
 
     /// Finish a library restore once the torrent's metadata is back: select the
     /// item's file and start its download.
     fn complete_pending_restore(&mut self, torrent_id: &str, info_hash: &str) {
-        let Some(file_index) = self.pending_restores.remove(info_hash) else {
+        let Some(restore) = self.pending_restores.remove(info_hash) else {
             return;
         };
+        let file_index = restore.file_index;
         let present = self
             .state
             .torrent(torrent_id)
@@ -2287,12 +2341,64 @@ impl AppCoordinator {
         }
         self.select_file(torrent_id, file_index);
         self.start_download(torrent_id);
+        self.state.cleaned_torrents.remove(info_hash);
         log(
             "library",
             format!("restored torrent_id={torrent_id} file_index={file_index}"),
         );
-        self.state
-            .notify("Restored from its saved source; downloading");
+        if restore.autoplay {
+            self.state.notify("Preparing to stream…");
+            self.play_torrent(torrent_id, file_index, restore.start_position);
+        } else {
+            self.state
+                .notify("Restored from its saved source; downloading");
+        }
+    }
+
+    /// Open a cleaned torrent item: keep the saved identity, restore from its
+    /// origin, then play the requested file and position when the stream is
+    /// ready.
+    fn restore_cleaned_torrent_for_playback(
+        &mut self,
+        view: &TorrentView,
+        file_index: usize,
+        start_position: Option<f64>,
+    ) {
+        let item_reference = self
+            .state
+            .media_items
+            .iter()
+            .find(|item| {
+                item.info_hash == view.info_hash && item.video.torrent_file_index == file_index
+            })
+            .and_then(|item| item.origin_reference())
+            .map(str::to_string);
+        let reference = item_reference.or_else(|| {
+            (!view.source_reference.trim().is_empty()).then(|| view.source_reference.clone())
+        });
+        let Some(reference) = reference else {
+            self.state
+                .error("Source unavailable: this item has no saved magnet link or torrent address");
+            return;
+        };
+        log(
+            "library",
+            format!(
+                "re-download cleaned item info_hash={} file_index={file_index} reference={reference}",
+                view.info_hash
+            ),
+        );
+        self.pending_restores.insert(
+            view.info_hash.clone(),
+            PendingRestore {
+                file_index,
+                autoplay: true,
+                start_position,
+            },
+        );
+        self.state.cleaned_torrents.remove(&view.info_hash);
+        self.state.notify("Preparing to stream…");
+        self.submit_torrent_with(reference, Some(view.download_dir.clone()), Some(false));
     }
 
     fn retry_torrent(&mut self, torrent_id: &str) {
@@ -2880,6 +2986,12 @@ impl AppCoordinator {
             return;
         };
         if self.manager.handle(torrent_id).is_none() {
+            if self.state.cleaned_torrents.contains(&view.info_hash)
+                || self.is_torrent_cleaned(&view.info_hash)
+            {
+                self.restore_cleaned_torrent_for_playback(&view, file_index, start_position);
+                return;
+            }
             self.state.error("Torrent is not ready for playback yet");
             return;
         }
@@ -3059,7 +3171,11 @@ impl AppCoordinator {
         }
         let auto_update_was_off = !self.state.settings.plugin_auto_update;
         let auto_update_enabled = settings.plugin_auto_update;
+        let cleanup_now = !settings.keep_downloaded_files;
         self.state.settings = settings;
+        if cleanup_now {
+            self.cleanup_managed_downloads("settings saved");
+        }
         if auto_update_was_off && auto_update_enabled && !self.auto_plugin_update_running {
             self.last_auto_plugin_update = Instant::now();
             self.auto_plugin_update_running = true;
@@ -3994,6 +4110,13 @@ impl AppCoordinator {
             );
             self.persist_torrent(&id);
             self.state.notify(format!("Download completed: {name}"));
+            let info_hash = self
+                .state
+                .torrent(&id)
+                .map(|v| v.info_hash.clone())
+                .unwrap_or_else(|| id.clone());
+            self.refresh_managed_fingerprints(&info_hash);
+            self.cleanup_managed_downloads("download completed");
             changed = true;
         }
         for (id, file_index) in thumbnail_targets {

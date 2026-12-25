@@ -810,6 +810,15 @@ impl AppView {
             .any(|torrent| torrent.info_hash == item.info_hash && !torrent.files.is_empty())
     }
 
+    /// True when this item's managed files were cleaned and playing it will
+    /// re-download from its saved source.
+    pub(crate) fn media_item_cleaned(&self, item: &MediaItem) -> bool {
+        self.coordinator
+            .state()
+            .cleaned_torrents
+            .contains(&item.info_hash)
+    }
+
     /// What a library item can do right now. Every surface reads this one
     /// answer so a card never renders without a working action.
     pub(crate) fn media_item_action(&self, item: &MediaItem) -> components::MediaItemAction {
@@ -836,6 +845,9 @@ impl AppView {
         let torrent_id = item.torrent_id.clone();
         let file_index = item.video.torrent_file_index;
         let action = self.media_item_action(item);
+        let status_badge: Option<gpui::SharedString> = self
+            .media_item_cleaned(item)
+            .then(|| "Cleaned · re-download".into());
         // The category is already the poster badge, so the secondary line
         // carries the remaining facts only.
         let mut subtitle_parts: Vec<String> = Vec::new();
@@ -927,6 +939,7 @@ impl AppView {
                 actions,
                 compact,
                 "library.item",
+                status_badge,
             );
         }
         // An item whose torrent and saved source are both gone takes a warning
@@ -947,6 +960,7 @@ impl AppView {
                 progress,
                 actions,
                 action == components::MediaItemAction::Unavailable,
+                status_badge,
             )
             .into_any_element(),
             card_width,
@@ -996,6 +1010,7 @@ impl AppView {
                 actions,
                 compact,
                 "library.series",
+                None,
             );
         }
         let inner_width = (card_width - CARD_PANEL_PADDING * 2.0).max(120.0);
@@ -1012,6 +1027,7 @@ impl AppView {
                 None,
                 actions,
                 false,
+                None,
             )
             .into_any_element(),
             card_width,
@@ -1071,6 +1087,16 @@ impl AppView {
                 }
                 _ => format_bytes(entry.total_bytes),
             }
+        };
+        let cleaned = self
+            .coordinator
+            .state()
+            .cleaned_torrents
+            .contains(&entry.id);
+        let status_label = if cleaned {
+            "Cleaned · re-download"
+        } else {
+            entry.status.label()
         };
         let primary = playable.then(|| {
             components::card_primary_action(
@@ -1169,25 +1195,27 @@ impl AppView {
                 format!("library.torrent.{}.row", entry.id),
                 entry.name.clone(),
                 subtitle,
-                entry.status.label(),
+                status_label,
                 thumbnail,
                 Some(entry.progress_fraction),
                 actions,
                 false,
                 "library.torrent",
+                None,
             );
         }
         components::media_poster_card(
             format!("library.torrent.{}.card", entry.id),
             entry.name.clone(),
             subtitle,
-            entry.status.label(),
+            status_label,
             thumbnail_state.clone(),
             card_width,
             poster_height,
             Some(entry.progress_fraction),
             actions,
             false,
+            None,
         )
         .into_any_element()
     }
@@ -1239,6 +1267,7 @@ impl AppView {
                 actions,
                 false,
                 "library.local",
+                None,
             );
         }
         components::media_poster_card(
@@ -1252,6 +1281,7 @@ impl AppView {
             None,
             actions,
             false,
+            None,
         )
         .into_any_element()
     }
@@ -1412,10 +1442,12 @@ fn render_library_row(
     actions: AnyElement,
     compact: bool,
     _registry_prefix: &'static str,
+    status_badge: Option<gpui::SharedString>,
 ) -> AnyElement {
     let id = id.into();
     let id_string = id.to_string();
     let debug_id = id_string.clone();
+    let status_debug_id = format!("{id_string}.status-badge");
     let preview: AnyElement = match thumbnail {
         Some(path) => img(path)
             .size_full()
@@ -1485,7 +1517,28 @@ fn render_library_row(
                                 .text_size(px(theme::TYPE_CAPTION))
                                 .text_color(rgb(theme::text_muted()))
                                 .child(badge),
-                        ),
+                        )
+                        .when_some(status_badge, |el, status| {
+                            let status_label = status.to_string();
+                            let debug_status = status_debug_id.clone();
+                            el.child(
+                                div()
+                                    .id(status_debug_id.clone())
+                                    .role(gpui::Role::Status)
+                                    .aria_label(status_label)
+                                    .accessibility_id(status_debug_id.clone())
+                                    .debug_selector(move || debug_status.clone())
+                                    .flex_shrink_0()
+                                    .px(px(7.0))
+                                    .py(px(2.0))
+                                    .rounded(px(theme::RADIUS_SM))
+                                    .bg(rgb(theme::accent_soft()))
+                                    .text_size(px(theme::TYPE_CAPTION))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(rgb(theme::accent()))
+                                    .child(status),
+                            )
+                        }),
                 )
                 .child(
                     div()

@@ -2066,6 +2066,53 @@ fn library_separates_media_tabs_from_source_filter_and_shows_each_item_once() {
 }
 
 #[test]
+fn cleaned_media_cards_show_re_download_badge_on_home_and_library() {
+    use torrent_video_player::core::state::Screen;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, mut vcx) = open_app(&tmp);
+    resize_window(&mut vcx, 1280.0, 2400.0);
+    seed_library_ia_fixture(&root, &mut vcx);
+    click(&mut vcx, "nav.library");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert!(
+        !has_component(&snap, "library.item.0.card.status-badge"),
+        "a normally downloaded item shows no cleaned badge"
+    );
+
+    let movie_hash = "a".repeat(40);
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .state_mut()
+            .cleaned_torrents
+            .insert(movie_hash.clone());
+        view.coordinator_mut().navigate(Screen::Library);
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    let badge = component(&snap, "library.item.0.card.status-badge");
+    assert_eq!(badge["label"], "Cleaned · re-download");
+
+    // The same badge appears on the Home shelf card.
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut().navigate(Screen::Home);
+    });
+    let snap = ui_snapshot(&root, &mut vcx);
+    let home_badges = component_ids_with_prefix(&snap, "home.media.", ".card.status-badge");
+    assert!(
+        !home_badges.is_empty(),
+        "cleaned Home media card shows the re-download badge"
+    );
+    assert_eq!(
+        component(&snap, &home_badges[0])["label"],
+        "Cleaned · re-download"
+    );
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+#[test]
 fn library_first_run_has_single_empty_state_without_stacked_source_panels() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);

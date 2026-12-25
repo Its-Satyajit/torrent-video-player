@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Torrent Video Player master logo: T + chunked play triangle (the V) + P.
+     Pure monochrome: shapes use currentColor, so the same file serves light
+     and dark backgrounds; set color on the embedding element or SVG root. -->
+<svg xmlns="http://www.w3.org/2000/svg" color="#101014" viewBox="0 0 840 280">
+  <g fill="currentColor">
+    <!-- T -->
+    <path d="M40 40 H160 V80 H120 V240 H80 V80 H40 Z"/>
+    <!-- V = play triangle in three torrent pieces -->
+    <path d="M190 55 L275 118 L190 118 Z"/>
+    <path d="M190 124 L283 124 L305 140 L283 156 L190 156 Z"/>
+    <path d="M190 162 L275 162 L190 225 Z"/>
+    <!-- P -->
+    <path d="M335 40 H375 V240 H335 Z"/>
+    <path fill-rule="evenodd" d="M375 40 H400 C445 40 445 155 400 155 H375 Z M375 80 H398 C410 80 410 115 398 115 H375 Z"/>
+  </g>
+  <text x="480" y="152" font-family="sans-serif" font-weight="700" font-size="22" letter-spacing="3" fill="currentColor">TORRENT VIDEO PLAYER</text>
+  <text x="480" y="188" font-family="sans-serif" font-weight="400" font-size="15" letter-spacing="1" fill="currentColor" opacity="0.65">Stream and play video from BitTorrent</text>
+</svg>

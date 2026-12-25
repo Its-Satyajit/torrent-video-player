@@ -2,6 +2,7 @@ use crate::core::errors::{AppError, Result};
 use crate::core::events::{AppEvent, FailureEventGuard};
 use crate::core::state::{DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView, now_unix};
 use crate::torrent::metadata::TorrentInput;
+use crate::torrent::ownership::ManagedFileTracker;
 use crate::torrent::session::{AddTorrentParams, AddedTorrent, SessionConfig, TorrentSession};
 use crate::torrent::stats::stats_to_view;
 use librqbit::{TorrentStats, TorrentStatsState};
@@ -23,7 +24,14 @@ pub struct TorrentManager {
 
 impl TorrentManager {
     pub fn new(config: SessionConfig) -> Result<Self> {
-        let session = TorrentSession::new(config)?;
+        Self::with_tracker(config, None)
+    }
+
+    pub fn with_tracker(
+        config: SessionConfig,
+        tracker: Option<Arc<dyn ManagedFileTracker>>,
+    ) -> Result<Self> {
+        let session = TorrentSession::new_with_tracker(config, tracker)?;
         Ok(Self {
             inner: Arc::new(ManagerInner {
                 session,

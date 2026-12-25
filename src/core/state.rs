@@ -353,6 +353,9 @@ pub struct AppSettings {
     pub search_sort: String,
     /// UI theme preference: `system`, `light` or `dark`.
     pub theme: String,
+    /// Keep completed torrent files on disk instead of automatically cleaning
+    /// up application-managed downloads. Off by default.
+    pub keep_downloaded_files: bool,
 }
 
 impl Default for AppSettings {
@@ -381,6 +384,7 @@ impl Default for AppSettings {
             search_content_category: "all".to_string(),
             search_sort: "recommended".to_string(),
             theme: "system".to_string(),
+            keep_downloaded_files: false,
         }
     }
 }
@@ -826,6 +830,9 @@ pub struct AppState {
     /// Kept separate from `TorrentStatus` so the saved status is never
     /// overwritten by the transient restore step.
     pub restoring_torrents: std::collections::HashSet<String>,
+    /// Torrents whose managed files were cleaned and can be streamed again by
+    /// restoring from their saved source. Keyed by infohash.
+    pub cleaned_torrents: std::collections::HashSet<String>,
 }
 
 impl AppState {
@@ -870,6 +877,7 @@ impl AppState {
             backup_creating: false,
             backup_restoring: false,
             restoring_torrents: std::collections::HashSet::new(),
+            cleaned_torrents: std::collections::HashSet::new(),
         };
         if let Some(value) = invalid_default_category {
             state.error(crate::search::unsupported_default_category_message(&value));
