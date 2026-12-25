@@ -28,7 +28,7 @@ env:
 jobs:
   checks:
     name: fmt, clippy and tests
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
@@ -113,7 +113,7 @@ jobs:
     name: screenshot gate (opt-in)
     if: vars.TVP_VISUAL_GATE == '1'
     needs: checks
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
