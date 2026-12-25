@@ -23,12 +23,18 @@ Per-user installer scripts download the latest GitHub release, verify `SHA256SUM
 
 ```sh
 # Linux (x86_64 / aarch64)
-./scripts/install-linux.sh
+curl -fsSL -o /tmp/install-linux.sh \
+  https://github.com/Its-Satyajit/torrent-video-player/releases/latest/download/install-linux.sh
+bash /tmp/install-linux.sh
 ```
 
 ```powershell
 # Windows (x86_64)
-powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+$installer = "$env:TEMP\install-windows.ps1"
+Invoke-WebRequest -UseBasicParsing \
+  -Uri "https://github.com/Its-Satyajit/torrent-video-player/releases/latest/download/install-windows.ps1" \
+  -OutFile $installer
+powershell -ExecutionPolicy Bypass -File $installer
 ```
 
 Prerequisites, build and first launch: [`docs/getting-started/installation.md`](docs/getting-started/installation.md).

@@ -136,11 +136,17 @@ For end users, the installer scripts fetch the latest GitHub release archives
 and verify `SHA256SUMS` before installing a per-user copy:
 
 ```sh
-./scripts/install-linux.sh          # Linux x86_64 / aarch64
+curl -fsSL -o /tmp/install-linux.sh \
+  https://github.com/Its-Satyajit/torrent-video-player/releases/latest/download/install-linux.sh
+bash /tmp/install-linux.sh          # Linux x86_64 / aarch64
 ```
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1   # Windows x86_64
+$installer = "$env:TEMP\install-windows.ps1"
+Invoke-WebRequest -UseBasicParsing `
+  -Uri "https://github.com/Its-Satyajit/torrent-video-player/releases/latest/download/install-windows.ps1" `
+  -OutFile $installer
+powershell -ExecutionPolicy Bypass -File $installer   # Windows x86_64
 ```
 
 The Linux script installs the binary to `~/.local/bin` and desktop assets to
