@@ -25,7 +25,7 @@ env:
 jobs:
   linux:
     name: Package Linux
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
@@ -80,7 +80,7 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [linux, windows]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
