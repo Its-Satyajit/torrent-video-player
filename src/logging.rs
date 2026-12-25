@@ -234,18 +234,19 @@ mod tests {
             log_with("WARN", "test", None, "heads up");
         });
         log("panic", "boom\nsecond line");
-        // The logger is process-wide, so tests running in parallel also append
-        // to this file; keep only the components this test writes.
+        // The logger is process-wide, so tests running in parallel append their
+        // own boot, command and panic entries to this file too; keep only the
+        // four entries this test wrote.
         let entries: Vec<_> = read_entries()
             .into_iter()
             .filter(|entry| {
-                matches!(
-                    entry.component.as_str(),
-                    "boot" | "command" | "test" | "panic"
-                )
+                entry.component == "boot"
+                    || entry.message.starts_with("click magnet:")
+                    || entry.message == "heads up"
+                    || entry.message.starts_with("boom")
             })
             .collect();
-        assert_eq!(entries.len(), 4);
+        assert_eq!(entries.len(), 4, "entries: {entries:#?}");
         assert_eq!(entries[0].component, "boot");
         assert_eq!(entries[1].component, "command");
         assert_eq!(entries[1].severity, "INFO");
