@@ -2359,7 +2359,14 @@ impl AppView {
         let about_desc = ABOUT_DESC;
         let about_row_match = matches_query(
             &query,
-            &["version", "license", "privacy", "torrent video player"],
+            &[
+                "version",
+                "license",
+                "privacy",
+                "torrent video player",
+                "update",
+                "upgrade",
+            ],
         );
         let about_visible = if !query.is_empty() {
             matches_query(&query, &["About", about_desc]) || about_row_match
@@ -2369,7 +2376,76 @@ impl AppView {
         if !about_visible {
             return Vec::new();
         }
+        let update = self.coordinator.state().update.clone();
+        let status_text = if update.checking {
+            "Checking for updates…".to_string()
+        } else if update.downloading {
+            format!(
+                "Downloading update v{}…",
+                update.available_version.as_deref().unwrap_or("?")
+            )
+        } else if let Some(version) = &update.staged_version {
+            format!("Update v{version} ready — restart the app to install")
+        } else if let Some(error) = &update.error {
+            format!("Update check failed: {error}")
+        } else if let Some(version) = &update.available_version {
+            format!("Update v{version} found")
+        } else {
+            "Up to date".to_string()
+        };
+        let mut update_controls = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .id("settings.update_status")
+                    .role(Role::Status)
+                    .aria_label(status_text.clone())
+                    .accessibility_id("settings.update_status")
+                    .debug_selector(|| "settings.update_status".to_string())
+                    .max_w(px(280.0))
+                    .text_xs()
+                    .text_color(rgb(if update.error.is_some() {
+                        theme::danger_text()
+                    } else if update.staged_version.is_some() {
+                        theme::accent()
+                    } else {
+                        theme::text_muted()
+                    }))
+                    .child(status_text),
+            )
+            .child(
+                button_with_icon(
+                    "settings.update_check",
+                    "Check for updates",
+                    LucideIcon::RefreshCw,
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.coordinator.execute(Command::CheckForUpdates);
+                    cx.notify();
+                })),
+            );
+        if update.staged_version.is_some() {
+            update_controls = update_controls.child(
+                primary_button_with_icon(
+                    "settings.update_restart",
+                    "Restart to install",
+                    LucideIcon::RotateCcw,
+                )
+                .on_click(cx.listener(|view, _, window, cx| {
+                    view.coordinator.execute(Command::Shutdown);
+                    window.remove_window();
+                    cx.notify();
+                })),
+            );
+        }
         vec![
+            setting_row(
+                "Updates",
+                "Checks GitHub Releases automatically on startup and every 24 hours, downloads the matching package, and installs it on the next launch.",
+                update_controls.into_any_element(),
+            ),
             setting_row(
                 "Version & license",
                 "Torrent Video Player · GPL-2.0-or-later",

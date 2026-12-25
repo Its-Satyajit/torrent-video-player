@@ -186,6 +186,16 @@ pub enum AppEvent {
     InspectionQueued {
         key: String,
     },
+    /// The background release check finished.
+    UpdateCheckFinished {
+        release: Option<crate::updater::UpdateRelease>,
+        error: Option<String>,
+    },
+    /// A downloaded update was staged (or failed) and is waiting for restart.
+    UpdateDownloadFinished {
+        version: Option<String>,
+        error: Option<String>,
+    },
 }
 
 /// Result of inspecting one search result's metadata.

@@ -59,7 +59,15 @@ fn main() {
             paths.default_download_dir.display()
         ),
     );
-    let coordinator = match AppCoordinator::new(paths) {
+    match torrent_video_player::updater::apply_staged_update_and_relaunch(&paths.data_dir) {
+        Ok(true) => std::process::exit(0),
+        Ok(false) => {}
+        Err(error) => logging::log(
+            "update",
+            format!("could not install staged update: {error}"),
+        ),
+    }
+    let mut coordinator = match AppCoordinator::new(paths) {
         Ok(coordinator) => coordinator,
         Err(e) => {
             logging::log("boot", format!("startup failed: {e}"));
@@ -67,6 +75,7 @@ fn main() {
             std::process::exit(1);
         }
     };
+    coordinator.check_for_updates();
 
     let app = build_application().with_assets(Assets);
     #[cfg(debug_assertions)]

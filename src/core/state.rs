@@ -800,6 +800,17 @@ impl Default for SearchState {
     }
 }
 
+/// In-app release check and staged auto-update status.
+#[derive(Clone, Debug, Default)]
+pub struct UpdateState {
+    pub checking: bool,
+    pub downloading: bool,
+    pub available_version: Option<String>,
+    pub release_url: Option<String>,
+    pub staged_version: Option<String>,
+    pub error: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct AppState {
     pub screen: Screen,
@@ -834,6 +845,8 @@ pub struct AppState {
     /// Torrents whose managed files were cleaned and can be streamed again by
     /// restoring from their saved source. Keyed by infohash.
     pub cleaned_torrents: std::collections::HashSet<String>,
+    /// Self-update check and staged update state.
+    pub update: UpdateState,
 }
 
 impl AppState {
@@ -879,6 +892,7 @@ impl AppState {
             backup_restoring: false,
             restoring_torrents: std::collections::HashMap::new(),
             cleaned_torrents: std::collections::HashSet::new(),
+            update: UpdateState::default(),
         };
         if let Some(value) = invalid_default_category {
             state.error(crate::search::unsupported_default_category_message(&value));

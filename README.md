@@ -158,7 +158,9 @@ cargo fmt --check && cargo clippy --tests
   included in backups, logs or snapshots), and **Data → Back up library… /
   Restore from backup…** for one-file `.tvpbackup` snapshots of the library,
   plugins, posters and torrent state (see [`docs/BACKUP.md`](docs/BACKUP.md)
-  and [`docs/INTEGRATIONS.md`](docs/product/features/integrations.md)). Unsaved edits are called
+  and [`docs/INTEGRATIONS.md`](docs/product/features/integrations.md)). **About →
+  Updates** checks GitHub Releases automatically on startup and every 24 hours,
+  downloads the matching package, and installs it on the next launch. Unsaved edits are called
   out next to **Save changes**.
 
 ## Public tracker list

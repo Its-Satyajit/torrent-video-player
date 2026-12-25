@@ -3717,6 +3717,11 @@ fn redesign_pages_have_search_filters_and_keyboard_tab_activation() {
     click(&mut vcx, "settings.category.about");
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(component(&snap, "settings.section.about").is_object());
+    assert_eq!(
+        component(&snap, "settings.update_status")["label"],
+        "Up to date"
+    );
+    assert!(component(&snap, "settings.update_check").is_object());
     assert!(!has_component(&snap, "settings.section.playback"));
     click(&mut vcx, "settings.category.all");
     let snap = ui_snapshot(&root, &mut vcx);

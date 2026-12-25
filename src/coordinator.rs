@@ -176,6 +176,9 @@ enum PlaybackIdentity {
 /// How often automatic plugin update checks run while the app stays open.
 pub const PLUGIN_AUTO_UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How often the background release check runs while the app stays open.
+pub const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+
 pub struct AppCoordinator {
     state: AppState,
     manager: TorrentManager,
@@ -218,6 +221,12 @@ pub struct AppCoordinator {
     last_auto_plugin_update: Instant,
     /// True while an automatic update pass is running in its background thread.
     auto_plugin_update_running: bool,
+    /// Last background release check; periodic checks compare against this.
+    last_update_check: Instant,
+    /// True while the GitHub release lookup is running.
+    update_check_running: bool,
+    /// True while the release archive is downloading/staging.
+    update_download_running: bool,
     /// Active asset rules (configurable extension lists).
     media_rules: MediaRules,
     /// Third-party metadata providers (keys, quota ledger, cache).
@@ -321,6 +330,7 @@ impl AppCoordinator {
         let (event_tx, event_rx) = mpsc::channel();
         let player = PlayerController::new();
         let mut state = AppState::new(settings);
+        state.update.staged_version = crate::updater::staged_version(&paths.data_dir);
         state.history = library.history(100);
         log(
             "coordinator",
@@ -373,6 +383,9 @@ impl AppCoordinator {
             search_next_id: 1,
             last_auto_plugin_update: Instant::now(),
             auto_plugin_update_running: false,
+            last_update_check: Instant::now(),
+            update_check_running: false,
+            update_download_running: false,
             media_rules: rules,
             provider_service,
             external_queue: VecDeque::new(),
@@ -418,6 +431,7 @@ impl AppCoordinator {
         let (event_tx, event_rx) = mpsc::channel();
         let player = PlayerController::new();
         let mut state = AppState::new(settings);
+        state.update.staged_version = crate::updater::staged_version(&paths.data_dir);
         state.history = library.history(100);
         for issue in settings_issues {
             state.error(issue);
@@ -462,6 +476,9 @@ impl AppCoordinator {
             search_next_id: 1,
             last_auto_plugin_update: Instant::now(),
             auto_plugin_update_running: false,
+            last_update_check: Instant::now(),
+            update_check_running: false,
+            update_download_running: false,
             media_rules: rules,
             provider_service,
             external_queue: VecDeque::new(),
@@ -503,6 +520,49 @@ impl AppCoordinator {
                 .ensure_headless_backend(self.state.settings.volume)?;
         }
         Ok(())
+    }
+
+    /// Start a background check for a newer GitHub release. Auto-update
+    /// downloads and stages the matching archive; the swap happens on restart.
+    pub fn check_for_updates(&mut self) {
+        if self.update_check_running
+            || self.update_download_running
+            || self.state.update.staged_version.is_some()
+        {
+            return;
+        }
+        self.update_check_running = true;
+        self.last_update_check = Instant::now();
+        self.state.update.checking = true;
+        self.state.update.error = None;
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let (release, error) = match crate::updater::check_latest_release() {
+                Ok(release) => (release, None),
+                Err(error) => (None, Some(error)),
+            };
+            let _ = tx.send(AppEvent::UpdateCheckFinished { release, error });
+        });
+    }
+
+    fn spawn_update_download(&mut self, release: crate::updater::UpdateRelease) {
+        if self.update_download_running {
+            return;
+        }
+        self.update_download_running = true;
+        self.state.update.downloading = true;
+        self.state.update.available_version = Some(release.version.clone());
+        self.state.update.release_url = Some(release.html_url.clone());
+        let data_dir = self.data_dir().to_path_buf();
+        let tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            let version = release.version.clone();
+            let (version, error) = match crate::updater::download_and_stage(&data_dir, &release) {
+                Ok(()) => (Some(version), None),
+                Err(error) => (None, Some(error)),
+            };
+            let _ = tx.send(AppEvent::UpdateDownloadFinished { version, error });
+        });
     }
 
     /// Application data directory (parent of the thumbnail cache).
@@ -1764,6 +1824,7 @@ impl AppCoordinator {
                     }
                     self.sync_player_state();
                 }
+                Command::CheckForUpdates => self.check_for_updates(),
                 Command::Shutdown => self.shutdown(),
             }
         });
@@ -3389,6 +3450,11 @@ impl AppCoordinator {
                 self.auto_plugin_update_running = true;
                 self.spawn_search_plugin_auto_update();
             }
+            if self.state.update.staged_version.is_none()
+                && self.last_update_check.elapsed() >= UPDATE_CHECK_INTERVAL
+            {
+                self.check_for_updates();
+            }
             changed
         })
     }
@@ -4011,6 +4077,52 @@ impl AppCoordinator {
             }
             AppEvent::InspectionQueued { key } => {
                 log("search", format!("inspection queued key={key}"));
+            }
+            AppEvent::UpdateCheckFinished { release, error } => {
+                self.update_check_running = false;
+                self.state.update.checking = false;
+                match (release, error) {
+                    (Some(release), _) => {
+                        log(
+                            "update",
+                            format!(
+                                "available version={} asset={}",
+                                release.version, release.asset_name
+                            ),
+                        );
+                        self.state.update.available_version = Some(release.version.clone());
+                        self.state.update.release_url = Some(release.html_url.clone());
+                        self.state
+                            .notify(format!("Downloading update v{}…", release.version));
+                        self.spawn_update_download(release);
+                    }
+                    (None, Some(error)) => {
+                        log("update", format!("check failed error={error}"));
+                        self.state.update.error = Some(error);
+                    }
+                    (None, None) => {
+                        log("update", "already up to date");
+                        self.state.update.error = None;
+                    }
+                }
+            }
+            AppEvent::UpdateDownloadFinished { version, error } => {
+                self.update_download_running = false;
+                self.state.update.downloading = false;
+                match (version, error) {
+                    (Some(version), _) => {
+                        log("update", format!("staged version={version}"));
+                        self.state.update.staged_version = Some(version.clone());
+                        self.state.update.error = None;
+                        self.state
+                            .notify(format!("Update v{version} ready — restart to install"));
+                    }
+                    (None, Some(error)) => {
+                        log("update", format!("download failed error={error}"));
+                        self.state.update.error = Some(error);
+                    }
+                    (None, None) => {}
+                }
             }
             AppEvent::Notification { message, is_error } => {
                 log(

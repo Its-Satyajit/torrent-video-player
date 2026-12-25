@@ -14,6 +14,7 @@ pub mod search;
 pub mod streaming;
 pub mod torrent;
 pub mod ui;
+pub mod updater;
 
 /// Backwards-compatible re-export of the libmpv wrapper.
 pub mod mpv {

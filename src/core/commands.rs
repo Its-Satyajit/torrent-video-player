@@ -242,5 +242,6 @@ pub enum Command {
     SetSubtitleFontSize {
         size: f64,
     },
+    CheckForUpdates,
     Shutdown,
 }
