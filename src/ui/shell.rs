@@ -218,12 +218,14 @@ impl AppView {
                     .justify_center()
                     .size(px(28.0))
                     .flex_shrink_0()
-                    .rounded(px(theme::RADIUS_MD))
-                    .bg(rgb(theme::accent()))
                     .child(
-                        icon(LucideIcon::Clapperboard)
-                            .size(px(15.0))
-                            .text_color(rgb(theme::ink())),
+                        gpui::svg()
+                            .path(if theme::is_dark() {
+                                "icons/app-icon-dark.svg"
+                            } else {
+                                "icons/app-icon.svg"
+                            })
+                            .size(px(28.0)),
                     ),
             )
             .child(

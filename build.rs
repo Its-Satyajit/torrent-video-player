@@ -19,6 +19,16 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    // Embed the executable's icon so Explorer and the taskbar show the app
+    // mark instead of the default Windows executable icon.
+    println!("cargo:rerun-if-changed=assets/torrent-video-player.rc");
+    println!("cargo:rerun-if-changed=assets/icons/torrent-video-player.ico");
+    if let Err(error) =
+        embed_resource::compile("assets/torrent-video-player.rc", embed_resource::NONE)
+            .manifest_optional()
+    {
+        println!("cargo:warning=could not embed the Windows app icon: {error:?}");
+    }
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(dir) = std::env::var("MPV_LIBS")
         && !dir.trim().is_empty()

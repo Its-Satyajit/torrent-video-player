@@ -5,6 +5,7 @@
 
 use gpui::{App, AppContext, Bounds, QuitMode, Size, WindowBounds, WindowOptions, px, size};
 use std::path::PathBuf;
+use std::sync::Arc;
 use torrent_video_player::app::{AppView, register_keybindings};
 use torrent_video_player::assets::Assets;
 use torrent_video_player::coordinator::{AppCoordinator, AppPaths};
@@ -82,7 +83,10 @@ fn main() {
             register_keybindings(cx);
             let bounds = Bounds::centered(None, size(px(1360.0), px(860.0)), cx);
             cx.open_window(
-                WindowOptions::default().window_bounds(Some(WindowBounds::Windowed(bounds))),
+                WindowOptions::default()
+                    .window_bounds(Some(WindowBounds::Windowed(bounds)))
+                    .app_id(Some("torrent-video-player".to_string()))
+                    .icon(window_icon()),
                 move |window, cx| {
                     cx.new(|cx| {
                         AppView::new(window, cx, coordinator, auto_open, start_debug_bridge)
@@ -94,6 +98,13 @@ fn main() {
             logging::log("ui", "main window opened and activated");
         });
     logging::log("boot", "GPUI event loop exited");
+}
+
+fn window_icon() -> Option<Arc<image::RgbaImage>> {
+    let bytes = include_bytes!("../assets/icons/hicolor/256x256/apps/torrent-video-player.png");
+    image::load_from_memory(bytes)
+        .ok()
+        .map(|image| Arc::new(image.to_rgba8()))
 }
 
 /// Windowing preference. Wayland first (native), X11 as the fallback for X11

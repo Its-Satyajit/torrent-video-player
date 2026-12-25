@@ -44,6 +44,9 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 # Headless GPU renderer used by the screenshot tests (test builds only).
 gpui_ce_platform = { version = "0.3.0", features = ["test-support"] }
 
+[build-dependencies]
+embed-resource = "3"
+
 [profile.dev]
 debug = 0
 # Dev builds need to be fast enough to judge UI work; app code stays lightly

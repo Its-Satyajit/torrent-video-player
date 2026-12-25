@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/icons/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/icons/logo-light.svg">
+    <img src="assets/icons/logo-light.svg" alt="Torrent Video Player" width="420">
+  </picture>
+</p>
+
 # Torrent Video Player
 
 Native desktop player for BitTorrent video: add a magnet link or `.torrent`,
