@@ -102,7 +102,12 @@ impl AppCoordinator {
                 return Some("active playback");
             }
         }
-        if self.state.restoring_torrents.contains(info_hash) {
+        if self
+            .state
+            .restoring_torrents
+            .values()
+            .any(|hash| hash == info_hash)
+        {
             return Some("torrent restoration in progress");
         }
         if self.playback_download_targets().iter().any(|id| {
@@ -114,7 +119,11 @@ impl AppCoordinator {
         }) {
             return Some("playback download or prefetch in progress");
         }
-        if self.pending_restores.contains_key(info_hash) {
+        if self
+            .pending_restores
+            .values()
+            .any(|restore| restore.info_hash == info_hash)
+        {
             return Some("library restore in progress");
         }
         if self
@@ -522,15 +531,19 @@ mod tests {
         coord.playback_identity = None;
 
         // Restoration in progress.
-        coord.state.restoring_torrents.insert(hash.to_string());
+        coord
+            .state
+            .restoring_torrents
+            .insert("req-restore".to_string(), hash.to_string());
         coord.cleanup_managed_downloads("test");
         assert!(path.exists());
-        coord.state.restoring_torrents.remove(hash);
+        coord.state.restoring_torrents.remove("req-restore");
 
         // Pending library restore.
         coord.pending_restores.insert(
-            hash.to_string(),
+            "req-restore".to_string(),
             PendingRestore {
+                info_hash: hash.to_string(),
                 file_index: 0,
                 autoplay: true,
                 start_position: None,
@@ -538,7 +551,7 @@ mod tests {
         );
         coord.cleanup_managed_downloads("test");
         assert!(path.exists());
-        coord.pending_restores.remove(hash);
+        coord.pending_restores.remove("req-restore");
 
         // Shutting down.
         coord.shutdown_done = true;
@@ -709,13 +722,17 @@ mod tests {
         let db_path_item = media_item(hash);
         coord.state.media_items.push(db_path_item.clone());
         let mut view = torrent_view(&coord, hash, "Movie", TorrentStatus::Completed);
-        view.source_reference = "magnet:?xt=urn:btih:hash-cleaned-item".into();
+        view.source_reference = format!("magnet:?xt=urn:btih:{}", "e".repeat(40));
         coord.state.upsert_torrent(view.clone());
         coord.state.cleaned_torrents.insert(hash.to_string());
         let _ = Path::new(".");
 
         coord.restore_cleaned_torrent_for_playback(&view, 0, Some(42.0));
-        let restore = coord.pending_restores.get(hash).expect("restore queued");
+        let restore = coord
+            .pending_restores
+            .values()
+            .find(|restore| restore.info_hash == hash)
+            .expect("restore queued");
         assert!(restore.autoplay);
         assert_eq!(restore.file_index, 0);
         assert_eq!(restore.start_position, Some(42.0));

@@ -1355,6 +1355,7 @@ impl AppCoordinator {
         torrent_id: &str,
         name: &str,
         files: &[TorrentFileEntry],
+        request_id: &str,
     ) {
         let media_files: Vec<MediaFile> = files
             .iter()
@@ -1441,7 +1442,7 @@ impl AppCoordinator {
         if self.provider_service.enabled() && !self.external_inflight.contains(&hash) {
             self.spawn_external_lookup(&inspection);
         }
-        self.complete_pending_restore(torrent_id, &hash);
+        self.complete_pending_restore(torrent_id, &hash, request_id);
     }
 
     // ---------------------------------------------------------------------

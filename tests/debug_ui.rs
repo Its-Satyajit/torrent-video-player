@@ -8550,7 +8550,9 @@ fn downloads_row_shows_restoring_marker_without_changing_saved_status() {
     root.update(&mut vcx, |view_ctx, cx| {
         let state = view_ctx.coordinator_mut().state_mut();
         state.torrents.push(view);
-        state.restoring_torrents.insert(id.to_string());
+        state
+            .restoring_torrents
+            .insert(id.to_string(), "c".repeat(40));
         cx.notify();
     });
     click(&mut vcx, "nav.downloads");

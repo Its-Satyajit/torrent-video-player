@@ -984,7 +984,18 @@ impl AppView {
         } else {
             t.status.label().to_string()
         };
-        let restoring = self.coordinator.state().restoring_torrents.contains(&t.id);
+        let restoring = self
+            .coordinator
+            .state()
+            .restoring_torrents
+            .get(&t.id)
+            .is_some_and(|hash| hash == &t.info_hash || hash == &t.id)
+            || self
+                .coordinator
+                .state()
+                .restoring_torrents
+                .values()
+                .any(|hash| hash == &t.info_hash);
 
         // Secondary identity line: the selected file name when it differs from
         // the title, then the live transfer facts that have no column of their

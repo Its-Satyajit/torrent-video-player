@@ -155,6 +155,9 @@ struct PendingRestore {
     /// Re-download behaviour.
     autoplay: bool,
     start_position: Option<f64>,
+    /// Info hash this restore resolves to, so cleanup gating can tell which
+    /// torrent an active request refers to.
+    info_hash: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -181,7 +184,9 @@ pub struct AppCoordinator {
     event_tx: Sender<AppEvent>,
     event_rx: Receiver<AppEvent>,
     pending: HashMap<String, PendingRequest>,
-    /// Library restores waiting for metadata, keyed by infohash.
+    /// Library restores waiting for metadata, keyed by the torrent request id
+    /// that initiated them: a request may only consume its own restore, so a
+    /// stale entry can never hijack a later add of the same magnet.
     pending_restores: HashMap<String, PendingRestore>,
     cancelled_requests: HashSet<String>,
     next_request_id: u64,
@@ -1110,7 +1115,9 @@ impl AppCoordinator {
                     request_id, item.info_hash
                 ),
             );
-            self.state.restoring_torrents.insert(item.info_hash.clone());
+            self.state
+                .restoring_torrents
+                .insert(request_id.clone(), item.info_hash.clone());
             let params = self.add_params();
             self.manager.spawn_resolve(
                 request_id,
@@ -1158,7 +1165,8 @@ impl AppCoordinator {
         autoplay: Option<bool>,
         source_engine: String,
     ) {
-        self.submit_torrent_with_source(reference, download_dir, autoplay, Some(source_engine));
+        let _ =
+            self.submit_torrent_with_source(reference, download_dir, autoplay, Some(source_engine));
     }
 
     /// The already-resolved torrent for this infohash, when the app manages one
@@ -1195,7 +1203,7 @@ impl AppCoordinator {
         download_dir: Option<PathBuf>,
         autoplay: Option<bool>,
     ) {
-        self.submit_torrent_with_source(reference, download_dir, autoplay, None);
+        let _ = self.submit_torrent_with_source(reference, download_dir, autoplay, None);
     }
 
     fn submit_torrent_with_source(
@@ -1204,7 +1212,7 @@ impl AppCoordinator {
         download_dir: Option<PathBuf>,
         autoplay: Option<bool>,
         source_engine: Option<String>,
-    ) {
+    ) -> Option<String> {
         log(
             "torrent",
             format!(
@@ -1216,7 +1224,7 @@ impl AppCoordinator {
             Ok(input) => input,
             Err(e) => {
                 self.state.error(e.to_string());
-                return;
+                return None;
             }
         };
         // A torrent this app already manages is never added again: the engine
@@ -1247,7 +1255,7 @@ impl AppCoordinator {
                 && idle
                 && self.player.has_backend();
             self.reuse_torrent(&existing, want_autoplay);
-            return;
+            return None;
         }
         let download_dir = download_dir.unwrap_or_else(|| self.state.settings.download_dir.clone());
         if let Err(e) = std::fs::create_dir_all(&download_dir) {
@@ -1255,7 +1263,7 @@ impl AppCoordinator {
                 "cannot create download directory {}: {e}",
                 download_dir.display()
             ));
-            return;
+            return None;
         }
         let request_id = self.alloc_request_id();
         let provisional = TorrentView {
@@ -1295,13 +1303,14 @@ impl AppCoordinator {
         let params = self.add_params();
         log("torrent", format!("spawn resolve request_id={request_id}"));
         self.manager.spawn_resolve(
-            request_id,
+            request_id.clone(),
             input,
             reference,
             download_dir,
             params,
             self.event_tx.clone(),
         );
+        Some(request_id)
     }
 
     pub fn execute(&mut self, command: Command) {
@@ -2200,8 +2209,9 @@ impl AppCoordinator {
             .map(|(id, _)| id.clone())
         {
             self.pending.remove(&request_id);
-            self.cancelled_requests.insert(request_id);
-            self.state.restoring_torrents.remove(torrent_id);
+            self.cancelled_requests.insert(request_id.clone());
+            self.state.restoring_torrents.remove(&request_id);
+            self.pending_restores.remove(&request_id);
             if self.state.selected_torrent.as_deref() == Some(torrent_id) {
                 self.state.selected_torrent = None;
             }
@@ -2311,22 +2321,27 @@ impl AppCoordinator {
                 item.info_hash
             ),
         );
+        let Some(request_id) =
+            self.submit_torrent_with_source(reference, saved_dir, Some(false), None)
+        else {
+            return;
+        };
         self.pending_restores.insert(
-            item.info_hash.clone(),
+            request_id,
             PendingRestore {
+                info_hash: item.info_hash.clone(),
                 file_index,
                 autoplay: false,
                 start_position: None,
             },
         );
         self.state.notify(format!("Re-downloading {}", item.title));
-        self.submit_torrent_with(reference, saved_dir, Some(false));
     }
 
     /// Finish a library restore once the torrent's metadata is back: select the
     /// item's file and start its download.
-    fn complete_pending_restore(&mut self, torrent_id: &str, info_hash: &str) {
-        let Some(restore) = self.pending_restores.remove(info_hash) else {
+    fn complete_pending_restore(&mut self, torrent_id: &str, info_hash: &str, request_id: &str) {
+        let Some(restore) = self.pending_restores.remove(request_id) else {
             return;
         };
         let file_index = restore.file_index;
@@ -2388,9 +2403,18 @@ impl AppCoordinator {
                 view.info_hash
             ),
         );
+        let Some(request_id) = self.submit_torrent_with_source(
+            reference,
+            Some(view.download_dir.clone()),
+            Some(false),
+            None,
+        ) else {
+            return;
+        };
         self.pending_restores.insert(
-            view.info_hash.clone(),
+            request_id,
             PendingRestore {
+                info_hash: view.info_hash.clone(),
                 file_index,
                 autoplay: true,
                 start_position,
@@ -2398,7 +2422,6 @@ impl AppCoordinator {
         );
         self.state.cleaned_torrents.remove(&view.info_hash);
         self.state.notify("Preparing to stream…");
-        self.submit_torrent_with(reference, Some(view.download_dir.clone()), Some(false));
     }
 
     fn retry_torrent(&mut self, torrent_id: &str) {
@@ -3410,8 +3433,7 @@ impl AppCoordinator {
                             "ignoring metadata for cancelled/missing request_id={request_id} id={id}"
                         ),
                     );
-                    self.state.restoring_torrents.remove(&id);
-                    self.state.restoring_torrents.remove(&info_hash);
+                    self.state.restoring_torrents.remove(&request_id);
                     if self.cancelled_requests.remove(&request_id) {
                         let _ = self.manager.remove_torrent(&id, false);
                     }
@@ -3496,8 +3518,7 @@ impl AppCoordinator {
                     TorrentStatus::AwaitingSelection
                 };
                 let provisional_id = pending.provisional_id.clone();
-                self.state.restoring_torrents.remove(&provisional_id);
-                self.state.restoring_torrents.remove(&info_hash);
+                self.state.restoring_torrents.remove(&request_id);
                 let was_selected =
                     self.state.selected_torrent.as_deref() == Some(provisional_id.as_str());
                 if provisional_id != id {
@@ -3540,7 +3561,7 @@ impl AppCoordinator {
                         .torrent(&id)
                         .map(|v| (v.name.clone(), v.files.clone()))
                         .unwrap_or_default();
-                    self.register_media_for_torrent(&id, &media_name, &media_files);
+                    self.register_media_for_torrent(&id, &media_name, &media_files, &request_id);
                 }
                 if was_selected || pending.restore.is_some() {
                     self.state.selected_torrent = Some(id.clone());
@@ -3613,9 +3634,11 @@ impl AppCoordinator {
                 );
                 self.cancelled_requests.remove(&request_id);
                 if let Some(pending) = self.pending.remove(&request_id) {
-                    self.state
-                        .restoring_torrents
-                        .remove(&pending.provisional_id);
+                    self.state.restoring_torrents.remove(&request_id);
+                    // A failed restore must not leave its library re-download
+                    // armed: the next retry would consume it. Keyed by this
+                    // request id, so a newer retry stays intact.
+                    self.pending_restores.remove(&request_id);
                     if pending.restore.is_some() {
                         if let Some(view) = self.state.torrent_mut(&pending.provisional_id) {
                             view.status = TorrentStatus::Failed;
@@ -4738,7 +4761,10 @@ mod restoring_torrent_tests {
             AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
                 .unwrap();
         let hash = "a".repeat(40);
-        coord.state.restoring_torrents.insert(hash.clone());
+        coord
+            .state
+            .restoring_torrents
+            .insert("req-restore".to_string(), hash.clone());
         coord.pending.insert(
             "req-restore".to_string(),
             PendingRequest {
@@ -4780,7 +4806,10 @@ mod restoring_torrent_tests {
             added_at: 0,
             updated_at: 0,
         });
-        coord.state.restoring_torrents.insert(hash.clone());
+        coord
+            .state
+            .restoring_torrents
+            .insert("req-cancel".to_string(), hash.clone());
         coord.pending.insert(
             "req-cancel".to_string(),
             PendingRequest {
@@ -4795,7 +4824,7 @@ mod restoring_torrent_tests {
             delete_files: false,
         });
         assert!(
-            !coord.state.restoring_torrents.contains(&hash),
+            coord.state.restoring_torrents.is_empty(),
             "cancelling a pending restore must not leave its marker behind"
         );
     }
@@ -4807,8 +4836,11 @@ mod restoring_torrent_tests {
             AppCoordinator::new_local_test(tmp.path().join("data"), tmp.path().join("downloads"))
                 .unwrap();
         let hash = "b".repeat(40);
-        coord.state.restoring_torrents.insert(hash.clone());
-        assert!(coord.state.restoring_torrents.contains(&hash));
+        coord
+            .state
+            .restoring_torrents
+            .insert("req-independent".to_string(), hash.clone());
+        assert!(coord.state.restoring_torrents.values().any(|v| v == &hash));
         // No TorrentView exists yet for this saved torrent: the marker is its
         // own set so nothing about the persisted status has been touched.
         assert!(coord.state.torrents.is_empty());
