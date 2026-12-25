@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Torrent Video Player app mark: a play triangle chunked into rows, like a
+     torrent piece map. This is the light-theme variant (light badge, dark
+     glyph); the -dark variant inverts it. Both are pure monochrome. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="26" fill="#f4f4f5"/>
+  <polygon points="40,28 40,100 98,64" fill="#101014"/>
+  <rect x="38" y="46" width="62" height="7" fill="#f4f4f5"/>
+  <rect x="38" y="74" width="62" height="7" fill="#f4f4f5"/>
+</svg>

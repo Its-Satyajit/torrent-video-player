@@ -35,7 +35,21 @@ Exec=torrent-video-player %f
 Terminal=false
 Categories=AudioVideo;Video;Player;
 MimeType=application/x-bittorrent;
+Icon=torrent-video-player
 EOF
+
+# Install icons into the hicolor theme so the desktop entry resolves Icon=.
+# The -dark variant is the inverted pair for dark desktops and themes.
+for name in torrent-video-player torrent-video-player-dark; do
+  for size in 16 24 32 48 64 128 256 512; do
+    install -d "$STAGE/share/icons/hicolor/${size}x${size}/apps"
+    install -m644 "assets/icons/hicolor/${size}x${size}/apps/${name}.png" \
+      "$STAGE/share/icons/hicolor/${size}x${size}/apps/${name}.png"
+  done
+  install -d "$STAGE/share/icons/hicolor/scalable/apps"
+  install -m644 "assets/icons/hicolor/scalable/apps/${name}.svg" \
+    "$STAGE/share/icons/hicolor/scalable/apps/${name}.svg"
+done
 
 tar -czf "dist/${NAME}.tar.gz" -C dist "$NAME"
 echo "Created dist/${NAME}.tar.gz"

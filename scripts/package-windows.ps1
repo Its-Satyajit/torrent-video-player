@@ -76,7 +76,9 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stage "licenses") | Out-Nu
 
 Copy-Item $bin $stage
 Copy-Item $MpvDll $stage
-Write-Host "bundled $MpvDll"
+Copy-Item assets\icons\torrent-video-player.ico -Destination $stage
+Copy-Item assets\icons\torrent-video-player-dark.ico -Destination $stage
+Write-Host "bundled $MpvDll and app icons (light + dark)"
 Copy-Item README.md, LICENSE -Destination $stage
 Copy-Item docs\PACKAGING.md, docs\LICENSE-AUDIT.md -Destination (Join-Path $stage "docs")
 Copy-Item assets\fonts\OFL.txt -Destination (Join-Path $stage "licenses\OFL-Geist.txt")
