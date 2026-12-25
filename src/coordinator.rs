@@ -944,6 +944,25 @@ impl AppCoordinator {
         }
     }
 
+    /// Persisted state of the collapsible left navigation rail.
+    pub fn sidebar_collapsed(&self) -> bool {
+        self.library
+            .db()
+            .and_then(|db| db.get_setting("sidebar_collapsed").ok().flatten())
+            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+    }
+
+    /// Persist the collapse state of the left navigation rail.
+    pub fn set_sidebar_collapsed(&mut self, collapsed: bool) {
+        let Some(db) = self.library.db() else {
+            return;
+        };
+        if let Err(e) = db.set_setting("sidebar_collapsed", if collapsed { "1" } else { "0" }) {
+            self.state
+                .error(format!("Failed to save sidebar preference: {e}"));
+        }
+    }
+
     pub fn state_mut(&mut self) -> &mut AppState {
         &mut self.state
     }

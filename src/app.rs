@@ -599,6 +599,8 @@ pub struct AppView {
     pub(crate) episode_cache: Option<CachedEpisodeContext>,
     pub(crate) topnav_menu_open: bool,
     pub(crate) profile_menu_open: bool,
+    /// User preference: the desktop sidebar rendered as the 64 px icon rail.
+    pub(crate) sidebar_collapsed: bool,
     pub(crate) details_torrent_id: Option<String>,
     pub(crate) details_show_technical: bool,
     pub(crate) details_show_other_files: bool,
@@ -639,6 +641,7 @@ impl AppView {
             "dark" => Some(true),
             _ => None,
         };
+        let sidebar_collapsed = coordinator.sidebar_collapsed();
         if let Some(dark) = theme_override {
             crate::ui::theme::set_dark(dark);
             cx.set_window_appearance(Some(if dark {
@@ -1087,6 +1090,7 @@ impl AppView {
             media_library_cache: None,
             topnav_menu_open: false,
             profile_menu_open: false,
+            sidebar_collapsed,
             details_torrent_id: None,
             details_show_technical: false,
             details_show_other_files: false,
@@ -1116,6 +1120,15 @@ impl AppView {
                 poster_url_sub,
             ],
         }
+    }
+
+    /// Collapse the sidebar to its icon rail, or expand it back, and remember
+    /// the choice for the next launch.
+    pub(crate) fn toggle_sidebar_collapsed(&mut self, cx: &mut Context<Self>) {
+        self.sidebar_collapsed = !self.sidebar_collapsed;
+        self.coordinator
+            .set_sidebar_collapsed(self.sidebar_collapsed);
+        cx.notify();
     }
 
     /// Toggle between the light and dark palettes and remember the choice.
@@ -1257,6 +1270,12 @@ impl AppView {
         self.topnav_menu_open = !self.topnav_menu_open;
         self.profile_menu_open = false;
         cx.notify();
+    }
+
+    /// Collapse or expand the desktop sidebar, as the rail toggle does. Used
+    /// by the screenshot harness.
+    pub fn toggle_sidebar_collapsed_for_test(&mut self, cx: &mut Context<Self>) {
+        self.toggle_sidebar_collapsed(cx);
     }
 
     /// Advance the player's timed UI logic one step. UI tests call this

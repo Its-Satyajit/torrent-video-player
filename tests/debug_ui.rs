@@ -3497,6 +3497,85 @@ fn history_navigation_is_primary_and_consistent_across_layouts() {
 }
 
 #[test]
+fn desktop_sidebar_collapses_to_an_icon_rail_and_remembers_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let downloads_dir = tmp.path().join("downloads");
+    let (root, mut vcx) = open_app_with_dirs(data_dir.clone(), downloads_dir.clone());
+    resize_window(&mut vcx, 1440.0, 900.0);
+
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "shell.sidebar")["bounds"]["width"], 232.0);
+    assert_eq!(
+        component(&snap, "shell.sidebar_toggle")["label"],
+        "Collapse sidebar"
+    );
+
+    click(&mut vcx, "shell.sidebar_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    let sidebar = component(&snap, "shell.sidebar");
+    assert_eq!(sidebar["bounds"]["width"], 64.0);
+    assert_eq!(sidebar["bounds"]["height"], 900.0);
+    assert_eq!(component(&snap, "shell.context_bar")["bounds"]["x"], 64.0);
+    assert_eq!(
+        component(&snap, "shell.sidebar_toggle")["label"],
+        "Expand sidebar"
+    );
+    // Every destination stays reachable, labelled for assistive tech and
+    // inside the collapsed rail, stacked vertically without overlap.
+    let mut previous_bottom: f64 = 0.0;
+    for (id, label) in [
+        ("nav.home", "Home"),
+        ("nav.search", "Discover"),
+        ("nav.library", "Library"),
+        ("nav.downloads", "Downloads"),
+        ("nav.history", "History"),
+        ("nav.plugins", "Plugins"),
+        ("nav.settings", "Settings"),
+    ] {
+        let c = component(&snap, id);
+        assert_eq!(c["label"], label, "collapsed {id} label");
+        let (x, y, w, h) = component_bounds(&snap, id);
+        assert!(x >= 0.0 && x + w <= 64.5, "{id} leaves the collapsed rail");
+        assert!(y >= previous_bottom - 0.5, "{id} overlaps the item above");
+        previous_bottom = y + h;
+    }
+
+    // Navigation still works from the icon rail, and the rail stays collapsed.
+    click(&mut vcx, "nav.downloads");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(snap["screen"], "downloads");
+    assert_eq!(component(&snap, "shell.sidebar")["bounds"]["width"], 64.0);
+    assert_eq!(component(&snap, "nav.downloads")["toggled"], "True");
+
+    // Expanding restores the full rail and pushes the workspace back.
+    click(&mut vcx, "shell.sidebar_toggle");
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "shell.sidebar")["bounds"]["width"], 232.0);
+    assert_eq!(component(&snap, "shell.context_bar")["bounds"]["x"], 232.0);
+
+    click(&mut vcx, "shell.sidebar_toggle");
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+
+    // The collapsed choice is persisted across launches.
+    let (root, mut vcx) = open_app_with_dirs(data_dir, downloads_dir);
+    resize_window(&mut vcx, 1440.0, 900.0);
+    let snap = ui_snapshot(&root, &mut vcx);
+    assert_eq!(component(&snap, "shell.sidebar")["bounds"]["width"], 64.0);
+    assert_eq!(
+        component(&snap, "shell.sidebar_toggle")["label"],
+        "Expand sidebar"
+    );
+    root.update(&mut vcx, |view, _| {
+        view.coordinator_mut()
+            .execute(torrent_video_player::core::commands::Command::Shutdown);
+    });
+}
+
+#[test]
 fn redesign_pages_have_search_filters_and_keyboard_tab_activation() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app_with_plugin(&tmp);

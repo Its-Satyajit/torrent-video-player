@@ -27,7 +27,9 @@ pub(crate) const COMPACT_NAV_BREAKPOINT: f32 = 1280.0;
 
 /// Primary destinations in the rail, in display order:
 /// `(screen, label, component id, icon)`.
-const PRIMARY_NAV: [(Screen, &str, &str, LucideIcon); 5] = [
+type NavItem = (Screen, &'static str, &'static str, LucideIcon);
+
+const PRIMARY_NAV: [NavItem; 5] = [
     (Screen::Home, "Home", "nav.home", LucideIcon::House),
     (
         Screen::Search,
@@ -57,7 +59,7 @@ const PRIMARY_NAV: [(Screen, &str, &str, LucideIcon); 5] = [
 
 /// Utility destinations, pinned to the bottom of the rail and kept visually
 /// quieter than the primary group.
-const UTILITY_NAV: [(Screen, &str, &str, LucideIcon); 2] = [
+const UTILITY_NAV: [NavItem; 2] = [
     (
         Screen::SearchPlugins,
         "Plugins",
@@ -83,9 +85,24 @@ pub(crate) fn is_compact(window: &Window) -> bool {
     window.viewport_size().width.as_f32() < COMPACT_NAV_BREAKPOINT
 }
 
+/// Width the persistent rail occupies beside the workspace: zero while the
+/// compact overlay drawer replaces it, `SIDEBAR_COLLAPSED_WIDTH` when the
+/// user collapsed it to the icon rail.
+pub(crate) fn visible_sidebar_width(window: &Window, collapsed: bool) -> f32 {
+    if is_compact(window) {
+        0.0
+    } else if collapsed {
+        layout::SIDEBAR_COLLAPSED_WIDTH
+    } else {
+        layout::SIDEBAR_WIDTH
+    }
+}
+
 impl AppView {
-    /// The persistent 232 px navigation rail.
+    /// The persistent navigation rail: seven destinations on a 232 px column,
+    /// or the 64 px icon-only rail when the user collapsed it.
     pub(crate) fn render_sidebar(&self, current: Screen, cx: &mut Context<Self>) -> AnyElement {
+        let collapsed = self.sidebar_collapsed;
         div()
             .id("shell.sidebar")
             .role(Role::Navigation)
@@ -94,14 +111,22 @@ impl AppView {
             .debug_selector(|| "shell.sidebar".to_string())
             .flex()
             .flex_col()
-            .w(px(layout::SIDEBAR_WIDTH))
+            .w(px(if collapsed {
+                layout::SIDEBAR_COLLAPSED_WIDTH
+            } else {
+                layout::SIDEBAR_WIDTH
+            }))
             .h_full()
             .flex_shrink_0()
             .bg(rgba(theme::glass()))
             .backdrop_blur(px(18.0))
             .border_r_1()
             .border_color(rgba(theme::subtle_border()))
-            .child(self.render_sidebar_identity(false))
+            .child(if collapsed {
+                self.render_sidebar_collapsed_identity(cx)
+            } else {
+                self.render_sidebar_identity(false, cx)
+            })
             .child(
                 div()
                     .flex()
@@ -109,14 +134,12 @@ impl AppView {
                     .flex_1()
                     .min_h_0()
                     .gap(px(2.0))
-                    .px(px(12.0))
+                    .px(px(if collapsed { 8.0 } else { 12.0 }))
                     .py(px(12.0))
                     .children(
                         PRIMARY_NAV
                             .into_iter()
-                            .map(|(screen, label, id, icon_kind)| {
-                                self.sidebar_nav_item(screen, label, id, icon_kind, current, cx)
-                            }),
+                            .map(|item| self.sidebar_nav_item(item, current, collapsed, cx)),
                     ),
             )
             .child(
@@ -124,40 +147,70 @@ impl AppView {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .px(px(12.0))
+                    .px(px(if collapsed { 8.0 } else { 12.0 }))
                     .py(px(12.0))
                     .border_t_1()
                     .border_color(rgba(theme::subtle_border()))
                     .children(
                         UTILITY_NAV
                             .into_iter()
-                            .map(|(screen, label, id, icon_kind)| {
-                                self.sidebar_nav_item(screen, label, id, icon_kind, current, cx)
-                            }),
+                            .map(|item| self.sidebar_nav_item(item, current, collapsed, cx)),
                     ),
             )
             .into_any_element()
     }
 
-    /// Application identity: brand mark plus product name. Shares the context
-    /// bar's height so the two top edges line up across the shell.
-    fn render_sidebar_identity(&self, compact: bool) -> AnyElement {
+    /// Header of the collapsed rail: the expand button, centred so it stays
+    /// reachable at the same place the brand mark and collapse button sit.
+    fn render_sidebar_collapsed_identity(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("shell.identity")
             .role(Role::Group)
-            .aria_label("Torrent Video Player")
+            .aria_label("Primary navigation")
             .accessibility_id("shell.identity")
             .debug_selector(|| "shell.identity".to_string())
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .justify_center()
             .h(px(layout::CONTEXT_BAR_HEIGHT))
             .flex_shrink_0()
-            .when(compact, |el| el.px(px(14.0)))
-            .when(!compact, |el| el.px(px(16.0)))
-            .when(!compact, |el| {
-                el.border_b_1().border_color(rgba(theme::subtle_border()))
-            })
+            .border_b_1()
+            .border_color(rgba(theme::subtle_border()))
+            .child(self.sidebar_toggle_button(true, cx))
+            .into_any_element()
+    }
+
+    /// The rail's collapse/expand toggle. The icon and label mirror the current
+    /// state: an open rail offers collapse, a collapsed rail offers expand.
+    fn sidebar_toggle_button(&self, collapsed: bool, cx: &mut Context<Self>) -> AnyElement {
+        let label = if collapsed {
+            "Expand sidebar"
+        } else {
+            "Collapse sidebar"
+        };
+        let icon_kind = if collapsed {
+            LucideIcon::PanelLeftOpen
+        } else {
+            LucideIcon::PanelLeftClose
+        };
+        components::icon_button("shell.sidebar_toggle", label, icon_kind, false)
+            .flex_shrink_0()
+            .debug_selector(|| "shell.sidebar_toggle".to_string())
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.toggle_sidebar_collapsed(cx);
+            }))
+            .into_any_element()
+    }
+
+    /// Application identity: brand mark plus product name. Shares the context
+    /// bar's height so the two top edges line up across the shell.
+    fn render_sidebar_identity(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
+        let brand = div()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .flex_1()
+            .min_w_0()
             .child(
                 div()
                     .flex()
@@ -175,13 +228,38 @@ impl AppView {
             )
             .child(
                 div()
+                    .min_w_0()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(theme::text()))
                     .truncate()
                     .child("Torrent Video Player"),
-            )
-            .into_any_element()
+            );
+        let header = div()
+            .id("shell.identity")
+            .role(Role::Group)
+            .aria_label("Torrent Video Player")
+            .accessibility_id("shell.identity")
+            .debug_selector(|| "shell.identity".to_string())
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .h(px(layout::CONTEXT_BAR_HEIGHT))
+            .flex_shrink_0()
+            .when(compact, |el| el.px(px(14.0)))
+            .when(!compact, |el| el.px(px(16.0)))
+            .when(!compact, |el| {
+                el.border_b_1().border_color(rgba(theme::subtle_border()))
+            });
+        if compact {
+            header.child(brand).into_any_element()
+        } else {
+            header
+                .justify_between()
+                .child(brand)
+                .child(self.sidebar_toggle_button(false, cx))
+                .into_any_element()
+        }
     }
 
     /// One navigation row. The selected state is carried by shape and weight as
@@ -189,13 +267,12 @@ impl AppView {
     /// medium weight label.
     fn sidebar_nav_item(
         &self,
-        screen: Screen,
-        label: &'static str,
-        id: &'static str,
-        icon_kind: LucideIcon,
+        item: NavItem,
         current: Screen,
+        collapsed: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let (screen, label, id, icon_kind) = item;
         let selected = nav_screen_selected(current, screen);
         let el = div()
             .id(id)
@@ -208,11 +285,11 @@ impl AppView {
             .relative()
             .flex()
             .items_center()
-            .gap(px(10.0))
+            .gap(px(if collapsed { 0.0 } else { 10.0 }))
+            .when(collapsed, |el| el.justify_center())
             .w_full()
             .h(px(38.0))
-            .pl(px(13.0))
-            .pr(px(10.0))
+            .when(!collapsed, |el| el.pl(px(13.0)).pr(px(10.0)))
             .rounded(px(theme::RADIUS_MD))
             .text_sm()
             .font_weight(if selected {
@@ -249,7 +326,8 @@ impl AppView {
             } else {
                 theme::text_muted()
             })))
-            .child(label)
+            .when(!collapsed, |el| el.child(label))
+            .when(collapsed, |el| el.tooltip(tooltip_text(label)))
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.profile_menu_open = false;
                 view.topnav_menu_open = false;
@@ -281,6 +359,7 @@ impl AppView {
                 }));
             left = left.child(menu_button).child(
                 div()
+                    .min_w_0()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(theme::text()))
@@ -522,7 +601,7 @@ impl AppView {
             .bg(rgb(theme::surface()))
             .border_r_1()
             .border_color(rgba(theme::subtle_border()))
-            .child(self.render_sidebar_identity(true))
+            .child(self.render_sidebar_identity(true, cx))
             .child(
                 div()
                     .flex()
@@ -535,9 +614,7 @@ impl AppView {
                     .children(
                         PRIMARY_NAV
                             .into_iter()
-                            .map(|(screen, label, id, icon_kind)| {
-                                self.sidebar_nav_item(screen, label, id, icon_kind, current, cx)
-                            }),
+                            .map(|item| self.sidebar_nav_item(item, current, false, cx)),
                     ),
             )
             .child(
@@ -552,9 +629,7 @@ impl AppView {
                     .children(
                         UTILITY_NAV
                             .into_iter()
-                            .map(|(screen, label, id, icon_kind)| {
-                                self.sidebar_nav_item(screen, label, id, icon_kind, current, cx)
-                            }),
+                            .map(|item| self.sidebar_nav_item(item, current, false, cx)),
                     ),
             );
 

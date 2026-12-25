@@ -258,12 +258,10 @@ impl AppView {
         let data = self.library_data_cached(filter, source, sort, &query);
 
         // The grid is measured against the workspace, not the whole window:
-        // the 232 px navigation rail is not available to the poster grid.
-        let workspace_width = if compact {
-            viewport_width
-        } else {
-            (viewport_width - layout::SIDEBAR_WIDTH).max(320.0)
-        };
+        // the navigation rail (232 px, or 64 px when collapsed) is not
+        // available to the poster grid.
+        let rail_width = crate::ui::shell::visible_sidebar_width(window, self.sidebar_collapsed);
+        let workspace_width = (viewport_width - rail_width).max(320.0);
         let horizontal_padding = if compact {
             layout::CONTENT_PADDING_COMPACT * 2.0
         } else {

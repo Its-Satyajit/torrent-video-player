@@ -1186,6 +1186,15 @@ fn render_shell_stage_a() {
             harness.resize(width, height);
             harness.shot_to(&dir, &format!("home-{theme}-{label}"));
         }
+        // Collapsed icon rail: all destinations stay reachable at 64 px.
+        harness.resize(1440.0, 900.0);
+        harness.update(|view, cx| {
+            view.toggle_sidebar_collapsed_for_test(cx);
+        });
+        harness.shot_to(&dir, &format!("home-collapsed-{theme}-1440x900"));
+        harness.update(|view, cx| {
+            view.toggle_sidebar_collapsed_for_test(cx);
+        });
         // Compact drawer: the hamburger opens the rail as an overlay panel.
         harness.resize(600.0, 700.0);
         harness.update(|view, cx| {

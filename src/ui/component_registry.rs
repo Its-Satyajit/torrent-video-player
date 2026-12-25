@@ -48,7 +48,14 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "shell.sidebar",
         component_type: "navigation",
         screen: "*",
-        description: "Persistent 232 px left navigation rail",
+        description: "Persistent left navigation rail (232 px expanded, 64 px collapsed)",
+        shortcut: None,
+    },
+    ComponentSpec {
+        id: "shell.sidebar_toggle",
+        component_type: "button",
+        screen: "*",
+        description: "Collapse or expand the left navigation rail",
         shortcut: None,
     },
     ComponentSpec {
