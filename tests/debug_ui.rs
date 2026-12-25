@@ -836,7 +836,30 @@ fn debug_gpui_player_controls_shortcut_and_seek_bar() {
             component(&snap, id).is_object(),
             "missing player control {id}"
         );
+        // Controls must be comfortable to hit: at least 36 px tall, and the
+        // sliders carry their hit area on the full row, not the 4 px track.
+        let (_, _, _, height) = component_bounds(&snap, id);
+        assert!(height >= 28.0, "{id} hit area too small: {height} px");
     }
+    for id in [
+        "player.back_10",
+        "player.forward_10",
+        "player.play_pause",
+        "player.mute",
+        "player.subtitles",
+        "player.settings",
+        "player.fullscreen",
+    ] {
+        let (_, _, width, height) = component_bounds(&snap, id);
+        assert!(
+            width >= 36.0 && height >= 36.0,
+            "{id} button too small: {width}x{height}"
+        );
+    }
+    let (_, _, seek_width, seek_height) = component_bounds(&snap, "player.seek_bar");
+    assert!(seek_width > 200.0 && seek_height >= 28.0);
+    let (_, _, volume_width, volume_height) = component_bounds(&snap, "player.volume_slider");
+    assert!(volume_width >= 96.0 && volume_height >= 28.0);
 
     // Speed lives in a dedicated menu and updates the active speed on selection.
     assert_eq!(

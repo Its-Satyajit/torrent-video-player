@@ -26,9 +26,9 @@ pub(crate) enum PlayerButtonSize {
 impl PlayerButtonSize {
     fn pixels(self) -> f32 {
         match self {
-            PlayerButtonSize::Sm => 28.0,
-            PlayerButtonSize::Md => 36.0,
-            PlayerButtonSize::Lg => 40.0,
+            PlayerButtonSize::Sm => 36.0,
+            PlayerButtonSize::Md => 40.0,
+            PlayerButtonSize::Lg => 44.0,
         }
     }
 
@@ -440,12 +440,44 @@ impl AppView {
             .flex()
             .items_center()
             .w_full()
-            .h(px(24.0))
+            .h(px(28.0))
             .rounded(px(6.0))
             .border_1()
             .border_color(rgba(0x00000000))
             .cursor_pointer()
             .focus_visible(|style| style.border_color(rgb(theme::player_focus())))
+            // Hit area is the full 28 px row and full width, not the 4 px
+            // painted track, so clicking anywhere in the bar starts a seek.
+            .on_prepaint(move |prepaint, _window, _cx| {
+                bounds.set(Some(prepaint.bounds));
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, event: &gpui::MouseDownEvent, window, cx| {
+                    if let Some(b) = down_bounds.get() {
+                        window.focus(&down_focus, cx);
+                        let fraction = fraction_from_x(event.position.x, b);
+                        view.seek_to_fraction(fraction, cx);
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .on_drag(
+                PlayerSliderDrag {
+                    kind: PlayerSliderKind::Seek,
+                },
+                |drag, _, _, cx| cx.new(|_| drag.clone()),
+            )
+            .on_drag_move(cx.listener(
+                move |view, event: &DragMoveEvent<PlayerSliderDrag>, _window, cx| {
+                    if event.drag(cx).kind == PlayerSliderKind::Seek
+                        && let Some(b) = drag_bounds.get()
+                    {
+                        let fraction = fraction_from_x(event.event.position.x, b);
+                        view.seek_to_fraction(fraction, cx);
+                    }
+                },
+            ))
             .on_action(
                 cx.listener(|view, _: &crate::app::SeekBackward, window, cx| {
                     view.perform_player_action(PlayerAction::SeekBy(-10.0), window, cx);
@@ -461,41 +493,11 @@ impl AppView {
             .child(
                 div()
                     .id("player.seek_track")
-                    .on_prepaint(move |prepaint, _window, _cx| {
-                        bounds.set(Some(prepaint.bounds));
-                    })
                     .relative()
                     .w_full()
                     .h(px(4.0))
                     .rounded_full()
                     .bg(rgb(theme::player_progress_track()))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |view, event: &gpui::MouseDownEvent, window, cx| {
-                            if let Some(b) = down_bounds.get() {
-                                window.focus(&down_focus, cx);
-                                let fraction = fraction_from_x(event.position.x, b);
-                                view.seek_to_fraction(fraction, cx);
-                                cx.stop_propagation();
-                            }
-                        }),
-                    )
-                    .on_drag(
-                        PlayerSliderDrag {
-                            kind: PlayerSliderKind::Seek,
-                        },
-                        |drag, _, _, cx| cx.new(|_| drag.clone()),
-                    )
-                    .on_drag_move(cx.listener(
-                        move |view, event: &DragMoveEvent<PlayerSliderDrag>, _window, cx| {
-                            if event.drag(cx).kind == PlayerSliderKind::Seek
-                                && let Some(b) = drag_bounds.get()
-                            {
-                                let fraction = fraction_from_x(event.event.position.x, b);
-                                view.seek_to_fraction(fraction, cx);
-                            }
-                        },
-                    ))
                     .child(
                         // Buffered span: from the playhead to the end of what
                         // has already been fetched.
@@ -522,10 +524,10 @@ impl AppView {
                     .child(
                         div()
                             .absolute()
-                            .top(px(-4.0))
+                            .top(px(-5.0))
                             .left(relative(fraction))
-                            .ml(px(-6.0))
-                            .size(px(12.0))
+                            .ml(px(-7.0))
+                            .size(px(14.0))
                             .rounded_full()
                             .bg(rgb(theme::player_progress_fill()))
                             .border_1()
@@ -563,13 +565,44 @@ impl AppView {
             )))
             .flex()
             .items_center()
-            .w(px(88.0))
-            .h(px(22.0))
+            .w(px(96.0))
+            .h(px(28.0))
             .rounded(px(6.0))
             .border_1()
             .border_color(rgba(0x00000000))
             .cursor_pointer()
             .focus_visible(|style| style.border_color(rgb(theme::player_focus())))
+            // Hit area is the full 28 px row, not the 4 px painted track.
+            .on_prepaint(move |prepaint, _window, _cx| {
+                bounds.set(Some(prepaint.bounds));
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, event: &gpui::MouseDownEvent, window, cx| {
+                    if let Some(b) = down_bounds.get() {
+                        window.focus(&down_focus, cx);
+                        let fraction = fraction_from_x(event.position.x, b);
+                        view.set_volume_fraction(fraction, cx);
+                        cx.stop_propagation();
+                    }
+                }),
+            )
+            .on_drag(
+                PlayerSliderDrag {
+                    kind: PlayerSliderKind::Volume,
+                },
+                |drag, _, _, cx| cx.new(|_| drag.clone()),
+            )
+            .on_drag_move(cx.listener(
+                move |view, event: &DragMoveEvent<PlayerSliderDrag>, _window, cx| {
+                    if event.drag(cx).kind == PlayerSliderKind::Volume
+                        && let Some(b) = drag_bounds.get()
+                    {
+                        let fraction = fraction_from_x(event.event.position.x, b);
+                        view.set_volume_fraction(fraction, cx);
+                    }
+                },
+            ))
             .on_action(cx.listener(|view, _: &crate::app::VolumeUp, window, cx| {
                 view.perform_player_action(PlayerAction::AdjustVolume(5.0), window, cx);
                 cx.stop_propagation();
@@ -581,41 +614,11 @@ impl AppView {
             .child(
                 div()
                     .id("player.volume_track")
-                    .on_prepaint(move |prepaint, _window, _cx| {
-                        bounds.set(Some(prepaint.bounds));
-                    })
                     .relative()
                     .w_full()
                     .h(px(4.0))
                     .rounded_full()
                     .bg(rgb(theme::player_progress_track()))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |view, event: &gpui::MouseDownEvent, window, cx| {
-                            if let Some(b) = down_bounds.get() {
-                                window.focus(&down_focus, cx);
-                                let fraction = fraction_from_x(event.position.x, b);
-                                view.set_volume_fraction(fraction, cx);
-                                cx.stop_propagation();
-                            }
-                        }),
-                    )
-                    .on_drag(
-                        PlayerSliderDrag {
-                            kind: PlayerSliderKind::Volume,
-                        },
-                        |drag, _, _, cx| cx.new(|_| drag.clone()),
-                    )
-                    .on_drag_move(cx.listener(
-                        move |view, event: &DragMoveEvent<PlayerSliderDrag>, _window, cx| {
-                            if event.drag(cx).kind == PlayerSliderKind::Volume
-                                && let Some(b) = drag_bounds.get()
-                            {
-                                let fraction = fraction_from_x(event.event.position.x, b);
-                                view.set_volume_fraction(fraction, cx);
-                            }
-                        },
-                    ))
                     .child(
                         div()
                             .absolute()
@@ -633,10 +636,10 @@ impl AppView {
                     .child(
                         div()
                             .absolute()
-                            .top(px(-4.0))
+                            .top(px(-5.0))
                             .left(relative(fraction))
-                            .ml(px(-6.0))
-                            .size(px(12.0))
+                            .ml(px(-7.0))
+                            .size(px(14.0))
                             .rounded_full()
                             .bg(if player.muted {
                                 rgb(theme::player_text_muted())
@@ -846,12 +849,18 @@ impl AppView {
             left = left.child(next);
         }
         // Transport stays alone in the leading group; volume belongs to the
-        // trailing group with the other playback settings.
-        let mut right = div().flex().items_center().gap(px(2.0));
-        right = right.child(mute);
+        // trailing group with the other playback settings. A small spacer
+        // keeps the volume slider from crowding the subtitle button.
+        let mut volume_group = div().flex().items_center().gap(px(2.0)).child(mute);
         if !compact {
-            right = right.child(self.render_volume_slider(player, cx));
+            volume_group = volume_group.child(self.render_volume_slider(player, cx));
         }
+        let mut right = div()
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .child(volume_group)
+            .child(div().flex_none().w(px(8.0)));
         if let Some(episodes) = episodes_trigger {
             right = right.child(episodes);
         }
