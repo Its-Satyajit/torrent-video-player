@@ -441,6 +441,24 @@ pub(crate) fn parse_plugin_urls(input: &str) -> Vec<String> {
     urls
 }
 
+/// An in-flight Add Video submission. Metadata resolution replaces the
+/// provisional request id with the torrent info hash, so remember the source
+/// reference as well and keep tracking it after resolution.
+#[derive(Clone)]
+pub(crate) struct PendingAddVideo {
+    pub(crate) provisional_id: String,
+    pub(crate) reference: String,
+}
+
+fn find_pending_add_video<'a>(
+    torrents: &'a [crate::core::state::TorrentView],
+    pending: &PendingAddVideo,
+) -> Option<&'a crate::core::state::TorrentView> {
+    torrents
+        .iter()
+        .find(|t| t.id == pending.provisional_id || t.source_reference == pending.reference)
+}
+
 /// Cached player episode context and the key it was built for.
 pub(crate) struct CachedEpisodeContext {
     pub(crate) fingerprint: u64,
@@ -456,10 +474,9 @@ pub struct AppView {
     /// Inline validation message for the Add Video dialog. Kept here so the
     /// dialog stays open with the user's text on an invalid link or path.
     pub(crate) add_video_error: Option<String>,
-    /// Provisional torrent id created by an Add Video submission. The dialog
-    /// stays open, with the Add button disabled, until that torrent resolves
-    /// metadata or fails.
-    pub(crate) add_video_pending: Option<String>,
+    /// Torrent created by an Add Video submission. The dialog stays open, with
+    /// the Add button disabled, until that torrent resolves metadata or fails.
+    pub(crate) add_video_pending: Option<PendingAddVideo>,
     pub(crate) search_input: Entity<TextInput>,
     pub(crate) discover_source_filter: Entity<TextInput>,
     pub(crate) library_search_input: Entity<TextInput>,
@@ -1426,7 +1443,10 @@ impl AppView {
             })
             .map(|t| t.id.clone());
         if let Some(id) = pending {
-            self.add_video_pending = Some(id);
+            self.add_video_pending = Some(PendingAddVideo {
+                provisional_id: id,
+                reference,
+            });
         } else {
             let failure = self
                 .coordinator
@@ -1449,11 +1469,11 @@ impl AppView {
     /// Settle an in-flight Add Video submission once its provisional torrent
     /// resolves or disappears. Returns true when the dialog state changed.
     pub fn sync_add_video_submission(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(pending_id) = self.add_video_pending.clone() else {
+        let Some(pending) = self.add_video_pending.clone() else {
             return false;
         };
         let state = self.coordinator.state();
-        match state.torrents.iter().find(|t| t.id == pending_id) {
+        match find_pending_add_video(&state.torrents, &pending) {
             Some(torrent) if torrent.status == TorrentStatus::ResolvingMetadata => false,
             Some(_) => {
                 self.add_video_pending = None;
@@ -3177,8 +3197,10 @@ impl Render for AppView {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_plugin_urls, video_surface_visible};
-    use crate::core::state::{PlaybackStatus, Screen};
+    use super::{
+        PendingAddVideo, find_pending_add_video, parse_plugin_urls, video_surface_visible,
+    };
+    use crate::core::state::{DownloadStats, PlaybackStatus, Screen, TorrentStatus, TorrentView};
 
     #[test]
     fn native_surface_hides_while_opening_or_buffering() {
@@ -3207,6 +3229,35 @@ mod tests {
             Screen::Library,
             PlaybackStatus::Playing
         ));
+    }
+
+    #[test]
+    fn add_video_pending_tracks_the_resolved_torrent_by_source_reference() {
+        let reference = "magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let pending = PendingAddVideo {
+            provisional_id: "req-1".to_string(),
+            reference: reference.to_string(),
+        };
+        let resolved = TorrentView {
+            id: "a".repeat(40),
+            info_hash: "a".repeat(40),
+            name: "Resolved".to_string(),
+            source_reference: reference.to_string(),
+            source_engine: None,
+            download_dir: std::path::PathBuf::from("/tmp"),
+            status: TorrentStatus::Paused,
+            priority: 0,
+            files: Vec::new(),
+            selected_file: None,
+            stats: DownloadStats::default(),
+            error: None,
+            added_at: 0,
+            updated_at: 0,
+        };
+        assert!(
+            find_pending_add_video(std::slice::from_ref(&resolved), &pending).is_some(),
+            "metadata resolution replaces the provisional id with the info hash"
+        );
     }
 
     #[test]
