@@ -25,6 +25,7 @@ See `docs/agents/domain.md`.
   existing code over a new abstraction, dependency or boilerplate.
 - Mark deliberate simplifications in a comment:
   `shortcut: <ceiling>, <upgrade path>`.
+- After a section or feature is complete, run compaction.
 
 ## Verification gate
 
