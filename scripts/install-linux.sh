@@ -77,8 +77,14 @@ if [ -z "$BIN_SOURCE" ]; then
 fi
 ROOT_SOURCE="$(cd "$(dirname "$BIN_SOURCE")/.." && pwd)"
 
-echo "Installing Torrent Video Player ${VERSION}..."
-install -Dm755 "$BIN_SOURCE" "$BIN_DIR/torrent-video-player"
+if [ -x "$BIN_DIR/torrent-video-player" ]; then
+  echo "Updating Torrent Video Player to ${VERSION}..."
+else
+  echo "Installing Torrent Video Player ${VERSION}..."
+fi
+mkdir -p "$BIN_DIR"
+install -m755 "$BIN_SOURCE" "$BIN_DIR/.torrent-video-player.update"
+mv -f "$BIN_DIR/.torrent-video-player.update" "$BIN_DIR/torrent-video-player"
 
 if [ -d "$ROOT_SOURCE/share/icons/hicolor" ]; then
   mkdir -p "$DATA_DIR/icons"

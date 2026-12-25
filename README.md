@@ -19,7 +19,7 @@ All documentation is indexed in [`docs/README.md`](docs/README.md). The roadmap 
 
 ## Install and run
 
-Per-user installer scripts download the latest GitHub release, verify `SHA256SUMS` and install without sudo/admin rights:
+Per-user installer scripts download the latest GitHub release, verify `SHA256SUMS` and install without sudo/admin rights. Re-run the same command any time to update; an existing install is replaced in place while your library, settings and downloads are kept.
 
 ```sh
 # Linux (x86_64 / aarch64)
@@ -29,7 +29,7 @@ bash /tmp/install-linux.sh
 ```
 
 ```powershell
-# Windows (x86_64)
+# Windows (x86_64) — close the app first when updating
 $installer = "$env:TEMP\install-windows.ps1"
 Invoke-WebRequest -UseBasicParsing \
   -Uri "https://github.com/Its-Satyajit/torrent-video-player/releases/latest/download/install-windows.ps1" \

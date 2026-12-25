@@ -79,8 +79,14 @@ try {
     $sourceDir = Split-Path -Parent $exe.FullName
 
     $installDir = Join-Path $env:LOCALAPPDATA "Programs\TorrentVideoPlayer"
+    if (Get-Process -Name "torrent-video-player" -ErrorAction SilentlyContinue) {
+        throw "Torrent Video Player is running. Close it and run this installer again to update."
+    }
     if (Test-Path $installDir) {
+        Write-Host "Updating Torrent Video Player to $versionNumber..."
         Remove-Item -Recurse -Force $installDir
+    } else {
+        Write-Host "Installing Torrent Video Player $versionNumber..."
     }
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
     Copy-Item -Path (Join-Path $sourceDir "*") -Destination $installDir -Recurse -Force
