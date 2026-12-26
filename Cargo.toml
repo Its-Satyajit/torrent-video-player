@@ -63,3 +63,8 @@ debug = 0
 
 [patch.crates-io]
 gpui = { path = "vendor/gpui-shim" }
+
+[lints.cargo]
+# x11rb is used only by the debug screenshot bridge, which is compiled out of
+# release builds by cfg(debug_assertions).
+unused_dependencies = "allow"
