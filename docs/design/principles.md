@@ -144,6 +144,33 @@ a hover tooltip and a visible focus ring. The component registry
 (`src/ui/component_registry.rs`) is the source of truth for stable
 debug/accessibility IDs.
 
+### Brand mark and app icon
+
+The brand mark (`assets/icons/app-mark.svg`) is a two-piece play triangle in
+`currentColor` — the shell paints it in `theme::ink()` on a `theme::accent()`
+tile (see `src/ui/shell.rs`). It is the only place the brand glyph is used in
+the UI; the full logo is reserved for README and marketing.
+
+The app icon (`assets/icons/app-icon.svg` / `app-icon-dark.svg`) is the
+three-piece version: the top piece is drawn at reduced opacity to read as the
+chunk still streaming in. The dark variant uses the dark-palette accent
+(#8297FF) on the dark surface (#1B2635) with a subtle hairline edge so it
+keeps an outline on dark desktops. Both are generated into `assets/icons/hicolor/`
+at 16/24/32/48/64/128/256/512 px plus a scalable SVG, and into the Windows
+`.ico` (16-256 px PNG entries).
+
+Regenerate the hicolor set and `.ico` files after editing any master SVG:
+`scripts/gen-icons.sh`. The packaging scripts (`scripts/package-linux.sh`,
+`scripts/package-windows.ps1`) pick up the generated files automatically.
+
+### Logo
+
+`assets/icons/logo-light.svg` and `logo-dark.svg` are the two-tone brand:
+the app icon tile plus the "Swarmio" wordmark in the palette's main text
+colour, with the tagline in muted text. The README picks between them via
+`prefers-color-scheme`. They are not used in the app UI — only in README and
+marketing materials.
+
 - Text buttons use the shared `button`, `primary_button`, `danger_button` and
   `ghost_button` families; the `*_with_icon` variants add a 15 px leading Lucide
   icon with the same 6 px gap, alignment and colour tokens. Icons are reserved

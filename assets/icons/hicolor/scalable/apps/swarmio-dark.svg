@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Dark-theme variant of the app mark: dark badge, light glyph. Icon themes
-     pick <name>-dark automatically on dark desktops. -->
+<!-- Dark-desktop variant of the app icon: the app's dark surface badge with a
+     hairline edge (so it keeps an outline on dark wallpapers) and the piece
+     triangle in the dark-palette accent #8297FF. Icon themes pick
+     <name>-dark automatically. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="26" fill="#101014"/>
-  <polygon points="40,28 40,100 98,64" fill="#f4f4f5"/>
-  <rect x="38" y="46" width="62" height="7" fill="#101014"/>
-  <rect x="38" y="74" width="62" height="7" fill="#101014"/>
+  <rect x="1" y="1" width="126" height="126" rx="27" fill="#1b2635" stroke="#8297ff" stroke-opacity="0.28" stroke-width="2"/>
+  <path fill="#8297ff" fill-opacity="0.55" d="M42 26 L72 44 H42 Z"/>
+  <path fill="#8297ff" d="M42 50 H82 L106 64 L82 78 H42 Z"/>
+  <path fill="#8297ff" d="M42 84 H72 L42 102 Z"/>
 </svg>

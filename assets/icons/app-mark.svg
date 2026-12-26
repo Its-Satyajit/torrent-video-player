@@ -1,3 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <path fill="currentColor" fill-rule="evenodd" d="M40 28 L98 64 L40 100 Z M38 46 H100 V53 H38 Z M38 74 H100 V81 H38 Z"/>
+  <!-- Swarmio brand glyph, colour-free: the shell paints it in theme::ink() on
+       an accent tile, so only the two-piece geometry (tip intact) is used. -->
+  <path fill="currentColor" d="M42 26 L69 42 H42 Z M42 52 H86 L106 64 L42 102 Z"/>
 </svg>
