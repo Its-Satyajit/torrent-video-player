@@ -11,8 +11,8 @@ use crate::ui::search::{
 };
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button_with_icon, danger_button_with_icon, empty_state, ghost_button_with_icon, icon,
-    primary_button_with_icon, progress_bar, tooltip_text,
+    button_with_icon, button_with_loading_icon, danger_button_with_icon, empty_state,
+    ghost_button_with_icon, icon, progress_bar, tooltip_text,
 };
 use gpui::{
     AnyElement, Context, FontWeight, Role, Toggled, Window, div, prelude::*, px, relative, rgb,
@@ -344,11 +344,11 @@ fn render_plugin_test(engine: &str, test: &PluginTestState) -> AnyElement {
                     .gap_2()
                     .text_xs()
                     .text_color(rgb(theme::text_muted()))
-                    .child(
-                        icon(LucideIcon::LoaderCircle)
-                            .size(px(13.0))
-                            .text_color(rgb(theme::accent_soft())),
-                    )
+                    .child(crate::ui::animation::spinner::spinner(
+                        "plugins.test.progress.spinner",
+                        13.0,
+                        rgb(theme::accent_soft()),
+                    ))
                     .child("Testing with predefined queries for movies, TV, anime and music…"),
             )
             .into_any_element();
@@ -792,18 +792,16 @@ impl AppView {
                 })),
             )
             .child(
-                button_with_icon(
+                button_with_loading_icon(
                     "plugins.refresh",
                     if refreshing {
                         "Reloading…"
                     } else {
                         "Reload plugins"
                     },
-                    if refreshing {
-                        LucideIcon::LoaderCircle
-                    } else {
-                        LucideIcon::RotateCw
-                    },
+                    refreshing,
+                    LucideIcon::RotateCw,
+                    false,
                 )
                 .aria_disabled(refreshing)
                 .when(refreshing, |el| el.opacity(0.6))
@@ -817,18 +815,16 @@ impl AppView {
                 })),
             )
             .child(
-                button_with_icon(
+                button_with_loading_icon(
                     "plugins.check_updates",
                     if checking_updates {
                         "Checking…"
                     } else {
                         "Check for updates"
                     },
-                    if checking_updates {
-                        LucideIcon::LoaderCircle
-                    } else {
-                        LucideIcon::RefreshCw
-                    },
+                    checking_updates,
+                    LucideIcon::RefreshCw,
+                    false,
                 )
                 .aria_disabled(checking_updates)
                 .when(checking_updates, |el| el.opacity(0.6))
@@ -1071,14 +1067,12 @@ impl AppView {
                                 .items_center()
                                 .gap_2()
                                 .child(
-                                    primary_button_with_icon(
+                                    button_with_loading_icon(
                                         "plugins.install_url",
                                         if installing { "Installing…" } else { "Install URLs" },
-                                        if installing {
-                                            LucideIcon::LoaderCircle
-                                        } else {
-                                            LucideIcon::Download
-                                        },
+                                        installing,
+                                        LucideIcon::Download,
+                                        true,
                                     )
                                     .aria_disabled(installing)
                                     .when(installing, |el| el.opacity(0.6))
@@ -1151,11 +1145,11 @@ impl AppView {
                                 .items_center()
                                 .gap_2()
                                 .min_w_0()
-                                .child(
-                                    icon(LucideIcon::LoaderCircle)
-                                        .size(px(16.0))
-                                        .text_color(rgb(theme::accent_soft())),
-                                )
+                                .child(crate::ui::animation::spinner::spinner(
+                                    "plugins.install.progress.spinner",
+                                    16.0,
+                                    rgb(theme::accent_soft()),
+                                ))
                                 .child(
                                     div()
                                         .text_sm()

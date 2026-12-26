@@ -658,7 +658,6 @@ fn render_state_overlay(
                     || matches!(status, PlaybackStatus::Opening | PlaybackStatus::Buffering)) =>
         {
             let label = overlay_label(status).unwrap_or_default();
-            let icon_kind = LucideIcon::LoaderCircle;
             Some(
                 div()
                     .id("player.state_overlay")
@@ -675,11 +674,11 @@ fn render_state_overlay(
                     .bg(rgba(theme::with_alpha(theme::player_elevated(), 0xE6)))
                     .border_1()
                     .border_color(rgba(theme::player_border()))
-                    .child(
-                        icon(icon_kind)
-                            .size(px(16.0))
-                            .text_color(rgb(theme::player_progress_fill())),
-                    )
+                    .child(crate::ui::animation::spinner::spinner(
+                        "player.state_overlay.spinner",
+                        16.0,
+                        rgb(theme::player_progress_fill()),
+                    ))
                     .child(
                         div()
                             .text_size(px(13.0))

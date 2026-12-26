@@ -5,7 +5,8 @@ use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    TextInput, button, button_with_icon, chip, danger_button_with_icon, primary_button_with_icon,
+    TextInput, button, button_with_icon, button_with_loading_icon, chip, danger_button_with_icon,
+    primary_button_with_icon,
 };
 use gpui::{
     AnyElement, Context, FontWeight, PathPromptOptions, Role, ScrollAnchor, Toggled, Window, div,
@@ -2218,18 +2219,16 @@ impl AppView {
                     desc,
                     div()
                         .child(
-                            button_with_icon(
+                            button_with_loading_icon(
                                 "settings.backup.create",
                                 if backup_creating {
                                     "Backing up…"
                                 } else {
                                     "Back up…"
                                 },
-                                if backup_creating {
-                                    LucideIcon::LoaderCircle
-                                } else {
-                                    LucideIcon::DatabaseBackup
-                                },
+                                backup_creating,
+                                LucideIcon::DatabaseBackup,
+                                false,
                             )
                             .aria_disabled(backup_creating)
                             .when(backup_creating, |el| el.opacity(0.6))
@@ -2276,18 +2275,16 @@ impl AppView {
                     desc,
                     div()
                         .child(
-                            button_with_icon(
+                            button_with_loading_icon(
                                 "settings.backup.restore",
                                 if backup_restoring {
                                     "Restoring…"
                                 } else {
                                     "Restore…"
                                 },
-                                if backup_restoring {
-                                    LucideIcon::LoaderCircle
-                                } else {
-                                    LucideIcon::Undo2
-                                },
+                                backup_restoring,
+                                LucideIcon::Undo2,
+                                false,
                             )
                             .aria_disabled(backup_restoring)
                             .when(backup_restoring, |el| el.opacity(0.6))
@@ -2411,10 +2408,16 @@ impl AppView {
                     .child(status_text),
             )
             .child(
-                button_with_icon(
+                button_with_loading_icon(
                     "settings.update_check",
-                    "Check for updates",
+                    if update.checking || update.downloading {
+                        "Checking…"
+                    } else {
+                        "Check for updates"
+                    },
+                    update.checking || update.downloading,
                     LucideIcon::RefreshCw,
+                    false,
                 )
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.coordinator.execute(Command::CheckForUpdates);

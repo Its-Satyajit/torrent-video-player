@@ -12,7 +12,10 @@ use crate::ui::widgets::{
     button, button_with_icon, chip, danger_button_with_icon, icon_only_button,
     primary_button_with_icon, source_unavailable_label, tooltip_text,
 };
-use gpui::{AnyElement, Context, FontWeight, div, img, prelude::*, px, relative, rgb, rgba};
+use gpui::{
+    Animation, AnimationExt, AnyElement, Context, FontWeight, div, img, prelude::*, px, relative,
+    rgb, rgba,
+};
 use gpui_icons::LucideIcon;
 
 fn cleaned_status_badge(id: String) -> AnyElement {
@@ -96,7 +99,17 @@ fn dialog_frame(
                         )
                         .child(close),
                 )
-                .child(body),
+                .child(body)
+                .with_animation(
+                    format!("{id}.enter"),
+                    Animation::new(std::time::Duration::from_millis(240))
+                        .with_easing(gpui::ease_in_out),
+                    move |el, delta| {
+                        el.opacity(delta.clamp(0.0, 1.0))
+                            .relative()
+                            .top(px(10.0 * (1.0 - delta)))
+                    },
+                ),
         )
         .into_any_element()
 }
@@ -401,9 +414,11 @@ impl AppView {
                             .text_xs()
                             .text_color(rgb(theme::text_muted()))
                             .child(
-                                crate::ui::widgets::icon(LucideIcon::LoaderCircle)
-                                    .size(px(12.0))
-                                    .text_color(rgb(theme::accent_soft())),
+                                crate::ui::animation::spinner::spinner(
+                                    "media_details.metadata_progress.spinner",
+                                    12.0,
+                                    rgb(theme::accent_soft()),
+                                ),
                             )
                             .child("Looking up metadata…"),
                     )

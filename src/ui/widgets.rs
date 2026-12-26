@@ -724,21 +724,39 @@ enum ButtonVariant {
     Ghost,
 }
 
+fn button_fg(variant: ButtonVariant) -> u32 {
+    match variant {
+        ButtonVariant::Primary => theme::ink(),
+        ButtonVariant::Ghost => theme::text_muted(),
+        ButtonVariant::Default | ButtonVariant::Danger => theme::text(),
+    }
+}
+
 fn build_button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,
     icon_kind: Option<LucideIcon>,
     variant: ButtonVariant,
 ) -> Stateful<Div> {
+    let leading = icon_kind.map(|icon_kind| {
+        icon(icon_kind)
+            .size(px(15.0))
+            .text_color(rgb(button_fg(variant)))
+            .into_any_element()
+    });
+    build_button_with_leading(id, label, leading, variant)
+}
+
+fn build_button_with_leading(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    leading: Option<AnyElement>,
+    variant: ButtonVariant,
+) -> Stateful<Div> {
     let id = id.into();
     let id_string = id.to_string();
     let label = label.into();
     let debug_id = id_string.clone();
-    let fg = match variant {
-        ButtonVariant::Primary => theme::ink(),
-        ButtonVariant::Ghost => theme::text_muted(),
-        ButtonVariant::Default | ButtonVariant::Danger => theme::text(),
-    };
     let mut el = div()
         .id(id)
         .role(Role::Button)
@@ -807,14 +825,67 @@ fn build_button(
                     .text_color(rgb(theme::text()))
             }),
     };
-    if let Some(icon_kind) = icon_kind {
-        el = el
-            .child(icon(icon_kind).size(px(15.0)).text_color(rgb(fg)))
-            .child(label);
+    if let Some(leading) = leading {
+        el = el.child(leading).child(label);
     } else {
         el = el.child(label);
     }
-    crate::ui::components::focusable(el)
+    crate::ui::animation::interactions::press_feedback(crate::ui::components::focusable(el))
+}
+
+fn button_with_loading_variant(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    loading: bool,
+    icon_kind: LucideIcon,
+    variant: ButtonVariant,
+) -> Stateful<Div> {
+    let id = id.into();
+    let id_string = id.to_string();
+    let leading = if loading {
+        crate::ui::animation::spinner::spinner(
+            format!("{id_string}.spinner"),
+            15.0,
+            rgb(button_fg(variant)),
+        )
+    } else {
+        icon(icon_kind)
+            .size(px(15.0))
+            .text_color(rgb(button_fg(variant)))
+            .into_any_element()
+    };
+    build_button_with_leading(id, label, Some(leading), variant)
+}
+
+/// Button whose leading icon switches to an animated spinner while loading.
+pub fn button_with_loading_icon(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    loading: bool,
+    icon_kind: LucideIcon,
+    primary: bool,
+) -> Stateful<Div> {
+    button_with_loading_variant(
+        id,
+        label,
+        loading,
+        icon_kind,
+        if primary {
+            ButtonVariant::Primary
+        } else {
+            ButtonVariant::Default
+        },
+    )
+}
+
+/// Destructive button whose leading icon becomes a spinner while running.
+pub fn danger_button_with_loading_icon(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    loading: bool,
+    icon_kind: LucideIcon,
+) -> Stateful<Div> {
+    button_with_loading_variant(id, label, loading, icon_kind, ButtonVariant::Danger)
 }
 
 /// Small styled button element.
@@ -912,7 +983,7 @@ pub fn icon_only_button(
                 .size(px(16.0))
                 .text_color(rgb(theme::text())),
         );
-    crate::ui::components::focusable(el)
+    crate::ui::animation::interactions::press_feedback(crate::ui::components::focusable(el))
 }
 
 /// Progress bar exposed as an accessibility node with a stable ID.
@@ -1387,7 +1458,7 @@ pub fn chip(
                     .text_color(rgb(theme::text()))
             });
     }
-    crate::ui::components::focusable(el)
+    crate::ui::animation::interactions::press_feedback(crate::ui::components::focusable(el))
 }
 
 #[cfg(test)]

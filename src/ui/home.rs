@@ -7,7 +7,7 @@ use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button_with_icon, empty_state, ghost_button_with_icon, primary_button_with_icon, progress_bar,
+    button_with_icon, empty_state, ghost_button_with_icon, primary_button_with_icon,
     source_unavailable_label, tooltip_text,
 };
 use gpui::{
@@ -1423,7 +1423,10 @@ impl AppView {
                     .truncate()
                     .child(t.name.clone()),
             )
-            .child(progress_bar(fraction))
+            .child(crate::ui::animation::progress::animated_progress_bar(
+                format!("home.progress.{}", t.id),
+                fraction,
+            ))
             .child(
                 div()
                     .flex()

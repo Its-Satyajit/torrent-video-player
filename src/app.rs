@@ -6,9 +6,9 @@ use crate::ui::player::{PlayerAction, PlayerMenu, UP_NEXT_DELAY, UpNext};
 use crate::ui::player_controls::PlayerControlsState;
 use crate::ui::widgets::{self, TextInput};
 use gpui::{
-    AnyElement, App, Context, DragMoveEvent, Entity, ExternalPaths, FileDropEvent, FocusHandle,
-    KeyBinding, PathPromptOptions, Render, SharedString, Subscription, Task, Window,
-    WindowAppearance, actions, div, prelude::*, px, relative, rgb, rgba,
+    Animation, AnimationExt, AnyElement, App, Context, DragMoveEvent, Entity, ExternalPaths,
+    FileDropEvent, FocusHandle, KeyBinding, PathPromptOptions, Render, SharedString, Subscription,
+    Task, Window, WindowAppearance, actions, div, prelude::*, px, relative, rgb, rgba,
 };
 use gpui_icons::LucideIcon;
 use std::path::PathBuf;
@@ -1680,11 +1680,7 @@ impl AppView {
         } else {
             action.confirm_label()
         };
-        let confirm_icon = if restore_running {
-            LucideIcon::LoaderCircle
-        } else {
-            action.confirm_icon()
-        };
+        let confirm_icon = action.confirm_icon();
         let typed_word = action.typed_confirmation_word();
         let typed_ok = typed_word.is_none_or(|word| {
             self.confirm_input
@@ -1694,13 +1690,17 @@ impl AppView {
                 .eq_ignore_ascii_case(word)
         });
         let accept_ok = typed_ok && !restore_running;
-        let accept =
-            widgets::danger_button_with_icon("confirm.accept", confirm_label, confirm_icon)
-                .aria_disabled(!accept_ok)
-                .opacity(if accept_ok { 1.0 } else { 0.5 })
-                .on_click(cx.listener(|view, _, window, cx| {
-                    view.confirm_pending_action(window, cx);
-                }));
+        let accept = widgets::danger_button_with_loading_icon(
+            "confirm.accept",
+            confirm_label,
+            restore_running,
+            confirm_icon,
+        )
+        .aria_disabled(!accept_ok)
+        .opacity(if accept_ok { 1.0 } else { 0.5 })
+        .on_click(cx.listener(|view, _, window, cx| {
+            view.confirm_pending_action(window, cx);
+        }));
         let cancel = widgets::button("confirm.cancel", "Cancel")
             .aria_disabled(restore_running)
             .when(restore_running, |el| el.opacity(0.5))
@@ -1805,11 +1805,11 @@ impl AppView {
                     .gap_2()
                     .text_xs()
                     .text_color(rgb(theme::text_muted()))
-                    .child(
-                        widgets::icon(LucideIcon::LoaderCircle)
-                            .size(px(13.0))
-                            .text_color(rgb(theme::accent_soft())),
-                    )
+                    .child(crate::ui::animation::spinner::spinner(
+                        "confirm.restore_progress.spinner",
+                        13.0,
+                        rgb(theme::accent_soft()),
+                    ))
                     .child("Restoring backup…"),
             );
         }
@@ -1983,18 +1983,16 @@ impl AppView {
                                 ),
                             )
                             .child(
-                                widgets::primary_button_with_icon(
+                                widgets::button_with_loading_icon(
                                     "add_video.submit",
                                     if self.add_video_pending.is_some() {
                                         "Adding…"
                                     } else {
                                         "Add"
                                     },
-                                    if self.add_video_pending.is_some() {
-                                        LucideIcon::LoaderCircle
-                                    } else {
-                                        LucideIcon::Plus
-                                    },
+                                    self.add_video_pending.is_some(),
+                                    LucideIcon::Plus,
+                                    true,
                                 )
                                 .aria_disabled(self.add_video_pending.is_some())
                                 .when(self.add_video_pending.is_some(), |el| el.opacity(0.5))
@@ -2709,12 +2707,12 @@ impl AppView {
                 .justify_center()
                 .px(px(if compact { 14.0 } else { 20.0 }))
                 .pt(px(12.0))
-                .child(
-                    div()
-                        .w_full()
-                        .max_w(px(720.0))
-                        .child(Self::notification_card(&notification, cx)),
-                )
+                .child(div().w_full().max_w(px(720.0)).child(
+                    crate::ui::animation::transitions::notice_enter(
+                        "notification.card.enter",
+                        Self::notification_card(&notification, cx),
+                    ),
+                ))
                 .into_any_element(),
         )
     }
@@ -2734,7 +2732,10 @@ impl AppView {
                 .top(px(20.0))
                 .right(px(16.0))
                 .w(px(width))
-                .child(Self::notification_card(&notification, cx))
+                .child(crate::ui::animation::transitions::notice_enter(
+                    "notification.overlay.enter",
+                    Self::notification_card(&notification, cx),
+                ))
                 .into_any_element(),
         )
     }
@@ -3149,7 +3150,21 @@ impl Render for AppView {
                                     .when(current != Screen::Player, |el| el.items_center())
                                     .child(
                                         div().flex().flex_col().flex_1().min_h_0().w_full().child(
-                                            div().flex_1().min_h_0().w_full().child(content),
+                                            div()
+                                                .flex_1()
+                                                .min_h_0()
+                                                .w_full()
+                                                .child(content)
+                                                .with_animation(
+                                                    format!("screen.enter.{}", current.as_str()),
+                                                    Animation::new(
+                                                        std::time::Duration::from_millis(300),
+                                                    )
+                                                    .with_easing(gpui::ease_out_quint()),
+                                                    move |el, delta| {
+                                                        el.opacity(delta.clamp(0.0, 1.0))
+                                                    },
+                                                ),
                                         ),
                                     ),
                             ),
