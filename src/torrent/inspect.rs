@@ -10,7 +10,7 @@ use crate::torrent::metadata::{
     MAX_TORRENT_METADATA_BYTES, TorrentInput, fetch_limited_url, read_limited_file,
 };
 use crate::torrent::session::TorrentSession;
-use crate::torrent::trackers::append_trackers_to_magnet;
+use crate::torrent::trackers::{append_trackers_to_magnet, prepend_trackers_to_torrent};
 use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse};
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -70,11 +70,13 @@ pub async fn inspect_list_only(
         }
         TorrentInput::TorrentFile(path) => {
             let bytes = read_limited_file(path, MAX_TORRENT_METADATA_BYTES)?;
+            let bytes = prepend_trackers_to_torrent(&bytes, &extra_trackers);
             AddTorrent::from_bytes(bytes)
         }
         TorrentInput::Url(url) => {
             let bytes =
                 fetch_limited_url(session.http_client(), url, MAX_TORRENT_METADATA_BYTES).await?;
+            let bytes = prepend_trackers_to_torrent(&bytes, &extra_trackers);
             AddTorrent::from_bytes(bytes)
         }
     };

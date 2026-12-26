@@ -24,6 +24,7 @@ use crate::search::organize::{self, DiscoverFilters, DiscoverSummary};
 use crate::search::{SearchPluginManager, SearchResult, is_magnet};
 use crate::torrent::inspect::{InspectOptions, inspect_list_only_blocking};
 use crate::torrent::metadata::TorrentInput;
+use crate::torrent::trackers::{append_magnet_trackers, magnet_trackers};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1319,9 +1320,45 @@ impl AppCoordinator {
             .unwrap_or_else(|| engine.to_string())
     }
 
+    /// Combine trackers from duplicate Discover sources for the same torrent.
+    fn merged_discover_magnet(&self, link: &str) -> String {
+        let mut source_links: Vec<String> = vec![link.to_string()];
+        if let Some(result) = self.state.search.results.iter().find(|result| {
+            result.link == link
+                || result
+                    .extra_sources
+                    .iter()
+                    .any(|source| source.link == link)
+        }) {
+            for candidate in std::iter::once(&result.link)
+                .chain(result.extra_sources.iter().map(|source| &source.link))
+            {
+                if candidate != link && !source_links.contains(candidate) {
+                    source_links.push(candidate.clone());
+                }
+            }
+        }
+        let mut extra_trackers = Vec::new();
+        for source in &source_links[1..] {
+            if !source.to_ascii_lowercase().starts_with("magnet:") {
+                continue;
+            }
+            for tracker in magnet_trackers(source) {
+                if !extra_trackers.contains(&tracker) {
+                    extra_trackers.push(tracker);
+                }
+            }
+        }
+        if extra_trackers.is_empty() {
+            return link.to_string();
+        }
+        append_magnet_trackers(link, &extra_trackers).unwrap_or_else(|_| link.to_string())
+    }
+
     pub(crate) fn complete_handoff(&mut self, link: &str, engine: &str, autoplay: bool, key: &str) {
         if is_magnet(link) {
-            if let Some(hash) = infohash_from_magnet(link)
+            let link = self.merged_discover_magnet(link);
+            if let Some(hash) = infohash_from_magnet(&link)
                 && let Some(existing) = self.reusable_torrent(&hash)
             {
                 // Never create a duplicate torrent in the session; reuse it.
@@ -1342,7 +1379,7 @@ impl AppCoordinator {
                 format!("handoff magnet engine={engine} autoplay={autoplay}"),
             );
             let engine_name = self.plugin_name(engine);
-            self.submit_torrent_from_engine(link.to_string(), None, Some(autoplay), engine_name);
+            self.submit_torrent_from_engine(link, None, Some(autoplay), engine_name);
             return;
         }
         // Torrent links fetched through the plugin handler during inspection

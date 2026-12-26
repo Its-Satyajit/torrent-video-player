@@ -56,29 +56,191 @@ pub fn parse_tracker_list(text: &str) -> Vec<String> {
     trackers
 }
 
-/// Return a magnet URI with `trackers` appended as `tr=` parameters.
-/// Existing parameters and trackers are preserved and duplicates are skipped.
+/// Trackers already present in a magnet URI, in their original order.
+pub fn magnet_trackers(raw: &str) -> Vec<String> {
+    let Ok(url) = url::Url::parse(raw) else {
+        return Vec::new();
+    };
+    if url.scheme() != "magnet" {
+        return Vec::new();
+    }
+    url.query_pairs()
+        .filter_map(|(key, value)| (key == "tr").then(|| value.into_owned()))
+        .collect()
+}
+
+/// Rewrite a .torrent payload so its tracker list starts with `trackers` and
+/// keeps the embedded trackers after them. The raw `info` dictionary is copied
+/// byte for byte, so the infohash is unchanged.
+pub fn prepend_trackers_to_torrent(bytes: &[u8], trackers: &[String]) -> Vec<u8> {
+    if trackers.is_empty() {
+        return bytes.to_vec();
+    }
+    let Ok(meta) = librqbit::torrent_from_bytes(bytes) else {
+        return bytes.to_vec();
+    };
+    let embedded: Vec<String> = meta
+        .iter_announce()
+        .filter_map(|tracker| std::str::from_utf8(tracker.as_ref()).ok())
+        .map(str::to_string)
+        .collect();
+    let mut ordered: Vec<String> = Vec::new();
+    for tracker in trackers.iter().chain(embedded.iter()) {
+        if valid_tracker(tracker) && !ordered.contains(tracker) {
+            ordered.push(tracker.clone());
+        }
+    }
+    if ordered.is_empty() {
+        return bytes.to_vec();
+    }
+    rewrite_torrent_trackers(bytes, &ordered).unwrap_or_else(|_| bytes.to_vec())
+}
+
+fn valid_tracker(raw: &str) -> bool {
+    let Ok(url) = url::Url::parse(raw) else {
+        return false;
+    };
+    matches!(url.scheme(), "udp" | "http" | "https")
+        && url.host_str().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+fn write_bencode_string(out: &mut Vec<u8>, value: &[u8]) {
+    out.extend_from_slice(value.len().to_string().as_bytes());
+    out.push(b':');
+    out.extend_from_slice(value);
+}
+
+fn parse_bencode_string(bytes: &[u8], start: usize) -> std::result::Result<(String, usize), ()> {
+    let mut pos = start;
+    let mut len = 0usize;
+    let mut saw_digit = false;
+    while let Some(byte) = bytes.get(pos) {
+        if byte.is_ascii_digit() {
+            saw_digit = true;
+            len = len
+                .checked_mul(10)
+                .and_then(|value| value.checked_add((byte - b'0') as usize))
+                .ok_or(())?;
+            pos += 1;
+        } else {
+            break;
+        }
+    }
+    if !saw_digit || bytes.get(pos) != Some(&b':') {
+        return Err(());
+    }
+    pos += 1;
+    let end = pos.checked_add(len).ok_or(())?;
+    let value = std::str::from_utf8(bytes.get(pos..end).ok_or(())?)
+        .map_err(|_| ())?
+        .to_string();
+    Ok((value, end))
+}
+
+fn skip_bencode_value(bytes: &[u8], start: usize) -> std::result::Result<usize, ()> {
+    match *bytes.get(start).ok_or(())? {
+        b'i' => {
+            let end = bytes
+                .get(start + 1..)
+                .and_then(|rest| rest.iter().position(|byte| *byte == b'e'))
+                .ok_or(())?;
+            Ok(start + 1 + end + 1)
+        }
+        b'l' | b'd' => {
+            let mut pos = start + 1;
+            while bytes.get(pos) != Some(&b'e') {
+                if bytes.get(pos).is_none() {
+                    return Err(());
+                }
+                pos = skip_bencode_value(bytes, pos)?;
+            }
+            Ok(pos + 1)
+        }
+        _ => {
+            let (_, end) = parse_bencode_string(bytes, start)?;
+            Ok(end)
+        }
+    }
+}
+
+fn rewrite_torrent_trackers(bytes: &[u8], trackers: &[String]) -> std::result::Result<Vec<u8>, ()> {
+    if bytes.first() != Some(&b'd') {
+        return Err(());
+    }
+    let mut entries: Vec<(&[u8], &[u8])> = Vec::new();
+    let mut pos = 1;
+    while bytes.get(pos) != Some(&b'e') {
+        let key_start = pos;
+        let (key, after_key) = parse_bencode_string(bytes, pos)?;
+        let value_start = after_key;
+        let value_end = skip_bencode_value(bytes, value_start)?;
+        if key != "announce" && key != "announce-list" {
+            entries.push((&bytes[key_start..after_key], &bytes[value_start..value_end]));
+        }
+        pos = value_end;
+    }
+    let mut out = Vec::with_capacity(bytes.len() + trackers.len() * 64);
+    out.push(b'd');
+    for (key, value) in entries {
+        out.extend_from_slice(key);
+        out.extend_from_slice(value);
+    }
+    out.extend_from_slice(b"8:announce");
+    write_bencode_string(&mut out, trackers[0].as_bytes());
+    out.extend_from_slice(b"13:announce-list");
+    out.push(b'l');
+    out.push(b'l');
+    for tracker in trackers {
+        write_bencode_string(&mut out, tracker.as_bytes());
+    }
+    out.extend_from_slice(b"ee");
+    out.push(b'e');
+    Ok(out)
+}
+
+/// Return a magnet URI with extra trackers appended after existing ones.
+pub fn append_magnet_trackers(raw: &str, trackers: &[String]) -> Result<String> {
+    rebuild_magnet(raw, &[], trackers)
+}
+
+/// Return a magnet URI with `trackers` placed before the magnet's own
+/// trackers. Existing trackers keep their relative order and duplicates are
+/// skipped.
 pub fn append_trackers_to_magnet(raw: &str, trackers: &[String]) -> Result<String> {
-    let mut url = url::Url::parse(raw)
+    let existing = magnet_trackers(raw);
+    rebuild_magnet(raw, trackers, &existing)
+}
+
+fn rebuild_magnet(raw: &str, leading: &[String], trailing: &[String]) -> Result<String> {
+    let url = url::Url::parse(raw)
         .map_err(|e| AppError::InvalidInput(format!("invalid magnet link: {e}")))?;
     if url.scheme() != "magnet" {
         return Err(AppError::InvalidInput(
             "expected a magnet URI when appending trackers".into(),
         ));
     }
-    let mut seen: HashSet<String> = url
+    let mut seen: HashSet<String> = HashSet::new();
+    let other_pairs: Vec<(String, String)> = url
         .query_pairs()
-        .filter_map(|(key, value)| (key == "tr").then(|| value.into_owned()))
+        .filter(|(key, _)| key != "tr")
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
         .collect();
+    let mut out = url;
+    out.set_query(None);
     {
-        let mut pairs = url.query_pairs_mut();
-        for tracker in trackers {
+        let mut pairs = out.query_pairs_mut();
+        for (key, value) in other_pairs {
+            pairs.append_pair(&key, &value);
+        }
+        for tracker in leading.iter().chain(trailing.iter()) {
             if seen.insert(tracker.clone()) {
                 pairs.append_pair("tr", tracker);
             }
         }
     }
-    Ok(url.to_string())
+    Ok(out.to_string())
 }
 
 struct TrackerCache {
@@ -312,16 +474,16 @@ mod tests {
     fn appends_trackers_to_magnets_without_losing_existing_data() {
         let magnet = "magnet:?xt=urn:btih:cab507494d02ebb1178b38f2e9d7be299c86b862&dn=Big%20Buck%20Bunny&tr=udp://existing:80/announce";
         let trackers = vec![
-            "udp://existing:80/announce".to_string(),
             "udp://tracker.example:6969/announce".to_string(),
+            "udp://existing:80/announce".to_string(),
         ];
         let appended = append_trackers_to_magnet(magnet, &trackers).unwrap();
         let parsed = librqbit::Magnet::parse(&appended).unwrap();
         assert_eq!(
             parsed.trackers,
             vec![
-                "udp://existing:80/announce",
-                "udp://tracker.example:6969/announce"
+                "udp://tracker.example:6969/announce",
+                "udp://existing:80/announce"
             ]
         );
         assert_eq!(parsed.name.as_deref(), Some("Big Buck Bunny"));
@@ -329,6 +491,22 @@ mod tests {
             append_trackers_to_magnet(&appended, &trackers).unwrap(),
             appended,
             "appending twice must be idempotent"
+        );
+    }
+
+    #[test]
+    fn torrent_rewrite_keeps_info_bytes_and_puts_curated_first() {
+        let original = b"d8:announce13:udp://old:80/4:infod4:name1:xee";
+        let rewritten = rewrite_torrent_trackers(
+            original,
+            &["udp://curated:80/".to_string(), "udp://old:80/".to_string()],
+        )
+        .unwrap();
+        let text = String::from_utf8_lossy(&rewritten);
+        assert!(text.contains("4:infod4:name1:xe"));
+        assert!(
+            text.find("udp://curated:80/").unwrap() < text.find("udp://old:80/").unwrap(),
+            "curated tracker must appear before the embedded tracker"
         );
     }
 

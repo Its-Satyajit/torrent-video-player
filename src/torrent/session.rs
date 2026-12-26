@@ -6,7 +6,9 @@ use crate::torrent::metadata::{
 };
 use crate::torrent::ownership::ManagedFileTracker;
 use crate::torrent::storage::boxed_lazy_fs_factory;
-use crate::torrent::trackers::{TrackerList, append_trackers_to_magnet};
+use crate::torrent::trackers::{
+    TrackerList, append_trackers_to_magnet, prepend_trackers_to_torrent,
+};
 use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
@@ -232,10 +234,12 @@ impl TorrentSession {
             }
             TorrentInput::TorrentFile(path) => {
                 let bytes = read_limited_file(path, MAX_TORRENT_METADATA_BYTES)?;
+                let bytes = prepend_trackers_to_torrent(&bytes, &extra_trackers);
                 AddTorrent::from_bytes(bytes)
             }
             TorrentInput::Url(url) => {
                 let bytes = fetch_limited_url(&self.http, url, MAX_TORRENT_METADATA_BYTES).await?;
+                let bytes = prepend_trackers_to_torrent(&bytes, &extra_trackers);
                 AddTorrent::from_bytes(bytes)
             }
         };
