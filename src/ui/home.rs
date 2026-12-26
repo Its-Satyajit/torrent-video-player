@@ -7,7 +7,7 @@ use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button_with_icon, empty_state, ghost_button_with_icon, primary_button_with_icon, progress_bar,
+    button_with_icon, empty_state, ghost_button_with_icon, primary_button_with_icon,
     source_unavailable_label, tooltip_text,
 };
 use gpui::{
@@ -714,8 +714,7 @@ impl AppView {
                 .child(
                     button_with_icon("home.featured.details", "Details", LucideIcon::Info)
                         .on_click(cx.listener(move |view, _, _, cx| {
-                            view.coordinator.state_mut().search.details_item =
-                                Some(item_id.clone());
+                            view.coordinator.open_media_details(&item_id);
                             cx.notify();
                         })),
                 )
@@ -743,7 +742,7 @@ impl AppView {
                 LucideIcon::ListVideo,
             )
             .on_click(cx.listener(move |view, _, _, cx| {
-                view.coordinator.state_mut().search.details_series_key = Some(key.clone());
+                view.coordinator.open_series_details(key.clone());
                 cx.notify();
             }))
             .into_any_element();
@@ -1100,7 +1099,7 @@ impl AppView {
             false,
         )
         .on_click(cx.listener(move |view, _, _, cx| {
-            view.coordinator.state_mut().search.details_item = Some(item_id.clone());
+            view.coordinator.open_media_details(&item_id);
             cx.notify();
         }))
         .into_any_element();
@@ -1145,7 +1144,7 @@ impl AppView {
             LucideIcon::ListVideo,
         )
         .on_click(cx.listener(move |view, _, _, cx| {
-            view.coordinator.state_mut().search.details_series_key = Some(key.clone());
+            view.coordinator.open_series_details(key.clone());
             cx.notify();
         }))
         .into_any_element();
@@ -1423,7 +1422,10 @@ impl AppView {
                     .truncate()
                     .child(t.name.clone()),
             )
-            .child(progress_bar(fraction))
+            .child(crate::ui::animation::progress::animated_progress_bar(
+                format!("home.progress.{}", t.id),
+                fraction,
+            ))
             .child(
                 div()
                     .flex()

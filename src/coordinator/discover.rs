@@ -377,13 +377,52 @@ impl AppCoordinator {
     /// Open the media details dialog and start the separate availability
     /// capability lookup when it is enabled and the item has a TMDB match.
     pub fn open_media_details(&mut self, item_id: &str) {
+        self.media_details_exit_deadline = None;
         self.state.search.details_item = Some(item_id.to_string());
+        self.state.search.details_series_key = None;
+        self.state.search.details_key = None;
         self.start_availability_lookup(item_id);
     }
 
-    /// Close the media details dialog and drop its availability state.
-    pub fn close_media_details(&mut self) {
+    pub fn open_series_details(&mut self, key: String) {
+        self.media_details_exit_deadline = None;
+        self.state.search.details_series_key = Some(key);
         self.state.search.details_item = None;
+        self.state.search.details_key = None;
+    }
+
+    pub fn open_search_details(&mut self, key: String) {
+        self.media_details_exit_deadline = None;
+        self.state.search.details_key = Some(key);
+        self.state.search.details_item = None;
+        self.state.search.details_series_key = None;
+    }
+
+    pub fn media_details_open(&self) -> bool {
+        self.state.search.details_item.is_some()
+            || self.state.search.details_series_key.is_some()
+            || self.state.search.details_key.is_some()
+    }
+
+    pub fn media_details_closing(&self) -> bool {
+        self.media_details_exit_deadline.is_some()
+    }
+
+    /// Start the media details exit transition while keeping its content
+    /// available to the renderer until the deadline passes.
+    pub fn begin_close_media_details(&mut self) {
+        if self.media_details_open() && self.media_details_exit_deadline.is_none() {
+            self.media_details_exit_deadline =
+                Some(std::time::Instant::now() + std::time::Duration::from_millis(180));
+        }
+    }
+
+    /// Close the media details dialog immediately and drop its availability state.
+    pub fn close_media_details(&mut self) {
+        self.media_details_exit_deadline = None;
+        self.state.search.details_item = None;
+        self.state.search.details_series_key = None;
+        self.state.search.details_key = None;
         self.state.search.availability = crate::core::state::AvailabilityState::Idle;
     }
 

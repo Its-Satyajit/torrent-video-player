@@ -18,7 +18,10 @@ fn open_app_with_dirs(
 ) -> (Entity<AppView>, VisualTestContext) {
     let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
     let mut cx = TestAppContext::single();
-    cx.update(register_keybindings);
+    cx.update(|cx| {
+        register_keybindings(cx);
+        cx.set_reduce_motion(true);
+    });
     let (root, vcx) =
         cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
     let mut vcx = vcx.clone();
@@ -57,7 +60,10 @@ fn open_app_with_plugin_dirs(
         std::thread::sleep(Duration::from_millis(25));
     }
     let mut cx = TestAppContext::single();
-    cx.update(register_keybindings);
+    cx.update(|cx| {
+        register_keybindings(cx);
+        cx.set_reduce_motion(true);
+    });
     let (root, vcx) =
         cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
     let mut vcx = vcx.clone();
@@ -1088,7 +1094,10 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
     }
     let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
     let mut cx = TestAppContext::single();
-    cx.update(register_keybindings);
+    cx.update(|cx| {
+        register_keybindings(cx);
+        cx.set_reduce_motion(true);
+    });
     let (root, vcx) =
         cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
     let mut vcx = vcx.clone();
@@ -2921,7 +2930,10 @@ fn add_video_paste_history_remove_and_clear() {
     }
     let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
     let mut cx = TestAppContext::single();
-    cx.update(register_keybindings);
+    cx.update(|cx| {
+        register_keybindings(cx);
+        cx.set_reduce_motion(true);
+    });
     let (root, vcx) =
         cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
     let mut vcx = vcx.clone();
@@ -3040,7 +3052,10 @@ fn home_and_history_clean_titles_show_filenames_and_human_dates() {
     }
     let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
     let mut cx = TestAppContext::single();
-    cx.update(register_keybindings);
+    cx.update(|cx| {
+        register_keybindings(cx);
+        cx.set_reduce_motion(true);
+    });
     let (root, vcx) =
         cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
     let mut vcx = vcx.clone();
@@ -3175,7 +3190,10 @@ fn redesigned_home_and_library_shelves_do_not_overlap() {
     }
     let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
     let mut cx = TestAppContext::single();
-    cx.update(register_keybindings);
+    cx.update(|cx| {
+        register_keybindings(cx);
+        cx.set_reduce_motion(true);
+    });
     let (root, vcx) =
         cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
     let mut vcx = vcx.clone();
@@ -4832,7 +4850,10 @@ fn plugins_page_bulk_selection_persists_across_search_and_actions_apply_to_all()
         }
     }
     let mut cx = TestAppContext::single();
-    cx.update(register_keybindings);
+    cx.update(|cx| {
+        register_keybindings(cx);
+        cx.set_reduce_motion(true);
+    });
     let (root, vcx) =
         cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
     let mut vcx = vcx.clone();
@@ -5679,7 +5700,10 @@ fn debug_gpui_source_plugin_is_shown_for_search_torrents() {
     }
     let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
     let mut cx = TestAppContext::single();
-    cx.update(register_keybindings);
+    cx.update(|cx| {
+        register_keybindings(cx);
+        cx.set_reduce_motion(true);
+    });
     let (root, vcx) =
         cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
     let mut vcx = vcx.clone();

@@ -6,7 +6,7 @@ use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
     button_with_icon, chip, danger_button_with_icon, empty_state, ghost_button_with_icon, icon,
-    icon_only_button, primary_button_with_icon, progress_bar, tooltip_text,
+    icon_only_button, primary_button_with_icon, tooltip_text,
 };
 use gpui::{AnyElement, Context, FontWeight, Window, div, list, prelude::*, px, rgb, rgba};
 use gpui_icons::LucideIcon;
@@ -225,12 +225,11 @@ fn restoring_badge(torrent_id: &str) -> AnyElement {
         .text_xs()
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgb(fg))
-        .child(
-            icon(LucideIcon::LoaderCircle)
-                .size(px(11.0))
-                .flex_none()
-                .text_color(rgb(fg)),
-        )
+        .child(crate::ui::animation::spinner::spinner(
+            format!("downloads.torrent.{torrent_id}.restoring.spinner"),
+            11.0,
+            rgb(fg),
+        ))
         .child("Restoring…")
         .into_any_element()
 }
@@ -1067,7 +1066,10 @@ impl AppView {
             .flex_none()
             .when(!compact, |el| el.w(px(PROGRESS_COLUMN)))
             .when(compact, |el| el.w_full())
-            .child(progress_bar(fraction))
+            .child(crate::ui::animation::progress::animated_progress_bar(
+                format!("downloads.progress.{}", t.id),
+                fraction,
+            ))
             .child(
                 div()
                     .flex()

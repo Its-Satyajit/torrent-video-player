@@ -4,8 +4,7 @@ use crate::ui::components;
 use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    button_with_icon, danger_button_with_icon, empty_state, primary_button_with_icon, progress_bar,
-    tooltip_text,
+    button_with_icon, danger_button_with_icon, empty_state, primary_button_with_icon, tooltip_text,
 };
 use gpui::{
     AnyElement, Context, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb, rgba,
@@ -305,7 +304,10 @@ impl AppView {
                 .flex_none()
                 .when(!compact, |el| el.w(px(PROGRESS_COLUMN)))
                 .when(compact, |el| el.w_full())
-                .child(progress_bar(progress))
+                .child(crate::ui::animation::progress::animated_progress_bar(
+                    format!("history.progress.{}", entry.id),
+                    progress,
+                ))
                 .child(
                     div()
                         .id(played_id.clone())

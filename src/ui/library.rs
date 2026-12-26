@@ -993,7 +993,7 @@ impl AppView {
             LucideIcon::ListVideo,
         )
         .on_click(cx.listener(move |view, _, _, cx| {
-            view.coordinator.state_mut().search.details_series_key = Some(key.clone());
+            view.coordinator.open_series_details(key.clone());
             cx.notify();
         }))
         .into_any_element();

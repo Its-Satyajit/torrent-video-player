@@ -507,7 +507,7 @@ impl AppView {
         let details_id = format!("search.result.{index}.details");
         let details_button = row_icon_button(details_id, "View details", LucideIcon::Info)
             .on_click(cx.listener(move |view, _, _, cx| {
-                view.coordinator.state_mut().search.details_key = Some(key_details.clone());
+                view.coordinator.open_search_details(key_details.clone());
                 cx.notify();
             }));
         let description_option = desc_link.as_ref().map(|desc| {

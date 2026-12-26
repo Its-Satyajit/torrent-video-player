@@ -212,6 +212,8 @@ pub struct AppCoordinator {
     pending_play_position: Option<f64>,
     last_saved_error: Option<String>,
     shutdown_done: bool,
+    /// Deadline for finishing the closing animation of media details.
+    media_details_exit_deadline: Option<Instant>,
     test_initial_peers: Option<Vec<std::net::SocketAddr>>,
     thumbnail_dir: PathBuf,
     thumbnail_attempts: HashSet<(String, usize)>,
@@ -379,6 +381,7 @@ impl AppCoordinator {
             pending_play_position: None,
             last_saved_error: None,
             shutdown_done: false,
+            media_details_exit_deadline: None,
             test_initial_peers: None,
             thumbnail_dir,
             thumbnail_attempts: HashSet::new(),
@@ -472,6 +475,7 @@ impl AppCoordinator {
             pending_play_position: None,
             last_saved_error: None,
             shutdown_done: false,
+            media_details_exit_deadline: None,
             test_initial_peers: None,
             thumbnail_dir,
             thumbnail_attempts: HashSet::new(),
@@ -3509,6 +3513,13 @@ impl AppCoordinator {
             if self.process_player_events().changed {
                 changed = true;
             }
+            if self
+                .media_details_exit_deadline
+                .is_some_and(|deadline| Instant::now() >= deadline)
+            {
+                self.close_media_details();
+                changed = true;
+            }
             if self.last_stats_poll.elapsed() >= Duration::from_millis(400) {
                 self.last_stats_poll = Instant::now();
                 if self.poll_torrent_stats() {
@@ -4923,6 +4934,30 @@ mod metadata_busy_tests {
         coord.state.media_items.push(item);
         let id = coord.state.media_items[0].id.clone();
         (coord, tmp, id)
+    }
+
+    #[test]
+    fn media_details_exit_retains_content_until_deadline_and_reopen_cancels_it() {
+        let (mut coord, _tmp, id) = coordinator_with_item();
+        coord.open_media_details(&id);
+        assert!(coord.media_details_open());
+        assert!(!coord.media_details_closing());
+
+        coord.begin_close_media_details();
+        assert!(coord.media_details_closing());
+        assert!(
+            coord.media_details_open(),
+            "content stays available while the exit animation runs"
+        );
+
+        coord.open_media_details(&id);
+        assert!(!coord.media_details_closing());
+
+        coord.begin_close_media_details();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        coord.process_events();
+        assert!(!coord.media_details_open());
+        assert!(!coord.media_details_closing());
     }
 
     #[test]
