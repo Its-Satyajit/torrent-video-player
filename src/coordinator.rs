@@ -3841,6 +3841,9 @@ impl AppCoordinator {
                     file_index,
                     local_path.as_deref(),
                 );
+                if let (Some(torrent_id), Some(file_index)) = (torrent_id.as_deref(), file_index) {
+                    self.apply_thumbnail_poster(torrent_id, file_index);
+                }
             }
             AppEvent::ThumbnailFailed {
                 torrent_id,
@@ -4839,6 +4842,50 @@ mod metadata_busy_tests {
         coord.state.media_items.push(item);
         let id = coord.state.media_items[0].id.clone();
         (coord, tmp, id)
+    }
+
+    #[test]
+    fn generated_thumbnail_becomes_a_poster_when_none_exists() {
+        use crate::core::state::{DownloadStats, TorrentStatus, TorrentView};
+
+        let (mut coord, _tmp, id) = coordinator_with_item();
+        let hash = "f".repeat(40);
+        coord.state.upsert_torrent(TorrentView {
+            id: hash.clone(),
+            info_hash: hash.clone(),
+            name: "Lookup.Movie.2024".to_string(),
+            source_reference: format!("magnet:?xt=urn:btih:{hash}"),
+            source_engine: None,
+            download_dir: std::path::PathBuf::from("/tmp"),
+            status: TorrentStatus::Completed,
+            priority: 0,
+            files: Vec::new(),
+            selected_file: Some(0),
+            stats: DownloadStats::default(),
+            error: None,
+            added_at: 0,
+            updated_at: 0,
+        });
+        let poster =
+            crate::library::thumbnails::torrent_thumbnail_path(&coord.thumbnail_dir, &hash, 0);
+        std::fs::create_dir_all(poster.parent().unwrap()).unwrap();
+        std::fs::write(&poster, b"png").unwrap();
+        coord.apply_event(AppEvent::ThumbnailReady {
+            torrent_id: Some(hash.clone()),
+            file_index: Some(0),
+            local_path: None,
+        });
+        let item = coord
+            .state
+            .media_items
+            .iter()
+            .find(|item| item.id == id)
+            .unwrap();
+        assert_eq!(
+            item.poster_path.as_deref(),
+            poster.to_str(),
+            "a video frame fills the empty poster slot"
+        );
     }
 
     #[test]

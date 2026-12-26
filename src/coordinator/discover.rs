@@ -174,6 +174,7 @@ impl AppCoordinator {
             }
             Err(e) => log("media", format!("failed to load media items: {e}")),
         }
+        self.backfill_missing_posters_from_thumbnails();
         self.backfill_media_origins();
     }
 
@@ -517,7 +518,41 @@ impl AppCoordinator {
         )
     }
 
-    fn upsert_media_item(&mut self, item: MediaItem) {
+    /// Reuse already cached video thumbnails as posters for items that still
+    /// have no poster, including items created before this fallback existed.
+    fn backfill_missing_posters_from_thumbnails(&mut self) {
+        let mut changed = Vec::new();
+        for item in self.state.media_items.iter_mut() {
+            if item.poster_path.is_some() || item.user_poster_path.is_some() {
+                continue;
+            }
+            let thumb = crate::library::thumbnails::torrent_thumbnail_path(
+                &self.thumbnail_dir,
+                &item.info_hash,
+                item.video.torrent_file_index,
+            );
+            if thumb.is_file() {
+                item.poster_path = Some(thumb.to_string_lossy().to_string());
+                item.updated_at = crate::core::state::now_unix();
+                changed.push(item.clone());
+            }
+        }
+        for item in changed {
+            self.persist_media_item(&item);
+        }
+    }
+
+    fn upsert_media_item(&mut self, mut item: MediaItem) {
+        if item.poster_path.is_none() && item.user_poster_path.is_none() {
+            let thumb = crate::library::thumbnails::torrent_thumbnail_path(
+                &self.thumbnail_dir,
+                &item.info_hash,
+                item.video.torrent_file_index,
+            );
+            if thumb.is_file() {
+                item.poster_path = Some(thumb.to_string_lossy().to_string());
+            }
+        }
         if let Some(existing) = self
             .state
             .media_items
@@ -546,6 +581,35 @@ impl AppCoordinator {
                 "media",
                 format!("failed to persist media item {}: {e}", item.id),
             );
+        }
+    }
+
+    /// Use a generated video thumbnail as a cached poster when the item has
+    /// no poster from the torrent or an external provider.
+    pub(crate) fn apply_thumbnail_poster(&mut self, torrent_id: &str, file_index: usize) {
+        let Some(info_hash) = self
+            .state
+            .torrent(torrent_id)
+            .map(|torrent| torrent.info_hash.clone())
+        else {
+            return;
+        };
+        let Some(path) = self.thumbnail_for_torrent(&info_hash, file_index) else {
+            return;
+        };
+        let poster_path = path.to_string_lossy().to_string();
+        let mut changed = Vec::new();
+        for item in self.state.media_items.iter_mut().filter(|item| {
+            item.info_hash == info_hash && item.video.torrent_file_index == file_index
+        }) {
+            if item.poster_path.is_none() && item.user_poster_path.is_none() {
+                item.poster_path = Some(poster_path.clone());
+                item.updated_at = crate::core::state::now_unix();
+                changed.push(item.clone());
+            }
+        }
+        for item in changed {
+            self.persist_media_item(&item);
         }
     }
 
