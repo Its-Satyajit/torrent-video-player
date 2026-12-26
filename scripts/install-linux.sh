@@ -110,6 +110,25 @@ if [ -f "$ROOT_SOURCE/LICENSE" ]; then
   cp "$ROOT_SOURCE/LICENSE" "$DATA_DIR/doc/swarmio/LICENSE"
 fi
 
+# Remove the old Torrent Video Player install so only one app remains.
+LEGACY_BIN="$BIN_DIR/torrent-video-player"
+if [ -e "$LEGACY_BIN" ]; then
+  rm -f "$LEGACY_BIN"
+  echo "Removed old binary $LEGACY_BIN"
+fi
+LEGACY_DESKTOP="$DATA_DIR/applications/torrent-video-player.desktop"
+if [ -f "$LEGACY_DESKTOP" ]; then
+  rm -f "$LEGACY_DESKTOP"
+fi
+if [ -d "$DATA_DIR/icons/hicolor" ]; then
+  find "$DATA_DIR/icons/hicolor" -type f \( \
+    -name 'torrent-video-player.png' -o -name 'torrent-video-player-dark.png' -o \
+    -name 'torrent-video-player.svg' -o -name 'torrent-video-player-dark.svg' \
+  \) -delete
+fi
+if [ -d "$DATA_DIR/doc/torrent-video-player" ]; then
+  rm -rf "$DATA_DIR/doc/torrent-video-player"
+fi
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$DATA_DIR/applications" >/dev/null 2>&1 || true
 fi

@@ -82,6 +82,18 @@ try {
     if (Get-Process -Name "swarmio" -ErrorAction SilentlyContinue) {
         throw "Swarmio is running. Close it and run this installer again to update."
     }
+    if (Get-Process -Name "torrent-video-player" -ErrorAction SilentlyContinue) {
+        throw "Torrent Video Player is running. Close it and run this installer again."
+    }
+    $legacyInstallDir = Join-Path $env:LOCALAPPDATA "Programs\TorrentVideoPlayer"
+    if (Test-Path $legacyInstallDir) {
+        Remove-Item -Recurse -Force $legacyInstallDir
+        Write-Host "Removed old install $legacyInstallDir"
+    }
+    $legacyShortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Torrent Video Player.lnk"
+    if (Test-Path $legacyShortcut) {
+        Remove-Item -Force $legacyShortcut
+    }
     if (Test-Path $installDir) {
         Write-Host "Updating Swarmio to $versionNumber..."
         Remove-Item -Recurse -Force $installDir
