@@ -136,11 +136,13 @@ For end users, the installer scripts fetch the latest GitHub release archives
 and verify `SHA256SUMS` before installing a per-user copy:
 
 ```sh
-curl -fsSL https://github.com/Its-Satyajit/swarmio/releases/latest/download/install-linux.sh | bash
+curl -fsSL -o /tmp/install-linux.sh \
+  https://github.com/Its-Satyajit/swarmio/releases/latest/download/install-linux.sh
+bash /tmp/install-linux.sh          # Linux x86_64 / aarch64
 ```
 
 ```powershell
-powershell -ExecutionPolicy Bypass -Command "irm https://github.com/Its-Satyajit/swarmio/releases/latest/download/install-windows.ps1 | iex"
+Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/Its-Satyajit/swarmio/releases/latest/download/install-windows.ps1" -OutFile "$env:TEMP\install-windows.ps1"; powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-windows.ps1"   # Windows x86_64
 ```
 
 The Linux script installs the binary to `~/.local/bin` and desktop assets to
