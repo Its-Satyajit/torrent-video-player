@@ -291,6 +291,17 @@ impl AppView {
             self.player_menu == Some(super::PlayerMenu::Shortcuts),
             PlayerAction::OpenMenu(super::PlayerMenu::Shortcuts),
         );
+        let hide_controls = player_icon_button(
+            self,
+            cx,
+            "player.hide_controls",
+            "Hide player controls",
+            LucideIcon::EyeOff,
+            PlayerButtonSize::Lg,
+            false,
+            false,
+            PlayerAction::HideControls,
+        );
         let more = player_icon_button(
             self,
             cx,
@@ -406,6 +417,7 @@ impl AppView {
             .child(title_block)
             .child(div().flex_1())
             .child(shortcuts)
+            .child(hide_controls)
             .child(more);
 
         div()

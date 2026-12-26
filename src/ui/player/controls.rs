@@ -93,6 +93,18 @@ fn tooltip_with_shortcut(label: &str, id: &str) -> String {
 
 /// Reusable gpuicn/Nova-style icon button for the player chrome.
 #[allow(clippy::too_many_arguments)]
+fn player_click_restores_root_focus(action: &PlayerAction) -> bool {
+    !matches!(
+        action,
+        PlayerAction::OpenMenu(_)
+            | PlayerAction::More
+            | PlayerAction::CloseMenu
+            | PlayerAction::ToggleDiagnostics
+            | PlayerAction::CloseDiagnostics
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn player_icon_button(
     view: &mut AppView,
     cx: &mut Context<AppView>,
@@ -114,7 +126,6 @@ pub(crate) fn player_icon_button(
             | "player.settings"
     );
     let focus = view.player_focus_handle(cx, id, control_tab_index(id));
-    let click_focus = focus.clone();
     let pixels = size.pixels();
     let icon_pixels = size.icon_pixels();
     let debug_id = id.to_string();
@@ -170,8 +181,11 @@ pub(crate) fn player_icon_button(
                 }),
         )
         .on_click(cx.listener(move |view, _, window, cx| {
-            window.focus(&click_focus, cx);
+            let restore_focus = player_click_restores_root_focus(&click_action);
             view.perform_player_action(click_action.clone(), window, cx);
+            if restore_focus {
+                window.focus(&view.focus_handle, cx);
+            }
         }))
         .on_action(
             cx.listener(move |view, _: &crate::app::ActivateControl, window, cx| {
@@ -241,7 +255,6 @@ pub(crate) fn player_text_button(
 ) -> Stateful<Div> {
     let menu_trigger = id == "player.speed";
     let focus = view.player_focus_handle(cx, id, control_tab_index(id));
-    let click_focus = focus.clone();
     let debug_id = id.to_string();
     let accessibility_id = id.to_string();
     let tooltip_label = tooltip_with_shortcut(label, id);
@@ -288,8 +301,11 @@ pub(crate) fn player_text_button(
         .tooltip(tooltip_text(tooltip_label))
         .child(text.to_string())
         .on_click(cx.listener(move |view, _, window, cx| {
-            window.focus(&click_focus, cx);
+            let restore_focus = player_click_restores_root_focus(&click_action);
             view.perform_player_action(click_action.clone(), window, cx);
+            if restore_focus {
+                window.focus(&view.focus_handle, cx);
+            }
         }))
         .on_action(
             cx.listener(move |view, _: &crate::app::ActivateControl, window, cx| {
@@ -312,7 +328,6 @@ fn player_play_button(
         _ => ("Play", LucideIcon::Play),
     };
     let focus = view.player_focus_handle(cx, "player.play_pause", 12);
-    let click_focus = focus.clone();
     let click_action = PlayerAction::TogglePlay;
     div()
         .id("player.play_pause")
@@ -346,8 +361,8 @@ fn player_play_button(
                 .text_color(rgb(theme::PLAYER_INK)),
         )
         .on_click(cx.listener(move |view, _, window, cx| {
-            window.focus(&click_focus, cx);
             view.perform_player_action(click_action.clone(), window, cx);
+            window.focus(&view.focus_handle, cx);
         }))
         .on_action(
             cx.listener(move |view, _: &crate::app::ActivateControl, window, cx| {

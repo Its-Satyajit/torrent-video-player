@@ -20,6 +20,7 @@ pub struct PlayerControlsState {
     pointer_over_controls: bool,
     focus_within: bool,
     menu_open: bool,
+    manual_hidden: bool,
 }
 
 impl Default for PlayerControlsState {
@@ -38,6 +39,7 @@ impl PlayerControlsState {
             pointer_over_controls: false,
             focus_within: false,
             menu_open: false,
+            manual_hidden: false,
         }
     }
 
@@ -60,6 +62,7 @@ impl PlayerControlsState {
     /// and returns true when the visible target changed.
     pub fn record_activity(&mut self, now: Instant) -> bool {
         self.last_activity = now;
+        self.manual_hidden = false;
         if self.visible {
             false
         } else {
@@ -67,6 +70,19 @@ impl PlayerControlsState {
             self.opacity = 1.0;
             true
         }
+    }
+
+    /// Hide the controls immediately at the user's request and keep them hidden
+    /// until the next pointer or keyboard activity.
+    pub fn hide_now(&mut self, now: Instant) -> bool {
+        self.last_activity = now;
+        self.pointer_over_controls = false;
+        self.focus_within = false;
+        self.menu_open = false;
+        self.manual_hidden = true;
+        let changed = self.visible;
+        self.visible = false;
+        changed
     }
 
     /// Keep controls visible while the pointer hovers the overlay chrome.
@@ -121,7 +137,9 @@ impl PlayerControlsState {
             || self.focus_within
             || self.menu_open
             || self.pointer_over_controls;
-        if hold {
+        if self.manual_hidden {
+            self.visible = false;
+        } else if hold {
             // Paused/opening/buffering/seeking/ended/failed/idle, focused
             // controls, open menus and hovered chrome always keep controls up
             // and reset the idle clock for when playback resumes.
@@ -260,6 +278,23 @@ mod tests {
         assert!(controls.is_visible());
         assert!(controls.sync(PlaybackStatus::Playing, paused_at + IDLE_TIMEOUT, false));
         assert!(!controls.is_visible());
+    }
+
+    #[test]
+    fn manual_hide_keeps_controls_hidden_until_activity() {
+        let start = Instant::now();
+        let mut controls = PlayerControlsState::new(start);
+        assert!(controls.hide_now(start));
+        assert!(!controls.is_visible());
+        controls.sync(
+            PlaybackStatus::Paused,
+            start + Duration::from_secs(1),
+            false,
+        );
+        assert!(!controls.is_visible(), "manual hide wins while paused");
+        controls.record_activity(start + Duration::from_secs(2));
+        assert!(controls.is_visible());
+        assert!(!controls.is_animating());
     }
 
     #[test]

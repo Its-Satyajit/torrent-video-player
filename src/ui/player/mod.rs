@@ -121,6 +121,7 @@ pub(crate) enum PlayerAction {
     ToggleDiagnostics,
     CloseDiagnostics,
     ToggleFullscreen,
+    HideControls,
     StopPlayback,
     CloseMenu,
     CanvasClick,
@@ -718,6 +719,13 @@ impl AppView {
             PlayerAction::ToggleFullscreen => {
                 window.toggle_fullscreen();
                 self.is_fullscreen = window.is_fullscreen();
+                cx.notify();
+            }
+            PlayerAction::HideControls => {
+                self.player_menu = None;
+                self.player_diagnostics_open = false;
+                self.player_controls.hide_now(now);
+                window.focus(&self.focus_handle, cx);
                 cx.notify();
             }
             PlayerAction::CanvasClick => {
