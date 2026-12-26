@@ -103,7 +103,17 @@ impl AppView {
     /// or the 64 px icon-only rail when the user collapsed it.
     pub(crate) fn render_sidebar(&self, current: Screen, cx: &mut Context<Self>) -> AnyElement {
         let collapsed = self.sidebar_collapsed;
-        div()
+        let target_width = if collapsed {
+            layout::SIDEBAR_COLLAPSED_WIDTH
+        } else {
+            layout::SIDEBAR_WIDTH
+        };
+        let start_width = if collapsed {
+            layout::SIDEBAR_WIDTH
+        } else {
+            layout::SIDEBAR_COLLAPSED_WIDTH
+        };
+        let sidebar = div()
             .id("shell.sidebar")
             .role(Role::Navigation)
             .aria_label("Primary navigation")
@@ -111,13 +121,10 @@ impl AppView {
             .debug_selector(|| "shell.sidebar".to_string())
             .flex()
             .flex_col()
-            .w(px(if collapsed {
-                layout::SIDEBAR_COLLAPSED_WIDTH
-            } else {
-                layout::SIDEBAR_WIDTH
-            }))
+            .w(px(target_width))
             .h_full()
             .flex_shrink_0()
+            .overflow_hidden()
             .bg(rgba(theme::glass()))
             .backdrop_blur(px(18.0))
             .border_r_1()
@@ -156,8 +163,23 @@ impl AppView {
                             .into_iter()
                             .map(|item| self.sidebar_nav_item(item, current, collapsed, cx)),
                     ),
-            )
-            .into_any_element()
+            );
+        if self.sidebar_animate {
+            sidebar
+                .with_animation(
+                    format!("shell.sidebar.width.{collapsed}"),
+                    Animation::new(std::time::Duration::from_millis(300))
+                        .with_easing(gpui::ease_in_out),
+                    move |el, delta| {
+                        let width =
+                            start_width + (target_width - start_width) * delta.clamp(0.0, 1.0);
+                        el.w(px(width))
+                    },
+                )
+                .into_any_element()
+        } else {
+            sidebar.into_any_element()
+        }
     }
 
     /// Header of the collapsed rail: the expand button, centred so it stays

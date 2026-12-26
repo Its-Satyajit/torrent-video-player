@@ -470,7 +470,7 @@ pub(crate) struct CachedEpisodeContext {
 pub struct AppView {
     pub(crate) coordinator: AppCoordinator,
     pub(crate) torrent_input: Entity<TextInput>,
-    pub(crate) add_video_open: bool,
+    pub(crate) add_video_presence: crate::ui::animation::transitions::DialogPresence,
     /// Inline validation message for the Add Video dialog. Kept here so the
     /// dialog stays open with the user's text on an invalid link or path.
     pub(crate) add_video_error: Option<String>,
@@ -485,7 +485,9 @@ pub struct AppView {
     pub(crate) plugin_url_input: Entity<TextInput>,
     pub(crate) poster_url_input: Entity<TextInput>,
     pub(crate) pending_plugin_install: Option<PluginInstallTarget>,
+    pub(crate) plugin_trust_presence: crate::ui::animation::transitions::DialogPresence,
     pub(crate) pending_confirmation: Option<DestructiveAction>,
+    pub(crate) confirm_presence: crate::ui::animation::transitions::DialogPresence,
     /// A confirmed restore is running; the dialog stays open until the
     /// coordinator clears `backup_restoring`.
     pub(crate) restore_in_dialog: bool,
@@ -618,6 +620,8 @@ pub struct AppView {
     pub(crate) profile_menu_open: bool,
     /// User preference: the desktop sidebar rendered as the 64 px icon rail.
     pub(crate) sidebar_collapsed: bool,
+    /// Set after the first explicit toggle so startup does not animate the rail.
+    pub(crate) sidebar_animate: bool,
     pub(crate) details_torrent_id: Option<String>,
     pub(crate) details_show_technical: bool,
     pub(crate) details_show_other_files: bool,
@@ -1009,7 +1013,7 @@ impl AppView {
         Self {
             coordinator,
             torrent_input,
-            add_video_open: false,
+            add_video_presence: crate::ui::animation::transitions::DialogPresence::default(),
             add_video_error: None,
             add_video_pending: None,
             search_input,
@@ -1020,7 +1024,9 @@ impl AppView {
             plugin_url_input,
             poster_url_input,
             pending_plugin_install: None,
+            plugin_trust_presence: crate::ui::animation::transitions::DialogPresence::default(),
             pending_confirmation: None,
+            confirm_presence: crate::ui::animation::transitions::DialogPresence::default(),
             restore_in_dialog: false,
             confirm_input,
             confirm_cancel_focus,
@@ -1108,6 +1114,7 @@ impl AppView {
             topnav_menu_open: false,
             profile_menu_open: false,
             sidebar_collapsed,
+            sidebar_animate: false,
             details_torrent_id: None,
             details_show_technical: false,
             details_show_other_files: false,
@@ -1143,6 +1150,7 @@ impl AppView {
     /// the choice for the next launch.
     pub(crate) fn toggle_sidebar_collapsed(&mut self, cx: &mut Context<Self>) {
         self.sidebar_collapsed = !self.sidebar_collapsed;
+        self.sidebar_animate = true;
         self.coordinator
             .set_sidebar_collapsed(self.sidebar_collapsed);
         cx.notify();
@@ -1460,7 +1468,7 @@ impl AppView {
             } else {
                 self.torrent_input
                     .update(cx, |input, cx| input.set_text("", cx));
-                self.add_video_open = false;
+                self.add_video_presence.force_close();
             }
         }
         cx.notify();
@@ -1478,7 +1486,7 @@ impl AppView {
             Some(_) => {
                 self.add_video_pending = None;
                 self.add_video_error = None;
-                self.add_video_open = false;
+                self.add_video_presence.force_close();
                 self.torrent_input
                     .update(cx, |input, cx| input.set_text("", cx));
                 cx.notify();
@@ -1507,7 +1515,7 @@ impl AppView {
     /// video locally, and report unsupported files.
     pub fn handle_dropped_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         self.drag_overlay = false;
-        self.add_video_open = false;
+        self.add_video_presence.force_close();
         let dropped = classify_dropped_paths(paths);
         log(
             "ui",
@@ -1586,7 +1594,7 @@ impl AppView {
             Ok(Ok(Some(paths))) => {
                 if let Some(path) = paths.into_iter().next() {
                     let _ = view.update(cx, |view, cx| {
-                        view.add_video_open = false;
+                        view.add_video_presence.force_close();
                         view.coordinator.execute(Command::AddTorrent {
                             reference: path.to_string_lossy().to_string(),
                             download_dir: None,
@@ -1617,6 +1625,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) {
         self.pending_confirmation = Some(action);
+        self.confirm_presence.open();
         self.confirm_focus_pending = true;
         self.confirm_input
             .update(cx, |input, cx| input.set_text("", cx));
@@ -1627,10 +1636,39 @@ impl AppView {
         if self.restore_in_dialog {
             return;
         }
-        self.pending_confirmation = None;
-        self.confirm_focus_pending = false;
+        if self.confirm_presence.is_closing() {
+            return;
+        }
         window.focus(&self.focus_handle, cx);
+        self.begin_confirm_exit(cx);
+    }
+
+    fn begin_confirm_exit(&mut self, cx: &mut Context<Self>) {
+        let Some(epoch) = self.confirm_presence.begin_close() else {
+            return;
+        };
         cx.notify();
+        if cx.reduce_motion() {
+            if self.confirm_presence.finish_close(epoch) {
+                self.pending_confirmation = None;
+                self.confirm_focus_pending = false;
+                cx.notify();
+            }
+            return;
+        }
+        cx.spawn(async move |view, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(180))
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                if view.confirm_presence.finish_close(epoch) {
+                    view.pending_confirmation = None;
+                    view.confirm_focus_pending = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn confirm_pending_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1656,18 +1694,23 @@ impl AppView {
             cx.notify();
             return;
         }
-        self.pending_confirmation = None;
+        if self.confirm_presence.is_closing() {
+            return;
+        }
         self.confirm_focus_pending = false;
         action.execute(self, cx);
         window.focus(&self.focus_handle, cx);
+        self.begin_confirm_exit(cx);
         cx.notify();
     }
 
     fn render_confirmation_dialog(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         use crate::ui::theme;
+        let closing = self.confirm_presence.is_closing();
         if self.restore_in_dialog && !self.coordinator.state().backup_restoring {
             self.restore_in_dialog = false;
             self.pending_confirmation = None;
+            self.confirm_presence.force_close();
         }
         let action = self.pending_confirmation.clone()?;
         let title = action.title();
@@ -1852,10 +1895,21 @@ impl AppView {
                 .occlude()
                 .child(
                     dialog.with_animation(
-                        "confirm.dialog.enter",
-                        Animation::new(std::time::Duration::from_millis(220))
-                            .with_easing(gpui::ease_out_quint()),
-                        |el, delta| el.opacity(delta.clamp(0.0, 1.0)),
+                        if closing {
+                            "confirm.dialog.exit"
+                        } else {
+                            "confirm.dialog.enter"
+                        },
+                        Animation::new(std::time::Duration::from_millis(if closing {
+                            180
+                        } else {
+                            220
+                        }))
+                        .with_easing(gpui::ease_out_quint()),
+                        move |el, delta| {
+                            let value = if closing { 1.0 - delta } else { delta };
+                            el.opacity(value.clamp(0.0, 1.0))
+                        },
                     ),
                 )
                 .into_any_element(),
@@ -1864,6 +1918,7 @@ impl AppView {
 
     fn render_add_video_dialog(&mut self, cx: &mut Context<Self>) -> AnyElement {
         use crate::ui::theme;
+        let closing = self.add_video_presence.is_closing();
         let download_dir_label = format!(
             "Torrent downloads go to {}",
             self.coordinator.state().settings.download_dir.display()
@@ -2053,7 +2108,19 @@ impl AppView {
                             .child("Tip: drag and drop a .torrent or video file anywhere on the window. Press Enter to add, Escape to close."),
                     ),
             )
-            .with_animation("add_video.dialog.enter", Animation::new(std::time::Duration::from_millis(220)).with_easing(gpui::ease_out_quint()), |el, delta| el.opacity(delta.clamp(0.0, 1.0)))
+            .with_animation(
+                if closing {
+                    "add_video.dialog.exit"
+                } else {
+                    "add_video.dialog.enter"
+                },
+                Animation::new(std::time::Duration::from_millis(if closing { 180 } else { 220 }))
+                    .with_easing(gpui::ease_out_quint()),
+                move |el, delta| {
+                    let value = if closing { 1.0 - delta } else { delta };
+                    el.opacity(value.clamp(0.0, 1.0))
+                },
+            )
             .into_any_element()
     }
 
@@ -2068,6 +2135,7 @@ impl AppView {
             return;
         }
         self.pending_plugin_install = Some(PluginInstallTarget::Urls(urls));
+        self.plugin_trust_presence.open();
         cx.notify();
     }
 
@@ -2084,6 +2152,7 @@ impl AppView {
                 if let Some(path) = paths.into_iter().next() {
                     let _ = view.update(cx, |view, cx| {
                         view.pending_plugin_install = Some(PluginInstallTarget::File(path));
+                        view.plugin_trust_presence.open();
                         cx.notify();
                     });
                 }
@@ -2103,6 +2172,7 @@ impl AppView {
     }
 
     fn confirm_plugin_install(&mut self, cx: &mut Context<Self>) {
+        self.plugin_trust_presence.force_close();
         let Some(target) = self.pending_plugin_install.take() else {
             return;
         };
@@ -2123,6 +2193,7 @@ impl AppView {
 
     fn render_plugin_trust_dialog(&mut self, cx: &mut Context<Self>) -> AnyElement {
         use crate::ui::theme;
+        let closing = self.plugin_trust_presence.is_closing();
         let targets: Vec<String> = match &self.pending_plugin_install {
             Some(PluginInstallTarget::Urls(urls)) => urls.clone(),
             Some(PluginInstallTarget::File(path)) => vec![path.display().to_string()],
@@ -2204,8 +2275,7 @@ impl AppView {
                                     LucideIcon::X,
                                 )
                                 .on_click(cx.listener(|view, _, _, cx| {
-                                    view.pending_plugin_install = None;
-                                    cx.notify();
+                                    view.close_plugin_trust(cx);
                                 })),
                             ),
                     )
@@ -2271,8 +2341,7 @@ impl AppView {
                                 )
                                 .on_click(
                                     cx.listener(|view, _, _, cx| {
-                                        view.pending_plugin_install = None;
-                                        cx.notify();
+                                        view.close_plugin_trust(cx);
                                     }),
                                 ),
                             )
@@ -2288,7 +2357,19 @@ impl AppView {
                             ),
                     ),
             )
-            .with_animation("plugin_trust.dialog.enter", Animation::new(std::time::Duration::from_millis(220)).with_easing(gpui::ease_out_quint()), |el, delta| el.opacity(delta.clamp(0.0, 1.0)))
+            .with_animation(
+                if closing {
+                    "plugin_trust.dialog.exit"
+                } else {
+                    "plugin_trust.dialog.enter"
+                },
+                Animation::new(std::time::Duration::from_millis(if closing { 180 } else { 220 }))
+                    .with_easing(gpui::ease_out_quint()),
+                move |el, delta| {
+                    let value = if closing { 1.0 - delta } else { delta };
+                    el.opacity(value.clamp(0.0, 1.0))
+                },
+            )
             .into_any_element()
     }
 
@@ -2327,7 +2408,7 @@ impl AppView {
 
     /// Open the global Add Video dialog and focus its input.
     pub fn open_add_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.add_video_open = true;
+        self.add_video_presence.open();
         self.add_video_error = None;
         self.torrent_input
             .update(cx, |input, cx| input.set_text("", cx));
@@ -2341,14 +2422,61 @@ impl AppView {
         if self.add_video_pending.is_some() {
             return;
         }
-        self.add_video_open = false;
-        self.add_video_error = None;
+        let Some(epoch) = self.add_video_presence.begin_close() else {
+            return;
+        };
         cx.notify();
+        if cx.reduce_motion() {
+            if self.add_video_presence.finish_close(epoch) {
+                self.add_video_error = None;
+                cx.notify();
+            }
+            return;
+        }
+        cx.spawn(async move |view, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(180))
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                if view.add_video_presence.finish_close(epoch) {
+                    view.add_video_error = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Close the plugin trust dialog with an exit transition when motion is on.
+    fn close_plugin_trust(&mut self, cx: &mut Context<Self>) {
+        let Some(epoch) = self.plugin_trust_presence.begin_close() else {
+            return;
+        };
+        cx.notify();
+        if cx.reduce_motion() {
+            if self.plugin_trust_presence.finish_close(epoch) {
+                self.pending_plugin_install = None;
+                cx.notify();
+            }
+            return;
+        }
+        cx.spawn(async move |view, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(180))
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                if view.plugin_trust_presence.finish_close(epoch) {
+                    view.pending_plugin_install = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Whether the Add Video dialog is currently open.
     pub fn add_video_visible(&self) -> bool {
-        self.add_video_open
+        self.add_video_presence.is_open()
     }
 
     /// Navigate between screens, guarding unsaved Settings edits with an
@@ -2397,7 +2525,7 @@ impl AppView {
             Ok(Ok(Some(paths))) => {
                 if let Some(path) = paths.into_iter().next() {
                     let _ = view.update(cx, |view, cx| {
-                        view.add_video_open = false;
+                        view.add_video_presence.force_close();
                         view.coordinator.execute(Command::OpenLocalFile { path });
                         cx.notify();
                     });
@@ -3039,8 +3167,8 @@ impl Render for AppView {
                     view.cancel_confirmation(window, cx);
                     return;
                 }
-                if view.pending_plugin_install.take().is_some() {
-                    cx.notify();
+                if view.pending_plugin_install.is_some() {
+                    view.close_plugin_trust(cx);
                     return;
                 }
                 if view.profile_menu_open || view.topnav_menu_open {
@@ -3065,12 +3193,12 @@ impl Render for AppView {
                     cx.notify();
                     return;
                 }
-                if view.add_video_open {
+                if view.add_video_presence.is_open() {
                     view.close_add_video(cx);
                 }
             }))
             .on_action(cx.listener(|view, _: &ConfirmAddVideo, _window, cx| {
-                if view.add_video_open && view.pending_confirmation.is_none() {
+                if view.add_video_presence.is_open() && view.pending_confirmation.is_none() {
                     view.submit_torrent_input(cx);
                 }
             }))
@@ -3193,16 +3321,18 @@ impl Render for AppView {
         if self.topnav_menu_open && compact_nav {
             root = root.child(self.render_compact_nav_menu(current, cx));
         }
-        if self.add_video_open {
+        if self.add_video_presence.is_open() {
             root = root.child(self.render_add_video_dialog(cx));
         }
-        if self.pending_plugin_install.is_some() {
+        if self.pending_plugin_install.is_some() && self.plugin_trust_presence.is_open() {
             root = root.child(self.render_plugin_trust_dialog(cx));
         }
         if let Some(dialog) = self.render_media_details_overlay(cx) {
             root = root.child(dialog);
         }
-        if let Some(dialog) = self.render_confirmation_dialog(cx) {
+        if self.confirm_presence.is_open()
+            && let Some(dialog) = self.render_confirmation_dialog(cx)
+        {
             root = root.child(dialog);
         }
         if self.drag_overlay {
