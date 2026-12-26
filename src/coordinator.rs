@@ -591,6 +591,71 @@ impl AppCoordinator {
         path.exists().then_some(path)
     }
 
+    /// Cached last played frame for a history entry, when one was captured.
+    pub fn last_frame_for_history(
+        &self,
+        torrent_id: Option<&str>,
+        file_index: Option<usize>,
+        source_path: Option<&str>,
+    ) -> Option<PathBuf> {
+        if let (Some(torrent_id), Some(file_index)) = (torrent_id, file_index) {
+            let info_hash = self
+                .state
+                .torrent(torrent_id)
+                .map(|t| t.info_hash.clone())
+                .or_else(|| {
+                    self.state
+                        .media_items
+                        .iter()
+                        .find(|item| {
+                            item.torrent_id == torrent_id
+                                && item.video.torrent_file_index == file_index
+                        })
+                        .map(|item| item.info_hash.clone())
+                })
+                .unwrap_or_else(|| torrent_id.to_string());
+            let path =
+                thumbnails::torrent_last_frame_path(&self.thumbnail_dir, &info_hash, file_index);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+        let source = source_path.map(Path::new)?;
+        let path = thumbnails::local_last_frame_path(&self.thumbnail_dir, source);
+        path.is_file().then_some(path)
+    }
+
+    fn capture_last_frame(&mut self) {
+        let Some(identity) = self.playback_identity.clone() else {
+            return;
+        };
+        let output = match identity {
+            PlaybackIdentity::Torrent { id, file_index, .. } => {
+                let Some(info_hash) = self
+                    .state
+                    .torrent(&id)
+                    .map(|t| t.info_hash.clone())
+                    .or_else(|| (id.len() == 40).then_some(id.clone()))
+                else {
+                    return;
+                };
+                thumbnails::torrent_last_frame_path(&self.thumbnail_dir, &info_hash, file_index)
+            }
+            PlaybackIdentity::Local { path, .. } => {
+                thumbnails::local_last_frame_path(&self.thumbnail_dir, &path)
+            }
+        };
+        if let Err(error) = self.player.capture_frame(&output) {
+            log(
+                "thumbnail",
+                format!(
+                    "last frame capture skipped output={}: {error}",
+                    output.display()
+                ),
+            );
+        }
+    }
+
     fn maybe_spawn_local_thumbnail(&mut self, path: &Path) {
         let output = thumbnails::local_thumbnail_path(&self.thumbnail_dir, path);
         if output.exists() || !path.is_file() {
@@ -4277,6 +4342,9 @@ impl AppCoordinator {
         if !force && self.last_position_save.elapsed() < Duration::from_secs(2) {
             return;
         }
+        if force {
+            self.capture_last_frame();
+        }
         let Some(identity) = self.playback_identity.clone() else {
             return;
         };
@@ -4485,6 +4553,19 @@ mod artwork_state_tests {
         assert_eq!(
             coord.artwork_state_for_torrent("hasha", 0),
             ArtworkState::Ready(path)
+        );
+    }
+
+    #[test]
+    fn cached_last_frame_is_available_for_history() {
+        let (coord, _tmp) = coordinator();
+        let hash = "f".repeat(40);
+        let frame = thumbnails::torrent_last_frame_path(&coord.thumbnail_dir, &hash, 1);
+        std::fs::create_dir_all(frame.parent().unwrap()).unwrap();
+        std::fs::write(&frame, b"png").unwrap();
+        assert_eq!(
+            coord.last_frame_for_history(Some(&hash), Some(1), None),
+            Some(frame)
         );
     }
 

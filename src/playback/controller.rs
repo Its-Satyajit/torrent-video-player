@@ -589,6 +589,33 @@ impl PlayerController {
         }
     }
 
+    /// Save the current video frame for use as a cached thumbnail.
+    pub fn capture_frame(&self, output: &Path) -> Result<()> {
+        let Some(mpv) = &self.mpv else {
+            return Err(AppError::Player("player backend not initialized".into()));
+        };
+        if let Some(parent) = output.parent() {
+            std::fs::create_dir_all(parent).map_err(AppError::from)?;
+        }
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp = output.with_file_name(format!(".last-frame-{}-{nanos}.png", std::process::id()));
+        let _ = std::fs::remove_file(&tmp);
+        let tmp_string = tmp.to_string_lossy().to_string();
+        mpv.command(&["screenshot-to-file", &tmp_string, "video"])?;
+        if tmp.is_file() {
+            std::fs::rename(&tmp, output).map_err(AppError::from)?;
+            Ok(())
+        } else {
+            let _ = std::fs::remove_file(&tmp);
+            Err(AppError::Player(
+                "player did not produce a frame screenshot".into(),
+            ))
+        }
+    }
+
     pub fn stop(&mut self) -> Result<()> {
         if let Some(mpv) = &self.mpv {
             let _ = mpv.stop();

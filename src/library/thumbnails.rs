@@ -48,6 +48,21 @@ pub fn local_thumbnail_path(dir: &Path, source: &Path) -> PathBuf {
     dir.join(format!("local-{hash:016x}.png"))
 }
 
+/// Deterministic cache path for the last frame played from a torrent.
+pub fn torrent_last_frame_path(dir: &Path, info_hash: &str, file_index: usize) -> PathBuf {
+    dir.join(format!(
+        "last-frame-torrent-{}-{}.png",
+        sanitize_component(info_hash),
+        file_index
+    ))
+}
+
+/// Deterministic cache path for the last frame played from a local file.
+pub fn local_last_frame_path(dir: &Path, source: &Path) -> PathBuf {
+    let hash = fnv1a64(source.to_string_lossy().as_bytes());
+    dir.join(format!("last-frame-local-{hash:016x}.png"))
+}
+
 /// Generate a PNG thumbnail with a separate headless mpv instance.
 ///
 /// Runs entirely off the playback player; callers should invoke it from a
@@ -153,5 +168,11 @@ mod tests {
             local_thumbnail_path(&dir, Path::new("/videos/other.mp4"))
         );
         assert!(local_a.extension().and_then(|e| e.to_str()) == Some("png"));
+        let frame = torrent_last_frame_path(&dir, "abc123", 2);
+        assert_eq!(frame, torrent_last_frame_path(&dir, "abc123", 2));
+        assert!(frame.ends_with("last-frame-torrent-abc123-2.png"));
+        let local_frame = local_last_frame_path(&dir, &source);
+        assert_eq!(local_frame, local_last_frame_path(&dir, &source));
+        assert!(local_frame.to_string_lossy().contains("last-frame-local-"));
     }
 }

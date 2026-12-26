@@ -520,13 +520,13 @@ mod tests {
     #[test]
     fn parses_release_asset_and_checksum_from_json() {
         let platform_name = if cfg!(target_os = "windows") {
-            format!("swarmio-0.2.0-windows-{}.zip", std::env::consts::ARCH)
+            format!("swarmio-99.0.0-windows-{}.zip", std::env::consts::ARCH)
         } else {
-            format!("swarmio-0.2.0-linux-{}.tar.gz", std::env::consts::ARCH)
+            format!("swarmio-99.0.0-linux-{}.tar.gz", std::env::consts::ARCH)
         };
         let body = format!(
             r#"{{
-                "tag_name": "v0.2.0",
+                "tag_name": "v99.0.0",
                 "html_url": "https://example.test/release",
                 "body": "notes",
                 "assets": [
@@ -538,7 +538,7 @@ mod tests {
         let release = parse_latest_release(&body, CURRENT_VERSION)
             .unwrap()
             .expect("newer release");
-        assert_eq!(release.version, "0.2.0");
+        assert_eq!(release.version, "99.0.0");
         assert_eq!(release.asset_name, platform_name);
         assert_eq!(release.asset_url, "https://example.test/archive");
         assert_eq!(

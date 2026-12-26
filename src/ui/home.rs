@@ -429,10 +429,20 @@ impl AppView {
         } else {
             0.0
         };
-        // Cache-only lookup: the hero never starts thumbnail generation, but a
-        // generation started elsewhere can be running for the same file, so the
-        // shared artwork state keeps a pending item on its skeleton.
-        let artwork_state = self.history_artwork_state(entry);
+        // Cache-only lookup: prefer the last played video frame, then fall
+        // back to a cached poster or thumbnail.
+        let artwork_state = if let Some(frame) = self.coordinator.last_frame_for_history(
+            entry.torrent_id.as_deref(),
+            entry.file_index,
+            entry
+                .source_path
+                .as_deref()
+                .or(entry.fallback_path.as_deref()),
+        ) {
+            crate::core::state::ArtworkState::Ready(frame)
+        } else {
+            self.history_artwork_state(entry)
+        };
         let thumbnail = match &artwork_state {
             crate::core::state::ArtworkState::Ready(path) => Some(path.clone()),
             _ => None,
