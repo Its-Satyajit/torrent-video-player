@@ -506,6 +506,90 @@ impl DiscoverSizeFilter {
     }
 }
 
+/// Audio language filter for Discover advanced filters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DiscoverAudioLanguage {
+    #[default]
+    Any,
+    English,
+    Hindi,
+    Spanish,
+    French,
+    German,
+    Japanese,
+    Korean,
+    Chinese,
+    Russian,
+    Portuguese,
+    Arabic,
+    Tamil,
+    Telugu,
+}
+
+impl DiscoverAudioLanguage {
+    pub const ALL: &'static [Self] = &[
+        Self::Any,
+        Self::English,
+        Self::Hindi,
+        Self::Spanish,
+        Self::French,
+        Self::German,
+        Self::Japanese,
+        Self::Korean,
+        Self::Chinese,
+        Self::Russian,
+        Self::Portuguese,
+        Self::Arabic,
+        Self::Tamil,
+        Self::Telugu,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Any => "any",
+            Self::English => "en",
+            Self::Hindi => "hi",
+            Self::Spanish => "es",
+            Self::French => "fr",
+            Self::German => "de",
+            Self::Japanese => "ja",
+            Self::Korean => "ko",
+            Self::Chinese => "zh",
+            Self::Russian => "ru",
+            Self::Portuguese => "pt",
+            Self::Arabic => "ar",
+            Self::Tamil => "ta",
+            Self::Telugu => "te",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|language| language.as_str() == value)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Any => "Any language",
+            Self::English => "English",
+            Self::Hindi => "Hindi",
+            Self::Spanish => "Spanish",
+            Self::French => "French",
+            Self::German => "German",
+            Self::Japanese => "Japanese",
+            Self::Korean => "Korean",
+            Self::Chinese => "Chinese",
+            Self::Russian => "Russian",
+            Self::Portuguese => "Portuguese",
+            Self::Arabic => "Arabic",
+            Self::Tamil => "Tamil",
+            Self::Telugu => "Telugu",
+        }
+    }
+}
+
 /// Inspection state of one Discover result (keyed by the result's reliable
 /// dedupe key: magnet infohash or normalized link).
 #[derive(Clone, Debug)]
@@ -662,6 +746,8 @@ pub struct SearchState {
     pub min_seeders: i64,
     /// File-size range for Discover advanced filters.
     pub size_filter: DiscoverSizeFilter,
+    /// Audio language filter for Discover advanced filters.
+    pub audio_language: DiscoverAudioLanguage,
     /// Per-result inspection state keyed by the result's dedupe key.
     pub inspections: std::collections::HashMap<String, ResultInspection>,
     /// Number of results queued for automatic inspection in this search.
@@ -692,6 +778,7 @@ pub struct SearchChrome {
     pub sort: SearchSort,
     pub min_seeders: i64,
     pub size_filter: DiscoverSizeFilter,
+    pub audio_language: DiscoverAudioLanguage,
     pub show_all: bool,
     pub running: bool,
     pub cancelled: bool,
@@ -726,6 +813,7 @@ impl SearchState {
             sort: self.sort,
             min_seeders: self.min_seeders,
             size_filter: self.size_filter,
+            audio_language: self.audio_language,
             show_all: self.show_all,
             running: self.running,
             cancelled: self.cancelled,
@@ -788,6 +876,7 @@ impl Default for SearchState {
             sort: SearchSort::Recommended,
             min_seeders: DEFAULT_MIN_SEEDERS,
             size_filter: DiscoverSizeFilter::Any,
+            audio_language: DiscoverAudioLanguage::Any,
             inspections: std::collections::HashMap::new(),
             inspect_total: 0,
             inspect_done: 0,

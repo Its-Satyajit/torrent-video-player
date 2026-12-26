@@ -691,6 +691,7 @@ pub fn state_snapshot(view: &AppView, window: &Window, _cx: &gpui::App) -> Value
                 "content_category": state.search.content_category,
                 "sort": state.search.sort.as_str(),
                 "show_all": state.search.show_all,
+                "audio_language": state.search.audio_language.as_str(),
         "engines_total": state.search.engines_total,
         "engines_done": state.search.engines_done,
         "results_visible": state.search.results_visible,

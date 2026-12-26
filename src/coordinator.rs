@@ -6,9 +6,9 @@ use crate::core::commands::Command;
 use crate::core::errors::{AppError, Result};
 use crate::core::events::{AppEvent, FailureEventGuard, PluginOp};
 use crate::core::state::{
-    AppSettings, AppState, ArtworkState, DiscoverSizeFilter, DownloadStats, HistoryEntry,
-    PlaybackStatus, PluginProgress, PluginTestState, ProviderStatusLoad, Screen, TorrentFileEntry,
-    TorrentStatus, TorrentView, default_download_dir, now_unix,
+    AppSettings, AppState, ArtworkState, DiscoverAudioLanguage, DiscoverSizeFilter, DownloadStats,
+    HistoryEntry, PlaybackStatus, PluginProgress, PluginTestState, ProviderStatusLoad, Screen,
+    TorrentFileEntry, TorrentStatus, TorrentView, default_download_dir, now_unix,
 };
 use crate::library::{LibraryManager, models::LibraryEntry, thumbnails};
 use crate::logging::log;
@@ -1809,6 +1809,11 @@ impl AppCoordinator {
                 Command::SearchSetSizeFilter { filter } => {
                     if let Some(parsed) = DiscoverSizeFilter::parse(&filter) {
                         self.state.search.size_filter = parsed;
+                    }
+                }
+                Command::SearchSetAudioLanguage { language } => {
+                    if let Some(parsed) = DiscoverAudioLanguage::parse(&language) {
+                        self.state.search.audio_language = parsed;
                     }
                 }
                 Command::SearchSetShowAll { show_all } => {

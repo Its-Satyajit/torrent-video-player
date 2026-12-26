@@ -2,7 +2,9 @@ use crate::app::{AppView, SearchSubmit};
 use crate::core::commands::Command;
 use crate::core::state::DEFAULT_MIN_SEEDERS;
 use crate::core::state::RESULT_PAGE_SIZE;
-use crate::core::state::{DiscoverSizeFilter, Screen, SearchChrome, SearchSort};
+use crate::core::state::{
+    DiscoverAudioLanguage, DiscoverSizeFilter, Screen, SearchChrome, SearchSort,
+};
 use crate::search::organize::content_categories;
 use crate::search::{DiscoverSummary, InstalledPlugin};
 use crate::ui::components;
@@ -157,6 +159,9 @@ fn active_filter_count(search: &SearchChrome) -> usize {
         count += 1;
     }
     if search.size_filter != DiscoverSizeFilter::Any {
+        count += 1;
+    }
+    if search.audio_language != DiscoverAudioLanguage::Any {
         count += 1;
     }
     if search.sort != SearchSort::Recommended {
@@ -964,6 +969,25 @@ impl AppView {
             );
         }
 
+        let mut language_options: Vec<AnyElement> = Vec::new();
+        for language in DiscoverAudioLanguage::ALL {
+            let active = search.audio_language == *language;
+            language_options.push(
+                filter_option(
+                    format!("search.audio_language.{}", language.as_str()),
+                    language.label(),
+                    active,
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.coordinator.execute(Command::SearchSetAudioLanguage {
+                        language: language.as_str().to_string(),
+                    });
+                    cx.notify();
+                }))
+                .into_any_element(),
+            );
+        }
+
         let mut sort_options: Vec<AnyElement> = Vec::new();
         for sort in SearchSort::ALL {
             let active = search.sort == *sort;
@@ -1104,6 +1128,9 @@ impl AppView {
                 view.coordinator.execute(Command::SearchSetSizeFilter {
                     filter: "any".to_string(),
                 });
+                view.coordinator.execute(Command::SearchSetAudioLanguage {
+                    language: "any".to_string(),
+                });
                 view.coordinator.execute(Command::SearchSetSort {
                     sort: "recommended".to_string(),
                 });
@@ -1148,7 +1175,7 @@ impl AppView {
         // Each filter group is one entry here: the dialog shows a section rail
         // beside the selected group's controls, so another group can be added
         // without touching the layout.
-        let sections: [(&'static str, AnyElement); 6] = [
+        let sections: [(&'static str, AnyElement); 7] = [
             ("Sources", sources_group),
             (
                 "Content types",
@@ -1163,6 +1190,10 @@ impl AppView {
             (
                 "Visibility",
                 filter_group("Visibility", vec![video_only_toggle]),
+            ),
+            (
+                "Audio language",
+                filter_group("Audio language", language_options),
             ),
         ];
         let selected_section = self

@@ -160,6 +160,9 @@ pub enum Command {
     SearchSetSizeFilter {
         filter: String,
     },
+    SearchSetAudioLanguage {
+        language: String,
+    },
     SearchSetShowAll {
         show_all: bool,
     },

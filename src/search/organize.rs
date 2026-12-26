@@ -2,7 +2,9 @@
 //! deduplication by torrent identity, video-only filtering, content-category
 //! views, adult visibility, provider filtering and sorting.
 
-use crate::core::state::{DiscoverSizeFilter, ResultInspection, SearchSort, now_unix};
+use crate::core::state::{
+    DiscoverAudioLanguage, DiscoverSizeFilter, ResultInspection, SearchSort, now_unix,
+};
 use crate::media::VideoCategory;
 use crate::search::SearchResult;
 use std::collections::HashMap;
@@ -35,6 +37,8 @@ pub struct DiscoverFilters {
     pub min_seeders: i64,
     /// File-size range filter.
     pub size_filter: DiscoverSizeFilter,
+    /// Audio language filter.
+    pub audio_language: DiscoverAudioLanguage,
     /// Include non-video, unavailable and not-yet-checked results.
     pub show_all: bool,
     /// Search term the results were fetched for. Used by the Recommended sort
@@ -51,10 +55,73 @@ impl Default for DiscoverFilters {
             engine: None,
             min_seeders: 0,
             size_filter: DiscoverSizeFilter::Any,
+            audio_language: DiscoverAudioLanguage::Any,
             show_all: false,
             query: String::new(),
         }
     }
+}
+
+/// Language tokens that indicate a subtitle-only release. Releases whose only
+/// language marker is one of these must not match an audio-language filter.
+fn split_release_tokens(text: &str) -> Vec<String> {
+    text.split(|ch: char| !ch.is_ascii_alphanumeric())
+        .map(|token| token.to_ascii_lowercase())
+        .filter(|token| !token.is_empty())
+        .collect()
+}
+
+fn language_aliases(language: DiscoverAudioLanguage) -> &'static [&'static str] {
+    match language {
+        DiscoverAudioLanguage::Any => &[],
+        DiscoverAudioLanguage::English => &["english", "eng"],
+        DiscoverAudioLanguage::Hindi => &["hindi", "hin"],
+        DiscoverAudioLanguage::Spanish => &["spanish", "spa", "esp", "castellano", "latino"],
+        DiscoverAudioLanguage::French => &["french", "fre", "fra", "truefrench"],
+        DiscoverAudioLanguage::German => &["german", "ger", "deu", "deutsch"],
+        DiscoverAudioLanguage::Japanese => &["japanese", "jpn", "jap"],
+        DiscoverAudioLanguage::Korean => &["korean", "kor"],
+        DiscoverAudioLanguage::Chinese => &["chinese", "chi", "zho", "mandarin", "cantonese"],
+        DiscoverAudioLanguage::Russian => &["russian", "rus"],
+        DiscoverAudioLanguage::Portuguese => &["portuguese", "por", "ptbr"],
+        DiscoverAudioLanguage::Arabic => &["arabic", "ara"],
+        DiscoverAudioLanguage::Tamil => &["tamil", "tam"],
+        DiscoverAudioLanguage::Telugu => &["telugu", "tel"],
+    }
+}
+
+/// Detect audio languages from release-title metadata. Language names and
+/// short codes count; subtitle markers such as SUBBED/ESUB/HARDSUB do not.
+pub fn detect_audio_languages(text: &str) -> Vec<DiscoverAudioLanguage> {
+    let tokens = split_release_tokens(text);
+    let mut languages = Vec::new();
+    for language in DiscoverAudioLanguage::ALL.iter().copied() {
+        if language == DiscoverAudioLanguage::Any {
+            continue;
+        }
+        if tokens
+            .iter()
+            .any(|token| language_aliases(language).contains(&token.as_str()))
+        {
+            languages.push(language);
+        }
+    }
+    languages
+}
+
+fn entry_matches_audio_language(entry: &DiscoverEntry, language: DiscoverAudioLanguage) -> bool {
+    if language == DiscoverAudioLanguage::Any {
+        return true;
+    }
+    let mut texts: Vec<&str> = vec![entry.result.name.as_str()];
+    if let Some(inspection) = entry.inspection.inspection() {
+        for video in &inspection.videos {
+            texts.push(video.relative_path.as_str());
+        }
+    }
+    texts
+        .into_iter()
+        .any(|text| detect_audio_languages(text).contains(&language))
 }
 
 #[derive(Clone, Debug)]
@@ -417,6 +484,9 @@ pub fn organize_results(
             if !matches {
                 continue;
             }
+        }
+        if !entry_matches_audio_language(&entry, filters.audio_language) {
+            continue;
         }
         if filters.min_seeders > 0 && entry.result.seeds < filters.min_seeders {
             continue;
@@ -989,6 +1059,56 @@ mod tests {
             |_| None,
         );
         assert!(summary.entries.is_empty());
+    }
+
+    #[test]
+    fn detects_audio_languages_and_ignores_subtitle_only_markers() {
+        assert_eq!(
+            detect_audio_languages("Movie.2024.1080p.Hindi.English.WEB-DL"),
+            vec![DiscoverAudioLanguage::English, DiscoverAudioLanguage::Hindi]
+        );
+        assert_eq!(
+            detect_audio_languages("Movie.Hindi.1080p"),
+            vec![DiscoverAudioLanguage::Hindi]
+        );
+        assert!(
+            detect_audio_languages("Movie.2024.1080p.ENGSUB.ESUB").is_empty(),
+            "subtitle-only markers are not audio languages"
+        );
+        assert!(
+            detect_audio_languages("Movie.2024.FRENCH.GERMAN")
+                .contains(&DiscoverAudioLanguage::French)
+        );
+    }
+
+    #[test]
+    fn filters_results_by_audio_language() {
+        let results = vec![
+            result(
+                "magnet:?xt=urn:btih:1111111111111111111111111111111111111111|Movie.Hindi.1080p|-1|50|1|u||-1",
+                "e1",
+            ),
+            result(
+                "magnet:?xt=urn:btih:2222222222222222222222222222222222222222|Movie.French.1080p|-1|50|1|u||-1",
+                "e1",
+            ),
+            result(
+                "magnet:?xt=urn:btih:3333333333333333333333333333333333333333|Movie.English.1080p|-1|50|1|u||-1",
+                "e1",
+            ),
+        ];
+        let summary = organize_results(
+            &results,
+            &HashMap::new(),
+            &DiscoverFilters {
+                audio_language: DiscoverAudioLanguage::Hindi,
+                show_all: true,
+                ..Default::default()
+            },
+            |_| None,
+        );
+        assert_eq!(summary.entries.len(), 1);
+        assert!(summary.entries[0].result.name.contains("Hindi"));
     }
 
     #[test]
