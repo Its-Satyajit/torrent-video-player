@@ -3,7 +3,7 @@
 #
 # Usage:
 #   ./install-linux.sh
-#   SWARMIO_VERSION=v0.1.2 ./install-linux.sh
+#   SWARMIO_VERSION=v0.2.0 ./install-linux.sh
 #   SWARMIO_INSTALL_DIR="$HOME/.local/bin" ./install-linux.sh
 #
 # The script downloads the release archive and SHA256SUMS from GitHub Releases,

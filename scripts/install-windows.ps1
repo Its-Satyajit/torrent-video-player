@@ -2,7 +2,7 @@
 #
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
-#   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -Version v0.1.2
+#   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1 -Version v0.2.0
 #
 # Downloads the portable release ZIP and SHA256SUMS from GitHub Releases,
 # verifies the checksum, and installs a per-user copy with a Start Menu shortcut.
