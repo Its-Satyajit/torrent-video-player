@@ -105,8 +105,23 @@ impl Limits {
     }
 }
 
+/// Windows: keep child console programs (Python, taskkill) from opening a
+/// console window of their own. Debug builds inherit the parent's console so
+/// nothing flashes; release builds are windowed (`windows_subsystem =
+/// "windows"`) and would otherwise show one terminal window per child.
+#[cfg(windows)]
+fn hide_console(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn hide_console(_command: &mut Command) {}
+
 fn probe_version(program: &Path) -> Option<String> {
-    let output = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args([
             "-I",
             "-B",
@@ -114,9 +129,9 @@ fn probe_version(program: &Path) -> Option<String> {
             "import sys; print('%d.%d.%d' % sys.version_info[:3])",
         ])
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+        .stderr(Stdio::null());
+    hide_console(&mut command);
+    let output = command.output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -278,12 +293,14 @@ fn kill_tree(pid: u32) {
     // `multiprocessing` children survive TerminateProcess on the parent and
     // keep the stdout/stderr pipes open, so the reader threads would block
     // until the children finish on their own. `/T` kills the whole tree.
-    let _ = std::process::Command::new("taskkill")
+    let mut command = std::process::Command::new("taskkill");
+    command
         .args(["/F", "/T", "/PID", &pid.to_string()])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
+        .stderr(std::process::Stdio::null());
+    hide_console(&mut command);
+    let _ = command.status();
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -323,6 +340,7 @@ fn base_command(python: &Path, workspace: Workspace<'_>, memory_bytes: Option<u6
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    hide_console(&mut command);
     #[cfg(windows)]
     {
         // Winsock refuses to start without %SystemRoot% (urllib fails with
