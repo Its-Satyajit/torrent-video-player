@@ -99,7 +99,11 @@ What the app does:
   cancels kill `multiprocessing` children too, `RLIMIT_AS` memory cap
   (2 GiB virtual address space, Linux), `MALLOC_ARENA_MAX=2` to stop glibc
   reserving a large arena per plugin thread, stdout/stderr caps (4 MiB / 1 MiB), 30 s search timeout
-  (20 s for capability/import checks, 60 s for a torrent download).
+  (20 s for capability/import checks, 60 s for a torrent download). On
+  Windows every child (plugin process, Python version probe, `taskkill`) is
+  spawned with `CREATE_NO_WINDOW`: release builds are windowed
+  (`windows_subsystem = "windows"`), so without it each one would flash a
+  console window of its own during a search.
 - **Scrubbed environment**: only `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_ALL`,
   `XDG_DATA_HOME`, `XDG_CACHE_HOME` are set. `HOME` is a plugin home owned by
   the app (`<data_dir>/search/plugin-home`, with `.local/share` and `.cache`),
