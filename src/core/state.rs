@@ -251,7 +251,7 @@ impl Default for PlayerState {
             file_index: None,
             local_path: None,
             subtitle_delay: 0.0,
-            subtitle_font_size: 48.0,
+            subtitle_font_size: 36.0,
             available_subtitles: Vec::new(),
         }
     }

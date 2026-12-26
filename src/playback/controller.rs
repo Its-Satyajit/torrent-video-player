@@ -568,7 +568,7 @@ impl PlayerController {
         let _ = mpv.set_property_double("sub-delay", self.state.subtitle_delay);
         let _ = mpv.set_property_double("sub-font-size", self.state.subtitle_font_size);
         // Keep subtitles above the player's bottom overlay chrome.
-        let _ = mpv.set_property_double("sub-pos", 78.0);
+        let _ = mpv.set_property_double("sub-pos", 88.0);
     }
 
     /// Refresh audio and subtitle track lists from the media engine.
