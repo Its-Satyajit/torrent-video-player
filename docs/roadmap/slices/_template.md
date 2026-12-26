@@ -1,9 +1,9 @@
-# Slice N — Short outcome name
+# Slice N - Short outcome name
 
 *Type: user-facing increment · Optional note*
 
 **Implementation status:** Not started
-**Depends on:** `Slice X` (link the file) · **Next:** `Slice N+1 — Name` (link the file)
+**Depends on:** `Slice X` (link the file) · **Next:** `Slice N+1 - Name` (link the file)
 
 [← Roadmap index](../../ROADMAP.md)
 

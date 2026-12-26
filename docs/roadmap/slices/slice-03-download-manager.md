@@ -1,8 +1,8 @@
-# Slice 3 — Download and manage a selected video
+# Slice 3 - Download and manage a selected video
 
-**Depends on:** [Slice 2](slice-02-torrent-inspection.md) · **Next:** [Slice 4 — Stream an incomplete torrent video →](slice-04-torrent-streaming.md)
+**Depends on:** [Slice 2](slice-02-torrent-inspection.md) · **Next:** [Slice 4 - Stream an incomplete torrent video →](slice-04-torrent-streaming.md)
 
-**Implementation status:** Implemented — `src/coordinator.rs`, `src/ui/downloads.rs`; coverage in `tests/torrent_flow.rs`, `tests/queue_and_playback.rs`. Audit fixes landed: lazy selected-file storage, validation before filesystem side effects, Failed-torrent Resume, active pause/resume and storage-error tests (see audit report).
+**Implementation status:** Implemented - `src/coordinator.rs`, `src/ui/downloads.rs`; coverage in `tests/torrent_flow.rs`, `tests/queue_and_playback.rs`. Audit fixes landed: lazy selected-file storage, validation before filesystem side effects, Failed-torrent Resume, active pause/resume and storage-error tests (see audit report).
 
 **User story**
 
@@ -88,4 +88,4 @@ Throttle UI refreshes so frequent torrent events do not cause unnecessary render
 
 ---
 
-[← Roadmap index](../../ROADMAP.md) · [← Slice 2 — Add torrent and inspect contents](slice-02-torrent-inspection.md) · [Slice 4 — Stream an incomplete torrent video →](slice-04-torrent-streaming.md)
+[← Roadmap index](../../ROADMAP.md) · [← Slice 2 - Add torrent and inspect contents](slice-02-torrent-inspection.md) · [Slice 4 - Stream an incomplete torrent video →](slice-04-torrent-streaming.md)

@@ -2,7 +2,7 @@
 
 Linux and Windows are supported release targets; their packages are built from
 the scripts below (Linux verified previously; Windows verified 2026-12-23).
-macOS keeps a draft packaging script that has never been run — treat its output
+macOS keeps a draft packaging script that has never been run - treat its output
 as untested until someone builds and launches it there.
 
 ## Runtime dependencies
@@ -56,7 +56,7 @@ Produces `dist/swarmio-<version>-linux-<arch>.tar.gz` containing:
 fresh clone. `dist/` is generated output and is gitignored. The script does not contact the network beyond Cargo's locked
 build and does not vendor libmpv.
 
-## Package (macOS, draft — untested)
+## Package (macOS, draft - untested)
 
 Prerequisites: Rust, `brew install mpv` (libmpv is linked, not bundled), Xcode
 command-line tools for `otool`/`codesign`.
@@ -112,7 +112,7 @@ builds the release binary and produces
 `dist/swarmio-<version>-windows-<arch>.zip` containing:
 
 - `swarmio.exe` (Windows GUI subsystem, so no console window)
-- `libmpv-2.dll` — required; the script refuses to build a package without it
+- `libmpv-2.dll` - required; the script refuses to build a package without it
 - `docs/...`, `README.md`, `LICENSE`
 - `licenses/` with the Geist OFL text, the Lucide ISC licence, the Feather MIT
   notice and `mpv-NOTICE.txt` (mpv/libmpv licence and source offer, because the
@@ -127,7 +127,7 @@ Extract the zip anywhere and run `swarmio.exe`; it must stay in the
 same folder as `libmpv-2.dll`. Data lives under
 `%APPDATA%\swarmio`; the default download folder is
 `%USERPROFILE%\Downloads\Swarmio`. Shell integration (`.torrent`
-file association, Start-menu entry, installer) is not provided — the zip is a
+file association, Start-menu entry, installer) is not provided - the zip is a
 portable folder.
 
 ## Install (user-local)

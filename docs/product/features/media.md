@@ -264,7 +264,7 @@ Metadata lookup order: TMDB → AniList → TVmaze → OMDb for Anime; TMDB → 
 - The Settings field is a masked input; the stored key is never read back into
   the UI (status shows only *Configured* / *Configured from environment*).
 - `SWARMIO_TMDB_API_KEY` and `SWARMIO_OMDB_API_KEY` remain as environment fallbacks and
-  the `SWARMIO_*_BASE_URL` / `SWARMIO_TMDB_IMAGE_BASE` variables override endpoints —
+  the `SWARMIO_*_BASE_URL` / `SWARMIO_TMDB_IMAGE_BASE` variables override endpoints -
   see the [configuration reference](../../engineering/configuration.md).
 - Removing a key or disabling a provider clears that provider's cached
   responses and resets its failure state.

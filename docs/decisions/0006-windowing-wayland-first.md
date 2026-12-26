@@ -1,4 +1,4 @@
-# ADR 0006 — Window on native Wayland first, fall back to X11
+# ADR 0006 - Window on native Wayland first, fall back to X11
 
 Status: accepted (implemented 2026-12-18)
 

@@ -96,9 +96,9 @@ on Linux). Distribution of declared licences:
 - 16 Zlib OR Apache-2.0 OR MIT
 - 8 BSD-3-Clause, 4 BSD-2-Clause, 3 ISC, 2 CC0-1.0, and other permissive combinations
 - 7 Zlib
-- 2 MPL-2.0 (`dwrote`, `option-ext`) — file-level copyleft, compatible with
+- 2 MPL-2.0 (`dwrote`, `option-ext`) - file-level copyleft, compatible with
   distribution if licence notices are kept.
-- `r-efi` (MIT OR Apache-2.0 OR LGPL-2.1-or-later) — dual/triple licensed;
+- `r-efi` (MIT OR Apache-2.0 OR LGPL-2.1-or-later) - dual/triple licensed;
   select MIT or Apache-2.0.
 
 No GPL/AGPL Rust crates are in the dependency graph. The only copyleft

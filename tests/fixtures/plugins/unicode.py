@@ -11,7 +11,7 @@ class unicode:
     def search(self, what, cat='all'):
         prettyPrinter({
             'link': 'magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc&dn=unicode',
-            'name': 'Amélie — 日本語 タイトル ✓ 1080p',
+            'name': 'Amélie - 日本語 タイトル ✓ 1080p',
             'size': '700 MB',
             'seeds': 21,
             'leech': 4,

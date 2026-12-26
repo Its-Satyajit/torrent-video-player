@@ -1,10 +1,10 @@
-# Slice 4 — Stream an incomplete torrent video
+# Slice 4 - Stream an incomplete torrent video
 
 *The most important product milestone*
 
-**Depends on:** [Slice 1](slice-01-local-player.md), [Slice 3](slice-03-download-manager.md) · **Next:** [Slice 5 — Library and multiple downloads →](slice-05-library.md)
+**Depends on:** [Slice 1](slice-01-local-player.md), [Slice 3](slice-03-download-manager.md) · **Next:** [Slice 5 - Library and multiple downloads →](slice-05-library.md)
 
-**Implementation status:** Implemented — `src/streaming/`, `src/playback/controller.rs`; coverage in `tests/streaming.rs`, `tests/failure_flows.rs`.
+**Implementation status:** Implemented - `src/streaming/`, `src/playback/controller.rs`; coverage in `tests/streaming.rs`, `tests/failure_flows.rs`.
 
 **User story**
 
@@ -189,4 +189,4 @@ Ensure:
 
 ---
 
-[← Roadmap index](../../ROADMAP.md) · [← Slice 3 — Download and manage a selected video](slice-03-download-manager.md) · [Slice 5 — Library and multiple downloads →](slice-05-library.md)
+[← Roadmap index](../../ROADMAP.md) · [← Slice 3 - Download and manage a selected video](slice-03-download-manager.md) · [Slice 5 - Library and multiple downloads →](slice-05-library.md)

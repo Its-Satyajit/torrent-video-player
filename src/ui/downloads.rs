@@ -1096,12 +1096,12 @@ impl AppView {
             );
 
         let speed_value = if completed || t.stats.download_bps == 0 {
-            "—".to_string()
+            "-".to_string()
         } else {
             format!("{}/s", format_bytes(t.stats.download_bps))
         };
         let upload_value = if completed || t.stats.upload_bps == 0 {
-            "—".to_string()
+            "-".to_string()
         } else {
             format!("{}/s", format_bytes(t.stats.upload_bps))
         };
@@ -1119,7 +1119,7 @@ impl AppView {
                     .text_size(px(theme::TYPE_LABEL))
                     .font_family(theme::FONT_MONO)
                     .font_features(theme::tabular_numbers())
-                    .text_color(rgb(if speed_value == "—" {
+                    .text_color(rgb(if speed_value == "-" {
                         theme::text_muted()
                     } else {
                         theme::text()

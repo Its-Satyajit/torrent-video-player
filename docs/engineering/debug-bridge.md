@@ -110,10 +110,10 @@ recorded in an internal note.
 
 | Command | Fields | Result |
 |---|---|---|
-| `get_ui_tree` | — | `{available, screen, window, focused, components, tree, overflow_warnings, frame_number, ...}` |
-| `get_ui_state` | — | Read-only app state snapshot (see below) |
+| `get_ui_tree` | - | `{available, screen, window, focused, components, tree, overflow_warnings, frame_number, ...}` |
+| `get_ui_state` | - | Read-only app state snapshot (see below) |
 | `get_element` | `element_id` | `{screen, element}` for one stable component |
-| `get_focus` | — | `{screen, focused: {element_id, role, label, bounds, ...}}` |
+| `get_focus` | - | `{screen, focused: {element_id, role, label, bounds, ...}}` |
 | `get_bounds` | `element_id` | `{id, bounds, visible, overflow, window}` |
 | `get_logs` | `limit` (1–2000, default 200), `severity`, `component` | `{count, total, entries}` |
 | `get_errors` | `limit` (1–2000, default 200) | `{count, total, entries, current}` |

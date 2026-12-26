@@ -1,4 +1,4 @@
-mpv / libmpv — licence notice for the bundled Windows binary
+mpv / libmpv - licence notice for the bundled Windows binary
 =============================================================
 
 The Windows release package ships `libmpv-2.dll` next to

@@ -42,10 +42,10 @@ cap plus pausing and resuming torrents.
 
 Settings → Network:
 
-- **Playback download priority** (on by default) — the master switch. Turning it
+- **Playback download priority** (on by default) - the master switch. Turning it
   off restores the user's own limit and stops all automatic priority and
   pause/resume changes immediately.
-- **Low-priority download limit (KB/s)** — the cap applied while nothing plays;
+- **Low-priority download limit (KB/s)** - the cap applied while nothing plays;
   empty means unlimited.
 
 Both are stored in the settings table and survive restarts.

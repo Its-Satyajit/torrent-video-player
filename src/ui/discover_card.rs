@@ -27,7 +27,7 @@ const ACTIONS_COLUMN: f32 = 300.0;
 
 fn format_size(size_bytes: i64) -> String {
     if size_bytes <= 0 {
-        "—".to_string()
+        "-".to_string()
     } else {
         format_bytes(size_bytes as u64)
     }
@@ -35,7 +35,7 @@ fn format_size(size_bytes: i64) -> String {
 
 fn format_count(value: i64) -> String {
     if value < 0 {
-        "—".to_string()
+        "-".to_string()
     } else {
         value.to_string()
     }
@@ -443,7 +443,7 @@ impl AppView {
             let duplicate_id = format!("search.result.{index}.duplicate");
             let label = format!("{} uploads", entry.same_content);
             let aria = format!(
-                "{label} — likely the same release as {} other result{}",
+                "{label} - likely the same release as {} other result{}",
                 entry.same_content - 1,
                 if entry.same_content == 2 { "" } else { "s" }
             );
@@ -499,7 +499,7 @@ impl AppView {
             meta_parts.push(format!("{size_text} · ↑{seeds_text} ↓{leech_text}"));
         }
         let meta_text = if meta_parts.is_empty() {
-            "—".to_string()
+            "-".to_string()
         } else {
             meta_parts.join(" · ")
         };
@@ -713,7 +713,7 @@ impl AppView {
         );
         let quality_id = format!("search.result.{index}.quality");
         let quality_debug = quality_id.clone();
-        let quality_text = resolution.clone().unwrap_or_else(|| "—".to_string());
+        let quality_text = resolution.clone().unwrap_or_else(|| "-".to_string());
         let quality_cell = div()
             .id(quality_id.clone())
             .role(Role::Group)
@@ -886,9 +886,9 @@ mod tests {
 
     #[test]
     fn unknown_sizes_and_counts_render_as_dash() {
-        assert_eq!(format_size(-1), "—");
-        assert_eq!(format_size(0), "—");
-        assert_eq!(format_count(-1), "—");
+        assert_eq!(format_size(-1), "-");
+        assert_eq!(format_size(0), "-");
+        assert_eq!(format_count(-1), "-");
         assert_eq!(format_count(42), "42");
     }
 }

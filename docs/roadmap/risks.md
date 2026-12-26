@@ -1,4 +1,4 @@
-# Risk register — where to invest the most care
+# Risk register - where to invest the most care
 
 The most important part of evidence-based planning is allocating engineering effort according to technical uncertainty rather than visual complexity.
 
@@ -16,13 +16,13 @@ The most important part of evidence-based planning is allocating engineering eff
 
 ## Three critical engineering rules
 
-**Rule 1 — Never postpone GPU integration.**
+**Rule 1 - Never postpone GPU integration.**
 
 GPUI-CE custom GPU functionality is documented, and libmpv exposes a rendering API. But the compatibility between the relevant GPU resources is not established merely by the existence of both APIs.
 
 That is an integration problem, not a UI styling problem.
 
-**Rule 2 — Never treat streaming as sequential downloading.**
+**Rule 2 - Never treat streaming as sequential downloading.**
 
 Video containers and players need random access.
 
@@ -30,7 +30,7 @@ A successful sequential read test is insufficient.
 
 Your integration must prove that arbitrary reads and seeks work with incomplete torrent data.
 
-**Rule 3 — Never let a blocking stream callback block the UI.**
+**Rule 3 - Never let a blocking stream callback block the UI.**
 
 The media player's read callback may need to wait for missing torrent pieces.
 

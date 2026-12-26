@@ -1,4 +1,4 @@
-# ADR 0008 — Application-wide design system with GPUI-CE, gpuicn patterns and gpui-icons
+# ADR 0008 - Application-wide design system with GPUI-CE, gpuicn patterns and gpui-icons
 
 Status: accepted (2026-12-18)
 

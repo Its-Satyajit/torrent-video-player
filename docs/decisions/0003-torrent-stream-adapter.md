@@ -1,4 +1,4 @@
-# ADR 0003 — Torrent stream adapter: custom libmpv protocol over VideoSource
+# ADR 0003 - Torrent stream adapter: custom libmpv protocol over VideoSource
 
 Status: accepted
 

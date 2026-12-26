@@ -8,7 +8,7 @@
 //!
 //! `name` is percent-encoded; `desc_link` may be empty; `pub_date` is `-1` or
 //! absent when unknown; `size`, `seeds` and `leech` may be `-1`. Unknown
-//! numeric values are reported as `-1` so the UI can show "—".
+//! numeric values are reported as `-1` so the UI can show "-".
 
 use std::collections::HashMap;
 

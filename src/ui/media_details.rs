@@ -223,7 +223,7 @@ impl AppView {
                         let mut offers = div()
                             .id("media_details.availability.offers")
                             .role(gpui::Role::Status)
-                            .aria_label(format!("Streaming offers in {} — {summary}", info.region))
+                            .aria_label(format!("Streaming offers in {} - {summary}", info.region))
                             .accessibility_id("media_details.availability.offers")
                             .debug_selector(|| "media_details.availability.offers".to_string())
                             .flex()
@@ -379,7 +379,7 @@ impl AppView {
                         div()
                             .id("media_details.provenance")
                             .role(gpui::Role::Status)
-                            .aria_label(format!("Match provenance — {provenance_text}"))
+                            .aria_label(format!("Match provenance - {provenance_text}"))
                             .accessibility_id("media_details.provenance")
                             .debug_selector(|| "media_details.provenance".to_string())
                             .text_xs()
@@ -635,7 +635,7 @@ impl AppView {
                 .object_fit(gpui::ObjectFit::Cover)
                 .into_any_element()
             } else {
-                placeholder_poster(54.0, 78.0, "—")
+                placeholder_poster(54.0, 78.0, "-")
             };
             let dimensions = match (art.width, art.height) {
                 (Some(w), Some(h)) => format!("{w}×{h}"),
@@ -685,10 +685,10 @@ impl AppView {
                                 if available {
                                     format!("Validated image  ·  {dimensions}")
                                 } else if art.validated {
-                                    "Validated image (cached file missing — use Refresh artwork)"
+                                    "Validated image (cached file missing - use Refresh artwork)"
                                         .to_string()
                                 } else if art.role == crate::media::ArtworkType::Unknown {
-                                    "Unidentified image — not used as artwork".to_string()
+                                    "Unidentified image - not used as artwork".to_string()
                                 } else {
                                     "Artwork unavailable (not fetched or not a valid image)"
                                         .to_string()
@@ -1042,7 +1042,7 @@ impl AppView {
                     .rounded(px(theme::RADIUS_SM))
                     .object_fit(gpui::ObjectFit::Cover)
                     .into_any_element(),
-                None => placeholder_poster(96.0, 54.0, "—"),
+                None => placeholder_poster(96.0, 54.0, "-"),
             };
             let torrent_id = episode.torrent_id.clone();
             let file_index = episode.video.torrent_file_index;

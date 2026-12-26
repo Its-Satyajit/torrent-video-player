@@ -334,10 +334,10 @@ fn provider_status_text(provider: ProviderId, status: &ProviderStatus) -> String
         KeyState::ConfiguredFromEnvironment => {
             format!("Configured from environment ({})", provider.env_key_name())
         }
-        KeyState::Disabled => "Disabled — enable to use".to_string(),
-        KeyState::KeyRejected => "Key rejected — enter a new key".to_string(),
+        KeyState::Disabled => "Disabled - enable to use".to_string(),
+        KeyState::KeyRejected => "Key rejected - enter a new key".to_string(),
         KeyState::CoolingDown => "Cooling down after a provider error or rate limit".to_string(),
-        KeyState::DailyLimitReached => "Daily limit reached — resets tomorrow (UTC)".to_string(),
+        KeyState::DailyLimitReached => "Daily limit reached - resets tomorrow (UTC)".to_string(),
     }
 }
 
@@ -2211,7 +2211,7 @@ impl AppView {
             let backup_creating = self.coordinator.state().backup_creating;
             let backup_restoring = self.coordinator.state().backup_restoring;
             let label = "Back up library and plugins";
-            let desc = "Saves library metadata, playback history, plugins, posters and torrent state to one .swarmiobackup file. Downloaded videos are not included — they can be downloaded again.";
+            let desc = "Saves library metadata, playback history, plugins, posters and torrent state to one .swarmiobackup file. Downloaded videos are not included - they can be downloaded again.";
             if data_section_match || matches_query(&query, &[label, desc, "backup", "export"]) {
                 data_rows.push(setting_row(
                     label,
@@ -2380,7 +2380,7 @@ impl AppView {
                 update.available_version.as_deref().unwrap_or("?")
             )
         } else if let Some(version) = &update.staged_version {
-            format!("Update v{version} ready — restart the app to install")
+            format!("Update v{version} ready - restart the app to install")
         } else if let Some(error) = &update.error {
             format!("Update check failed: {error}")
         } else if let Some(version) = &update.available_version {

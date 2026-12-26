@@ -22,7 +22,7 @@ use gpui_icons::LucideIcon;
 pub const PLUGIN_SOURCE_NOTE: &str = "Search plugins are small .py search engines supplied by you: the app does not include, recommend or link to any. Find a plugin you trust yourself, then install it from its direct URL or a file you downloaded.";
 pub const PYTHON_DOWNLOAD_URL: &str = "https://www.python.org/downloads/";
 pub const PYTHON_SETUP_TITLE: &str = "Search needs Python 3.13 or newer";
-pub const PYTHON_SETUP_BODY: &str = "Search plugins are small Python engines you choose and install yourself — none come bundled with the app. Install Python 3.13 or newer from python.org or your package manager (for example: sudo apt install python3.13), then choose Re-check.";
+pub const PYTHON_SETUP_BODY: &str = "Search plugins are small Python engines you choose and install yourself - none come bundled with the app. Install Python 3.13 or newer from python.org or your package manager (for example: sudo apt install python3.13), then choose Re-check.";
 
 /// Minimum seeder preset options shown in the advanced filter drawer.
 const MIN_SEEDER_OPTIONS: [(i64, &str); 7] = [
@@ -1630,7 +1630,7 @@ impl AppView {
             content = content.child(discover_empty_state(
                 "search.empty_plugins",
                 "No sources connected",
-                "Search plugins are small .py search engines you install yourself — none come bundled with the app. A plugin runs locally, searches its own site and returns torrent results here.",
+                "Search plugins are small .py search engines you install yourself - none come bundled with the app. A plugin runs locally, searches its own site and returns torrent results here.",
                 Some(install),
                 Some(plugin_install_example("search.empty_plugins.example")),
                 LucideIcon::Search,
@@ -1706,7 +1706,7 @@ impl AppView {
                 "sources"
             };
             let detail = format!(
-                "{} {noun} didn’t respond: {}. Continuing with the other sources — details are in the app log.",
+                "{} {noun} didn’t respond: {}. Continuing with the other sources - details are in the app log.",
                 failed_engines.len(),
                 failed_engines.join(", ")
             );

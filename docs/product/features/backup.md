@@ -1,7 +1,7 @@
 # Backup and restore
 
 Swarmio saves everything that cannot be re-downloaded into a
-single portable file. Downloaded videos are deliberately excluded — they are
+single portable file. Downloaded videos are deliberately excluded - they are
 large and can be fetched again.
 
 ## What goes into a backup
@@ -37,7 +37,7 @@ Backups are ordinary zip files: copy them to another disk or a cloud drive.
 
 **Settings → Data → Restore from backup…** opens a file picker and:
 
-1. validates the manifest — wrong app, unknown format or a library schema
+1. validates the manifest - wrong app, unknown format or a library schema
    newer than this build is rejected **before** anything is touched;
 2. writes `pre-restore-<timestamp>.swarmiobackup` next to the chosen file, so a
    restore can itself be undone;

@@ -1,4 +1,4 @@
-# Roadmap — Swarmio
+# Roadmap - Swarmio
 
 **Evidence-based, vertical-slice development plan**
 **Stack:** Rust · GPUI-CE · librqbit · libmpv
@@ -50,8 +50,8 @@ This file is the index. Each slice has its own file under
 | [`roadmap/milestones.md`](roadmap/milestones.md) | Release milestones, MVP definition, development order |
 
 **Open work:** every slice is implemented for Linux; the audited list of what
-is left — running the drafted Windows/macOS packages on real hardware, the
-screenshot gate waiting on CI being re-enabled, optional polish — lives in
+is left - running the drafted Windows/macOS packages on real hardware, the
+screenshot gate waiting on CI being re-enabled, optional polish - lives in
 an internal note.
 
 ---
@@ -111,17 +111,17 @@ This is the journey that the roadmap should progressively implement.
 
 | Slice | Outcome | Milestone | State |
 |---|---|---|---|
-| [Slice 0 — Technical feasibility spike](roadmap/slices/slice-00-feasibility.md) | Technical prototype + ADRs | M0 | Implemented |
-| [Slice 1 — Local video playback](roadmap/slices/slice-01-local-player.md) | Native player with a real video surface | M1 | Implemented |
-| [Slice 2 — Add torrent and inspect contents](roadmap/slices/slice-02-torrent-inspection.md) | Add torrent, inspect file tree | M2 | Implemented |
-| [Slice 3 — Download and manage a selected video](roadmap/slices/slice-03-download-manager.md) | Download manager with progress controls | M3 | Implemented |
-| [Slice 4 — Stream an incomplete torrent video](roadmap/slices/slice-04-torrent-streaming.md) | Stream + seek before download completes (**MVP**) | M4 | Implemented |
-| [Slice 5 — Library and multiple downloads](roadmap/slices/slice-05-library.md) | Library, queue priority, thumbnails | M5 | Implemented |
-| [Slice 6 — Persistence and recovery](roadmap/slices/slice-06-persistence.md) | Restart-safe downloads and playback | M6 | Implemented |
-| [Slice 7 — Reliability, security and distribution](roadmap/slices/slice-07-release.md) | Hardening, packaging, licence audit | M7 | Implemented for Linux; Windows/macOS future |
+| [Slice 0 - Technical feasibility spike](roadmap/slices/slice-00-feasibility.md) | Technical prototype + ADRs | M0 | Implemented |
+| [Slice 1 - Local video playback](roadmap/slices/slice-01-local-player.md) | Native player with a real video surface | M1 | Implemented |
+| [Slice 2 - Add torrent and inspect contents](roadmap/slices/slice-02-torrent-inspection.md) | Add torrent, inspect file tree | M2 | Implemented |
+| [Slice 3 - Download and manage a selected video](roadmap/slices/slice-03-download-manager.md) | Download manager with progress controls | M3 | Implemented |
+| [Slice 4 - Stream an incomplete torrent video](roadmap/slices/slice-04-torrent-streaming.md) | Stream + seek before download completes (**MVP**) | M4 | Implemented |
+| [Slice 5 - Library and multiple downloads](roadmap/slices/slice-05-library.md) | Library, queue priority, thumbnails | M5 | Implemented |
+| [Slice 6 - Persistence and recovery](roadmap/slices/slice-06-persistence.md) | Restart-safe downloads and playback | M6 | Implemented |
+| [Slice 7 - Reliability, security and distribution](roadmap/slices/slice-07-release.md) | Hardening, packaging, licence audit | M7 | Implemented for Linux; Windows/macOS future |
 
 **Slice rules:** each slice must produce a working application increment. A
-slice is not complete when its backend functions compile — it is complete when
+slice is not complete when its backend functions compile - it is complete when
 the user can perform its described journey through the actual application.
 
 State reflects this repository: automated tests cover each slice; a live X11

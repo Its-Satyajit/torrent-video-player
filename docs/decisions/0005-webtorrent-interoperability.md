@@ -1,4 +1,4 @@
-# ADR 0005 — WebTorrent interoperability: defer, keep backend boundary
+# ADR 0005 - WebTorrent interoperability: defer, keep backend boundary
 
 Status: accepted (deferred implementation; controlled prototype completed 2026-12-17)
 

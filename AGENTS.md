@@ -29,7 +29,7 @@ See `docs/agents/domain.md`.
 
 ## Context hygiene
 
-- Never `read` a raw image (PNG/JPEG/WebP) straight into context — every read stays in
+- Never `read` a raw image (PNG/JPEG/WebP) straight into context - every read stays in
   history, and a 2–3 MB screenshot alone can fill the context window
   (`context_too_long`). Shrink it first: `smallshot <file>` (writes a ≤200 KB JPEG to
   `/tmp`), then `read` that copy; or crop to the region that matters.

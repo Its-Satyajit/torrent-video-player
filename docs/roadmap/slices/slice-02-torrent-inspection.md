@@ -1,8 +1,8 @@
-# Slice 2 — Add torrent and inspect contents
+# Slice 2 - Add torrent and inspect contents
 
-**Depends on:** [Slice 0](slice-00-feasibility.md) · **Next:** [Slice 3 — Download and manage a selected video →](slice-03-download-manager.md)
+**Depends on:** [Slice 0](slice-00-feasibility.md) · **Next:** [Slice 3 - Download and manage a selected video →](slice-03-download-manager.md)
 
-**Implementation status:** Implemented — `src/torrent/metadata.rs`, `src/torrent/files.rs`, `src/ui/torrent_details.rs`; coverage in `tests/torrent_flow.rs`. Spec: an internal note. The details screen renders the folder tree (`flatten_file_tree`) with collapse toggles and per-folder select all/none, covered by `tests/debug_ui.rs::debug_torrent_details_group_files_into_folders` and the `04-torrent-details` screenshot.
+**Implementation status:** Implemented - `src/torrent/metadata.rs`, `src/torrent/files.rs`, `src/ui/torrent_details.rs`; coverage in `tests/torrent_flow.rs`. Spec: an internal note. The details screen renders the folder tree (`flatten_file_tree`) with collapse toggles and per-folder select all/none, covered by `tests/debug_ui.rs::debug_torrent_details_group_files_into_folders` and the `04-torrent-details` screenshot.
 
 **User story**
 
@@ -102,4 +102,4 @@ The torrent's metadata-resolution state should not be confused with its download
 
 ---
 
-[← Roadmap index](../../ROADMAP.md) · [← Slice 1 — Local video playback](slice-01-local-player.md) · [Slice 3 — Download and manage a selected video →](slice-03-download-manager.md)
+[← Roadmap index](../../ROADMAP.md) · [← Slice 1 - Local video playback](slice-01-local-player.md) · [Slice 3 - Download and manage a selected video →](slice-03-download-manager.md)

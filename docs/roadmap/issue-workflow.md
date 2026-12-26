@@ -28,7 +28,7 @@ Architecture decision records live in `docs/decisions/` (`NNNN-<slug>.md`).
 ## Ticket file shape
 
 ```text
-# NN — Short outcome title
+# NN - Short outcome title
 
 Status: open
 

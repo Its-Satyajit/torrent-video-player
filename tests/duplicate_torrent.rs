@@ -195,7 +195,7 @@ fn a_magnet_for_an_unknown_torrent_still_adds_normally() {
 
     let mut coord =
         AppCoordinator::new_local_test(tmp.path().join("data"), download_dir.clone()).unwrap();
-    // No peers and no tracker: metadata never resolves, which is fine — the
+    // No peers and no tracker: metadata never resolves, which is fine - the
     // reuse shortcut must only fire for a torrent that is already known.
     //
     // The provisional row is created synchronously by the add path, so the

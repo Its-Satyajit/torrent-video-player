@@ -10,8 +10,8 @@ audit that produced this behaviour are in
 - **Home** shows a guided empty state that leads with `Open local video…` and
   then `Or add a torrent`, so the app explains itself without any torrent
   source configured.
-- **Library** shows one empty state with two actions — `Add video` and
-  `Discover` — rather than empty source sections.
+- **Library** shows one empty state with two actions - `Add video` and
+  `Discover` - rather than empty source sections.
 - **Downloads** and **History** stay empty until there is something to show;
   they never display placeholder cards.
 

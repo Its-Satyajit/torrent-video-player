@@ -177,7 +177,7 @@ impl AppView {
         );
 
         if view.status == TorrentStatus::ResolvingMetadata {
-            let note = "Metadata resolution can take a little while. You can keep browsing and come back — a single-video torrent starts automatically when it is ready, while a multi-video torrent asks you to choose which videos to download.";
+            let note = "Metadata resolution can take a little while. You can keep browsing and come back - a single-video torrent starts automatically when it is ready, while a multi-video torrent asks you to choose which videos to download.";
             let id_cancel = id.clone();
             content = content.child(
                 card().child(
@@ -461,7 +461,7 @@ impl AppView {
             ));
             if view.status == TorrentStatus::AwaitingSelection {
                 let hint = if selected_indices.is_empty() {
-                    "Tick the videos you want to download, then choose Download selected — or choose Download all videos to get every video at once."
+                    "Tick the videos you want to download, then choose Download selected - or choose Download all videos to get every video at once."
                 } else {
                     "Download selected downloads the ticked videos. Play now streams the video marked 'Play button uses this' without waiting for the download."
                 };

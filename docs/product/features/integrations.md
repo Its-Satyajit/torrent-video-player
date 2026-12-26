@@ -67,7 +67,7 @@ providers are skipped without network calls.
 
 ### TVmaze (`ProviderId::Tvmaze`, keyless, opt-in)
 
-- Official API: <https://www.tvmaze.com/api> — free public API, no key.
+- Official API: <https://www.tvmaze.com/api> - free public API, no key.
 - Endpoints: `/search/shows`, `/shows/{id}/episodes` (both overridable with
   `SWARMIO_TVMAZE_BASE_URL`).
 - Opt-in: disabled by default; enabled in Settings, persisted as a non-secret
@@ -250,7 +250,7 @@ outside the codebase:
 These are intentionally **not** nonfunctional UI stubs. No Settings rows exist
 until each capability has a working backend and explicit user consent.
 
-### Subtitles — OpenSubtitles
+### Subtitles - OpenSubtitles
 
 - **Prerequisite**: app-level OpenSubtitles API consumer key and account/JWT
   flow, per-user quota tracking, subtitle download/caching policy, language
@@ -266,7 +266,7 @@ until each capability has a working backend and explicit user consent.
 - **Why deferred**: needs an app-level API key/account model and a new
   subtitle-search UX; not a metadata fallback.
 
-### Skip timestamps — AniSkip
+### Skip timestamps - AniSkip
 
 - **Prerequisite**: reliable MAL id from AniList/TMDB matching, skip-marker
   capability flag, opt-in per-user setting, player seek controls and cache
@@ -279,7 +279,7 @@ until each capability has a working backend and explicit user consent.
 - **Why deferred**: requires player UX changes and MAL-id reliability; not
   part of metadata selection.
 
-### Account sync — Trakt / Simkl / AniList
+### Account sync - Trakt / Simkl / AniList
 
 - **Prerequisite**: OAuth/device-auth account subsystem, encrypted token
   storage separate from `providers.json` (or same 0600 file with token
@@ -294,7 +294,7 @@ until each capability has a working backend and explicit user consent.
 - **Why deferred**: an account subsystem with privacy implications, separate
   from metadata lookup.
 
-### Public-domain catalogs — Internet Archive / Open Library / Gutendex
+### Public-domain catalogs - Internet Archive / Open Library / Gutendex
 
 - **Prerequisite**: a separate Discover catalog source (not a metadata
   fallback), browse/search UI, legal review of each catalog's terms and

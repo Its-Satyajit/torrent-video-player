@@ -1,10 +1,10 @@
-# Slice 0 — Technical feasibility spike
+# Slice 0 - Technical feasibility spike
 
 *Type: Engineering prerequisite · No production UI required*
 
-**Depends on:** — · **Next:** [Slice 1 — Local video playback →](slice-01-local-player.md)
+**Depends on:** - · **Next:** [Slice 1 - Local video playback →](slice-01-local-player.md)
 
-**Implementation status:** Implemented — technical prototype, custom mpv stream protocol, and ADRs in `docs/decisions/`. Automated coverage: `tests/smoke.rs`, `tests/local_playback.rs`, `tests/streaming.rs`.
+**Implementation status:** Implemented - technical prototype, custom mpv stream protocol, and ADRs in `docs/decisions/`. Automated coverage: `tests/smoke.rs`, `tests/local_playback.rs`, `tests/streaming.rs`.
 
 **Objective:** Eliminate the two largest architectural risks before developing the full application.
 
@@ -15,7 +15,7 @@ These are:
 
 Do these experiments independently.
 
-## Experiment A — GPUI + libmpv
+## Experiment A - GPUI + libmpv
 
 Build a minimal GPUI window and integrate libmpv.
 
@@ -44,7 +44,7 @@ Do not assume GPUI's GPU renderer and libmpv's OpenGL renderer can share graphic
 
 Native child-window embedding can be investigated as a fallback, but mpv documents platform-specific limitations with this approach.
 
-## Experiment B — librqbit + libmpv streaming
+## Experiment B - librqbit + libmpv streaming
 
 Build a separate Rust program.
 
@@ -69,7 +69,7 @@ If the direct protocol integration is difficult, experiment with rqbit's existin
 
 Do not automatically build another HTTP Range server if an existing endpoint is sufficient.
 
-## Experiment C — Build and licensing
+## Experiment C - Build and licensing
 
 Check:
 
@@ -106,4 +106,4 @@ docs/decisions/
 
 ---
 
-[← Roadmap index](../../ROADMAP.md) · [Slice 1 — Local video playback →](slice-01-local-player.md)
+[← Roadmap index](../../ROADMAP.md) · [Slice 1 - Local video playback →](slice-01-local-player.md)

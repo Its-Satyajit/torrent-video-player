@@ -132,7 +132,7 @@ focus rings and selected accents >= 3:1.
   its content on the same grid and the left edge does not shift between pages;
   `layout::responsive_columns` derives grid fits from the same gutter. Row gaps
   8-16 px, control heights 34-40 px; radii 6/10/14/18 px.
-- Use grouping, whitespace, typography and subtle separators — not a card
+- Use grouping, whitespace, typography and subtle separators - not a card
   around every item.
 
 ## Icons
@@ -147,7 +147,7 @@ debug/accessibility IDs.
 ### Brand mark and app icon
 
 The brand mark (`assets/icons/app-mark.svg`) is a two-piece play triangle in
-`currentColor` — the shell paints it in `theme::ink()` on a `theme::accent()`
+`currentColor` - the shell paints it in `theme::ink()` on a `theme::accent()`
 tile (see `src/ui/shell.rs`). It is the only place the brand glyph is used in
 the UI; the full logo is reserved for README and marketing.
 
@@ -168,7 +168,7 @@ Regenerate the hicolor set and `.ico` files after editing any master SVG:
 `assets/icons/logo-light.svg` and `logo-dark.svg` are the two-tone brand:
 the app icon tile plus the "Swarmio" wordmark in the palette's main text
 colour, with the tagline in muted text. The README picks between them via
-`prefers-color-scheme`. They are not used in the app UI — only in README and
+`prefers-color-scheme`. They are not used in the app UI - only in README and
 marketing materials.
 
 - Text buttons use the shared `button`, `primary_button`, `danger_button` and
@@ -241,7 +241,7 @@ marketing materials.
 |---|---|
 | Home | Welcome header with a persistent `Open local video...` action once content exists; cinematic Continue Watching hero (or guided empty state leading with local video and without artwork using a wide banner backdrop with a quiet watermark, never a centred poster monogram) with a darkened `CONTINUE WATCHING` badge, cleaned titles with the raw filename as a secondary line and human-readable `Last played 14 Nov 2023` dates; In your library shelf with posters/placeholders; Recently watched shelf/activity; compact Active Downloads summary with Open Downloads; all actions keyboard accessible. The Add Video dialog leads with a primary `Open local video...` action and local-first copy, then an `Or add a torrent` section with the magnet/.torrent/URL input, Paste, Add, and a `Torrent downloads go to …` destination line (`add_video.download_dir`). |
 | Discover | Header + subtitle, large search with `Ctrl K`, underline category tabs, collapsed advanced filter drawer (including `Video torrents only`, which hides results without video, unavailable metadata and results not checked yet; minimum seeders defaults to 10+; 90+ sources use a searchable bounded source picker `search.source_filter_input` / `search.engine.list`), concise single-row result list (small thumbnail, title with inline state (`Verified` with check icon) / duplicate badges, a description line with year/quality/source and fixed right-aligned monospace columns for size, seeders and leechers so the numbers line up row to row, compact details/source-page icons and Play now / Add to library actions), one compact status strip combining the short summary, failed-sources chip (names and app-log note in tooltip/accessible label) and info-icon action hint, enabled-source count, a compact `Show 20 more` status-strip action (full count in tooltip/accessible label) that reveals and checks the next page, honest not-checked states, compact skeleton rows/empty/error states. |
-| Library | "Library" header/subtitle, search field, media category tabs (All, Movies, TV Shows, Anime, Other), separate Source filter (All sources, Torrents, Local files), sort control and grid/list toggle; poster cards or rows with year/quality/type/status where the footer is one row — the labelled primary action (Play / Re-download / Episodes) plus quiet icon actions for Details, Pause, Resume and Remove, with a warning boundary on an item whose source is gone; each item shown once with represented torrents' raw rows behind a collapsed Raw torrents disclosure and a single first-run empty state. |
+| Library | "Library" header/subtitle, search field, media category tabs (All, Movies, TV Shows, Anime, Other), separate Source filter (All sources, Torrents, Local files), sort control and grid/list toggle; poster cards or rows with year/quality/type/status where the footer is one row - the labelled primary action (Play / Re-download / Episodes) plus quiet icon actions for Details, Pause, Resume and Remove, with a warning boundary on an item whose source is gone; each item shown once with represented torrents' raw rows behind a collapsed Raw torrents disclosure and a single first-run empty state. |
 | Downloads | Header + Add Video; status tabs All/Downloading/Queued/Completed/Paused/Failed (Queued matches only Queued rows); download slot status (`Max N at once` / `K of N slots used`); active transfers prioritized with title, progress, speeds, size, seeds/peers, ETA/state and primary pause/resume/play; each status has its own chip (fill, boundary, icon and wording) and the speed/peers/ETA cells plus the action column have fixed widths so progress bars and numbers line up regardless of which buttons a state has; cleaner completed rows; `More`/`Hide options` disclosure with a chevron containing queue priority with a plain-language explanation, a collapsed `Technical details` disclosure for raw engine stats (state, downloaded, peers, priority), remove, remove + delete; density toggle; per-filter empty states. |
 | Plugins | Header whose subtitle says plugins supply results for Discover, **Reload plugins** and **Check for updates** with distinguishing tooltips, trust warning preserved; install from URL/file with a scrolling trust confirmation list; a 3-step setup hint when empty; search + All/Enabled/Disabled filters + sort (Name/Updated/Reliability); installed plugins as a compact single-column list (not cards) with name, engine, metadata, categories, status, source, updated/installed dates, a compact reliability summary with a Details toggle for the breakdown, enable/disable/update/reset/remove (remove and reset confirmed); honest state (no invented marketplace availability or configuration). |
 | Settings | "Settings" header/subtitle + Save changes/dirty indicator; search field; category tabs (All plus Appearance, Playback, Downloads, Network, Search, Content & Subtitles, Services, Backup & Restore, About); the Appearance section offers System / Dark / Light theme chips that apply at once and persist through `AppSettings.theme`; grouped rows with switches/inputs/chips; Backup & Restore includes `Clear library…` (`settings.clear_library`) which asks for confirmation and clears all media items, history and torrents from Home and Library while keeping downloaded files on disk; all existing settings and persistence preserved. |

@@ -12,10 +12,10 @@ upstream Nova runner rather than a re-implementation.
 | Tag | `release-5.3.1` |
 | Commit | `f3cfbccd42dc07e7aa174b525f6d6dfd2d0595a0` |
 | Runtime generation | Nova 3 (`src/searchengine/nova3/`) |
-| `nova2.py` | 1.54 — engine discovery, `--capabilities`, search runner |
-| `nova2dl.py` | 1.27 — torrent download handler runner |
-| `novaprinter.py` | 1.56 — `prettyPrinter()`, result record, size conversion |
-| `helpers.py` | 1.59 — `retrieve_url`, `download_file`, SOCKS proxy switch, plus a `headers` compatibility alias for older plugins |
+| `nova2.py` | 1.54 - engine discovery, `--capabilities`, search runner |
+| `nova2dl.py` | 1.27 - torrent download handler runner |
+| `novaprinter.py` | 1.56 - `prettyPrinter()`, result record, size conversion |
+| `helpers.py` | 1.59 - `retrieve_url`, `download_file`, SOCKS proxy switch, plus a `headers` compatibility alias for older plugins |
 | `socks.py` | PySocks 1.7.1 (bundled upstream) |
 | Python | **CPython 3.13 or newer** (upstream `pyproject.toml` `requires-python = ">=3.13"`; upstream `INSTALL` lists "Python >= 3.13.0, optional, used by the bundled search engine") |
 
@@ -23,14 +23,14 @@ The five upstream files plus the empty package marker live in
 `assets/nova3/` with their BSD-3-Clause headers intact; `helpers.py` carries
 one documented `headers = _headers` compatibility alias for legacy plugins.
 Provenance is recorded in `assets/nova3/UPSTREAM.md`. Not supported: Nova 2 / Python 2 plugins and
-packaged plugin archives (`.zip`, `.tar.gz`) — archives are rejected with an
+packaged plugin archives (`.zip`, `.tar.gz`) - archives are rejected with an
 explanation instead of being silently accepted.
 
 ## How it works
 
 1. **Runtime**: at startup the vendored files are written to
    `<data_dir>/search/nova3/` (unchanged files are not rewritten) and plugins
-   are installed as `<data_dir>/search/nova3/engines/<engine>.py` — the
+   are installed as `<data_dir>/search/nova3/engines/<engine>.py` - the
    layout Nova discovers (`engines/*.py`, file stem = module name = class
    name).
 2. **Python detection**: `SWARMIO_PYTHON`, then `python3`, `python3.14`,
@@ -50,7 +50,7 @@ explanation instead of being silently accepted.
    while slow ones are still running; the merged, deduplicated result set
    follows in `AppEvent::SearchFinished`. A failing or silent engine is logged
    (`engine=… failed …` / `returned 0 results`) and mentioned as one muted
-   note — it never blocks or errors out the rest of the search. Queries are
+   note - it never blocks or errors out the rest of the search. Queries are
    passed as separate arguments (never a shell string) and encoded by Nova
    exactly as upstream does (`urllib.parse.quote(" ".join(argv[3:]))`).
 5. **Categories**: the nine Nova categories (`all anime books games movies
@@ -111,7 +111,7 @@ What the app does:
   is diagnostics; only the exception summary of a traceback reaches the UI,
   and errors stay per engine.
 
-What it does **not** do — do not read the above as a sandbox:
+What it does **not** do - do not read the above as a sandbox:
 
 - A subprocess is **not** a security boundary. A plugin runs as your user: it
   can read any file you can read, make arbitrary network requests, write to
@@ -188,8 +188,8 @@ finished, non-cancelled search checks enabled plugins:
 ### Plugin self-test
 
 Each installed plugin row has a **Test** action that runs the plugin against a
-fixed query per category this app cares about — `movies` ("matrix"), `tv`
-("breaking bad"), `anime` ("naruto") and `music` ("lofi") — using only the
+fixed query per category this app cares about - `movies` ("matrix"), `tv`
+("breaking bad"), `anime` ("naruto") and `music` ("lofi") - using only the
 video-related categories the plugin declares. Non-video categories (`books`,
 `games`, `software`, `pictures`) are never tested; a plugin that declares no
 categories is tested with `all` ("matrix"), and one that declares only
@@ -261,7 +261,7 @@ plugins on the list were not tested and are not claimed as compatible.
   selection checkbox and shows name, engine id, version, author, site URL,
   status (`Ready` / `Load error` + message), a details box with the
   **last-updated** date, **installed** date, labelled update source (saved URL
-  or "Local file — no update source") and categories, and a compact
+  or "Local file - no update source") and categories, and a compact
   reliability summary (Trusted/Learning badge, score percentage and search
   count) whose **Details** toggle expands the score bar, ok/failed/timed-out
   counts, average and last latency and last-run results, plus **Test**,

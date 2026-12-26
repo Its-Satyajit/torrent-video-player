@@ -2,7 +2,7 @@
 //!
 //! Upstream files (`assets/nova3/`, unmodified from qBittorrent
 //! `release-5.3.1`) are written to `<data_dir>/search/nova3/` and executed as
-//! `python3 -I -B nova2.py ...` / `nova2dl.py ...` with argument arrays only —
+//! `python3 -I -B nova2.py ...` / `nova2dl.py ...` with argument arrays only -
 //! no shell, no command-string construction.
 
 use std::io::Read;

@@ -2627,7 +2627,7 @@ impl AppCoordinator {
             Ok(version) => {
                 log("search", format!("runtime recheck ok: {version}"));
                 self.state.search.plugin_message =
-                    Some((format!("{version} detected — reloading plugins…"), false));
+                    Some((format!("{version} detected - reloading plugins…"), false));
                 self.spawn_search_plugin_refresh_notifying(PluginOp::Background);
             }
             Err(error) => {
@@ -3121,7 +3121,7 @@ impl AppCoordinator {
             self.persist_torrent(torrent_id);
             self.enforce_queue();
         }
-        let label = format!("{} — {}", view.name, file.relative_path);
+        let label = format!("{} - {}", view.name, file.relative_path);
         log(
             "player",
             format!("open torrent stream label={label:?} size={}", file.size),
@@ -4127,7 +4127,7 @@ impl AppCoordinator {
                         self.state.update.staged_version = Some(version.clone());
                         self.state.update.error = None;
                         self.state
-                            .notify(format!("Update v{version} ready — restart to install"));
+                            .notify(format!("Update v{version} ready - restart to install"));
                     }
                     (None, Some(error)) => {
                         log("update", format!("download failed error={error}"));

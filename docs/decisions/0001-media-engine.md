@@ -1,4 +1,4 @@
-# ADR 0001 — Media engine: libmpv in-process
+# ADR 0001 - Media engine: libmpv in-process
 
 Status: accepted
 

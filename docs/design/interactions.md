@@ -37,7 +37,7 @@ sheet); the accessibility rules are in [accessibility.md](accessibility.md).
 
 - Hover uses `SURFACE`; keyboard focus uses a visible focus ring; the active
   route uses accent text/icon plus a restrained selected pill and
-  `aria_toggled` — exactly one destination is selected at a time (Torrent
+  `aria_toggled` - exactly one destination is selected at a time (Torrent
   details keeps Downloads selected).
 - The top-bar search action opens Discover with the query field focused (the
   same behaviour as `Ctrl K`), so it never competes with the Discover nav link

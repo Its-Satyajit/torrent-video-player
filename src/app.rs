@@ -2135,9 +2135,9 @@ impl AppView {
             "Install this plugin?".to_string()
         };
         let confirm_label = if plural {
-            "I trust these plugins — Install"
+            "I trust these plugins - Install"
         } else {
-            "I trust this plugin — Install"
+            "I trust this plugin - Install"
         };
         div()
             .id("plugin_trust.overlay")

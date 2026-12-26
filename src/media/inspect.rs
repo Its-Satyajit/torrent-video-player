@@ -179,7 +179,7 @@ impl Inspection {
 
     /// Identity of the *content* rather than of the torrent: the same release
     /// re-uploaded gets a new infohash but keeps its title and its video bytes.
-    /// Deliberately coarse — it is only used to warn about likely duplicates,
+    /// Deliberately coarse - it is only used to warn about likely duplicates,
     /// never to merge or hide anything.
     pub fn content_key(&self) -> Option<String> {
         if self.videos.is_empty() {

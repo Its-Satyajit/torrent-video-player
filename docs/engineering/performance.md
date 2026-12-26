@@ -21,28 +21,28 @@ final numbers).
 With `SWARMIO_FRAME_LOG=1` every 5 s one `[perf]` line is printed to stderr and
 written to `app.log`. Fields:
 
-- `frames/s`, `interval_ms` p50/p95/max — `AppView::render` calls and the gap
+- `frames/s`, `interval_ms` p50/p95/max - `AppView::render` calls and the gap
   between them.
-- `build_ms` — time spent building the element tree in `AppView::render`.
-- `sw_frames/s`, `sw_ms` — software video frames produced per second and the
+- `build_ms` - time spent building the element tree in `AppView::render`.
+- `sw_frames/s`, `sw_ms` - software video frames produced per second and the
   time `update_software_frame` spent on the UI thread (mpv swscale + copy +
   alpha pass + `RenderImage` wrap).
-- `tick_ms`, `ticks/s`, `tick_notifies/s` — event-tick cost and how often the
+- `tick_ms`, `ticks/s`, `tick_notifies/s` - event-tick cost and how often the
   tick asked for a redraw.
 - `screen`, `status`, `viewport`, `scale`.
 
 `--features frame-profiler` enables `gpui-ce/profiler` and adds GPUI's own
 histograms for the same 5 s window (and cumulative counters):
 
-- `draw_ms` — `Window::draw` (layout, text shaping, paint into the scene).
-- `dirty_to_present_ms` — first invalidation through presentation.
-- `present_interval_ms` — gap between presented frames while animating.
-- `input_latency_ms`, `events_per_frame` — input to presented frame.
-- `on_time`, `late`, `missed_refreshes` — frames vs the display refresh budget.
-- `phases_ms rl=… pre=… paint=…` — p50/p95 of GPUI's three draw phases
+- `draw_ms` - `Window::draw` (layout, text shaping, paint into the scene).
+- `dirty_to_present_ms` - first invalidation through presentation.
+- `present_interval_ms` - gap between presented frames while animating.
+- `input_latency_ms`, `events_per_frame` - input to presented frame.
+- `on_time`, `late`, `missed_refreshes` - frames vs the display refresh budget.
+- `phases_ms rl=… pre=… paint=…` - p50/p95 of GPUI's three draw phases
   (`request_layout`, `prepaint`, `paint`) for the frames in this window, read
   from the foreground journal.
-- `top_views[…]` — the `AppView`/child-view phases above GPUI's 500 µs floor,
+- `top_views[…]` - the `AppView`/child-view phases above GPUI's 500 µs floor,
   sorted by total self time with the per-frame maximum and how many frames they
   appeared in. The UI is one root view, so a screen-wide cost shows up as
   `AppView:<phase>`; a phase that spikes without a matching view entry is

@@ -674,7 +674,7 @@ impl AppCoordinator {
     /// Current Discover view computed from raw results + inspection state.
     ///
     /// Expensive (it clones every result and re-groups them), so renderers cache
-    /// it — see [`Self::discover_summary_fingerprint`].
+    /// it - see [`Self::discover_summary_fingerprint`].
     pub fn discover_summary(&self) -> DiscoverSummary {
         let filters = self.discover_filters();
         let posters = self.poster_lookup();
@@ -2207,7 +2207,7 @@ impl AppCoordinator {
             .is_some_and(|art| art.display_path.is_some());
         if !poster_ready {
             self.state
-                .error("Artwork is not available yet — use Refresh artwork first");
+                .error("Artwork is not available yet - use Refresh artwork first");
             return;
         }
         if !item.set_user_poster(artwork_id) {

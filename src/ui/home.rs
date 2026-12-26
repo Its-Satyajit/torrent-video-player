@@ -748,7 +748,7 @@ impl AppView {
     }
 
     /// Fallback hero (no watch history yet): real library content in the same
-    /// anatomy as Continue watching — artwork above, a solid footer band with
+    /// anatomy as Continue watching - artwork above, a solid footer band with
     /// the title, metadata and the existing action below.
     fn render_featured_hero(
         &self,

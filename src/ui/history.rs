@@ -18,9 +18,9 @@ pub(crate) fn history_display_title(
     media_title: Option<&str>,
 ) -> (String, Option<String>) {
     let raw = entry.title.trim();
-    // Torrent stream labels are `torrent name — file path`; the file path is
+    // Torrent stream labels are `torrent name - file path`; the file path is
     // what a viewer recognizes as the filename.
-    let file = raw.rsplit(" — ").next().unwrap_or(raw).trim();
+    let file = raw.rsplit(" - ").next().unwrap_or(raw).trim();
     let cleaned = crate::media::classify::clean_title(file);
     let title = media_title
         .map(str::to_string)
@@ -471,7 +471,7 @@ mod tests {
             )
         );
 
-        let stream = entry("My.Show.S01 — My.Show.S01E01.1080p.mkv");
+        let stream = entry("My.Show.S01 - My.Show.S01E01.1080p.mkv");
         assert_eq!(
             history_display_title(&stream, None),
             (

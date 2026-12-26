@@ -44,33 +44,33 @@ This directory is the design record for Swarmio. Start here.
 
 ## Directory map
 
-- `getting-started/` — `installation.md`, `first-run.md`
-- `product/features/` — `media.md`, `search-plugins.md`, `integrations.md`,
+- `getting-started/` - `installation.md`, `first-run.md`
+- `product/features/` - `media.md`, `search-plugins.md`, `integrations.md`,
   `download-priority.md`, `backup.md`
-- `design/` — `principles.md`, `components.md`, `interactions.md`,
+- `design/` - `principles.md`, `components.md`, `interactions.md`,
   `accessibility.md`
-- `engineering/` — `architecture.md`, `media-architecture.md`,
+- `engineering/` - `architecture.md`, `media-architecture.md`,
   `configuration.md`, `performance.md`, `testing.md`, `cross-platform.md`,
   `ci.md`, `license-audit.md`, `debug-bridge.md`
-- `ux/` — `ux-audit.md`, `ux-history.md`
-- `decisions/` — ADRs 0001–0008, [index](decisions/README.md), `rationale.md`
-- `roadmap/` — slices `slice-00`…`slice-07` and `_template.md` (indexed in
+- `ux/` - `ux-audit.md`, `ux-history.md`
+- `decisions/` - ADRs 0001–0008, [index](decisions/README.md), `rationale.md`
+- `roadmap/` - slices `slice-00`…`slice-07` and `_template.md` (indexed in
   [`ROADMAP.md`](ROADMAP.md)), plus `evidence.md`, `milestones.md`, `risks.md`,
   `issue-workflow.md`
-- `agents/` — `domain.md`, `issue-tracker.md`
-- `assets/` — [`assets/README.md`](assets/README.md)
+- `agents/` - `domain.md`, `issue-tracker.md`
+- `assets/` - [`assets/README.md`](assets/README.md)
 
 ## Historical documents
 
 These explain a moment in time and are **not** the current specification. Where
 they describe behaviour, the current document above takes precedence.
 
-- [`ux/ux-audit.md`](ux/ux-audit.md) — first-run usability audit (findings
+- [`ux/ux-audit.md`](ux/ux-audit.md) - first-run usability audit (findings
   F1–F27) and the plan that followed it (`UX_FIRST_TIME_AUDIT.md` redirects
   here).
-- [`ux/ux-history.md`](ux/ux-history.md) — the 2026-12-18 product UX redesign
+- [`ux/ux-history.md`](ux/ux-history.md) - the 2026-12-18 product UX redesign
   (brief, audit, slice plan, verification; `UX_REDESIGN.md` redirects here).
-- `roadmap/audits/` — the 2026-12-17 codebase and
+- `roadmap/audits/` - the 2026-12-17 codebase and
   reconciliation audits.
 
 ## Consolidation in progress

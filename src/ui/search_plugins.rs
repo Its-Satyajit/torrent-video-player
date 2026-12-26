@@ -1834,7 +1834,7 @@ impl AppView {
                     .flex_1()
                     .min_w_0()
                     .text_color(rgb(theme::text_muted()))
-                    .child("Local file — no update source"),
+                    .child("Local file - no update source"),
             ),
         };
 

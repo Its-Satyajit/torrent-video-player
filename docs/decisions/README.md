@@ -14,5 +14,5 @@ its consequences; a later ADR supersedes an earlier one rather than editing it.
 | [0007](0007-player-overlays-and-gpuicn.md) | Player overlays through the software video path; gpuicn |
 | [0008](0008-app-wide-design-system.md) | App-wide design system with GPUI-CE and gpuicn |
 
-The research behind these decisions — evaluated candidates, alternatives and
-licensing reasoning — is kept in [`rationale.md`](rationale.md).
+The research behind these decisions - evaluated candidates, alternatives and
+licensing reasoning - is kept in [`rationale.md`](rationale.md).

@@ -257,7 +257,7 @@ an internal note and `/tmp/swarmio_journey3/`: clipboard-pasted
 magnet resolved metadata; selection and throttled download started; playback
 began with 205,592 / 2,925,336 bytes downloaded and animated composited frames
 (frame diff 9.40, 98.9% non-black); seeking +20 s into a missing region showed
-`Seeking` → `Playing` → `Buffering — waiting for torrent pieces...` → `Playing`
+`Seeking` → `Playing` → `Buffering - waiting for torrent pieces...` → `Playing`
 and resumed animated frames; partial disk data was present; Alt+F4 performed
 explicit orderly shutdown; restart restored torrent/selection/playback at
 27.08 s, resumed the download and completed 2,925,336 bytes with SHA-256

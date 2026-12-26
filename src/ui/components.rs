@@ -399,7 +399,7 @@ pub fn artwork_skeleton(width: f32, height: f32, radius: f32) -> AnyElement {
 
 /// Poster-first tile used by the Library and the Home shelves: artwork on top,
 /// title and one quieter metadata line directly beneath it, then the actions.
-/// There is no surrounding card surface — the poster itself carries the tile.
+/// There is no surrounding card surface - the poster itself carries the tile.
 #[allow(clippy::too_many_arguments)]
 pub fn media_poster_card(
     id: impl Into<gpui::ElementId>,

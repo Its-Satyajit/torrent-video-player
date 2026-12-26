@@ -1,7 +1,7 @@
 //! `SearchPluginManager`: installs and runs qBittorrent Nova 3 search plugins.
 //!
 //! Plugins are third-party Python code. Installing from a URL or path only
-//! *copies bytes* — nothing is executed until the caller passes the user's
+//! *copies bytes* - nothing is executed until the caller passes the user's
 //! explicit trust confirmation (see `docs/SEARCH_PLUGINS.md`). Every Nova run
 //! goes through [`crate::search::nova`] with its own process, timeout,
 //! cancellation flag, private working directory and scrubbed environment.
@@ -1487,7 +1487,7 @@ impl SearchPluginManager {
 }
 
 /// True when the bytes look like a bencoded torrent with an `info`
-/// dictionary — enough to reject HTML error pages and partial downloads
+/// dictionary - enough to reject HTML error pages and partial downloads
 /// before the torrent engine sees them.
 /// Category-aware auto-disable check for one plugin. Only `all` and the
 /// plugin's declared categories are considered. Legacy rows without outcome

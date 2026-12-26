@@ -1,8 +1,8 @@
-# Slice 6 — Persistence and recovery
+# Slice 6 - Persistence and recovery
 
-**Depends on:** [Slice 3](slice-03-download-manager.md), [Slice 5](slice-05-library.md) · **Next:** [Slice 7 — Reliability, security and distribution →](slice-07-release.md)
+**Depends on:** [Slice 3](slice-03-download-manager.md), [Slice 5](slice-05-library.md) · **Next:** [Slice 7 - Reliability, security and distribution →](slice-07-release.md)
 
-**Implementation status:** Implemented — `src/persistence/`, `src/library/`; coverage in `tests/persistence_and_coordinator.rs`, `tests/torrent_flow.rs`, `tests/queue_and_playback.rs` (restart recovery incl. last playback for local/torrent, autoplay preference, migrations). Audit P1 fixes landed: resume-on-start preference, shutdown-on-close, completed-download history fallback (schema v4) (see audit report).
+**Implementation status:** Implemented - `src/persistence/`, `src/library/`; coverage in `tests/persistence_and_coordinator.rs`, `tests/torrent_flow.rs`, `tests/queue_and_playback.rs` (restart recovery incl. last playback for local/torrent, autoplay preference, migrations). Audit P1 fixes landed: resume-on-start preference, shutdown-on-close, completed-download history fallback (schema v4) (see audit report).
 
 **User story**
 
@@ -120,4 +120,4 @@ Implement orderly shutdown:
 
 ---
 
-[← Roadmap index](../../ROADMAP.md) · [← Slice 5 — Library and multiple downloads](slice-05-library.md) · [Slice 7 — Reliability, security and distribution →](slice-07-release.md)
+[← Roadmap index](../../ROADMAP.md) · [← Slice 5 - Library and multiple downloads](slice-05-library.md) · [Slice 7 - Reliability, security and distribution →](slice-07-release.md)

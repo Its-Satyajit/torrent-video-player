@@ -1,4 +1,4 @@
-# ADR 0002 — Video rendering: native surface embedding
+# ADR 0002 - Video rendering: native surface embedding
 
 Status: accepted
 
@@ -24,7 +24,7 @@ when not on the Player screen.
 - The Render API in-process path stays open as a future upgrade if surface
   embedding causes issues.
 
-## Amendment 2026-12-17 — native Wayland verified unsupported
+## Amendment 2026-12-17 - native Wayland verified unsupported
 
 Live verification of `SWARMIO_FORCE_WAYLAND=1` on KDE Plasma Wayland confirmed that
 libmpv's `--wid` is an X11/Win32 option: passing a `wl_surface` pointer leaves
@@ -33,7 +33,7 @@ rejected native Wayland video embedding with an explicit backend error and
 continued to prefer X11/XWayland whenever `DISPLAY` is set. Proper Wayland
 rendering requires the libmpv Render API path noted above.
 
-## Amendment 2026-12-17 — native Wayland software rendering
+## Amendment 2026-12-17 - native Wayland software rendering
 
 Native Wayland is now supported through libmpv's software render API
 (`MPV_RENDER_API_TYPE_SW`), without changing the X11 native `wid` path:

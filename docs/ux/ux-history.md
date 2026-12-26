@@ -1,4 +1,4 @@
-# Product UX redesign — premium streaming experience (historical)
+# Product UX redesign - premium streaming experience (historical)
 
 > Historical record of the 2026-12-18 redesign: the brief, the audit that
 > preceded it, the slice plan and its verification. The design it produced is
@@ -157,21 +157,21 @@ Tokens (extending `src/ui/theme.rs`, contrast-tested):
 
 ## 3. Slice plan
 
-1. **Shell and navigation** — sidebar redesign, Add Video primary action, nav
+1. **Shell and navigation** - sidebar redesign, Add Video primary action, nav
    dedupe (README/DEBUG_BRIDGE updated).
-2. **Home and library presentation** — hero, shelves, empty states, restyled
+2. **Home and library presentation** - hero, shelves, empty states, restyled
    cards.
-3. **Add Video workflow** — global dialog, file pickers, background resolve,
+3. **Add Video workflow** - global dialog, file pickers, background resolve,
    auto-select + auto-play for a single obvious video.
-4. **File selection and playback handoff** — Select Videos screen, collapsed
+4. **File selection and playback handoff** - Select Videos screen, collapsed
    non-video files, technical details toggle.
-5. **Player controls and buffering feedback** — speed, audio/subtitle pickers,
+5. **Player controls and buffering feedback** - speed, audio/subtitle pickers,
    clean buffering indicator, optional Info panel.
-6. **Settings information architecture** — intent-based groups, download
+6. **Settings information architecture** - intent-based groups, download
    directory only in Settings, technical options under Advanced.
-7. **Empty, loading, error and recovery states** — guided empty states, loading
+7. **Empty, loading, error and recovery states** - guided empty states, loading
    indicators, toast notifications, error recovery actions.
-8. **Visual polish and consistency** — apply tokens and shared components
+8. **Visual polish and consistency** - apply tokens and shared components
    across every screen, verify at multiple window sizes.
 
 Each slice: build, run tests, exercise the journey, inspect screenshots, fix
@@ -221,7 +221,7 @@ Deliberate simplifications (not bugs):
 ## 6. Verification (2026-12-18)
 
 - `cargo build`, `cargo clippy --all-targets`, `cargo fmt --check`: clean.
-- `cargo test`: 14 suites, 117 tests, all passing — including a new
+- `cargo test`: 14 suites, 117 tests, all passing - including a new
   `single_video_torrent_auto_selects_and_starts_playback` (resolve → auto-select
   → playback with no selection screen) and
   `overlay_only_covers_transient_and_end_states`.
@@ -269,7 +269,7 @@ iterations were removed):
 | `v5-01-player-paused.png`, `v5-02-player-info.png` | Player controls and the technical Info panel |
 | `v8-03-player-finished-fullscreen-wayland.png` | End of playback with the centred "Playback finished" overlay (Wayland software render, fullscreen) |
 
-## Phase 2 — application-wide premium redesign (2026-12-18, in progress)
+## Phase 2 - application-wide premium redesign (2026-12-18, in progress)
 
 The follow-up brief expands the redesign to the whole application: shell,
 Home, Discover audit, Library, Downloads, Plugins, Settings and the cinematic

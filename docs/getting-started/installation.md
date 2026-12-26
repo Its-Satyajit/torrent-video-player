@@ -33,7 +33,7 @@
 Windows 10/11 x86_64 is a supported release target alongside Linux.
 
 - Rust toolchain with the MSVC target (Visual Studio Build Tools with the C++
-  workload — they also provide the `dumpbin`/`lib` tools used to build
+  workload - they also provide the `dumpbin`/`lib` tools used to build
   `mpv.lib`).
 - libmpv, provisioned once per clone (downloads the Windows mpv-dev archive
   from shinchiro's mpv builds into `target/mpv/`, extracts `libmpv-2.dll` and

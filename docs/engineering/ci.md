@@ -3,8 +3,8 @@
 > **Status: disabled** (2026-12-20).
 >
 > `gh workflow disable CI` parked the workflow. Nothing in this repository is
-> released or public yet, so a full run on every push — roughly nine minutes of
-> runner time, twice when the screenshot gate is on — buys nothing: the checks
+> released or public yet, so a full run on every push - roughly nine minutes of
+> runner time, twice when the screenshot gate is on - buys nothing: the checks
 > are the same ones the author runs locally before committing, and nobody else
 > is merging.
 >
@@ -20,10 +20,10 @@
 > locally (`cargo fmt --check`, `cargo clippy --tests`, `cargo test`, and the
 > screenshot gate below).
 
-`.github/workflows/ci.yml` — when enabled — runs on every push to `master`, on
+`.github/workflows/ci.yml` - when enabled - runs on every push to `master`, on
 pull requests, and on demand (`workflow_dispatch`). It has three jobs.
 
-## `checks` — always on
+## `checks` - always on
 
 1. Install system packages: `libmpv-dev` (the binary links `-lmpv`), `mpv`,
    SQLite and OpenSSL development headers (pkg-config), `libxkbcommon-dev` and
@@ -39,7 +39,7 @@ pull requests, and on demand (`workflow_dispatch`). It has three jobs.
 
 `Swatinem/rust-cache` caches `target/`, so only changed crates rebuild.
 
-## `checks-windows` — clippy and tests (Windows)
+## `checks-windows` - clippy and tests (Windows)
 
 Runs on `windows-2022` with `pwsh`. Steps: CPython 3.13, Rust stable with
 clippy, `choco install ffmpeg` for the media fixtures, then
@@ -49,7 +49,7 @@ extract `libmpv-2.dll` and generate `mpv.lib` with the runner's VS build tools
 `cargo clippy --locked --tests -- -D warnings` and `cargo test --locked` with
 `RUST_TEST_THREADS: 1`.
 
-## `visual` — the screenshot gate
+## `visual` - the screenshot gate
 
 Runs when the repository variable `SWARMIO_VISUAL_GATE` is `1` (it is enabled). It
 compares the rendered PNGs from `tests/ui_screenshots.rs` against a baseline.
@@ -81,7 +81,7 @@ SWARMIO_UPDATE_SCREENSHOTS=1 cargo test --test ui_screenshots -- --ignored --noc
 - One `debug_ui` run on a 2-core runner crashed with `SIGSEGV` after five tests
   while twenty-odd GPUI windows and libmpv instances were starting in parallel;
   the same commit passed on a re-run. The suites now run one test at a time
-  there, which has not been seen to crash since — the underlying crash is not
+  there, which has not been seen to crash since - the underlying crash is not
   understood, so treat a repeat as a bug to investigate, not as noise.
 - The Discover shot needs the plugin runtime; the job installs CPython 3.13 for
   it. Without it, the shot times out waiting for the test plugin.

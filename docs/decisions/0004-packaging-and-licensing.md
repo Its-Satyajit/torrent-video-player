@@ -1,4 +1,4 @@
-# ADR 0004 — Packaging and licensing for the first release
+# ADR 0004 - Packaging and licensing for the first release
 
 Status: accepted
 

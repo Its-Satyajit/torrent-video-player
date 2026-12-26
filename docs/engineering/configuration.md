@@ -22,8 +22,8 @@ only consults on one platform say so.
 | Variable | Purpose | Default | Accepted values | Required | Consumer |
 |---|---|---|---|---|---|
 | `SWARMIO_VIDEO_EXTENSIONS` | Override the file extensions treated as video | built-in list | comma-separated extensions, e.g. `mkv,mp4` | optional | `src/media/kinds.rs` `from_settings` |
-| `SWARMIO_TMDB_API_KEY` | TMDB metadata/artwork provider key | unset | TMDB API key | optional — the provider stays disabled without it | `src/media/providers/mod.rs` |
-| `SWARMIO_OMDB_API_KEY` | OMDb metadata provider key | unset | OMDb API key | optional — the provider stays disabled without it | `src/media/providers/mod.rs` |
+| `SWARMIO_TMDB_API_KEY` | TMDB metadata/artwork provider key | unset | TMDB API key | optional - the provider stays disabled without it | `src/media/providers/mod.rs` |
+| `SWARMIO_OMDB_API_KEY` | OMDb metadata provider key | unset | OMDb API key | optional - the provider stays disabled without it | `src/media/providers/mod.rs` |
 | `SWARMIO_TMDB_BASE_URL` | TMDB API base | `https://api.themoviedb.org/3` | URL | optional | `src/media/providers/mod.rs` |
 | `SWARMIO_TMDB_IMAGE_BASE` | TMDB image base | `https://image.tmdb.org/t/p/w342` | URL | optional | `src/media/providers/mod.rs` |
 | `SWARMIO_OMDB_BASE_URL` | OMDb API base | `https://www.omdbapi.com` | URL | optional | `src/media/providers/mod.rs` |

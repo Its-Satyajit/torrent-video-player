@@ -1,7 +1,7 @@
 //! Compatibility tests for qBittorrent Nova 3 search plugins.
 //!
 //! Every case runs through the vendored upstream runtime (`assets/nova3/`,
-//! qBittorrent release-5.3.1) with a real Python process — nothing here mocks
+//! qBittorrent release-5.3.1) with a real Python process - nothing here mocks
 //! Nova's discovery, import or result format.
 
 use std::io::{Read, Write};
@@ -297,7 +297,7 @@ fn unicode_and_pipe_titles_round_trip() {
     let (results, reports, _) = h.search("q", "all", &[]);
     assert!(reports.iter().all(|r| r.error.is_none()), "{reports:?}");
     let unicode = results.iter().find(|r| r.engine == "unicode").unwrap();
-    assert_eq!(unicode.name, "Amélie — 日本語 タイトル ✓ 1080p");
+    assert_eq!(unicode.name, "Amélie - 日本語 タイトル ✓ 1080p");
     assert_eq!(
         unicode.desc_link.as_deref(),
         Some("https://unicode.example/p/ünicode")

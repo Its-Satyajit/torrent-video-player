@@ -1,8 +1,8 @@
-# Slice 5 — Library and multiple downloads
+# Slice 5 - Library and multiple downloads
 
-**Depends on:** [Slice 3](slice-03-download-manager.md) · **Next:** [Slice 6 — Persistence and recovery →](slice-06-persistence.md)
+**Depends on:** [Slice 3](slice-03-download-manager.md) · **Next:** [Slice 6 - Persistence and recovery →](slice-06-persistence.md)
 
-**Implementation status:** Implemented — library, history, queue priority and thumbnails; coverage in `tests/queue_and_playback.rs`, `tests/thumbnails.rs`, `tests/persistence_and_coordinator.rs`; history shows last-played dates. Specs: an internal note, an internal note, an internal note. Audit P1 fix landed: Continue watching falls back to the stored downloaded file for removed/failed-restored torrents; larger-list verification completed (100 history + 50 torrents) (see audit report).
+**Implementation status:** Implemented - library, history, queue priority and thumbnails; coverage in `tests/queue_and_playback.rs`, `tests/thumbnails.rs`, `tests/persistence_and_coordinator.rs`; history shows last-played dates. Specs: an internal note, an internal note, an internal note. Audit P1 fix landed: Continue watching falls back to the stored downloaded file for removed/failed-restored torrents; larger-list verification completed (100 history + 50 torrents) (see audit report).
 
 **User story**
 
@@ -81,4 +81,4 @@ Do not make thumbnail generation a dependency of video playback.
 
 ---
 
-[← Roadmap index](../../ROADMAP.md) · [← Slice 4 — Stream an incomplete torrent video](slice-04-torrent-streaming.md) · [Slice 6 — Persistence and recovery →](slice-06-persistence.md)
+[← Roadmap index](../../ROADMAP.md) · [← Slice 4 - Stream an incomplete torrent video](slice-04-torrent-streaming.md) · [Slice 6 - Persistence and recovery →](slice-06-persistence.md)

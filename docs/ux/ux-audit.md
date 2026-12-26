@@ -29,7 +29,7 @@ Performed against `master` at commit `949a29f` (2026-12-22).
 
 ### A. Navigation and global chrome
 
-**F1 — History is hidden inside an avatar menu** — Severity: High.
+**F1 - History is hidden inside an avatar menu** - Severity: High.
 - Location: Top navigation bar → person icon ("Local profile") menu; History
   screen.
 - Problem: primary nav is Home, Discover, Library, Downloads, Plugins,
@@ -46,7 +46,7 @@ Performed against `master` at commit `949a29f` (2026-12-22).
 - Example: "I watched half a movie yesterday, where do I resume it? I tried
   Library. I tried Home. I'm not signing in, so I never click the person icon."
 
-**F2 — Two navigation models and inconsistent names** — Severity: Medium.
+**F2 - Two navigation models and inconsistent names** - Severity: Medium.
 - Location: Top nav, profile menu, Settings → Search; page headings.
 - Problem: "Plugins" (nav) vs "Search plugins" (profile menu, Settings row);
   "Settings" appears twice; "Discover" (nav) and a magnifier icon that opens
@@ -60,7 +60,7 @@ Performed against `master` at commit `949a29f` (2026-12-22).
 - Example: "I clicked the magnifier expecting to search my downloads and
   landed in Discover with a plugin wall."
 
-**F3 — Compact layout hides all navigation behind a hamburger** — Severity:
+**F3 - Compact layout hides all navigation behind a hamburger** - Severity:
 Medium.
 - Location: viewport < 720 px (`shell.rs:19–180`; observed 09/10-compact).
 - Problem: all six destinations disappear into a hamburger; "Add Video"
@@ -74,7 +74,7 @@ Medium.
 - Example: "The window opened narrow; I saw 'Swarmio' and five symbols and did not
   know this was a video app with a Library."
 
-**F4 — The notification banner covers page content** — Severity: High.
+**F4 - The notification banner covers page content** - Severity: High.
 - Location: every screen; `render_notification` (`app.rs:2121–2180`):
   absolute, fixed `w(420)`, `right(20)`, `top = nav + 12`.
 - Problem: toasts are drawn over the page instead of reserving space. In
@@ -82,7 +82,7 @@ Medium.
   compact they cover the "Find something worth watching." tagline mid-word.
   **[observed 05-discover, 10-discover-compact; code-verified app.rs:2121]**
 - User impact: the most important control on Discover is obscured right after
-  installing a plugin — the moment a new user needs it.
+  installing a plugin - the moment a new user needs it.
 - Recommendation: render notifications in a reserved band (or bottom-centre)
   with width clamped to the viewport; never overlap primary actions.
 - Example: "'Installed …' appeared and I couldn't see or click the Search
@@ -90,7 +90,7 @@ Medium.
 
 ### B. Discover (search)
 
-**F5 — Discover is dead on arrival: no sources and no path to get one** —
+**F5 - Discover is dead on arrival: no sources and no path to get one** -
 Severity: Critical.
 - Location: Discover "No sources connected" → "Install search plugins" →
   Plugins page.
@@ -101,13 +101,13 @@ Severity: Critical.
   code-verified search.rs:1210–1219, search_plugins.rs:797–880]**
 - User impact: the primary value proposition cannot be completed without
   prior knowledge of the qBittorrent plugin ecosystem.
-- Recommendation: minimum — a "Where to get plugins" link and one example URL
-  on the empty state and install panel; better — bundle/curate default
+- Recommendation: minimum - a "Where to get plugins" link and one example URL
+  on the empty state and install panel; better - bundle/curate default
   sources with one-click install behind the trust dialog.
 - Example: "I opened Discover, it said no sources. I don't know what a '.py
   search plugin' is or where to download one. I closed the app."
 
-**F6 — Python 3.13+ requirement shows as a raw technical error** — Severity:
+**F6 - Python 3.13+ requirement shows as a raw technical error** - Severity:
 High.
 - Location: Discover red alert, Plugins runtime error block;
   `nova.rs:142–175`.
@@ -118,9 +118,9 @@ High.
 - Recommendation: friendly explanation, copyable install hint, link, and a
   "Re-check" button.
 - Example: "'Search plugins are unavailable: no Python 3.13+ interpreter
-  found…' — am I supposed to compile something?"
+  found…' - am I supposed to compile something?"
 
-**F7 — Developer-flavoured, sometimes self-contradictory summary line** —
+**F7 - Developer-flavoured, sometimes self-contradictory summary line** -
 Severity: Medium-Low.
 - Location: Discover results summary (`search.rs:1294–1345`).
 - Problem: e.g. `2 confirmed video torrents from 0 sources in 0 ms` and
@@ -129,9 +129,9 @@ Severity: Medium-Low.
   search worked.
 - Recommendation: plain phrasing, omit milliseconds, never show a source
   count that contradicts the toolbar.
-- Example: "It says 2 from 0 sources — is that a bug?"
+- Example: "It says 2 from 0 sources - is that a bug?"
 
-**F8 — Ambiguous result-card controls and badges** — Severity: Medium.
+**F8 - Ambiguous result-card controls and badges** - Severity: Medium.
 - Location: Discover result card (`discover_card.rs:29–52, 325–365,
   420–430, 700–780`).
 - Problem: duplicate badge reads "×2" with no visible label or tooltip; poster
@@ -144,7 +144,7 @@ Severity: Medium-Low.
 - Example: "What is ×2? Two files? Two downloads? Does Add put it on a
   watchlist or download 2 GB?"
 
-**F9 — Filters and two different "more results" mechanisms** — Severity:
+**F9 - Filters and two different "more results" mechanisms** - Severity:
 Medium.
 - Location: Discover → Filters drawer and result footer
   (`search.rs:630–830, 1370–1410, 1550–1580`).
@@ -158,12 +158,12 @@ Medium.
 
 ### C. Torrent selection and downloads
 
-**F10 — Multi-file torrents land in a dead end ("Awaiting selection")** —
+**F10 - Multi-file torrents land in a dead end ("Awaiting selection")** -
 Severity: High.
 - Location: Torrent details after metadata resolves
   (`torrent_details.rs:186–380`; `coordinator.rs:2775–2825`).
 - Problem: a new multi-video torrent arrives with zero files selected, status
-  `Awaiting selection` (jargon), and no primary action — "Play" and "Download
+  `Awaiting selection` (jargon), and no primary action - "Play" and "Download
   selected" only appear after a file is selected. "Deselect all" is visible
   even when nothing is selected. Nothing tells the user to choose files.
   **[code-verified; UI test debug_ui.rs:303–345 confirms the two-step path]**
@@ -174,7 +174,7 @@ Severity: High.
 - Example: "It found 10 episodes. I see 'Select videos (10)' and 'Select all
   videos' but nothing happens. Is it downloading?"
 
-**F11 — Selection affordances are unclear** — Severity: Medium.
+**F11 - Selection affordances are unclear** - Severity: Medium.
 - Location: Torrent details file rows (`torrent_details.rs:700–820`).
 - Problem: no checkboxes; selection is a tinted row plus Select/Deselect
   button text; "UP NEXT" badge unexplained; header meta
@@ -184,7 +184,7 @@ Severity: High.
 - Example: "Did I pick season 1 or the whole thing? Only the blue tint
   tells me."
 
-**F12 — "Play" vs "Download selected" vs per-row Play** — Severity: Medium.
+**F12 - "Play" vs "Download selected" vs per-row Play** - Severity: Medium.
 - Location: Torrent details header actions and per-file rows.
 - Problem: simultaneous Play / Download selected / per-row Play with no
   explanation of how they differ. **[observed 04]**
@@ -193,7 +193,7 @@ Severity: High.
 - Example: "I clicked Play next to episode 1 expecting to select it; the
   video started and something began downloading."
 
-**F13 — Torrent details has no way back and no active nav state** — Severity:
+**F13 - Torrent details has no way back and no active nav state** - Severity:
 Medium-Low.
 - Location: Torrent details screen; `Screen::TorrentDetails` is not in
   `nav_items` (`shell.rs:24–60`).
@@ -203,7 +203,7 @@ Medium-Low.
 - Example: "I added a magnet and suddenly I'm on a page called
   'My.Show.S01'. How do I go back?"
 
-**F14 — Downloads "More" exposes raw internals, with a mislabeled metric** —
+**F14 - Downloads "More" exposes raw internals, with a mislabeled metric** -
 Severity: Medium.
 - Location: Downloads row → "More" (`downloads.rs:1047–1160`).
 - Problem: a plain-text "More" link opens developer data: `state
@@ -213,9 +213,9 @@ Severity: Medium.
   03; code-verified downloads.rs:1110–1115]**
 - Recommendation: fix the label, put raw stats behind a clearly titled
   "Technical" disclosure, explain queue priority, add a chevron to "More".
-- Example: "It says uploaded 1.0 GB — I never uploaded anything."
+- Example: "It says uploaded 1.0 GB - I never uploaded anything."
 
-**F15 — Downloads toolbar/filter wording doesn't match rows** — Severity:
+**F15 - Downloads toolbar/filter wording doesn't match rows** - Severity:
 Low-Medium.
 - Location: Downloads header (`downloads.rs:396–410, 36–50`).
 - Problem: `0 / 3 downloading at once` numerator includes queued torrents;
@@ -227,8 +227,8 @@ Low-Medium.
 
 ### D. Add Video (entry point)
 
-**F16 — Invalid input closes the dialog, wipes the text, shows a 4-second
-toast** — Severity: High.
+**F16 - Invalid input closes the dialog, wipes the text, shows a 4-second
+toast** - Severity: High.
 - Location: Add Video dialog → Add (`app.rs:1161–1178`,
   `coordinator.rs:830–836`).
 - Problem: `submit_torrent_input` clears the field and closes the dialog
@@ -239,7 +239,7 @@ toast** — Severity: High.
 - Example: "I pasted a magnet with a missing character. The window closed and
   flashed an error; I couldn't recover the link."
 
-**F17 — Dialog is torrent-first even for local files** — Severity:
+**F17 - Dialog is torrent-first even for local files** - Severity:
 Medium-Low.
 - Location: Add Video dialog (`app.rs:1477–1620`); Home empty state.
 - Problem: copy leads with magnet/.torrent/URL; "Open video file…" is
@@ -252,7 +252,7 @@ Medium-Low.
 
 ### E. Library, Home, History
 
-**F18 — Library mixes two taxonomies and shows the same thing twice** —
+**F18 - Library mixes two taxonomies and shows the same thing twice** -
 Severity: High.
 - Location: Library tabs and sections (`library.rs:40–90, 1630–1720`).
 - Problem: one tab row mixes media kinds (Movies, TV Shows, Anime, Other)
@@ -264,18 +264,18 @@ Severity: High.
 - Example: "I see 'Another.Movie' under Media and again under Torrent
   library. Which one do I press?"
 
-**F19 — First-run Library shows three stacked empty states and two duplicate
-CTAs** — Severity: Medium.
+**F19 - First-run Library shows three stacked empty states and two duplicate
+CTAs** - Severity: Medium.
 - Location: Library with no content (`library.rs:1638–1726`).
 - Problem: "No media in your library yet" (Add Video + Browse Discover),
   then "No torrents in the library." (points to Home), then "No local files
   opened yet." **[observed 09/02; code-verified]**
 - Recommendation: one empty state with the CTAs; render Torrent/Local
   sections only when they have items or are filtered to.
-- Example: "'Add a magnet link … from Home' — I'm already here and there's an
+- Example: "'Add a magnet link … from Home' - I'm already here and there's an
   Add Video button right above it?"
 
-**F20 — Home shelf naming is easy to confuse** — Severity: Medium-Low.
+**F20 - Home shelf naming is easy to confuse** - Severity: Medium-Low.
 - Location: Home sections (`home.rs:150–350`).
 - Problem: "Recently watched" (history) sits above "Recently added"
   (library), while History's heading is "Recently watched" and its list
@@ -286,7 +286,7 @@ CTAs** — Severity: Medium.
 - Example: "I clicked 'Recently added' looking for the film I watched last
   night."
 
-**F21 — Hero shows raw torrent filenames when metadata is missing** —
+**F21 - Hero shows raw torrent filenames when metadata is missing** -
 Severity: Low.
 - Location: Home continue-watching hero (`01-home.png`), History cards.
 - Problem: titles render as `Another.Movie.2021.1080p.mkv` with
@@ -294,12 +294,12 @@ Severity: Low.
   contrast on the lighter gradient area. **[observed 01]**
 - Recommendation: cleaned title when available with filename secondary;
   human date format.
-- Example: "The big banner says 'Another.Movie.2021.1080p.mkv' — that's a
+- Example: "The big banner says 'Another.Movie.2021.1080p.mkv' - that's a
   file name, not a movie title."
 
 ### F. Settings
 
-**F22 — Default search category offers options Discover does not have** —
+**F22 - Default search category offers options Discover does not have** -
 Severity: High.
 - Location: Settings → Search (`settings.rs:597–628`); Discover tabs
   (`search.rs:19–25`); `AppState::new` (`state.rs:795–802`).
@@ -312,8 +312,8 @@ Severity: High.
 - Example: "I set my default category to Books, restarted, and Discover
   still shows All with no Books tab."
 
-**F23 — Unsaved-changes indicator ignores all text-field settings; errors are
-toast-only** — Severity: High.
+**F23 - Unsaved-changes indicator ignores all text-field settings; errors are
+toast-only** - Severity: High.
 - Location: Settings (`settings.rs:1055–1085`; `app.rs:2004–2105`).
 - Problem: `dirty = settings_draft != saved settings` only sees toggles and
   chips. Edits to Download folder, Simultaneous downloads, speed limits, Video
@@ -323,10 +323,10 @@ toast-only** — Severity: High.
 - Recommendation: derive dirty from actual inputs (or autosave/undo); show
   inline errors and focus the invalid field; disable Save when clean.
 - Example: "I changed my download folder and clicked Library. Later I hit
-  Save for a toggle; the folder was still the old one — my change had
+  Save for a toggle; the folder was still the old one - my change had
   silently vanished."
 
-**F24 — Settings IA and copy inconsistencies** — Severity: Low.
+**F24 - Settings IA and copy inconsistencies** - Severity: Low.
 - Location: Settings tabs vs section headings; Auto-disable description
   (`settings.rs:597, 645–660`).
 - Problem: tab "Services" vs heading "Third-Party Services"; "About" holds
@@ -339,8 +339,8 @@ toast-only** — Severity: High.
 
 ### G. Player
 
-**F25 — "Back" stops playback and jumps to Home instead of the previous
-screen** — Severity: High.
+**F25 - "Back" stops playback and jumps to Home instead of the previous
+screen** - Severity: High.
 - Location: Player top-left chevron (`player/chrome.rs:261–271`;
   `PlayerAction::Back` → `Command::StopPlayback`, `player/mod.rs:624`;
   `coordinator.rs:1042–1052`).
@@ -356,7 +356,7 @@ screen** — Severity: High.
 - Example: "I opened the player from Downloads, pressed Back to check the
   next episode, and the video stopped and Home appeared."
 
-**F26 — Player controls and shortcuts are not self-explanatory** — Severity:
+**F26 - Player controls and shortcuts are not self-explanatory** - Severity:
 Medium.
 - Location: Player bottom bar, top bar, More menu (`player/controls.rs`,
   `chrome.rs`, `menus.rs`). **[observed 06/07/08]**
@@ -371,8 +371,8 @@ Medium.
 
 ### H. Plugins page
 
-**F27 — Plugins page is dense and its wording doesn't say what plugins are
-for** — Severity: Medium.
+**F27 - Plugins page is dense and its wording doesn't say what plugins are
+for** - Severity: Medium.
 - Location: Plugins screen (`search_plugins.rs:675–1010`).
 - Problem: subtitle "Extend your application with additional providers and
   integrations." never says Discover/search sources. "Check plugins" and
@@ -383,7 +383,7 @@ for** — Severity: Medium.
 - Recommendation: lead with "These plugins supply search results for
   Discover"; add a 3-step setup hint when empty; rename the two check buttons;
   collapse reliability telemetry.
-- Example: "Check plugins or Check for updates — which one do I press after
+- Example: "Check plugins or Check for updates - which one do I press after
   pasting a URL?"
 
 ---
@@ -392,27 +392,27 @@ for** — Severity: Medium.
 
 1. Discover cannot work until the user finds and installs a third-party plugin
    on their own, with no link, catalogue or example anywhere in the app (F5),
-   plus a raw Python 3.13+ error (F6). — **Critical**
+   plus a raw Python 3.13+ error (F6). - **Critical**
 2. Notification toasts overlay content, covering Discover's search field and
-   button and the compact tagline (F4). — **High**
+   button and the compact tagline (F4). - **High**
 3. Multi-file torrents dead-end in "Awaiting selection" with no primary action
-   and no instruction (F10). — **High**
+   and no instruction (F10). - **High**
 4. History is hidden behind an avatar menu labelled "Local profile" and is
-   inconsistent between desktop and compact nav (F1). — **High**
+   inconsistent between desktop and compact nav (F1). - **High**
 5. Player "Back" stops playback and goes Home instead of returning to the
-   previous screen (F25). — **High**
+   previous screen (F25). - **High**
 6. Add Video closes and clears the input before validation, losing the pasted
-   link and showing only a transient toast (F16). — **High**
+   link and showing only a transient toast (F16). - **High**
 7. Settings offers search categories Discover doesn't have and silently
-   ignores non-video defaults (F22). — **High**
+   ignores non-video defaults (F22). - **High**
 8. Settings' unsaved-changes indicator ignores every text-field edit and
-   validation errors are toast-only (F23). — **High**
+   validation errors are toast-only (F23). - **High**
 9. Library mixes media kinds and source kinds in one tab row, duplicates items
-   in two sections, and shows three empty states to new users (F18, F19). —
+   in two sections, and shows three empty states to new users (F18, F19). -
    **High**
 10. Discover result cards have cryptic controls: unexplained "×2",
     untooltipped ⓘ/↗, ambiguous Stream vs Add, developer-style summary line
-    (F7, F8). — **Medium/High**
+    (F7, F8). - **Medium/High**
 
 Runners-up: compact navigation hidden in a hamburger (F3), Downloads'
 mislabeled "uploaded" stat and raw 0–9 priority (F14), inconsistent naming
@@ -420,28 +420,28 @@ across nav/pages (F2, F20).
 
 ## Screens where users are most likely to get lost
 
-1. **Discover** — empty plugin wall, Python error, overlay toast, hidden-result
+1. **Discover** - empty plugin wall, Python error, overlay toast, hidden-result
    filters.
-2. **Torrent details** — no back/active nav, "Awaiting selection" dead end,
+2. **Torrent details** - no back/active nav, "Awaiting selection" dead end,
    competing Play/Download/Select controls.
-3. **Library** — two taxonomies, duplicated items, three stacked empty states,
+3. **Library** - two taxonomies, duplicated items, three stacked empty states,
    "Your Library" naming.
-4. **Plugins** — dense, no priority, two near-identical "Check" buttons,
+4. **Plugins** - dense, no priority, two near-identical "Check" buttons,
    unexplained telemetry.
-5. **Settings** — "unsaved changes" that misses text fields, tabs vs section
+5. **Settings** - "unsaved changes" that misses text fields, tabs vs section
    naming, categories that do not exist elsewhere.
-6. **Player** — no nav, icon-only chrome, "Back" has a destructive meaning.
-7. **Any screen at < 720 px** — navigation hidden behind an unlabeled
+6. **Player** - no nav, icon-only chrome, "Back" has a destructive meaning.
+7. **Any screen at < 720 px** - navigation hidden behind an unlabeled
    hamburger / "+".
 
 ## Features that are difficult to discover
 
-- History (avatar menu / Home hero link only) — F1.
-- Where to obtain search plugins (nothing in the UI) — F5.
+- History (avatar menu / Home hero link only) - F1.
+- Where to obtain search plugins (nothing in the UI) - F5.
 - Opening a local video file (only inside the "Add Video" dialog; not on Home
-  once content exists) — F17.
+  once content exists) - F17.
 - Torrent details screen (only via Downloads → Details or the automatic jump)
-  — F13.
+  - F13.
 - Settings search and category tabs (long page; search field left of the
   tabs).
 - Episode list in the player (icon-only, tooltip "Episodes") and "Up next"
@@ -449,7 +449,7 @@ across nav/pages (F2, F20).
 - Player keyboard shortcuts (never displayed) and Diagnostics (inside More).
 - Manage plugins shortcut from Discover (small muted text next to "1 of 1
   source enabled").
-- Card Details/Description icons on Discover posters (no tooltips) — F8.
+- Card Details/Description icons on Discover posters (no tooltips) - F8.
 - Theme toggle and top-bar search (icon-only, tooltips only).
 - Where downloads are saved (only in Settings, never shown at add time).
 - Technical details / cancel a stuck add on Torrent details (behind the
@@ -479,7 +479,7 @@ across nav/pages (F2, F20).
 
 ## Prioritized improvement plan
 
-### P0 — Blocks first-time success
+### P0 - Blocks first-time success
 
 1. **Fix Discover onboarding (F5, F6):** add a "Where to get plugins" link +
    clickable example URL (or bundle a default source); replace the raw Python
@@ -494,7 +494,7 @@ across nav/pages (F2, F20).
 5. **Fix Player "Back" (F25):** return to the originating screen, pause and
    keep the stream/position available, keep "Stop playback" separate.
 
-### P1 — High-impact clarity and consistency
+### P1 - High-impact clarity and consistency
 
 6. Expose History in the main navigation (F1) and align compact and desktop
    menus (F3).
@@ -512,7 +512,7 @@ across nav/pages (F2, F20).
 12. Terminology pass (F2, F20, F24): one name per concept; fix the auto-disable
     description.
 
-### P2 — Polish and depth
+### P2 - Polish and depth
 
 13. Downloads cleanup (F14, F15): fix "uploaded" → "downloaded", tuck raw
     stats behind "Technical", clarify priority and the "downloading at once"
@@ -687,9 +687,9 @@ across nav/pages (F2, F20).
 - **F5 follow-up (2026-12-24, after `a146c2f`):** planned in
   internal note
   and implemented: Discover's "No sources connected" empty state and the Plugins
-  setup panel both show one concrete example of a valid install input — the
+  setup panel both show one concrete example of a valid install input - the
   direct link to a plugin `.py` file (`https://example.org/mysite.py`, the
-  reserved documentation domain) or that file itself — under the sentence "A
+  reserved documentation domain) or that file itself - under the sentence "A
   valid install input is the direct link to a plugin file, or the file itself:".
   Discover's body copy shrank to two facts (what a plugin is, what it does at
   runtime). The example is monospace text, never a link, is never prefilled or
@@ -705,7 +705,7 @@ compact scenes), source review of the shell, dialogs, Library, Downloads,
 Discover, Settings and player, and the local test gate (`cargo fmt --check`,
 `cargo clippy --tests`, full `cargo test --no-fail-fast`, screenshot gate).
 
-Result: the prioritized fixes hold in the rendered UI — History is in the main
+Result: the prioritized fixes hold in the rendered UI - History is in the main
 navigation, compact navigation has all seven destinations, notifications sit in
 a reserved band, Discover's summary/actions are plain, local file opening is
 first-class, resolving/downloads/plugins/player/settings copy is consistent,
@@ -753,8 +753,8 @@ full `cargo test --no-fail-fast`, and the screenshot gate all pass.
 
 The prioritized findings F1–F27 remain implemented and the post-audit fixes
 hold. The one remaining unaddressed discoverability note from the original
-audit — **where downloads are saved (only in Settings, never shown at add
-time)** — was picked as the next step and implemented:
+audit - **where downloads are saved (only in Settings, never shown at add
+time)** - was picked as the next step and implemented:
 
 - Add Video now shows `Torrent downloads go to <download_dir>` below the
   torrent input (`add_video.download_dir`, folder icon, label role), reading

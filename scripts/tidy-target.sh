@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tidy-target.sh — prune stale Cargo build units and incremental sessions.
+# tidy-target.sh - prune stale Cargo build units and incremental sessions.
 #
 # Cargo 1.100 keeps one directory per compilation unit under
 # target/<profile>/build/<pkg>/<hash>/ and one session per unit under

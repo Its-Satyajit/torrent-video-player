@@ -3022,7 +3022,7 @@ fn home_and_history_clean_titles_show_filenames_and_human_dates() {
         db.record_playback(
             None,
             None,
-            "My.Show.S01 — My.Show.S01E01.1080p.mkv",
+            "My.Show.S01 - My.Show.S01E01.1080p.mkv",
             Some("/tmp/episode.mkv"),
             30.0,
             1400.0,
@@ -5769,7 +5769,7 @@ fn debug_gpui_discover_warns_about_likely_duplicate_releases() {
         let badge = component(&snap, &format!("search.result.{index}.duplicate"));
         assert_eq!(
             badge["label"],
-            "2 uploads — likely the same release as 1 other result"
+            "2 uploads - likely the same release as 1 other result"
         );
         assert!(
             component(&snap, &format!("search.result.{index}.play")).is_object(),
@@ -5890,7 +5890,7 @@ fn discover_summary_actions_and_duplicate_badges_are_plain_and_explained() {
     );
     assert_eq!(
         component(&snap, "search.result.0.duplicate")["label"],
-        "2 uploads — likely the same release as 1 other result"
+        "2 uploads - likely the same release as 1 other result"
     );
 
     // At 600x900 the renamed actions still fit inside each card.
@@ -6780,7 +6780,7 @@ fn settings_services_exposes_keyless_providers_and_availability_without_stubs() 
     let snap = ui_snapshot(&root, &mut vcx);
     assert_eq!(
         component(&snap, "settings.provider.tvmaze.status")["label"],
-        "Disabled — enable to use"
+        "Disabled - enable to use"
     );
     assert_eq!(
         component(&snap, "settings.provider.tvmaze.usage")["label"],
