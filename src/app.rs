@@ -2474,6 +2474,16 @@ impl AppView {
         .detach();
     }
 
+    /// Close a coordinator-owned media details dialog with an exit transition.
+    pub(crate) fn close_media_details_with_motion(&mut self, cx: &mut Context<Self>) {
+        if cx.reduce_motion() {
+            self.coordinator.close_media_details();
+        } else {
+            self.coordinator.begin_close_media_details();
+        }
+        cx.notify();
+    }
+
     /// Whether the Add Video dialog is currently open.
     pub fn add_video_visible(&self) -> bool {
         self.add_video_presence.is_open()
@@ -3183,8 +3193,7 @@ impl Render for AppView {
                     return;
                 }
                 if view.coordinator.state().search.details_item.is_some() {
-                    view.coordinator.close_media_details();
-                    cx.notify();
+                    view.close_media_details_with_motion(cx);
                     return;
                 }
                 let search = &mut view.coordinator.state_mut().search;

@@ -45,6 +45,7 @@ fn dialog_frame(
     title: String,
     close: AnyElement,
     body: AnyElement,
+    closing: bool,
 ) -> AnyElement {
     div()
         .id(format!("{id}.overlay"))
@@ -101,13 +102,20 @@ fn dialog_frame(
                 )
                 .child(body)
                 .with_animation(
-                    format!("{id}.enter"),
-                    Animation::new(std::time::Duration::from_millis(240))
-                        .with_easing(gpui::ease_in_out),
+                    if closing {
+                        format!("{id}.exit")
+                    } else {
+                        format!("{id}.enter")
+                    },
+                    Animation::new(std::time::Duration::from_millis(if closing {
+                        180
+                    } else {
+                        240
+                    }))
+                    .with_easing(gpui::ease_in_out),
                     move |el, delta| {
-                        el.opacity(delta.clamp(0.0, 1.0))
-                            .relative()
-                            .top(px(10.0 * (1.0 - delta)))
+                        let value = if closing { 1.0 - delta } else { delta };
+                        el.opacity(value.clamp(0.0, 1.0))
                     },
                 ),
         )
@@ -855,8 +863,7 @@ impl AppView {
                                             torrent_id: torrent_id.clone(),
                                             file_index,
                                         });
-                                        view.coordinator.state_mut().search.details_item = None;
-                                        cx.notify();
+                                        view.close_media_details_with_motion(cx);
                                     },
                                 )),
                             )
@@ -876,8 +883,7 @@ impl AppView {
                                         view.coordinator.execute(Command::RestoreMediaSource {
                                             item_id: item_id_restore.clone(),
                                         });
-                                        view.coordinator.state_mut().search.details_item = None;
-                                        cx.notify();
+                                        view.close_media_details_with_motion(cx);
                                     },
                                 )),
                             )
@@ -909,8 +915,7 @@ impl AppView {
                 .child(
                     button_with_icon("media_details.close", "Close", LucideIcon::X).on_click(
                         cx.listener(|view, _, _, cx| {
-                            view.coordinator.state_mut().search.details_item = None;
-                            cx.notify();
+                            view.close_media_details_with_motion(cx);
                         }),
                     ),
                 ),
@@ -922,8 +927,7 @@ impl AppView {
             LucideIcon::X,
         )
         .on_click(cx.listener(|view, _, _, cx| {
-            view.coordinator.state_mut().search.details_item = None;
-            cx.notify();
+            view.close_media_details_with_motion(cx);
         }))
         .into_any_element();
         Some(dialog_frame(
@@ -931,6 +935,7 @@ impl AppView {
             item.title.clone(),
             close,
             body.into_any_element(),
+            self.coordinator.media_details_closing(),
         ))
     }
 
@@ -985,8 +990,7 @@ impl AppView {
         body = body.child(div().flex().items_center().justify_end().gap_2().child(
             button_with_icon("media_details.close", "Close", LucideIcon::X).on_click(cx.listener(
                 |view, _, _, cx| {
-                    view.coordinator.state_mut().search.details_series_key = None;
-                    cx.notify();
+                    view.close_media_details_with_motion(cx);
                 },
             )),
         ));
@@ -996,8 +1000,7 @@ impl AppView {
             LucideIcon::X,
         )
         .on_click(cx.listener(|view, _, _, cx| {
-            view.coordinator.state_mut().search.details_series_key = None;
-            cx.notify();
+            view.close_media_details_with_motion(cx);
         }))
         .into_any_element();
         Some(dialog_frame(
@@ -1005,6 +1008,7 @@ impl AppView {
             series.title.clone(),
             close,
             body.into_any_element(),
+            self.coordinator.media_details_closing(),
         ))
     }
 
@@ -1190,10 +1194,7 @@ impl AppView {
                                 )
                                 .on_click(cx.listener(
                                     move |view, _, _, cx| {
-                                        view.coordinator.state_mut().search.details_series_key =
-                                            None;
-                                        view.coordinator.state_mut().search.details_item =
-                                            Some(episode_id.clone());
+                                        view.coordinator.open_media_details(&episode_id);
                                         cx.notify();
                                     },
                                 )),
@@ -1478,7 +1479,7 @@ impl AppView {
                                 )
                                 .on_click(cx.listener(
                                     move |view, _, _, cx| {
-                                        view.coordinator.state_mut().search.details_key = None;
+                                        view.close_media_details_with_motion(cx);
                                         view.coordinator.execute(Command::SearchOpenResult {
                                             link: link_play.clone(),
                                             engine: engine_play.clone(),
@@ -1496,7 +1497,7 @@ impl AppView {
                                 )
                                 .on_click(cx.listener(
                                     move |view, _, _, cx| {
-                                        view.coordinator.state_mut().search.details_key = None;
+                                        view.close_media_details_with_motion(cx);
                                         view.coordinator.execute(Command::SearchOpenResult {
                                             link: link_library.clone(),
                                             engine: engine_library.clone(),
@@ -1530,8 +1531,7 @@ impl AppView {
                 .child(
                     button_with_icon("search_details.close", "Close", LucideIcon::X).on_click(
                         cx.listener(|view, _, _, cx| {
-                            view.coordinator.state_mut().search.details_key = None;
-                            cx.notify();
+                            view.close_media_details_with_motion(cx);
                         }),
                     ),
                 ),
@@ -1543,8 +1543,7 @@ impl AppView {
             LucideIcon::X,
         )
         .on_click(cx.listener(|view, _, _, cx| {
-            view.coordinator.state_mut().search.details_key = None;
-            cx.notify();
+            view.close_media_details_with_motion(cx);
         }))
         .into_any_element();
         Some(dialog_frame(
@@ -1552,6 +1551,7 @@ impl AppView {
             title,
             close,
             body.into_any_element(),
+            self.coordinator.media_details_closing(),
         ))
     }
 }
