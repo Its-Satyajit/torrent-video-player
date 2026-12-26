@@ -1850,7 +1850,14 @@ impl AppView {
                 .p_6()
                 .bg(rgba(theme::scrim()))
                 .occlude()
-                .child(dialog)
+                .child(
+                    dialog.with_animation(
+                        "confirm.dialog.enter",
+                        Animation::new(std::time::Duration::from_millis(220))
+                            .with_easing(gpui::ease_out_quint()),
+                        |el, delta| el.opacity(delta.clamp(0.0, 1.0)),
+                    ),
+                )
                 .into_any_element(),
         )
     }
@@ -2046,6 +2053,7 @@ impl AppView {
                             .child("Tip: drag and drop a .torrent or video file anywhere on the window. Press Enter to add, Escape to close."),
                     ),
             )
+            .with_animation("add_video.dialog.enter", Animation::new(std::time::Duration::from_millis(220)).with_easing(gpui::ease_out_quint()), |el, delta| el.opacity(delta.clamp(0.0, 1.0)))
             .into_any_element()
     }
 
@@ -2280,6 +2288,7 @@ impl AppView {
                             ),
                     ),
             )
+            .with_animation("plugin_trust.dialog.enter", Animation::new(std::time::Duration::from_millis(220)).with_easing(gpui::ease_out_quint()), |el, delta| el.opacity(delta.clamp(0.0, 1.0)))
             .into_any_element()
     }
 
@@ -2306,6 +2315,12 @@ impl AppView {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(rgb(crate::ui::theme::text()))
                     .child("Drop .torrent or video to add"),
+            )
+            .with_animation(
+                "dropped.overlay.enter",
+                Animation::new(std::time::Duration::from_millis(220))
+                    .with_easing(gpui::ease_out_quint()),
+                |el, delta| el.opacity(delta.clamp(0.0, 1.0)),
             )
             .into_any_element()
     }

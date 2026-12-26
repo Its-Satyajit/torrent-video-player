@@ -15,8 +15,8 @@ use crate::ui::layout;
 use crate::ui::theme;
 use crate::ui::widgets::{icon, tooltip_text};
 use gpui::{
-    AnyElement, Context, FontWeight, Role, Stateful, Toggled, Window, div, prelude::*, px, rgb,
-    rgba,
+    Animation, AnimationExt, AnyElement, Context, FontWeight, Role, Stateful, Toggled, Window, div,
+    prelude::*, px, rgb, rgba,
 };
 use gpui_icons::LucideIcon;
 
@@ -572,6 +572,12 @@ impl AppView {
                     .text_color(rgb(theme::text_muted()))
                     .child(format!("Swarmio v{}", env!("CARGO_PKG_VERSION"))),
             )
+            .with_animation(
+                "topnav.profile_menu.enter",
+                Animation::new(std::time::Duration::from_millis(180))
+                    .with_easing(gpui::ease_out_quint()),
+                |el, delta| el.opacity(delta.clamp(0.0, 1.0)),
+            )
             .into_any_element()
     }
 
@@ -648,6 +654,12 @@ impl AppView {
                 cx.notify();
             }))
             .child(rail)
+            .with_animation(
+                "topnav.menu_panel.enter",
+                Animation::new(std::time::Duration::from_millis(180))
+                    .with_easing(gpui::ease_out_quint()),
+                |el, delta| el.opacity(delta.clamp(0.0, 1.0)),
+            )
             .into_any_element()
     }
 }
