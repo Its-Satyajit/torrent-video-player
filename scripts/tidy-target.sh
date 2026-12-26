@@ -127,15 +127,15 @@ run_clean() {
 # --- systemd user timer -------------------------------------------------------
 
 unit_dir() { echo "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"; }
-service_name="torrent-video-player-tidy.service"
-timer_name="torrent-video-player-tidy.timer"
+service_name="swarmio-tidy.service"
+timer_name="swarmio-tidy.timer"
 
 install_timer() {
   local dir; dir="$(unit_dir)"
   mkdir -p "$dir"
   cat > "$dir/$service_name" <<EOF
 [Unit]
-Description=Prune stale Cargo build units for torrent-video-player
+Description=Prune stale Cargo build units for swarmio
 
 [Service]
 Type=oneshot
@@ -145,7 +145,7 @@ IOSchedulingClass=idle
 EOF
   cat > "$dir/$timer_name" <<EOF
 [Unit]
-Description=Daily Cargo cache prune for torrent-video-player
+Description=Daily Cargo cache prune for swarmio
 
 [Timer]
 OnCalendar=daily

@@ -49,7 +49,7 @@ the error text rather than silently used.
 |---|---|---|---|---|---|---|
 | `TVP_FRAME_LOG` | 5-second frame-phase summary (draw p50/p95, slow views) | off | any value except ``, `0`, `false`, `off` turns it on | optional | `src/perf.rs` | Needs a build with `--features frame-profiler` for the GPUI phase counters; see `docs/PERFORMANCE.md` |
 | `TVP_DEBUG_BRIDGE` | Enable the development debug bridge (JSON Lines over a Unix socket) | on in debug builds | `0`, `false`, `off`, `no` disable it | optional | `src/debug/bridge.rs` | Debug builds only; release builds compile the bridge out |
-| `TVP_DEBUG_SOCKET` | Override the debug bridge socket path | `$XDG_RUNTIME_DIR/torrent-video-player/debug.sock`, else under the data/home directory | path | optional | `src/debug/bridge.rs` | Debug builds only |
+| `TVP_DEBUG_SOCKET` | Override the debug bridge socket path | `$XDG_RUNTIME_DIR/swarmio/debug.sock`, else under the data/home directory | path | optional | `src/debug/bridge.rs` | Debug builds only |
 
 ## Tests (opt-in env vars)
 

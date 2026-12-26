@@ -2,10 +2,10 @@ mod common;
 
 use common::{Seeder, create_torrent_fixture, generate_video};
 use std::time::{Duration, Instant};
-use torrent_video_player::coordinator::AppCoordinator;
-use torrent_video_player::core::commands::Command;
-use torrent_video_player::core::state::TorrentStatus;
-use torrent_video_player::library::thumbnails::{generate_thumbnail, local_thumbnail_path};
+use swarmio::coordinator::AppCoordinator;
+use swarmio::core::commands::Command;
+use swarmio::core::state::TorrentStatus;
+use swarmio::library::thumbnails::{generate_thumbnail, local_thumbnail_path};
 
 const PNG_MAGIC: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 

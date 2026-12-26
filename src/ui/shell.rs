@@ -239,7 +239,7 @@ impl AppView {
         let header = div()
             .id("shell.identity")
             .role(Role::Group)
-            .aria_label("Torrent Video Player")
+            .aria_label("Swarmio")
             .accessibility_id("shell.identity")
             .debug_selector(|| "shell.identity".to_string())
             .flex()
@@ -365,7 +365,7 @@ impl AppView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(theme::text()))
                     .truncate()
-                    .child("Torrent Video Player"),
+                    .child("Swarmio"),
             );
         }
 
@@ -570,10 +570,7 @@ impl AppView {
                     .px_2()
                     .text_xs()
                     .text_color(rgb(theme::text_muted()))
-                    .child(format!(
-                        "Torrent Video Player v{}",
-                        env!("CARGO_PKG_VERSION")
-                    )),
+                    .child(format!("Swarmio v{}", env!("CARGO_PKG_VERSION"))),
             )
             .into_any_element()
     }

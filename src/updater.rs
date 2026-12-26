@@ -11,7 +11,7 @@ use std::io::{BufReader, Read, Write};
 use std::path::Path;
 
 pub const UPDATE_API_URL: &str =
-    "https://api.github.com/repos/Its-Satyajit/torrent-video-player/releases/latest";
+    "https://api.github.com/repos/Its-Satyajit/swarmio/releases/latest";
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -41,7 +41,7 @@ fn api_url() -> String {
 }
 
 fn user_agent() -> String {
-    format!("torrent-video-player/{CURRENT_VERSION}")
+    format!("swarmio/{CURRENT_VERSION}")
 }
 
 /// True when `latest` is a strictly newer dotted numeric version than
@@ -76,13 +76,13 @@ pub fn is_newer_version(latest: &str, current: &str) -> bool {
 fn matches_platform_asset(name: &str) -> bool {
     #[cfg(target_os = "linux")]
     {
-        name.starts_with("torrent-video-player-")
+        name.starts_with("swarmio-")
             && name.ends_with(".tar.gz")
             && name.contains(&format!("-linux-{}.tar.gz", std::env::consts::ARCH))
     }
     #[cfg(target_os = "windows")]
     {
-        name.starts_with("torrent-video-player-")
+        name.starts_with("swarmio-")
             && name.ends_with(".zip")
             && name.contains(&format!("-windows-{}.zip", std::env::consts::ARCH))
     }
@@ -278,9 +278,9 @@ pub fn download_and_stage(data_dir: &Path, release: &UpdateRelease) -> Result<()
     std::fs::write(&archive_path, &archive)
         .map_err(|e| format!("save update archive failed: {e}"))?;
     let executable_name = if cfg!(target_os = "windows") {
-        "torrent-video-player.exe"
+        "swarmio.exe"
     } else {
-        "torrent-video-player"
+        "swarmio"
     };
     let staged_path = staged_dir.join(executable_name);
     let _ = std::fs::remove_file(&staged_path);
@@ -520,15 +520,9 @@ mod tests {
     #[test]
     fn parses_release_asset_and_checksum_from_json() {
         let platform_name = if cfg!(target_os = "windows") {
-            format!(
-                "torrent-video-player-0.2.0-windows-{}.zip",
-                std::env::consts::ARCH
-            )
+            format!("swarmio-0.2.0-windows-{}.zip", std::env::consts::ARCH)
         } else {
-            format!(
-                "torrent-video-player-0.2.0-linux-{}.tar.gz",
-                std::env::consts::ARCH
-            )
+            format!("swarmio-0.2.0-linux-{}.tar.gz", std::env::consts::ARCH)
         };
         let body = format!(
             r#"{{
@@ -565,9 +559,9 @@ mod tests {
 
     #[test]
     fn reads_checksum_line() {
-        let sums = "ABCdef  torrent-video-player-0.2.0-linux-x86_64.tar.gz\n";
+        let sums = "ABCdef  swarmio-0.2.0-linux-x86_64.tar.gz\n";
         assert_eq!(
-            expected_checksum(sums, "torrent-video-player-0.2.0-linux-x86_64.tar.gz").as_deref(),
+            expected_checksum(sums, "swarmio-0.2.0-linux-x86_64.tar.gz").as_deref(),
             Some("abcdef")
         );
         assert!(expected_checksum(sums, "other.tar.gz").is_none());
@@ -605,7 +599,7 @@ mod tests {
         let archive = tmp.path().join("update.tar.gz");
         let contents = fake_executable(b"hello update");
         let name = format!(
-            "torrent-video-player-0.2.0/bin/torrent-video-player{}",
+            "swarmio-0.2.0/bin/swarmio{}",
             if cfg!(target_os = "windows") {
                 ".exe"
             } else {
@@ -624,9 +618,9 @@ mod tests {
         encoder.finish().unwrap();
         let staged = tmp.path().join("staged");
         let executable = if cfg!(target_os = "windows") {
-            "torrent-video-player.exe"
+            "swarmio.exe"
         } else {
-            "torrent-video-player"
+            "swarmio"
         };
         extract_tar_gz(&archive, executable, &staged).unwrap();
         assert_eq!(std::fs::read(&staged).unwrap(), contents);
@@ -639,16 +633,16 @@ mod tests {
         let archive = tmp.path().join("update.zip");
         let contents = fake_executable(b"zipped update");
         let executable = if cfg!(target_os = "windows") {
-            "torrent-video-player.exe"
+            "swarmio.exe"
         } else {
-            "torrent-video-player"
+            "swarmio"
         };
         let file = File::create(&archive).unwrap();
         let mut writer = zip::ZipWriter::new(file);
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
         writer
-            .start_file(format!("torrent-video-player-0.2.0/{executable}"), options)
+            .start_file(format!("swarmio-0.2.0/{executable}"), options)
             .unwrap();
         writer.write_all(&contents).unwrap();
         writer.finish().unwrap();

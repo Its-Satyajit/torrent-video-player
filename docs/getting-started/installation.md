@@ -55,14 +55,14 @@ Windows 10/11 x86_64 is a supported release target alongside Linux.
 
 ```sh
 cargo build --release --locked
-./target/release/torrent-video-player
+./target/release/swarmio
 ```
 
 On Windows:
 
 ```powershell
 cargo build --release --locked
-.\target\release\torrent-video-player.exe
+.\target\release\swarmio.exe
 ```
 
 Package a release archive with `./scripts/package-linux.sh` (Linux) or
@@ -79,12 +79,12 @@ TVP_DEBUG_BRIDGE=0 cargo run
 Open a local file directly:
 
 ```sh
-./target/release/torrent-video-player --open /path/to/video.mp4
+./target/release/swarmio --open /path/to/video.mp4
 ```
 
 Lifecycle log: every launch writes `<data dir>/app.log`
-(`~/.local/share/torrent-video-player/app.log` by default on Linux,
-`%APPDATA%\torrent-video-player\app.log` on Windows), truncating the
+(`~/.local/share/swarmio/app.log` by default on Linux,
+`%APPDATA%\swarmio\app.log` on Windows), truncating the
 previous file. Entries are structured with UTC timestamp (milliseconds),
 severity, component and correlation ID (`cmd-N`, `evt-N`, `ui-N`), recording
 boot/platform info, commands, backend events, torrent/download/playback
@@ -100,7 +100,7 @@ profile) so `cargo run` is fast enough to judge the UI. For an honest
 interactive performance profile without the forced accessibility tree, run
 `TVP_DEBUG_BRIDGE=0 cargo run`. Debug builds also expose a local JSON Lines
 debug bridge over a user-only Unix socket
-(`$XDG_RUNTIME_DIR/torrent-video-player/debug.sock`, or
+(`$XDG_RUNTIME_DIR/swarmio/debug.sock`, or
 `<data dir>/debug/debug.sock`), force GPUI's accessibility tree, and add a
 `Ctrl+Shift+D` component-bounds overlay. An AI agent or developer can query
 `get_ui_tree`, `get_ui_state`, `get_logs`, `get_errors`, `get_screenshot`, then

@@ -21,11 +21,10 @@ fn main() {
     }
     // Embed the executable's icon so Explorer and the taskbar show the app
     // mark instead of the default Windows executable icon.
-    println!("cargo:rerun-if-changed=assets/torrent-video-player.rc");
-    println!("cargo:rerun-if-changed=assets/icons/torrent-video-player.ico");
+    println!("cargo:rerun-if-changed=assets/swarmio.rc");
+    println!("cargo:rerun-if-changed=assets/icons/swarmio.ico");
     if let Err(error) =
-        embed_resource::compile("assets/torrent-video-player.rc", embed_resource::NONE)
-            .manifest_optional()
+        embed_resource::compile("assets/swarmio.rc", embed_resource::NONE).manifest_optional()
     {
         println!("cargo:warning=could not embed the Windows app icon: {error:?}");
     }

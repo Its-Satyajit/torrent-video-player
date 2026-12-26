@@ -3,15 +3,15 @@ mod common;
 use common::{create_torrent_fixture, generate_video};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use torrent_video_player::coordinator::AppCoordinator;
-use torrent_video_player::core::commands::Command;
-use torrent_video_player::core::state::{
+use swarmio::coordinator::AppCoordinator;
+use swarmio::core::commands::Command;
+use swarmio::core::state::{
     AppSettings, DownloadStats, PlaybackStatus, TorrentFileEntry, TorrentStatus, TorrentView,
     now_unix,
 };
-use torrent_video_player::library::LibraryManager;
-use torrent_video_player::persistence::Database;
-use torrent_video_player::playback::events::PropertyValue;
+use swarmio::library::LibraryManager;
+use swarmio::persistence::Database;
+use swarmio::playback::events::PropertyValue;
 
 fn wait_until(mut condition: impl FnMut() -> bool, timeout: Duration, what: &str) {
     let deadline = Instant::now() + timeout;
@@ -31,7 +31,7 @@ fn database_migrations_settings_torrents_and_history() {
     let db = Database::open(&db_path).unwrap();
     assert_eq!(
         db.schema_version().unwrap(),
-        torrent_video_player::persistence::migrations::LATEST_VERSION
+        swarmio::persistence::migrations::LATEST_VERSION
     );
     db.set_setting("volume", "42").unwrap();
     assert_eq!(db.get_setting("volume").unwrap().as_deref(), Some("42"));
@@ -281,7 +281,7 @@ fn the_app_starts_on_home_and_never_resumes_playback_by_itself() {
         coordinator.process_events();
         assert_eq!(
             coordinator.state().screen,
-            torrent_video_player::core::state::Screen::Home,
+            swarmio::core::state::Screen::Home,
             "the app opens on Home"
         );
         assert_eq!(
@@ -654,7 +654,7 @@ PRAGMA user_version = 2;
     let db = Database::open(&db_path).unwrap();
     assert_eq!(
         db.schema_version().unwrap(),
-        torrent_video_player::persistence::migrations::LATEST_VERSION
+        swarmio::persistence::migrations::LATEST_VERSION
     );
     let torrents = db.list_torrents().unwrap();
     assert_eq!(torrents.len(), 1);
@@ -929,7 +929,7 @@ fn history_fallback_plays_removed_torrent_file() {
     );
     assert_eq!(
         coordinator.state().screen,
-        torrent_video_player::core::state::Screen::Player
+        swarmio::core::state::Screen::Player
     );
     coordinator.execute(Command::PlaybackPause);
     coordinator.execute(Command::Shutdown);
@@ -1170,7 +1170,7 @@ fn library_backup_and_restore_round_trip() {
     let restored = Database::open(&data_dir.join("library.sqlite3")).unwrap();
     assert_eq!(
         restored.schema_version().unwrap(),
-        torrent_video_player::persistence::migrations::LATEST_VERSION
+        swarmio::persistence::migrations::LATEST_VERSION
     );
 }
 
@@ -1332,7 +1332,7 @@ fn saved_default_search_category_applies_after_restart() {
 
 #[test]
 fn unsupported_search_category_is_reported_repaired_and_rejected() {
-    use torrent_video_player::core::state::AppSettings;
+    use swarmio::core::state::AppSettings;
 
     // Manager boundary: loading a legacy unsupported value reports it, repairs
     // the stored value, and rejects saving another unsupported value.
@@ -1457,10 +1457,10 @@ fn unsupported_search_category_is_reported_repaired_and_rejected() {
 
 #[test]
 fn clear_library_command_removes_persisted_media_history_and_torrents_but_keeps_files() {
-    use torrent_video_player::media::MediaFile;
-    use torrent_video_player::media::inspect::Inspection;
-    use torrent_video_player::media::kinds::MediaRules;
-    use torrent_video_player::media::model::MediaItem;
+    use swarmio::media::MediaFile;
+    use swarmio::media::inspect::Inspection;
+    use swarmio::media::kinds::MediaRules;
+    use swarmio::media::model::MediaItem;
 
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
@@ -1528,11 +1528,11 @@ fn clear_library_command_removes_persisted_media_history_and_torrents_but_keeps_
     assert!(keep.exists());
 }
 
-fn library_item(hash: &str, path: &str) -> torrent_video_player::media::model::MediaItem {
-    use torrent_video_player::media::MediaFile;
-    use torrent_video_player::media::inspect::Inspection;
-    use torrent_video_player::media::kinds::MediaRules;
-    use torrent_video_player::media::model::MediaItem;
+fn library_item(hash: &str, path: &str) -> swarmio::media::model::MediaItem {
+    use swarmio::media::MediaFile;
+    use swarmio::media::inspect::Inspection;
+    use swarmio::media::kinds::MediaRules;
+    use swarmio::media::model::MediaItem;
     let inspection = Inspection::from_files(
         hash,
         "Source.Movie.2021.1080p",

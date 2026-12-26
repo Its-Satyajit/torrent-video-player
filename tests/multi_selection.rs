@@ -2,10 +2,10 @@ mod common;
 
 use common::{Seeder, create_torrent_fixture, generate_video};
 use std::time::{Duration, Instant};
-use torrent_video_player::coordinator::AppCoordinator;
-use torrent_video_player::core::commands::Command;
-use torrent_video_player::core::state::{PlaybackStatus, TorrentStatus};
-use torrent_video_player::persistence::Database;
+use swarmio::coordinator::AppCoordinator;
+use swarmio::core::commands::Command;
+use swarmio::core::state::{PlaybackStatus, TorrentStatus};
+use swarmio::persistence::Database;
 
 fn wait_until(mut condition: impl FnMut() -> bool, timeout: Duration, what: &str) {
     let deadline = Instant::now() + timeout;

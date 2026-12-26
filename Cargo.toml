@@ -1,5 +1,5 @@
 [package]
-name = "torrent-video-player"
+name = "swarmio"
 version = "0.1.2"
 edition = "2024"
 license = "GPL-2.0-or-later"

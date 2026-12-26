@@ -1,6 +1,6 @@
 # qBittorrent search plugins
 
-Torrent Video Player runs **qBittorrent Nova 3 search plugins**: the same
+Swarmio runs **qBittorrent Nova 3 search plugins**: the same
 `.py` engines qBittorrent uses, discovered, imported and executed by the
 upstream Nova runner rather than a re-implementation.
 

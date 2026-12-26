@@ -671,7 +671,7 @@ impl ProviderService {
         cache.purge_expired(now_unix());
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(8))
-            .user_agent(concat!("torrent-video-player/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("swarmio/", env!("CARGO_PKG_VERSION")))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         Self {

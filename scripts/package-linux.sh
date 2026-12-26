@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a Linux release archive for Torrent Video Player.
+# Build a Linux release archive for Swarmio.
 # Links system libmpv; does not bundle mpv or codecs. See docs/PACKAGING.md.
 set -euo pipefail
 
@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
 ARCH="$(uname -m)"
-NAME="torrent-video-player-${VERSION}-linux-${ARCH}"
+NAME="swarmio-${VERSION}-linux-${ARCH}"
 STAGE="dist/${NAME}"
 
 if ! (ldconfig -p 2>/dev/null || true) | grep -q 'libmpv\.so'; then
@@ -18,7 +18,7 @@ cargo build --release --locked
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE/bin" "$STAGE/share/applications" "$STAGE/share/licenses" "$STAGE/docs"
-install -m755 target/release/torrent-video-player "$STAGE/bin/torrent-video-player"
+install -m755 target/release/swarmio "$STAGE/bin/swarmio"
 cp README.md "$STAGE/README.md"
 cp LICENSE "$STAGE/LICENSE"
 cp docs/PACKAGING.md docs/LICENSE-AUDIT.md "$STAGE/docs/"
@@ -26,21 +26,21 @@ cp assets/fonts/OFL.txt "$STAGE/share/licenses/OFL-Geist.txt"
 cp assets/licenses/gpui-icons-LICENSE.txt "$STAGE/share/licenses/Lucide-ISC.txt"
 cp assets/licenses/gpui-icons-MIT.txt "$STAGE/share/licenses/Lucide-Feather-MIT.txt"
 
-cat > "$STAGE/share/applications/torrent-video-player.desktop" <<'EOF'
+cat > "$STAGE/share/applications/swarmio.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=Torrent Video Player
+Name=Swarmio
 Comment=Stream and play video from BitTorrent
-Exec=torrent-video-player %f
+Exec=swarmio %f
 Terminal=false
 Categories=AudioVideo;Video;Player;
 MimeType=application/x-bittorrent;
-Icon=torrent-video-player
+Icon=swarmio
 EOF
 
 # Install icons into the hicolor theme so the desktop entry resolves Icon=.
 # The -dark variant is the inverted pair for dark desktops and themes.
-for name in torrent-video-player torrent-video-player-dark; do
+for name in swarmio swarmio-dark; do
   for size in 16 24 32 48 64 128 256 512; do
     install -d "$STAGE/share/icons/hicolor/${size}x${size}/apps"
     install -m644 "assets/icons/hicolor/${size}x${size}/apps/${name}.png" \

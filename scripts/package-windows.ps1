@@ -1,4 +1,4 @@
-# Build a Windows release archive for Torrent Video Player.
+# Build a Windows release archive for Swarmio.
 #
 # Links libmpv through libmpv-sys, so mpv.lib is needed at build time and
 # libmpv-2.dll has to ship next to the binary. If target/mpv/mpv.lib is missing
@@ -27,9 +27,9 @@ $arch = switch ($rawArch) {
 if ($arch -ne "x86_64") {
     throw "release packaging currently supports x86_64 Windows only (detected $arch)"
 }
-$name = "torrent-video-player-$version-windows-$arch"
+$name = "swarmio-$version-windows-$arch"
 $stage = Join-Path "dist" $name
-$bin = Join-Path "target" "release\torrent-video-player.exe"
+$bin = Join-Path "target" "release\swarmio.exe"
 
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
     throw "cargo not found; install Rust from https://rustup.rs"
@@ -52,7 +52,7 @@ if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 if (-not (Test-Path $bin)) { throw "missing $bin" }
 
 # libmpv is loaded from the executable's directory on Windows, so the DLL has
-# to sit next to torrent-video-player.exe. The shinchiro mpv build names it
+# to sit next to swarmio.exe. The shinchiro mpv build names it
 # libmpv-2.dll; older packaging used mpv-2.dll.
 if (-not $MpvDll -and $env:MPV_DLL) { $MpvDll = $env:MPV_DLL }
 if (-not $MpvDll) {
@@ -76,8 +76,8 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stage "licenses") | Out-Nu
 
 Copy-Item $bin $stage
 Copy-Item $MpvDll $stage
-Copy-Item assets\icons\torrent-video-player.ico -Destination $stage
-Copy-Item assets\icons\torrent-video-player-dark.ico -Destination $stage
+Copy-Item assets\icons\swarmio.ico -Destination $stage
+Copy-Item assets\icons\swarmio-dark.ico -Destination $stage
 Write-Host "bundled $MpvDll and app icons (light + dark)"
 Copy-Item README.md, LICENSE -Destination $stage
 Copy-Item docs\PACKAGING.md, docs\LICENSE-AUDIT.md -Destination (Join-Path $stage "docs")

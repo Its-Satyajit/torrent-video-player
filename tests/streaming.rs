@@ -7,13 +7,13 @@ use librqbit::limits::LimitsConfig;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use torrent_video_player::core::state::{PlaybackStatus, TorrentStatus};
-use torrent_video_player::playback::PlayerController;
-use torrent_video_player::streaming::VideoSource;
-use torrent_video_player::streaming::cancellation::Cancellation;
-use torrent_video_player::streaming::stream::blocking_read;
-use torrent_video_player::torrent::session::{AddTorrentParams, SessionConfig};
-use torrent_video_player::torrent::{TorrentInput, TorrentManager};
+use swarmio::core::state::{PlaybackStatus, TorrentStatus};
+use swarmio::playback::PlayerController;
+use swarmio::streaming::VideoSource;
+use swarmio::streaming::cancellation::Cancellation;
+use swarmio::streaming::stream::blocking_read;
+use swarmio::torrent::session::{AddTorrentParams, SessionConfig};
+use swarmio::torrent::{TorrentInput, TorrentManager};
 
 fn wait_until(mut condition: impl FnMut() -> bool, timeout: Duration, what: &str) {
     let deadline = Instant::now() + timeout;
@@ -316,8 +316,8 @@ fn source_trait_works_with_local_file() {
     let path = tmp.path().join("data.bin");
     let data: Vec<u8> = (0..50_000u32).map(|i| (i % 251) as u8).collect();
     std::fs::write(&path, &data).unwrap();
-    let source = Arc::new(torrent_video_player::streaming::LocalFileSource::new(&path).unwrap())
-        as Arc<dyn VideoSource>;
+    let source =
+        Arc::new(swarmio::streaming::LocalFileSource::new(&path).unwrap()) as Arc<dyn VideoSource>;
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
         source.open().await.unwrap();

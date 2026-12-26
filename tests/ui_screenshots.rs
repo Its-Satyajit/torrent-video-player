@@ -26,17 +26,17 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use torrent_video_player::app::{AppView, register_keybindings};
-use torrent_video_player::assets::Assets;
-use torrent_video_player::coordinator::AppCoordinator;
-use torrent_video_player::core::commands::Command;
-use torrent_video_player::core::state::{PlaybackStatus, ResultInspection, Screen};
-use torrent_video_player::debug::actions;
-use torrent_video_player::media::MediaFile;
-use torrent_video_player::media::inspect::Inspection;
-use torrent_video_player::media::kinds::MediaRules;
-use torrent_video_player::persistence::Database;
-use torrent_video_player::search::SearchResult;
+use swarmio::app::{AppView, register_keybindings};
+use swarmio::assets::Assets;
+use swarmio::coordinator::AppCoordinator;
+use swarmio::core::commands::Command;
+use swarmio::core::state::{PlaybackStatus, ResultInspection, Screen};
+use swarmio::debug::actions;
+use swarmio::media::MediaFile;
+use swarmio::media::inspect::Inspection;
+use swarmio::media::kinds::MediaRules;
+use swarmio::persistence::Database;
+use swarmio::search::SearchResult;
 
 const SHOW_HASH: &str = "1111111111111111111111111111111111111111";
 
@@ -485,7 +485,7 @@ fn render_library_downloads_details_and_discover() {
 
     harness.update(|view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown)
+            .execute(swarmio::core::commands::Command::Shutdown)
     });
 }
 
@@ -559,7 +559,7 @@ fn render_compact_layouts() {
 
     harness.update(|view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown)
+            .execute(swarmio::core::commands::Command::Shutdown)
     });
 }
 
@@ -705,7 +705,7 @@ fn render_settings_layout() {
 /// Writes one Discover result row per inspection state into the coordinator so a
 /// state-colour change cannot land without a pixel to review.
 fn seed_discover_states(harness: &mut Harness) {
-    use torrent_video_player::core::state::ResultInspection;
+    use swarmio::core::state::ResultInspection;
 
     let plugin = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugins/discover.py");
     harness.update(|view, _| {
@@ -824,9 +824,7 @@ fn render_discover_states_in_both_themes() {
 /// One Downloads row per engine state so the state-to-badge mapping (spec
 /// §8.6) is pinned by pixels in both themes.
 fn seed_download_states(harness: &mut Harness) {
-    use torrent_video_player::core::state::{
-        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
-    };
+    use swarmio::core::state::{DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView};
 
     let statuses = [
         (
@@ -942,7 +940,7 @@ fn render_download_states_in_both_themes() {
 #[test]
 #[ignore]
 fn render_plugin_states() {
-    use torrent_video_player::persistence::search_plugins::SavedSearchPlugin;
+    use swarmio::persistence::search_plugins::SavedSearchPlugin;
 
     // The plugin list is the on-disk engine set overlaid with saved metadata, so
     // one plugin file per state plus a saved row is what makes the three states
@@ -1207,9 +1205,7 @@ fn render_shell_stage_a() {
 /// Adds two in-progress transfers so the Home screen shows its Active
 /// downloads rail alongside the Continue watching hero.
 fn seed_active_downloads(harness: &mut Harness) {
-    use torrent_video_player::core::state::{
-        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
-    };
+    use swarmio::core::state::{DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView};
 
     let rows = [
         (
@@ -1333,10 +1329,10 @@ fn render_home_stage_c() {
         }
         let mut harness = Harness::new(data_dir, download_dir);
         harness.update(|view, cx| {
-            use torrent_video_player::media::MediaFile;
-            use torrent_video_player::media::inspect::Inspection;
-            use torrent_video_player::media::kinds::MediaRules;
-            use torrent_video_player::media::model::MediaItem;
+            use swarmio::media::MediaFile;
+            use swarmio::media::inspect::Inspection;
+            use swarmio::media::kinds::MediaRules;
+            use swarmio::media::model::MediaItem;
             let hash = "d".repeat(40);
             let inspection = Inspection::from_files(
                 &hash,
@@ -1448,13 +1444,11 @@ fn render_discover_stage_c() {
 /// Seeds a film, a series (two episodes) and two detached items (one with a
 /// saved source, one without) so the Library shows every card state.
 fn seed_library_screen(harness: &mut Harness) {
-    use torrent_video_player::core::state::{
-        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
-    };
-    use torrent_video_player::media::MediaFile;
-    use torrent_video_player::media::inspect::Inspection;
-    use torrent_video_player::media::kinds::MediaRules;
-    use torrent_video_player::media::model::MediaItem;
+    use swarmio::core::state::{DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView};
+    use swarmio::media::MediaFile;
+    use swarmio::media::inspect::Inspection;
+    use swarmio::media::kinds::MediaRules;
+    use swarmio::media::model::MediaItem;
 
     let movie_hash = "a".repeat(40);
     let show_hash = "b".repeat(40);
@@ -1661,7 +1655,7 @@ fn render_history_stage_c() {
         }
         let mut harness = Harness::new(data_dir, download_dir);
         harness.update(|view, _| {
-            use torrent_video_player::core::state::HistoryEntry;
+            use swarmio::core::state::HistoryEntry;
             let state = view.coordinator_mut().state_mut();
             state.history = vec![
                 HistoryEntry {
@@ -1737,7 +1731,7 @@ fn render_history_stage_c() {
 /// Seeds three plugin files plus saved rows so the Plugins screen shows the
 /// enabled, disabled and load-error states.
 fn seed_plugin_screen(data_dir: &Path) {
-    use torrent_video_player::persistence::search_plugins::SavedSearchPlugin;
+    use swarmio::persistence::search_plugins::SavedSearchPlugin;
 
     let fixture = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugins/discover.py"),
@@ -1824,7 +1818,7 @@ fn render_plugins_stage_c() {
 #[test]
 #[ignore = "writes screenshots; run explicitly"]
 fn render_settings_stage_c() {
-    use torrent_video_player::ui::settings::SettingsCategory;
+    use swarmio::ui::settings::SettingsCategory;
 
     let _serial = screenshot_lock();
     let dir = out_dir().join("stage-i");
@@ -2106,7 +2100,7 @@ fn render_artwork_pending_states() {
 #[test]
 #[ignore = "writes screenshots; run explicitly"]
 fn render_managed_download_cleanup_states() {
-    use torrent_video_player::core::state::Screen;
+    use swarmio::core::state::Screen;
 
     let _serial = screenshot_lock();
     let dir = out_dir().join("managed-cleanup");
@@ -2130,8 +2124,7 @@ fn render_managed_download_cleanup_states() {
                 let abs = root.join(relative);
                 std::fs::write(&abs, vec![0u8; 64]).unwrap();
                 let meta = std::fs::metadata(&abs).unwrap();
-                let fp =
-                    torrent_video_player::torrent::ownership::FileFingerprint::from_metadata(&meta);
+                let fp = swarmio::torrent::ownership::FileFingerprint::from_metadata(&meta);
                 db.record_managed_download_created(
                     &movie_hash,
                     0,
@@ -2171,7 +2164,7 @@ fn render_managed_download_cleanup_states() {
             harness.update(|view, cx| {
                 view.coordinator_mut().navigate(Screen::Settings);
                 view.set_settings_category_for_test(
-                    torrent_video_player::ui::settings::SettingsCategory::Downloads,
+                    swarmio::ui::settings::SettingsCategory::Downloads,
                     cx,
                 );
             });
@@ -2193,7 +2186,7 @@ fn render_managed_download_cleanup_states() {
             harness.update(|view, cx| {
                 view.coordinator_mut().navigate(Screen::Settings);
                 view.set_settings_category_for_test(
-                    torrent_video_player::ui::settings::SettingsCategory::Downloads,
+                    swarmio::ui::settings::SettingsCategory::Downloads,
                     cx,
                 );
             });

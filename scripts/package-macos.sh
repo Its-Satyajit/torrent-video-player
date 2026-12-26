@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a macOS app bundle for Torrent Video Player.
+# Build a macOS app bundle for Swarmio.
 #
 # Links the system libmpv (Homebrew `mpv`); does not bundle mpv or codecs.
 # See docs/PACKAGING.md. This script has not been run on macOS yet: it mirrors
@@ -10,10 +10,10 @@ cd "$(dirname "$0")/.."
 
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
 ARCH="$(uname -m)"
-NAME="torrent-video-player-${VERSION}-macos-${ARCH}"
+NAME="swarmio-${VERSION}-macos-${ARCH}"
 STAGE="dist/${NAME}"
-APP="${STAGE}/Torrent Video Player.app"
-BIN="target/release/torrent-video-player"
+APP="${STAGE}/Swarmio.app"
+BIN="target/release/swarmio"
 
 if ! command -v cargo >/dev/null 2>&1; then
   echo "error: cargo not found; install Rust from https://rustup.rs" >&2
@@ -38,7 +38,7 @@ fi
 
 rm -rf "$STAGE"
 mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources/licenses"
-install -m755 "$BIN" "${APP}/Contents/MacOS/torrent-video-player"
+install -m755 "$BIN" "${APP}/Contents/MacOS/swarmio"
 cp README.md LICENSE "${APP}/Contents/Resources/"
 cp docs/PACKAGING.md docs/LICENSE-AUDIT.md "${APP}/Contents/Resources/"
 cp assets/fonts/OFL.txt "${APP}/Contents/Resources/licenses/OFL-Geist.txt"
@@ -51,13 +51,13 @@ cat > "${APP}/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>Torrent Video Player</string>
+  <string>Swarmio</string>
   <key>CFBundleDisplayName</key>
-  <string>Torrent Video Player</string>
+  <string>Swarmio</string>
   <key>CFBundleIdentifier</key>
-  <string>dev.torrentvideoplayer.app</string>
+  <string>dev.swarmio.app</string>
   <key>CFBundleExecutable</key>
-  <string>torrent-video-player</string>
+  <string>swarmio</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -69,7 +69,7 @@ cat > "${APP}/Contents/Info.plist" <<EOF
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>Torrent Video Player saves downloaded videos in your Downloads folder.</string>
+  <string>Swarmio saves downloaded videos in your Downloads folder.</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>

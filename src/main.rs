@@ -6,11 +6,11 @@
 use gpui::{App, AppContext, Bounds, QuitMode, Size, WindowBounds, WindowOptions, px, size};
 use std::path::PathBuf;
 use std::sync::Arc;
-use torrent_video_player::app::{AppView, register_keybindings};
-use torrent_video_player::assets::Assets;
-use torrent_video_player::coordinator::{AppCoordinator, AppPaths};
-use torrent_video_player::logging;
-use torrent_video_player::ui::theme;
+use swarmio::app::{AppView, register_keybindings};
+use swarmio::assets::Assets;
+use swarmio::coordinator::{AppCoordinator, AppPaths};
+use swarmio::logging;
+use swarmio::ui::theme;
 
 fn parse_args() -> Option<PathBuf> {
     let mut args = std::env::args().skip(1);
@@ -59,7 +59,7 @@ fn main() {
             paths.default_download_dir.display()
         ),
     );
-    match torrent_video_player::updater::apply_staged_update_and_relaunch(&paths.data_dir) {
+    match swarmio::updater::apply_staged_update_and_relaunch(&paths.data_dir) {
         Ok(true) => std::process::exit(0),
         Ok(false) => {}
         Err(error) => logging::log(
@@ -71,7 +71,7 @@ fn main() {
         Ok(coordinator) => coordinator,
         Err(e) => {
             logging::log("boot", format!("startup failed: {e}"));
-            eprintln!("Failed to start Torrent Video Player: {e}");
+            eprintln!("Failed to start Swarmio: {e}");
             std::process::exit(1);
         }
     };
@@ -79,12 +79,12 @@ fn main() {
 
     let app = build_application().with_assets(Assets);
     #[cfg(debug_assertions)]
-    let app = if torrent_video_player::debug::bridge_enabled() {
+    let app = if swarmio::debug::bridge_enabled() {
         app.with_accessibility_forced()
     } else {
         app
     };
-    let start_debug_bridge = torrent_video_player::debug::bridge_enabled();
+    let start_debug_bridge = swarmio::debug::bridge_enabled();
     app.with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             logging::log("ui", "GPUI application event loop started");
@@ -94,7 +94,7 @@ fn main() {
             cx.open_window(
                 WindowOptions::default()
                     .window_bounds(Some(WindowBounds::Windowed(bounds)))
-                    .app_id(Some("torrent-video-player".to_string()))
+                    .app_id(Some("swarmio".to_string()))
                     .icon(window_icon()),
                 move |window, cx| {
                     cx.new(|cx| {
@@ -110,7 +110,7 @@ fn main() {
 }
 
 fn window_icon() -> Option<Arc<image::RgbaImage>> {
-    let bytes = include_bytes!("../assets/icons/hicolor/256x256/apps/torrent-video-player.png");
+    let bytes = include_bytes!("../assets/icons/hicolor/256x256/apps/swarmio.png");
     image::load_from_memory(bytes)
         .ok()
         .map(|image| Arc::new(image.to_rgba8()))

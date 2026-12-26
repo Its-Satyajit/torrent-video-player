@@ -119,5 +119,5 @@ app binary). `scripts/tidy-target.sh` removes units older than `--days`
 `target/<profile>/incremental/` sessions. `--dry-run` reports before deleting.
 
 `--install` writes and enables the user timer
-`torrent-video-player-tidy.timer` (daily, idle IO); `--uninstall` removes it.
+`swarmio-tidy.timer` (daily, idle IO); `--uninstall` removes it.
 Without systemd, run the script from cron instead.

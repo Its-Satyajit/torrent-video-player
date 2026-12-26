@@ -2,9 +2,9 @@ mod common;
 
 use common::{ffmpeg_encoder_available, generate_large_video, generate_video};
 use std::time::{Duration, Instant};
-use torrent_video_player::core::state::PlaybackStatus;
-use torrent_video_player::playback::Mpv;
-use torrent_video_player::playback::PlayerController;
+use swarmio::core::state::PlaybackStatus;
+use swarmio::playback::Mpv;
+use swarmio::playback::PlayerController;
 
 fn pump_player(
     player: &mut PlayerController,

@@ -1,9 +1,9 @@
-use torrent_video_player::torrent::TorrentSession;
-use torrent_video_player::torrent::session::SessionConfig;
+use swarmio::torrent::TorrentSession;
+use swarmio::torrent::session::SessionConfig;
 
 #[test]
 fn mpv_library_and_torrent_session_smoke() {
-    let api = torrent_video_player::mpv::Mpv::client_api_version();
+    let api = swarmio::mpv::Mpv::client_api_version();
     assert!(api > 0, "libmpv client API version must be positive");
 
     let tmp = tempfile::tempdir().unwrap();

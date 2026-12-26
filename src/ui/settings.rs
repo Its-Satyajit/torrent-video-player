@@ -2360,12 +2360,7 @@ impl AppView {
         let about_row_match = matches_query(
             &query,
             &[
-                "version",
-                "license",
-                "privacy",
-                "torrent video player",
-                "update",
-                "upgrade",
+                "version", "license", "privacy", "swarmio", "update", "upgrade",
             ],
         );
         let about_visible = if !query.is_empty() {
@@ -2448,7 +2443,7 @@ impl AppView {
             ),
             setting_row(
                 "Version & license",
-                "Torrent Video Player · GPL-2.0-or-later",
+                "Swarmio · GPL-2.0-or-later",
                 div()
                     .text_sm()
                     .font_family(theme::FONT_MONO)

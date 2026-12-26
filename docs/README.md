@@ -1,6 +1,6 @@
 # Documentation
 
-This directory is the design record for Torrent Video Player. Start here.
+This directory is the design record for Swarmio. Start here.
 
 ## Rules
 

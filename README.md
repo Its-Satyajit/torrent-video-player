@@ -2,13 +2,13 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/icons/logo-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/icons/logo-light.svg">
-    <img src="assets/icons/logo-light.svg" alt="Torrent Video Player" width="420">
+    <img src="assets/icons/logo-light.svg" alt="Swarmio" width="420">
   </picture>
 </p>
 
-# Torrent Video Player
+# Swarmio
 
-Torrent Video Player is a desktop player for BitTorrent video. Add a magnet link
+Swarmio is a desktop player for BitTorrent video. Add a magnet link
 or a `.torrent` file, choose the videos to download, and play them in the same
 app before the download finishes. Seeking into pieces that have not arrived yet
 works too. Playback runs in-process with libmpv, so the app does not launch an
@@ -36,7 +36,7 @@ Linux supports x86_64 and aarch64:
 
 ```sh
 curl -fsSL -o /tmp/install-linux.sh \
-  https://github.com/Its-Satyajit/torrent-video-player/releases/latest/download/install-linux.sh
+  https://github.com/Its-Satyajit/swarmio/releases/latest/download/install-linux.sh
 bash /tmp/install-linux.sh
 ```
 
@@ -44,22 +44,22 @@ Windows supports x86_64. Close the app before you run the installer for an
 update:
 
 ```powershell
-Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/Its-Satyajit/torrent-video-player/releases/latest/download/install-windows.ps1" -OutFile "$env:TEMP\install-windows.ps1"; powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-windows.ps1"
+Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/Its-Satyajit/swarmio/releases/latest/download/install-windows.ps1" -OutFile "$env:TEMP\install-windows.ps1"; powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-windows.ps1"
 ```
 
 Release assets also include the archives for manual installation:
-`torrent-video-player-<version>-linux-x86_64.tar.gz` and
-`torrent-video-player-<version>-windows-x86_64.zip`, plus both installer scripts
+`swarmio-<version>-linux-x86_64.tar.gz` and
+`swarmio-<version>-windows-x86_64.zip`, plus both installer scripts
 and `SHA256SUMS`.
 
 ### Windows notes
 
 Windows builds support x86_64 Windows 10 and Windows 11. The portable ZIP
-contains `torrent-video-player.exe` and `libmpv-2.dll`. Keep both files in the
+contains `swarmio.exe` and `libmpv-2.dll`. Keep both files in the
 same folder. The app loads `libmpv-2.dll` from the executable's directory.
 
 If you use the installer script, it extracts the package to
-`%LOCALAPPDATA%\Programs\TorrentVideoPlayer` and creates a **Torrent Video Player**
+`%LOCALAPPDATA%\Programs\Swarmio` and creates a **Swarmio**
 shortcut in the Start Menu. It does not require administrator rights. Close the
 app before running the installer again to update.
 
@@ -271,37 +271,37 @@ previews resolve faster.
 
 ## Data locations
 
-On Linux, app data lives under `~/.local/share/torrent-video-player`. On Windows,
-app data lives under `%APPDATA%\torrent-video-player`. The default download
-folder is `~/Downloads/TorrentVideoPlayer` on Linux and
-`%USERPROFILE%\Downloads\TorrentVideoPlayer` on Windows.
+On Linux, app data lives under `~/.local/share/swarmio`. On Windows,
+app data lives under `%APPDATA%\swarmio`. The default download
+folder is `~/Downloads/Swarmio` on Linux and
+`%USERPROFILE%\Downloads\Swarmio` on Windows.
 
-- Metadata database: `~/.local/share/torrent-video-player/library.sqlite3` on Linux, `%APPDATA%\torrent-video-player\library.sqlite3` on Windows
-- Search plugins: `~/.local/share/torrent-video-player/search/`
+- Metadata database: `~/.local/share/swarmio/library.sqlite3` on Linux, `%APPDATA%\swarmio\library.sqlite3` on Windows
+- Search plugins: `~/.local/share/swarmio/search/`
   - `nova3/` contains the vendored Nova runtime and `engines/`
   - `plugin-home/` is the `$HOME` that plugin processes see
   - `work/` contains per-run scratch directories
   - `torrents/` contains torrents downloaded through plugin handlers
-- Torrent resume state: `~/.local/share/torrent-video-player/torrent-state/`
-- Thumbnails: `~/.local/share/torrent-video-player/thumbnails/`
-- Cached artwork: `~/.local/share/torrent-video-player/artwork/`
-- Retrieved subtitle files: `~/.local/share/torrent-video-player/subtitles/`
+- Torrent resume state: `~/.local/share/swarmio/torrent-state/`
+- Thumbnails: `~/.local/share/swarmio/thumbnails/`
+- Cached artwork: `~/.local/share/swarmio/artwork/`
+- Retrieved subtitle files: `~/.local/share/swarmio/subtitles/`
 - Media inspections and library items: SQLite tables `media_inspections` and
   `media_items`
-- Lifecycle log: `~/.local/share/torrent-video-player/app.log`, replaced on each
+- Lifecycle log: `~/.local/share/swarmio/app.log`, replaced on each
   boot
 - Debug bridge socket in debug builds:
-  `$XDG_RUNTIME_DIR/torrent-video-player/debug.sock` or
-  `~/.local/share/torrent-video-player/debug/debug.sock`
+  `$XDG_RUNTIME_DIR/swarmio/debug.sock` or
+  `~/.local/share/swarmio/debug/debug.sock`
 - Debug screenshots in debug builds:
-  `~/.local/share/torrent-video-player/debug/screenshots/`
-- Default downloads: `~/Downloads/TorrentVideoPlayer` on Linux or
-  `%USERPROFILE%\Downloads\TorrentVideoPlayer` on Windows, from
+  `~/.local/share/swarmio/debug/screenshots/`
+- Default downloads: `~/Downloads/Swarmio` on Linux or
+  `%USERPROFILE%\Downloads\Swarmio` on Windows, from
   `dirs::download_dir()` and configurable in Settings
 
 ## Licence
 
-Torrent Video Player is free software under the GNU General Public License,
+Swarmio is free software under the GNU General Public License,
 version 2 or any later version (`GPL-2.0-or-later`). See [`LICENSE`](LICENSE).
 
 ## Packaging and licensing

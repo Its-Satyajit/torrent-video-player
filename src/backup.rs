@@ -19,7 +19,8 @@ use zip::{CompressionMethod, ZipWriter};
 /// Version of the archive layout itself.
 pub const BACKUP_FORMAT: u32 = 1;
 /// Marker written into every manifest.
-pub const BACKUP_APP: &str = "torrent-video-player";
+pub const BACKUP_APP: &str = "swarmio";
+const LEGACY_BACKUP_APP: &str = "torrent-video-player";
 /// File extension used by the save dialog.
 pub const BACKUP_EXTENSION: &str = "tvpbackup";
 const MANIFEST_ENTRY: &str = "manifest.json";
@@ -277,7 +278,7 @@ fn read_manifest<R: Read + std::io::Seek>(
 ) -> Result<BackupManifest, String> {
     let mut file = archive
         .by_name(MANIFEST_ENTRY)
-        .map_err(|_| "this is not a Torrent Video Player backup (no manifest)".to_string())?;
+        .map_err(|_| "this is not a Swarmio backup (no manifest)".to_string())?;
     let mut json = String::new();
     file.read_to_string(&mut json)
         .map_err(|error| format!("cannot read the manifest: {error}"))?;
@@ -288,7 +289,7 @@ fn read_manifest<R: Read + std::io::Seek>(
 }
 
 fn validate_manifest(manifest: &BackupManifest) -> Result<(), String> {
-    if manifest.app != BACKUP_APP {
+    if manifest.app != BACKUP_APP && manifest.app != LEGACY_BACKUP_APP {
         return Err(format!(
             "this backup was written by '{}', not {BACKUP_APP}",
             manifest.app
@@ -442,7 +443,7 @@ fn apply_directory(source: &Path, target: &Path, extension: Option<&str>) -> Res
 /// Default file name suggested by the save dialog.
 pub fn suggested_file_name() -> String {
     let stamp = chrono_like_stamp(now_unix());
-    format!("torrent-video-player-{stamp}.{BACKUP_EXTENSION}")
+    format!("swarmio-{stamp}.{BACKUP_EXTENSION}")
 }
 
 /// `YYYYMMDD-HHMM` in UTC, without pulling in a date library.
@@ -648,10 +649,7 @@ mod tests {
         writer.write_all(b"hi").unwrap();
         writer.finish().unwrap();
         let error = inspect_backup(&foreign).unwrap_err();
-        assert!(
-            error.contains("not a Torrent Video Player backup"),
-            "{error}"
-        );
+        assert!(error.contains("not a Swarmio backup"), "{error}");
         assert!(restore_backup(&foreign, &data).is_err());
 
         // A truncated copy of a real backup.
@@ -687,7 +685,7 @@ mod tests {
     #[test]
     fn suggested_names_sort_by_time() {
         let name = suggested_file_name();
-        assert!(name.starts_with("torrent-video-player-"), "{name}");
+        assert!(name.starts_with("swarmio-"), "{name}");
         assert!(name.ends_with(".tvpbackup"), "{name}");
         assert_eq!(chrono_like_stamp(0), "19700101-0000");
         assert_eq!(chrono_like_stamp(1_700_000_000), "20231114-2213");

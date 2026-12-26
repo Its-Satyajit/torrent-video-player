@@ -1,4 +1,4 @@
-# Install the latest Torrent Video Player release for Windows (x86_64).
+# Install the latest Swarmio release for Windows (x86_64).
 #
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
@@ -14,7 +14,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Repo = "Its-Satyajit/torrent-video-player"
+$Repo = "Its-Satyajit/swarmio"
 $Api = "https://api.github.com/repos/$Repo/releases/latest"
 
 if (-not $IsWindows -and $env:OS -ne "Windows_NT") {
@@ -35,7 +35,7 @@ if (-not $tag) {
     Write-Host "Checking the latest GitHub release..."
     try {
         $release = Invoke-RestMethod -Uri $Api -Headers @{
-            "User-Agent" = "torrent-video-player-installer"
+            "User-Agent" = "swarmio-installer"
             "Accept" = "application/vnd.github+json"
         }
     } catch {
@@ -47,7 +47,7 @@ if (-not $tag) {
 if (-not $tag.StartsWith("v")) { $tag = "v$tag" }
 $versionNumber = $tag.TrimStart("v")
 
-$asset = "torrent-video-player-$versionNumber-windows-$arch.zip"
+$asset = "swarmio-$versionNumber-windows-$arch.zip"
 $baseUrl = "https://github.com/$Repo/releases/download/$tag"
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("tvp-install-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
@@ -73,20 +73,20 @@ try {
 
     $extractDir = Join-Path $tmp "extract"
     Expand-Archive -Path $archivePath -DestinationPath $extractDir -Force
-    $exe = Get-ChildItem -Path $extractDir -Recurse -Filter "torrent-video-player.exe" -File |
+    $exe = Get-ChildItem -Path $extractDir -Recurse -Filter "swarmio.exe" -File |
         Select-Object -First 1
-    if (-not $exe) { throw "release archive did not contain torrent-video-player.exe" }
+    if (-not $exe) { throw "release archive did not contain swarmio.exe" }
     $sourceDir = Split-Path -Parent $exe.FullName
 
-    $installDir = Join-Path $env:LOCALAPPDATA "Programs\TorrentVideoPlayer"
-    if (Get-Process -Name "torrent-video-player" -ErrorAction SilentlyContinue) {
-        throw "Torrent Video Player is running. Close it and run this installer again to update."
+    $installDir = Join-Path $env:LOCALAPPDATA "Programs\Swarmio"
+    if (Get-Process -Name "swarmio" -ErrorAction SilentlyContinue) {
+        throw "Swarmio is running. Close it and run this installer again to update."
     }
     if (Test-Path $installDir) {
-        Write-Host "Updating Torrent Video Player to $versionNumber..."
+        Write-Host "Updating Swarmio to $versionNumber..."
         Remove-Item -Recurse -Force $installDir
     } else {
-        Write-Host "Installing Torrent Video Player $versionNumber..."
+        Write-Host "Installing Swarmio $versionNumber..."
     }
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
     Copy-Item -Path (Join-Path $sourceDir "*") -Destination $installDir -Recurse -Force
@@ -94,16 +94,16 @@ try {
         throw "installed package is missing libmpv-2.dll"
     }
 
-    $shortcutPath = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Torrent Video Player.lnk"
+    $shortcutPath = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Swarmio.lnk"
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($shortcutPath)
-    $shortcut.TargetPath = Join-Path $installDir "torrent-video-player.exe"
+    $shortcut.TargetPath = Join-Path $installDir "swarmio.exe"
     $shortcut.WorkingDirectory = $installDir
-    $shortcut.Description = "Torrent Video Player"
+    $shortcut.Description = "Swarmio"
     $shortcut.Save()
 
-    Write-Host "Installed Torrent Video Player $versionNumber to $installDir"
-    Write-Host "Launch it from the Start Menu or run: $installDir\torrent-video-player.exe"
+    Write-Host "Installed Swarmio $versionNumber to $installDir"
+    Write-Host "Launch it from the Start Menu or run: $installDir\swarmio.exe"
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

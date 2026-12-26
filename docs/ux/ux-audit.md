@@ -7,7 +7,7 @@
 > that lived in the private tracker is not published and is referred to below
 > as "internal note".
 
-Audit of Torrent Video Player from the perspective of a completely new user.
+Audit of Swarmio from the perspective of a completely new user.
 Performed against `master` at commit `949a29f` (2026-12-22).
 
 ## Method, evidence and limitations

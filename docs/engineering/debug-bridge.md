@@ -78,9 +78,9 @@ In debug builds (`debug_assertions`, default dev/test profiles) the app:
 
 - forces the AccessibilityKit tree to be built each frame;
 - starts the debug bridge on a user-only Unix socket:
-  - `$XDG_RUNTIME_DIR/torrent-video-player/debug.sock` when a runtime dir exists,
+  - `$XDG_RUNTIME_DIR/swarmio/debug.sock` when a runtime dir exists,
   - otherwise `<data dir>/debug/debug.sock`
-    (for example `~/.local/share/torrent-video-player/debug/debug.sock`);
+    (for example `~/.local/share/swarmio/debug/debug.sock`);
 - creates the socket directory with mode `0700` and the socket with `0600`, so
   only the current user can connect.
 
@@ -137,7 +137,7 @@ character count is logged.
 ```python
 import json, socket
 
-SOCKET = "/run/user/1000/torrent-video-player/debug.sock"
+SOCKET = "/run/user/1000/swarmio/debug.sock"
 
 def request(payload):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:

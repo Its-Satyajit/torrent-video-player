@@ -3,10 +3,10 @@ mod common;
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
 use serde_json::Value;
 use std::time::{Duration, Instant};
-use torrent_video_player::app::{AppView, register_keybindings};
-use torrent_video_player::coordinator::AppCoordinator;
-use torrent_video_player::core::state::Screen;
-use torrent_video_player::debug::{actions, snapshot};
+use swarmio::app::{AppView, register_keybindings};
+use swarmio::coordinator::AppCoordinator;
+use swarmio::core::state::Screen;
+use swarmio::debug::{actions, snapshot};
 
 fn open_app(tmp: &tempfile::TempDir) -> (Entity<AppView>, VisualTestContext) {
     open_app_with_dirs(tmp.path().join("data"), tmp.path().join("downloads"))
@@ -38,9 +38,8 @@ fn open_app_with_plugin_dirs(
     let mut coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
     let plugin =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugins/discover.py");
-    coordinator.execute(
-        torrent_video_player::core::commands::Command::SearchInstallPluginFromFile { path: plugin },
-    );
+    coordinator
+        .execute(swarmio::core::commands::Command::SearchInstallPluginFromFile { path: plugin });
     let deadline = Instant::now() + Duration::from_secs(40);
     loop {
         coordinator.process_events();
@@ -83,10 +82,10 @@ fn ui_snapshot(root: &Entity<AppView>, vcx: &mut VisualTestContext) -> Value {
 /// magnet has no metadata offline, so its inspection ends as "Unavailable"
 /// and the row would vanish before a snapshot taken after it completes.
 fn confirm_current_results(root: &Entity<AppView>, vcx: &mut VisualTestContext) {
-    use torrent_video_player::core::state::ResultInspection;
-    use torrent_video_player::media::inspect::Inspection;
-    use torrent_video_player::media::{MediaFile, MediaRules};
-    use torrent_video_player::search::organize::result_key;
+    use swarmio::core::state::ResultInspection;
+    use swarmio::media::inspect::Inspection;
+    use swarmio::media::{MediaFile, MediaRules};
+    use swarmio::search::organize::result_key;
 
     root.update(vcx, |view, cx| {
         // Drain the queued engine events first: an inspection result that
@@ -390,8 +389,8 @@ fn debug_actions_click_by_id_and_coordinates_trigger_handlers() {
 fn debug_gpui_download_transitions_and_buttons() {
     use common::create_torrent_fixture;
     use std::time::{Duration, Instant};
-    use torrent_video_player::core::commands::Command;
-    use torrent_video_player::core::state::TorrentStatus;
+    use swarmio::core::commands::Command;
+    use swarmio::core::state::TorrentStatus;
 
     let tmp = tempfile::tempdir().unwrap();
     let source_dir = tmp.path().join("source");
@@ -492,8 +491,8 @@ fn debug_gpui_download_transitions_and_buttons() {
 fn debug_torrent_details_group_files_into_folders() {
     use common::create_torrent_fixture;
     use std::time::{Duration, Instant};
-    use torrent_video_player::core::commands::Command;
-    use torrent_video_player::core::state::TorrentStatus;
+    use swarmio::core::commands::Command;
+    use swarmio::core::state::TorrentStatus;
 
     let tmp = tempfile::tempdir().unwrap();
     let source_dir = tmp.path().join("source");
@@ -687,7 +686,7 @@ fn debug_torrent_details_group_files_into_folders() {
 
 #[test]
 fn torrent_details_resolving_explains_outcome_and_cancels() {
-    use torrent_video_player::core::commands::Command;
+    use swarmio::core::commands::Command;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -748,8 +747,8 @@ fn torrent_details_resolving_explains_outcome_and_cancels() {
 fn debug_gpui_player_controls_shortcut_and_seek_bar() {
     use common::generate_video;
     use std::time::{Duration, Instant};
-    use torrent_video_player::core::commands::Command;
-    use torrent_video_player::core::state::PlaybackStatus;
+    use swarmio::core::commands::Command;
+    use swarmio::core::state::PlaybackStatus;
 
     if !common::ffmpeg_available() {
         eprintln!("skipping: ffmpeg unavailable");
@@ -1064,29 +1063,25 @@ fn plugins_page_offers_manual_update_and_auto_update_setting() {
     let download_dir = tmp.path().join("downloads");
     {
         let db = std::sync::Arc::new(
-            torrent_video_player::persistence::Database::open(&data_dir.join("library.sqlite3"))
-                .unwrap(),
+            swarmio::persistence::Database::open(&data_dir.join("library.sqlite3")).unwrap(),
         );
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/plugins/discover.py");
-        db.save_engine_reliability(
-            &torrent_video_player::persistence::reliability::SavedReliability {
-                engine: "discover".to_string(),
-                category: "all".to_string(),
-                score: 0.8,
-                samples: 5,
-                latency_ms: 900,
-                successes: 4,
-                failures: 1,
-                timeouts: 0,
-                last_latency_ms: 800,
-                last_results: 12,
-                updated_at: 1_700_000_000,
-            },
-        )
+        db.save_engine_reliability(&swarmio::persistence::reliability::SavedReliability {
+            engine: "discover".to_string(),
+            category: "all".to_string(),
+            score: 0.8,
+            samples: 5,
+            latency_ms: 900,
+            successes: 4,
+            failures: 1,
+            timeouts: 0,
+            last_latency_ms: 800,
+            last_results: 12,
+            updated_at: 1_700_000_000,
+        })
         .unwrap();
-        let mut manager =
-            torrent_video_player::search::SearchPluginManager::new(&data_dir, Some(db));
+        let mut manager = swarmio::search::SearchPluginManager::new(&data_dir, Some(db));
         manager
             .install_file(&fixture, Some("ftp://example.org/discover.py".to_string()))
             .expect("install plugin with source URL");
@@ -1280,7 +1275,7 @@ fn plugin_row_opens_its_folder_and_reports_missing_folder() {
     );
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -1351,7 +1346,7 @@ fn plugins_install_urls_accepts_newline_or_comma_lists() {
 
 #[test]
 fn plugins_page_shows_install_progress_and_disables_install_controls() {
-    use torrent_video_player::core::state::PluginProgress;
+    use swarmio::core::state::PluginProgress;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -1403,9 +1398,7 @@ fn has_component(snap: &Value, id: &str) -> bool {
 
 #[test]
 fn downloads_priority_stepper_and_automatic_playback_setting() {
-    use torrent_video_player::core::state::{
-        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
-    };
+    use swarmio::core::state::{DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView};
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -1534,9 +1527,7 @@ fn downloads_priority_stepper_and_automatic_playback_setting() {
 
 #[test]
 fn downloads_slots_counter_and_queued_filter_match_visible_status() {
-    use torrent_video_player::core::state::{
-        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
-    };
+    use swarmio::core::state::{DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView};
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -1648,9 +1639,7 @@ fn downloads_slots_counter_and_queued_filter_match_visible_status() {
 
 #[test]
 fn library_renders_only_the_visible_rows_of_a_large_collection() {
-    use torrent_video_player::core::state::{
-        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
-    };
+    use swarmio::core::state::{DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView};
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -1747,9 +1736,7 @@ fn library_renders_only_the_visible_rows_of_a_large_collection() {
 
 #[test]
 fn downloads_list_renders_only_visible_rows_of_a_large_collection() {
-    use torrent_video_player::core::state::{
-        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
-    };
+    use swarmio::core::state::{DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView};
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -1836,13 +1823,13 @@ fn downloads_list_renders_only_visible_rows_of_a_large_collection() {
 }
 
 fn seed_library_ia_fixture(root: &Entity<AppView>, vcx: &mut VisualTestContext) {
-    use torrent_video_player::core::state::{
+    use swarmio::core::state::{
         DownloadStats, HistoryEntry, TorrentFileEntry, TorrentStatus, TorrentView,
     };
-    use torrent_video_player::media::MediaFile;
-    use torrent_video_player::media::inspect::Inspection;
-    use torrent_video_player::media::kinds::MediaRules;
-    use torrent_video_player::media::model::MediaItem;
+    use swarmio::media::MediaFile;
+    use swarmio::media::inspect::Inspection;
+    use swarmio::media::kinds::MediaRules;
+    use swarmio::media::model::MediaItem;
 
     let movie_hash = "a".repeat(40);
     let show_hash = "b".repeat(40);
@@ -2061,13 +2048,13 @@ fn library_separates_media_tabs_from_source_filter_and_shows_each_item_once() {
     );
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
 #[test]
 fn cleaned_media_cards_show_re_download_badge_on_home_and_library() {
-    use torrent_video_player::core::state::Screen;
+    use swarmio::core::state::Screen;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -2130,7 +2117,7 @@ fn cleaned_media_cards_show_re_download_badge_on_home_and_library() {
     );
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -2208,7 +2195,7 @@ fn library_first_run_has_single_empty_state_without_stacked_source_panels() {
     }
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -2293,9 +2280,9 @@ fn drag_and_drop_overlay_and_torrent_drop_work() {
     use gpui::{ExternalPaths, FileDropEvent, PlatformInput, point, px};
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
-    use torrent_video_player::app::classify_dropped_paths;
-    use torrent_video_player::core::commands::Command;
-    use torrent_video_player::core::state::TorrentStatus;
+    use swarmio::app::classify_dropped_paths;
+    use swarmio::core::commands::Command;
+    use swarmio::core::state::TorrentStatus;
 
     let dropped = classify_dropped_paths(&[
         PathBuf::from("/tmp/a.torrent"),
@@ -2404,7 +2391,7 @@ fn drag_and_drop_overlay_and_torrent_drop_work() {
     if root.read_with(&vcx, |view, _| view.coordinator().state().screen) == Screen::Player {
         root.update(&mut vcx, |view, _| {
             view.coordinator_mut()
-                .execute(torrent_video_player::core::commands::Command::StopPlayback);
+                .execute(swarmio::core::commands::Command::StopPlayback);
         });
         refresh(&mut vcx);
     }
@@ -2556,14 +2543,11 @@ fn discover_filters_media_library_and_content_settings_ui() {
     vcx.read_entity(&root, |view, _| {
         let search = &view.coordinator().state().search;
         assert!(search.show_all);
-        assert_eq!(
-            search.sort,
-            torrent_video_player::core::state::SearchSort::Size
-        );
+        assert_eq!(search.sort, swarmio::core::state::SearchSort::Size);
         assert_eq!(search.min_seeders, 10);
         assert_eq!(
             search.size_filter,
-            torrent_video_player::core::state::DiscoverSizeFilter::From500MbTo2Gb
+            swarmio::core::state::DiscoverSizeFilter::From500MbTo2Gb
         );
         assert_eq!(search.content_category, "movie");
         assert_eq!(search.engine.as_deref(), Some("discover"));
@@ -2669,7 +2653,7 @@ fn discover_filters_media_library_and_content_settings_ui() {
 
 #[test]
 fn settings_and_discover_share_categories_and_save_default() {
-    let expected: Vec<(&str, &str)> = torrent_video_player::search::DISCOVER_CATEGORIES
+    let expected: Vec<(&str, &str)> = swarmio::search::DISCOVER_CATEGORIES
         .iter()
         .map(|option| (option.id, option.label))
         .collect();
@@ -2756,7 +2740,7 @@ fn settings_and_discover_share_categories_and_save_default() {
 
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -2774,9 +2758,8 @@ fn saved_default_category_selects_discover_and_settings_after_ui_restart() {
             AppCoordinator::new_local_test(data_dir.clone(), download_dir.clone()).unwrap();
         let mut settings = coordinator.state().settings.clone();
         settings.search_default_category = "tv".to_string();
-        coordinator
-            .execute(torrent_video_player::core::commands::Command::SaveSettings { settings });
-        coordinator.execute(torrent_video_player::core::commands::Command::Shutdown);
+        coordinator.execute(swarmio::core::commands::Command::SaveSettings { settings });
+        coordinator.execute(swarmio::core::commands::Command::Shutdown);
     }
 
     // Restarted UI: Discover opens on TV Shows and Settings shows TV Shows
@@ -2806,7 +2789,7 @@ fn saved_default_category_selects_discover_and_settings_after_ui_restart() {
 
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -2909,8 +2892,8 @@ fn discover_categories_results_grid_skeletons_and_empty_states() {
 #[test]
 fn add_video_paste_history_remove_and_clear() {
     use gpui::ClipboardItem;
-    use torrent_video_player::core::commands::Command;
-    use torrent_video_player::persistence::Database;
+    use swarmio::core::commands::Command;
+    use swarmio::persistence::Database;
 
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
@@ -3028,8 +3011,8 @@ fn add_video_paste_history_remove_and_clear() {
 
 #[test]
 fn home_and_history_clean_titles_show_filenames_and_human_dates() {
-    use torrent_video_player::core::state::format_human_date;
-    use torrent_video_player::persistence::Database;
+    use swarmio::core::state::format_human_date;
+    use swarmio::persistence::Database;
 
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
@@ -3150,13 +3133,13 @@ fn home_and_history_clean_titles_show_filenames_and_human_dates() {
     );
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
 #[test]
 fn redesigned_home_and_library_shelves_do_not_overlap() {
-    use torrent_video_player::persistence::Database;
+    use swarmio::persistence::Database;
 
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
@@ -3278,7 +3261,7 @@ fn redesigned_home_and_library_shelves_do_not_overlap() {
 
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -3383,7 +3366,7 @@ fn top_navigation_profile_and_compact_menus_work() {
     );
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -3584,7 +3567,7 @@ fn history_navigation_is_primary_and_consistent_across_layouts() {
 
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -3649,7 +3632,7 @@ fn desktop_sidebar_collapses_to_an_icon_rail_and_remembers_it() {
     click(&mut vcx, "shell.sidebar_toggle");
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 
     // The collapsed choice is persisted across launches.
@@ -3663,7 +3646,7 @@ fn desktop_sidebar_collapses_to_an_icon_rail_and_remembers_it() {
     );
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -3830,8 +3813,8 @@ fn redesign_pages_have_search_filters_and_keyboard_tab_activation() {
 /// demand, so a very large result set never becomes thousands of live cards.
 #[test]
 fn discover_pages_results_and_reveals_more() {
-    use torrent_video_player::core::state::{RESULT_PAGE_SIZE, ResultInspection};
-    use torrent_video_player::search::organize::result_key;
+    use swarmio::core::state::{RESULT_PAGE_SIZE, ResultInspection};
+    use swarmio::search::organize::result_key;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app_with_plugin(&tmp);
@@ -3844,7 +3827,7 @@ fn discover_pages_results_and_reveals_more() {
         search.last_query = Some("paging test".to_string());
         search.show_all = true;
         search.results = (0..45)
-            .map(|index| torrent_video_player::search::SearchResult {
+            .map(|index| swarmio::search::SearchResult {
                 link: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
                 name: format!("Paging Result {index}"),
                 size_bytes: 1024 * (index as i64 + 1),
@@ -3987,7 +3970,7 @@ fn discover_pages_results_and_reveals_more() {
         }
         root.update(&mut vcx, |view, _| {
             view.coordinator_mut()
-                .execute(torrent_video_player::core::commands::Command::SearchShowMoreResults)
+                .execute(swarmio::core::commands::Command::SearchShowMoreResults)
         });
         let snap = ui_snapshot(&root, &mut vcx);
         let now = vcx.read_entity(&root, |view, _| {
@@ -3999,7 +3982,7 @@ fn discover_pages_results_and_reveals_more() {
 
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::SearchShowMoreResults)
+            .execute(swarmio::core::commands::Command::SearchShowMoreResults)
     });
     let snap = ui_snapshot(&root, &mut vcx);
     assert!(
@@ -4014,12 +3997,12 @@ fn discover_pages_results_and_reveals_more() {
 
 #[test]
 fn discover_filters_and_one_reveal_action_stay_truthful_while_unchecked() {
-    use torrent_video_player::core::commands::Command;
-    use torrent_video_player::core::state::{RESULT_PAGE_SIZE, ResultInspection, Screen};
-    use torrent_video_player::media::MediaFile;
-    use torrent_video_player::media::inspect::Inspection;
-    use torrent_video_player::media::kinds::MediaRules;
-    use torrent_video_player::search::organize::result_key;
+    use swarmio::core::commands::Command;
+    use swarmio::core::state::{RESULT_PAGE_SIZE, ResultInspection, Screen};
+    use swarmio::media::MediaFile;
+    use swarmio::media::inspect::Inspection;
+    use swarmio::media::kinds::MediaRules;
+    use swarmio::search::organize::result_key;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app_with_plugin(&tmp);
@@ -4034,7 +4017,7 @@ fn discover_filters_and_one_reveal_action_stay_truthful_while_unchecked() {
         state.search.show_all = false;
         state.search.reports.clear();
         state.search.results = (0..total)
-            .map(|index| torrent_video_player::search::SearchResult {
+            .map(|index| swarmio::search::SearchResult {
                 link: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
                 name: format!("Unchecked Result {index}"),
                 size_bytes: 1024,
@@ -4131,8 +4114,8 @@ fn discover_filters_and_one_reveal_action_stay_truthful_while_unchecked() {
 #[test]
 fn discover_stacks_its_chrome_on_a_narrow_window() {
     use gpui::{px, size};
-    use torrent_video_player::core::state::ResultInspection;
-    use torrent_video_player::search::organize::result_key;
+    use swarmio::core::state::ResultInspection;
+    use swarmio::search::organize::result_key;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app_with_plugin(&tmp);
@@ -4144,7 +4127,7 @@ fn discover_stacks_its_chrome_on_a_narrow_window() {
         search.last_query = Some("narrow".to_string());
         search.show_all = true;
         search.results = (0..12)
-            .map(|index| torrent_video_player::search::SearchResult {
+            .map(|index| swarmio::search::SearchResult {
                 link: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
                 name: format!("Narrow Result {index}"),
                 size_bytes: 1024 * 1024,
@@ -4213,8 +4196,8 @@ fn discover_stacks_its_chrome_on_a_narrow_window() {
 
 #[test]
 fn discover_renders_only_the_visible_rows_of_a_large_result_set() {
-    use torrent_video_player::core::state::ResultInspection;
-    use torrent_video_player::search::organize::result_key;
+    use swarmio::core::state::ResultInspection;
+    use swarmio::search::organize::result_key;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app_with_plugin(&tmp);
@@ -4228,7 +4211,7 @@ fn discover_renders_only_the_visible_rows_of_a_large_result_set() {
         search.last_query = Some("large result set".to_string());
         search.show_all = true;
         search.results = (0..TOTAL)
-            .map(|index| torrent_video_player::search::SearchResult {
+            .map(|index| swarmio::search::SearchResult {
                 link: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
                 name: format!("Big Result {index}"),
                 size_bytes: 1024 * (index as i64 + 1),
@@ -4300,12 +4283,12 @@ fn discover_renders_only_the_visible_rows_of_a_large_result_set() {
 #[test]
 fn discover_list_and_status_strip_are_compact_with_details_in_tooltips() {
     use std::collections::HashMap;
-    use torrent_video_player::core::state::{ResultInspection, Screen};
-    use torrent_video_player::media::MediaFile;
-    use torrent_video_player::media::inspect::Inspection;
-    use torrent_video_player::media::kinds::MediaRules;
-    use torrent_video_player::search::organize::result_key;
-    use torrent_video_player::search::{EngineReport, SearchResult};
+    use swarmio::core::state::{ResultInspection, Screen};
+    use swarmio::media::MediaFile;
+    use swarmio::media::inspect::Inspection;
+    use swarmio::media::kinds::MediaRules;
+    use swarmio::search::organize::result_key;
+    use swarmio::search::{EngineReport, SearchResult};
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app_with_plugin(&tmp);
@@ -4564,7 +4547,7 @@ fn discover_source_filter_scales_to_many_plugins() {
     assert_eq!(component(&snap, "search.engine.all")["toggled"], "True");
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -4572,7 +4555,7 @@ fn discover_source_filter_scales_to_many_plugins() {
 /// error card per source.
 #[test]
 fn failing_engine_is_a_muted_note_not_an_error_card() {
-    use torrent_video_player::search::EngineReport;
+    use swarmio::search::EngineReport;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app_with_plugin(&tmp);
@@ -4818,7 +4801,7 @@ fn set_plugins_search_query(vcx: &mut VisualTestContext, query: &str) {
 /// enable/disable/remove over every selected plugin, including hidden ones.
 #[test]
 fn plugins_page_bulk_selection_persists_across_search_and_actions_apply_to_all() {
-    use torrent_video_player::core::commands::Command;
+    use swarmio::core::commands::Command;
 
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
@@ -5180,7 +5163,7 @@ fn settings_clear_library_clears_home_and_library_and_keeps_files() {
 
 /// The player is streaming `file_index`.
 fn player_ready(root: &Entity<AppView>, vcx: &VisualTestContext, file_index: usize) -> bool {
-    use torrent_video_player::core::state::PlaybackStatus;
+    use swarmio::core::state::PlaybackStatus;
     root.read_with(vcx, |view, _| {
         let player = &view.coordinator().state().player;
         player.status == PlaybackStatus::Playing && player.file_index == Some(file_index)
@@ -5198,7 +5181,7 @@ fn player_at(root: &Entity<AppView>, vcx: &VisualTestContext, file_index: usize)
 #[test]
 fn debug_gpui_player_episode_selector_and_skip_buttons() {
     use common::{Seeder, create_torrent_fixture, generate_video};
-    use torrent_video_player::core::commands::Command;
+    use swarmio::core::commands::Command;
 
     if !common::ffmpeg_available() {
         eprintln!("skipping: ffmpeg unavailable");
@@ -5388,7 +5371,7 @@ fn pump(root: &Entity<AppView>, vcx: &mut VisualTestContext) {
 
 /// Jump to just before the end of the playing file.
 fn seek_near_end(root: &Entity<AppView>, vcx: &mut VisualTestContext) {
-    use torrent_video_player::core::commands::Command;
+    use swarmio::core::commands::Command;
     let duration = root.read_with(vcx, |view, _| view.coordinator().state().player.duration);
     assert!(duration > 0.5, "player duration unknown: {duration}");
     root.update(vcx, |view, _| {
@@ -5402,7 +5385,7 @@ fn seek_near_end(root: &Entity<AppView>, vcx: &mut VisualTestContext) {
 #[test]
 fn debug_gpui_player_up_next_counts_down_dismisses_and_advances() {
     use common::{Seeder, create_torrent_fixture, generate_video};
-    use torrent_video_player::core::commands::Command;
+    use swarmio::core::commands::Command;
 
     if !common::ffmpeg_available() {
         eprintln!("skipping: ffmpeg unavailable");
@@ -5481,9 +5464,7 @@ fn debug_gpui_player_up_next_counts_down_dismisses_and_advances() {
                 let player = &view.coordinator().state().player;
                 (player.status, player.file_index)
             });
-            if status == torrent_video_player::core::state::PlaybackStatus::Playing
-                && file == Some(index)
-            {
+            if status == swarmio::core::state::PlaybackStatus::Playing && file == Some(index) {
                 break;
             }
             assert!(
@@ -5626,8 +5607,8 @@ fn debug_gpui_player_up_next_counts_down_dismisses_and_advances() {
             let player = &view.coordinator().state().player;
             matches!(
                 player.status,
-                torrent_video_player::core::state::PlaybackStatus::Playing
-                    | torrent_video_player::core::state::PlaybackStatus::Buffering
+                swarmio::core::state::PlaybackStatus::Playing
+                    | swarmio::core::state::PlaybackStatus::Buffering
             ) && player.position < 1.5
         })
     });
@@ -5672,8 +5653,8 @@ fn debug_gpui_player_up_next_counts_down_dismisses_and_advances() {
 /// A torrent added from a search plugin shows which plugin it came from.
 #[test]
 fn debug_gpui_source_plugin_is_shown_for_search_torrents() {
-    use torrent_video_player::core::commands::Command;
-    use torrent_video_player::persistence::Database;
+    use swarmio::core::commands::Command;
+    use swarmio::persistence::Database;
 
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
@@ -5730,11 +5711,11 @@ fn debug_gpui_source_plugin_is_shown_for_search_torrents() {
 #[test]
 fn debug_gpui_discover_warns_about_likely_duplicate_releases() {
     use std::collections::HashMap;
-    use torrent_video_player::core::state::{ResultInspection, Screen};
-    use torrent_video_player::media::MediaFile;
-    use torrent_video_player::media::inspect::Inspection;
-    use torrent_video_player::media::kinds::MediaRules;
-    use torrent_video_player::search::SearchResult;
+    use swarmio::core::state::{ResultInspection, Screen};
+    use swarmio::media::MediaFile;
+    use swarmio::media::inspect::Inspection;
+    use swarmio::media::kinds::MediaRules;
+    use swarmio::search::SearchResult;
 
     let tmp = tempfile::tempdir().unwrap();
     // A plugin has to exist, otherwise the screen shows the no-sources state.
@@ -5797,18 +5778,18 @@ fn debug_gpui_discover_warns_about_likely_duplicate_releases() {
     }
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
 #[test]
 fn discover_summary_actions_and_duplicate_badges_are_plain_and_explained() {
     use std::collections::HashMap;
-    use torrent_video_player::core::state::{ResultInspection, Screen};
-    use torrent_video_player::media::MediaFile;
-    use torrent_video_player::media::inspect::Inspection;
-    use torrent_video_player::media::kinds::MediaRules;
-    use torrent_video_player::search::SearchResult;
+    use swarmio::core::state::{ResultInspection, Screen};
+    use swarmio::media::MediaFile;
+    use swarmio::media::inspect::Inspection;
+    use swarmio::media::kinds::MediaRules;
+    use swarmio::search::SearchResult;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app_with_plugin(&tmp);
@@ -5947,7 +5928,7 @@ fn discover_summary_actions_and_duplicate_badges_are_plain_and_explained() {
     }
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -6259,7 +6240,7 @@ fn settings_tracks_every_field_dirty_state_and_disables_clean_save() {
 
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -6428,7 +6409,7 @@ fn settings_validation_shows_inline_errors_and_focuses_first_invalid_field() {
 
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -6516,7 +6497,7 @@ fn settings_navigation_guard_keeps_or_discards_unsaved_changes() {
 
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -6553,7 +6534,7 @@ fn settings_appearance_offers_system_dark_and_light() {
 
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -6665,7 +6646,7 @@ fn settings_saved_values_persist_after_restart() {
         });
         root.update(&mut vcx, |view, _| {
             view.coordinator_mut()
-                .execute(torrent_video_player::core::commands::Command::Shutdown);
+                .execute(swarmio::core::commands::Command::Shutdown);
         });
         before
     };
@@ -6713,7 +6694,7 @@ fn settings_saved_values_persist_after_restart() {
         !before.streaming_availability_enabled
     );
     assert!(restarted.state().notification.is_none());
-    restarted.execute(torrent_video_player::core::commands::Command::Shutdown);
+    restarted.execute(swarmio::core::commands::Command::Shutdown);
 }
 
 #[test]
@@ -6780,7 +6761,7 @@ fn settings_narrow_layout_keeps_indicator_errors_and_focus_reachable() {
 
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -6866,24 +6847,22 @@ fn settings_services_exposes_keyless_providers_and_availability_without_stubs() 
 
 #[test]
 fn media_details_shows_provenance_and_tmdb_availability_links() {
-    use torrent_video_player::core::state::AvailabilityState;
-    use torrent_video_player::media::availability::{
-        AvailabilityInfo, AvailabilityOffer, OfferType,
-    };
-    use torrent_video_player::media::model::{MediaItem, MetadataProvenance};
+    use swarmio::core::state::AvailabilityState;
+    use swarmio::media::availability::{AvailabilityInfo, AvailabilityOffer, OfferType};
+    use swarmio::media::model::{MediaItem, MetadataProvenance};
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
-    let files = vec![torrent_video_player::media::MediaFile::new(
+    let files = vec![swarmio::media::MediaFile::new(
         0,
         "Movie.2020.1080p.mkv",
         1_000,
     )];
-    let inspection = torrent_video_player::media::inspect::Inspection::from_files(
+    let inspection = swarmio::media::inspect::Inspection::from_files(
         "hash-ui",
         "Movie.2020.1080p",
         &files,
-        &torrent_video_player::media::kinds::MediaRules::default(),
+        &swarmio::media::kinds::MediaRules::default(),
     );
     let mut item = MediaItem::from_inspection(&inspection, "t").remove(0);
     item.id = "item-ui".to_string();
@@ -6958,8 +6937,8 @@ fn media_details_shows_provenance_and_tmdb_availability_links() {
 
 #[test]
 fn discover_grid_render_never_auto_reveals_more_results() {
-    use torrent_video_player::core::state::{RESULT_PAGE_SIZE, ResultInspection};
-    use torrent_video_player::search::organize::result_key;
+    use swarmio::core::state::{RESULT_PAGE_SIZE, ResultInspection};
+    use swarmio::search::organize::result_key;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app_with_plugin(&tmp);
@@ -6973,7 +6952,7 @@ fn discover_grid_render_never_auto_reveals_more_results() {
         search.last_query = Some("reveal regression".to_string());
         search.show_all = true;
         search.results = (0..TOTAL)
-            .map(|index| torrent_video_player::search::SearchResult {
+            .map(|index| swarmio::search::SearchResult {
                 link: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
                 name: format!("Reveal Result {index}"),
                 size_bytes: 1024 * (index as i64 + 1),
@@ -7048,8 +7027,8 @@ fn discover_grid_render_never_auto_reveals_more_results() {
 fn long_torrent_titles_stay_inside_confirmation_dialog() {
     use common::create_torrent_fixture;
     use std::time::{Duration, Instant};
-    use torrent_video_player::core::commands::Command;
-    use torrent_video_player::core::state::TorrentStatus;
+    use swarmio::core::commands::Command;
+    use swarmio::core::state::TorrentStatus;
 
     let tmp = tempfile::tempdir().unwrap();
     let source_dir = tmp.path().join("source");
@@ -7137,8 +7116,8 @@ fn long_torrent_titles_stay_inside_confirmation_dialog() {
 fn destructive_actions_require_confirmation_and_typed_acknowledgement() {
     use common::create_torrent_fixture;
     use std::time::{Duration, Instant};
-    use torrent_video_player::core::commands::Command;
-    use torrent_video_player::core::state::TorrentStatus;
+    use swarmio::core::commands::Command;
+    use swarmio::core::state::TorrentStatus;
 
     let tmp = tempfile::tempdir().unwrap();
     let source_dir = tmp.path().join("source");
@@ -7290,7 +7269,7 @@ fn debug_notification_banner_reserves_space_and_never_covers_the_page() {
 #[test]
 fn add_video_leads_with_local_video_and_home_keeps_it_available() {
     use gpui::{px, size};
-    use torrent_video_player::core::state::HistoryEntry;
+    use swarmio::core::state::HistoryEntry;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -7384,7 +7363,7 @@ fn add_video_leads_with_local_video_and_home_keeps_it_available() {
     );
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -7507,15 +7486,15 @@ fn add_video_validation_keeps_dialog_and_text_until_fixed() {
     assert_eq!(snap["screen"], "torrent_details");
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
 #[test]
 fn multi_video_torrent_offers_guidance_and_download_all() {
     use common::create_torrent_fixture;
-    use torrent_video_player::core::commands::Command;
-    use torrent_video_player::core::state::TorrentStatus;
+    use swarmio::core::commands::Command;
+    use swarmio::core::state::TorrentStatus;
 
     let tmp = tempfile::tempdir().unwrap();
     let source_dir = tmp.path().join("source");
@@ -7697,9 +7676,7 @@ fn multi_video_torrent_offers_guidance_and_download_all() {
 
 #[test]
 fn torrent_details_wayfinding_has_back_and_downloads_nav_state() {
-    use torrent_video_player::core::state::{
-        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
-    };
+    use swarmio::core::state::{DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView};
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -7794,7 +7771,7 @@ fn torrent_details_wayfinding_has_back_and_downloads_nav_state() {
     assert_eq!(snap["screen"], "downloads");
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::Shutdown);
+            .execute(swarmio::core::commands::Command::Shutdown);
     });
 }
 
@@ -7817,7 +7794,7 @@ fn assert_plugin_example(snap: &Value, id: &str) {
 
 #[test]
 fn discover_and_plugins_stay_plugin_free_and_explain_where_plugins_come_from() {
-    use torrent_video_player::ui::search::{PLUGIN_SOURCE_NOTE, PYTHON_SETUP_BODY};
+    use swarmio::ui::search::{PLUGIN_SOURCE_NOTE, PYTHON_SETUP_BODY};
 
     // No plugin directory or example plugin URL is offered in the UI copy.
     for copy in [PLUGIN_SOURCE_NOTE, PYTHON_SETUP_BODY] {
@@ -7889,7 +7866,7 @@ fn search_recheck_runtime_command_reports_python_status() {
     let expected = root.read_with(&vcx, |view, _| view.coordinator().search_runtime_status());
     root.update(&mut vcx, |view, _| {
         view.coordinator_mut()
-            .execute(torrent_video_player::core::commands::Command::SearchRecheckRuntime);
+            .execute(swarmio::core::commands::Command::SearchRecheckRuntime);
     });
     root.read_with(&vcx, |view, _| {
         let message = view
@@ -7926,8 +7903,8 @@ fn search_recheck_runtime_command_reports_python_status() {
 fn player_back_returns_to_origin_pauses_and_keeps_stream() {
     use common::generate_video;
     use gpui::{px, size};
-    use torrent_video_player::core::commands::Command;
-    use torrent_video_player::core::state::PlaybackStatus;
+    use swarmio::core::commands::Command;
+    use swarmio::core::state::PlaybackStatus;
 
     if !common::ffmpeg_available() {
         eprintln!("skipping: ffmpeg unavailable");
@@ -8057,10 +8034,10 @@ fn player_back_returns_to_origin_pauses_and_keeps_stream() {
 /// Seed one media item with (or without) a stored source and no live torrent,
 /// which is what a card looks like after its download was removed.
 fn seed_detached_library_items(root: &Entity<AppView>, vcx: &mut VisualTestContext) {
-    use torrent_video_player::media::MediaFile;
-    use torrent_video_player::media::inspect::Inspection;
-    use torrent_video_player::media::kinds::MediaRules;
-    use torrent_video_player::media::model::MediaItem;
+    use swarmio::media::MediaFile;
+    use swarmio::media::inspect::Inspection;
+    use swarmio::media::kinds::MediaRules;
+    use swarmio::media::model::MediaItem;
 
     let restorable_hash = "d".repeat(40);
     let orphan_hash = "e".repeat(40);
@@ -8278,7 +8255,7 @@ fn player_menus_have_a_close_x_in_the_header() {
     root.update(&mut vcx, |view, cx| {
         view.coordinator_mut().navigate(Screen::Player);
         let player = view.coordinator_mut().state_mut();
-        player.player.status = torrent_video_player::core::state::PlaybackStatus::Playing;
+        player.player.status = swarmio::core::state::PlaybackStatus::Playing;
         player.player.source_label = Some("Probe.mkv".to_string());
         cx.notify();
     });
@@ -8294,7 +8271,7 @@ fn player_menus_have_a_close_x_in_the_header() {
 
 #[test]
 fn settings_services_distinguishes_loading_from_genuine_empty_data() {
-    use torrent_video_player::core::state::ProviderStatusLoad;
+    use swarmio::core::state::ProviderStatusLoad;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -8319,7 +8296,7 @@ fn settings_services_distinguishes_loading_from_genuine_empty_data() {
             .state_mut()
             .providers
             .iter_mut()
-            .find(|s| s.provider == torrent_video_player::media::providers::ProviderId::Omdb)
+            .find(|s| s.provider == swarmio::media::providers::ProviderId::Omdb)
         {
             status.usage_today = 5;
         }
@@ -8431,7 +8408,7 @@ fn settings_save_reports_completion_immediately_and_keeps_dirty_on_failure() {
 
 #[test]
 fn media_details_shows_metadata_lookup_indicator_only_while_pending() {
-    use torrent_video_player::core::events::AppEvent;
+    use swarmio::core::events::AppEvent;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -8491,7 +8468,7 @@ fn media_details_shows_metadata_lookup_indicator_only_while_pending() {
 
 #[test]
 fn add_video_keeps_dialog_open_while_submission_resolves() {
-    use torrent_video_player::core::events::AppEvent;
+    use swarmio::core::events::AppEvent;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -8516,9 +8493,7 @@ fn add_video_keeps_dialog_open_while_submission_resolves() {
             .state()
             .torrents
             .iter()
-            .find(|t| {
-                t.status == torrent_video_player::core::state::TorrentStatus::ResolvingMetadata
-            })
+            .find(|t| t.status == swarmio::core::state::TorrentStatus::ResolvingMetadata)
             .map(|t| t.id.clone())
             .expect("provisional torrent")
     });
@@ -8545,9 +8520,7 @@ fn add_video_keeps_dialog_open_while_submission_resolves() {
 
 #[test]
 fn downloads_row_shows_restoring_marker_without_changing_saved_status() {
-    use torrent_video_player::core::state::{
-        DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView,
-    };
+    use swarmio::core::state::{DownloadStats, TorrentFileEntry, TorrentStatus, TorrentView};
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
@@ -8604,14 +8577,14 @@ fn downloads_row_shows_restoring_marker_without_changing_saved_status() {
 
 #[test]
 fn window_title_tracks_playback_and_transfer_speeds() {
-    use torrent_video_player::core::state::{DownloadStats, PlaybackStatus, TorrentView};
+    use swarmio::core::state::{DownloadStats, PlaybackStatus, TorrentView};
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);
     refresh(&mut vcx);
     assert_eq!(
         vcx.window_title().as_deref(),
-        Some("Torrent Video Player"),
+        Some("Swarmio"),
         "idle title is the app name"
     );
 
@@ -8624,7 +8597,7 @@ fn window_title_tracks_playback_and_transfer_speeds() {
             source_reference: format!("magnet:?xt=urn:btih:{}", "9".repeat(40)),
             source_engine: None,
             download_dir: tmp.path().to_path_buf(),
-            status: torrent_video_player::core::state::TorrentStatus::Downloading,
+            status: swarmio::core::state::TorrentStatus::Downloading,
             priority: 0,
             files: Vec::new(),
             selected_file: None,
@@ -8646,7 +8619,7 @@ fn window_title_tracks_playback_and_transfer_speeds() {
     assert!(title.contains("Playing · Movie.mkv"), "{title}");
     assert!(title.contains("↓ 1.5 MB/s"), "{title}");
     assert!(title.contains("↑ 200.0 KB/s"), "{title}");
-    assert!(title.ends_with("Torrent Video Player"), "{title}");
+    assert!(title.ends_with("Swarmio"), "{title}");
 
     // Very long media names are shortened with an ellipsis.
     let long_name = format!("{}.mkv", "Very.Long.Torrent.Name".repeat(8));
@@ -8658,12 +8631,12 @@ fn window_title_tracks_playback_and_transfer_speeds() {
     let title = vcx.window_title().expect("window title set");
     assert!(title.contains('…'), "{title}");
     assert!(title.chars().count() < 120, "title stays compact: {title}");
-    assert!(title.ends_with("Torrent Video Player"), "{title}");
+    assert!(title.ends_with("Swarmio"), "{title}");
 }
 
 #[test]
 fn leaving_the_player_screen_exits_fullscreen() {
-    use torrent_video_player::core::state::Screen;
+    use swarmio::core::state::Screen;
 
     let tmp = tempfile::tempdir().unwrap();
     let (root, mut vcx) = open_app(&tmp);

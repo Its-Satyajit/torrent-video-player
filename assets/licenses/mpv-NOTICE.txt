@@ -2,7 +2,7 @@ mpv / libmpv — licence notice for the bundled Windows binary
 =============================================================
 
 The Windows release package ships `libmpv-2.dll` next to
-`torrent-video-player.exe`. libmpv is the media playback library of the mpv
+`swarmio.exe`. libmpv is the media playback library of the mpv
 project (https://mpv.io).
 
 Licence
@@ -50,7 +50,7 @@ Written offer: the distributor of this package will provide the corresponding
 source code for the bundled mpv build on request. Contact the distributor via
 the project's issue tracker at
 
-    https://github.com/Its-Satyajit/torrent-video-player/issues
+    https://github.com/Its-Satyajit/swarmio/issues
 
 No warranty
 -----------

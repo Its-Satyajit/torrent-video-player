@@ -123,7 +123,7 @@ impl TorrentSession {
             .map_err(|e| AppError::Torrent(format!("failed to start torrent session: {e:#}")))?;
 
         let http = reqwest::Client::builder()
-            .user_agent("torrent-video-player/0.1")
+            .user_agent("swarmio/0.1")
             .build()
             .map_err(|e| AppError::Torrent(format!("failed to build HTTP client: {e}")))?;
 

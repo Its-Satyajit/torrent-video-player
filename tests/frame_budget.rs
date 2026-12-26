@@ -6,9 +6,9 @@ mod common;
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use std::time::{Duration, Instant};
-use torrent_video_player::app::{AppView, register_keybindings};
-use torrent_video_player::coordinator::AppCoordinator;
-use torrent_video_player::core::state::{
+use swarmio::app::{AppView, register_keybindings};
+use swarmio::coordinator::AppCoordinator;
+use swarmio::core::state::{
     DownloadStats, PlaybackStatus, Screen, TorrentFileEntry, TorrentStatus, TorrentView,
 };
 
@@ -50,7 +50,7 @@ fn open_app(tmp: &tempfile::TempDir, a11y: bool) -> (Entity<AppView>, VisualTest
     let coordinator = AppCoordinator::new_local_test(data_dir, download_dir).unwrap();
     let mut cx = TestAppContext::single();
     cx.update(register_keybindings);
-    cx.update(|cx| torrent_video_player::ui::theme::load_fonts(cx));
+    cx.update(|cx| swarmio::ui::theme::load_fonts(cx));
     let (root, vcx) =
         cx.add_window_view(move |window, cx| AppView::new(window, cx, coordinator, None, false));
     let mut vcx = vcx.clone();
@@ -105,7 +105,7 @@ fn seed_results(root: &Entity<AppView>, vcx: &mut VisualTestContext, total: usiz
         search.last_query = Some("perf probe".to_string());
         search.show_all = true;
         search.results = (0..total)
-            .map(|index| torrent_video_player::search::SearchResult {
+            .map(|index| swarmio::search::SearchResult {
                 link: format!("magnet:?xt=urn:btih:{:040x}", index + 1),
                 name: format!("Perf Probe Result {index} 1080p BluRay x265"),
                 size_bytes: 1024 * (index as i64 + 1),
@@ -119,7 +119,7 @@ fn seed_results(root: &Entity<AppView>, vcx: &mut VisualTestContext, total: usiz
                 extra_sources: Vec::new(),
             })
             .collect();
-        search.results_visible = total.min(torrent_video_player::core::state::RESULT_PAGE_SIZE);
+        search.results_visible = total.min(swarmio::core::state::RESULT_PAGE_SIZE);
         cx.notify();
     });
     timed_draw(vcx);

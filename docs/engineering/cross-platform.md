@@ -45,10 +45,10 @@ cargo build --release --locked
 ./scripts/package-linux.sh
 ```
 
-Produces `dist/torrent-video-player-<version>-linux-<arch>.tar.gz` containing:
+Produces `dist/swarmio-<version>-linux-<arch>.tar.gz` containing:
 
-- `bin/torrent-video-player`
-- `share/applications/torrent-video-player.desktop`
+- `bin/swarmio`
+- `share/applications/swarmio.desktop`
 - `share/licenses/` with the Geist OFL text, Lucide ISC licence and Feather MIT notice
 - `README.md`, `LICENSE`, `docs/PACKAGING.md`, `docs/LICENSE-AUDIT.md`
 
@@ -65,10 +65,10 @@ command-line tools for `otool`/`codesign`.
 ./scripts/package-macos.sh
 ```
 
-Produces `dist/torrent-video-player-<version>-macos-<arch>.tar.gz` containing
-`Torrent Video Player.app` with:
+Produces `dist/swarmio-<version>-macos-<arch>.tar.gz` containing
+`Swarmio.app` with:
 
-- `Contents/MacOS/torrent-video-player`
+- `Contents/MacOS/swarmio`
 - `Contents/Info.plist` declaring `.torrent` and common video extensions
 - `Contents/Resources/` with `README.md`, `LICENSE`, this document, the licence
 audit and the same licence notices as the Linux package
@@ -109,9 +109,9 @@ powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1 -MpvDll C:\
 
 The package script runs the fetch script itself when `mpv.lib` is missing,
 builds the release binary and produces
-`dist/torrent-video-player-<version>-windows-<arch>.zip` containing:
+`dist/swarmio-<version>-windows-<arch>.zip` containing:
 
-- `torrent-video-player.exe` (Windows GUI subsystem, so no console window)
+- `swarmio.exe` (Windows GUI subsystem, so no console window)
 - `libmpv-2.dll` — required; the script refuses to build a package without it
 - `docs/...`, `README.md`, `LICENSE`
 - `licenses/` with the Geist OFL text, the Lucide ISC licence, the Feather MIT
@@ -123,10 +123,10 @@ add `signtool` signing before distributing widely.
 
 ## Install (Windows)
 
-Extract the zip anywhere and run `torrent-video-player.exe`; it must stay in the
+Extract the zip anywhere and run `swarmio.exe`; it must stay in the
 same folder as `libmpv-2.dll`. Data lives under
-`%APPDATA%\torrent-video-player`; the default download folder is
-`%USERPROFILE%\Downloads\TorrentVideoPlayer`. Shell integration (`.torrent`
+`%APPDATA%\swarmio`; the default download folder is
+`%USERPROFILE%\Downloads\Swarmio`. Shell integration (`.torrent`
 file association, Start-menu entry, installer) is not provided — the zip is a
 portable folder.
 
@@ -137,17 +137,17 @@ and verify `SHA256SUMS` before installing a per-user copy:
 
 ```sh
 curl -fsSL -o /tmp/install-linux.sh \
-  https://github.com/Its-Satyajit/torrent-video-player/releases/latest/download/install-linux.sh
+  https://github.com/Its-Satyajit/swarmio/releases/latest/download/install-linux.sh
 bash /tmp/install-linux.sh          # Linux x86_64 / aarch64
 ```
 
 ```powershell
-Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/Its-Satyajit/torrent-video-player/releases/latest/download/install-windows.ps1" -OutFile "$env:TEMP\install-windows.ps1"; powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-windows.ps1"   # Windows x86_64
+Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/Its-Satyajit/swarmio/releases/latest/download/install-windows.ps1" -OutFile "$env:TEMP\install-windows.ps1"; powershell -ExecutionPolicy Bypass -File "$env:TEMP\install-windows.ps1"   # Windows x86_64
 ```
 
 The Linux script installs the binary to `~/.local/bin` and desktop assets to
 `~/.local/share`. The Windows script extracts to
-`%LOCALAPPDATA%\Programs\TorrentVideoPlayer` and adds a Start Menu shortcut.
+`%LOCALAPPDATA%\Programs\Swarmio` and adds a Start Menu shortcut.
 Neither needs administrator/root rights. The release workflow also attaches
 both scripts to each GitHub Release. Re-running the same script updates an
 existing installation to the latest release (close the Windows app first);
@@ -156,10 +156,10 @@ user data under the app data directory is untouched.
 Manual Linux install:
 
 ```sh
-tar -xzf dist/torrent-video-player-*-linux-*.tar.gz -C /tmp/tvp
-install -Dm755 /tmp/tvp/bin/torrent-video-player ~/.local/bin/torrent-video-player
-install -Dm644 /tmp/tvp/share/applications/torrent-video-player.desktop \
-  ~/.local/share/applications/torrent-video-player.desktop
+tar -xzf dist/swarmio-*-linux-*.tar.gz -C /tmp/tvp
+install -Dm755 /tmp/tvp/bin/swarmio ~/.local/bin/swarmio
+install -Dm644 /tmp/tvp/share/applications/swarmio.desktop \
+  ~/.local/share/applications/swarmio.desktop
 ```
 
 System-wide: install the same files under `/usr/local/bin` and
@@ -169,13 +169,13 @@ System-wide: install the same files under `/usr/local/bin` and
 
 | Item | Path |
 |---|---|
-| SQLite metadata (`library.sqlite3`) | `$XDG_DATA_HOME/torrent-video-player/` (default `~/.local/share/torrent-video-player/`) |
+| SQLite metadata (`library.sqlite3`) | `$XDG_DATA_HOME/swarmio/` (default `~/.local/share/swarmio/`) |
 | Lifecycle log (`app.log`) | `<data dir>/app.log` (truncated every boot; structured timestamp/severity/component/correlation ID) |
-| Debug bridge (debug builds only) | `$XDG_RUNTIME_DIR/torrent-video-player/debug.sock` or `<data dir>/debug/debug.sock`; compiled out of release |
+| Debug bridge (debug builds only) | `$XDG_RUNTIME_DIR/swarmio/debug.sock` or `<data dir>/debug/debug.sock`; compiled out of release |
 | Debug screenshots (debug builds only) | `<data dir>/debug/screenshots/` |
 | Torrent resume state | `<data dir>/torrent-state/` |
 | Video thumbnails | `<data dir>/thumbnails/` |
-| Downloads | `~/Downloads/TorrentVideoPlayer` by default, configurable in Settings |
+| Downloads | `~/Downloads/Swarmio` by default, configurable in Settings |
 
 Migrations run automatically when the database is opened. A corrupt or
 unavailable database does not crash startup; the app runs without persistence
@@ -198,8 +198,8 @@ tested and packaged (2026-12-23), macOS is still unverified.
 Already portable, no code change needed:
 
 - Data and config paths come from the `dirs` crate (`AppPaths::app_default`), so
-  they become `%APPDATA%\torrent-video-player` and
-  `~/Library/Application Support/torrent-video-player`; downloads default to
+  they become `%APPDATA%\swarmio` and
+  `~/Library/Application Support/swarmio`; downloads default to
   `dirs::download_dir()`.
 - The debug bridge falls back to `<data dir>/debug/` when `dirs::runtime_dir()`
   is unavailable, as it is off Linux.

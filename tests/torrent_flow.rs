@@ -2,11 +2,11 @@ mod common;
 
 use common::{Seeder, create_torrent_fixture, generate_video};
 use std::time::{Duration, Instant};
-use torrent_video_player::core::events::AppEvent;
-use torrent_video_player::core::state::TorrentStatus;
-use torrent_video_player::torrent::metadata::{TorrentInput, parse_torrent_input};
-use torrent_video_player::torrent::session::{AddTorrentParams, SessionConfig};
-use torrent_video_player::torrent::{TorrentManager, TorrentSession};
+use swarmio::core::events::AppEvent;
+use swarmio::core::state::TorrentStatus;
+use swarmio::torrent::metadata::{TorrentInput, parse_torrent_input};
+use swarmio::torrent::session::{AddTorrentParams, SessionConfig};
+use swarmio::torrent::{TorrentManager, TorrentSession};
 
 fn wait_until(mut condition: impl FnMut() -> bool, timeout: Duration, what: &str) {
     let deadline = Instant::now() + timeout;
@@ -797,9 +797,9 @@ fn multiple_selected_files_download_and_unselected_stay_absent() {
 #[test]
 fn resuming_a_torrent_that_someone_else_made_live_is_not_an_error() {
     use common::create_torrent_fixture;
-    use torrent_video_player::torrent::manager::TorrentManager;
-    use torrent_video_player::torrent::metadata::TorrentInput;
-    use torrent_video_player::torrent::session::{AddTorrentParams, SessionConfig};
+    use swarmio::torrent::manager::TorrentManager;
+    use swarmio::torrent::metadata::TorrentInput;
+    use swarmio::torrent::session::{AddTorrentParams, SessionConfig};
 
     let tmp = tempfile::tempdir().unwrap();
     let source_dir = tmp.path().join("src");

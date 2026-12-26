@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Torrent Video Player app mark: a play triangle chunked into rows, like a
+<!-- Swarmio app mark: a play triangle chunked into rows, like a
      torrent piece map. This is the light-theme variant (light badge, dark
      glyph); the -dark variant inverts it. Both are pure monochrome. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">

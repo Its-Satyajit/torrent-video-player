@@ -123,4 +123,4 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $implib)) { throw "lib.exe failed to
 $sizeMb = [math]::Round((Get-Item $dll).Length / 1MB, 1)
 Write-Host "libmpv ready in $Dest ($($names.Count) mpv_* exports, libmpv-2.dll ${sizeMb} MiB)"
 Write-Host "  mpv.lib      -> linked by build.rs (mpv.lib must stay next to the build)"
-Write-Host "  libmpv-2.dll -> copy next to torrent-video-player.exe (package-windows.ps1 does this)"
+Write-Host "  libmpv-2.dll -> copy next to swarmio.exe (package-windows.ps1 does this)"

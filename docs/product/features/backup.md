@@ -1,6 +1,6 @@
 # Backup and restore
 
-Torrent Video Player saves everything that cannot be re-downloaded into a
+Swarmio saves everything that cannot be re-downloaded into a
 single portable file. Downloaded videos are deliberately excluded — they are
 large and can be fetched again.
 
@@ -26,7 +26,7 @@ directory.
 ## Backing up
 
 **Settings → Data → Back up library…** opens the platform save dialog with a
-timestamped file name (`torrent-video-player-YYYYMMDD-HHMM.tvpbackup`). The
+timestamped file name (`swarmio-YYYYMMDD-HHMM.tvpbackup`). The
 snapshot is taken from a running app without stopping playback, and the
 notification reports how many torrents, media items and plugins were saved.
 A missing `.tvpbackup` extension is added automatically.

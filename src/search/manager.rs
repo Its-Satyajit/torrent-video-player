@@ -1831,7 +1831,7 @@ async fn fetch_plugin_hop(
     let mut builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent("TorrentVideoPlayer");
+        .user_agent("Swarmio");
     if host.parse::<std::net::IpAddr>().is_err() {
         let address = first_reachable_address(host, port).await?;
         builder = builder.resolve(host, address);

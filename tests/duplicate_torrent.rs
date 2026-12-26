@@ -9,12 +9,12 @@ mod common;
 
 use common::create_torrent_fixture;
 use std::time::{Duration, Instant};
-use torrent_video_player::coordinator::AppCoordinator;
-use torrent_video_player::core::commands::Command;
-use torrent_video_player::persistence::Database;
-use torrent_video_player::torrent::manager::TorrentManager;
-use torrent_video_player::torrent::metadata::TorrentInput;
-use torrent_video_player::torrent::session::{AddTorrentParams, SessionConfig};
+use swarmio::coordinator::AppCoordinator;
+use swarmio::core::commands::Command;
+use swarmio::persistence::Database;
+use swarmio::torrent::manager::TorrentManager;
+use swarmio::torrent::metadata::TorrentInput;
+use swarmio::torrent::session::{AddTorrentParams, SessionConfig};
 
 fn wait_until(mut condition: impl FnMut() -> bool, timeout: Duration, what: &str) {
     let deadline = Instant::now() + timeout;
@@ -210,7 +210,7 @@ fn a_magnet_for_an_unknown_torrent_still_adds_normally() {
     let view = &coord.state().torrents[0];
     assert_eq!(
         view.status,
-        torrent_video_player::core::state::TorrentStatus::ResolvingMetadata
+        swarmio::core::state::TorrentStatus::ResolvingMetadata
     );
     assert!(view.files.is_empty());
     assert!(view.info_hash.is_empty());

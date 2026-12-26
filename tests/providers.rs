@@ -10,12 +10,12 @@ use std::net::{SocketAddr, TcpListener};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use torrent_video_player::coordinator::AppCoordinator;
-use torrent_video_player::core::commands::Command;
-use torrent_video_player::media::classify::{VideoCategory, VideoFormat};
-use torrent_video_player::media::external::ExternalQuery;
-use torrent_video_player::media::providers::{Endpoints, KeyState, ProviderId, ProviderService};
-use torrent_video_player::persistence::Database;
+use swarmio::coordinator::AppCoordinator;
+use swarmio::core::commands::Command;
+use swarmio::media::classify::{VideoCategory, VideoFormat};
+use swarmio::media::external::ExternalQuery;
+use swarmio::media::providers::{Endpoints, KeyState, ProviderId, ProviderService};
+use swarmio::persistence::Database;
 
 struct Counters {
     tmdb: AtomicUsize,
@@ -521,7 +521,7 @@ fn provider_service_caches_falls_back_and_respects_quota_and_rate_limits() {
     let data_dir = tmp.path().join("data");
     std::fs::create_dir_all(&data_dir).unwrap();
     let log_path = data_dir.join("app.log");
-    torrent_video_player::logging::init(&log_path).unwrap();
+    swarmio::logging::init(&log_path).unwrap();
 
     let server = MockProviders::start();
     let db = Arc::new(Database::open(&data_dir.join("library.sqlite3")).unwrap());
@@ -845,7 +845,7 @@ fn coordinator_manages_provider_keys_and_excludes_them_from_backups() {
         Duration::from_secs(15),
         "backup finished",
     );
-    let manifest = torrent_video_player::backup::inspect_backup(&backup_path).unwrap();
+    let manifest = swarmio::backup::inspect_backup(&backup_path).unwrap();
     assert!(
         !manifest
             .entries
@@ -1376,8 +1376,8 @@ fn tmdb_retries_transient_failures_and_counts_every_attempt() {
 
 #[test]
 fn availability_uses_tmdb_cache_and_requires_only_a_tmdb_key() {
-    use torrent_video_player::media::availability::{self, OfferType};
-    use torrent_video_player::media::external::ExternalKind;
+    use swarmio::media::availability::{self, OfferType};
+    use swarmio::media::external::ExternalKind;
     let tmp = tempfile::tempdir().unwrap();
     let server = MockProviders::start();
     let service = test_service(&tmp.path().join("data"));

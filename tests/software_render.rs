@@ -1,12 +1,10 @@
 mod common;
 
 use std::time::{Duration, Instant};
+use swarmio::playback::backend::Mpv;
+use swarmio::playback::software_surface::{SoftwareRenderSurface, software_render_size};
+use swarmio::playback::wake::WakeSignal;
 use tempfile::TempDir;
-use torrent_video_player::playback::backend::Mpv;
-use torrent_video_player::playback::software_surface::{
-    SoftwareRenderSurface, software_render_size,
-};
-use torrent_video_player::playback::wake::WakeSignal;
 
 #[test]
 fn software_render_size_caps_long_side_and_preserves_aspect() {

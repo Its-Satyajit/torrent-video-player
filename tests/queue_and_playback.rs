@@ -2,10 +2,10 @@ mod common;
 
 use common::{Seeder, create_torrent_fixture, generate_large_video, generate_video};
 use std::time::{Duration, Instant};
-use torrent_video_player::coordinator::AppCoordinator;
-use torrent_video_player::core::commands::Command;
-use torrent_video_player::core::state::{PlaybackStatus, TorrentStatus};
-use torrent_video_player::persistence::Database;
+use swarmio::coordinator::AppCoordinator;
+use swarmio::core::commands::Command;
+use swarmio::core::state::{PlaybackStatus, TorrentStatus};
+use swarmio::persistence::Database;
 
 fn wait_until(mut condition: impl FnMut() -> bool, timeout: Duration, what: &str) {
     let deadline = Instant::now() + timeout;
@@ -300,7 +300,7 @@ fn torrent_playback_resumes_when_opened_by_hand_after_restart() {
     coord.process_events();
     assert_eq!(
         coord.state().screen,
-        torrent_video_player::core::state::Screen::Home,
+        swarmio::core::state::Screen::Home,
         "the app opens on Home instead of resuming playback"
     );
     assert_eq!(coord.state().player.status, PlaybackStatus::Idle);
@@ -386,7 +386,7 @@ fn single_video_torrent_auto_selects_and_starts_playback() {
     assert!(videos[0].selected, "the only video is selected");
     assert_eq!(
         coord.state().screen,
-        torrent_video_player::core::state::Screen::Player,
+        swarmio::core::state::Screen::Player,
         "playback opens without an intermediate screen"
     );
 

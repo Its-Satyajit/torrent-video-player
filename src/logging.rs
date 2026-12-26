@@ -57,7 +57,7 @@ pub fn init(path: &Path) -> std::io::Result<()> {
     log(
         "boot",
         format!(
-            "=== torrent-video-player {} starting (pid {}) log={} ===",
+            "=== swarmio {} starting (pid {}) log={} ===",
             env!("CARGO_PKG_VERSION"),
             std::process::id(),
             path.display()

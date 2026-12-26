@@ -11,11 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use torrent_video_player::core::events::AppEvent;
-use torrent_video_player::persistence::Database;
-use torrent_video_player::search::{
-    EngineReport, PluginUpdateOutcome, SearchPluginManager, SearchRequest,
-};
+use swarmio::core::events::AppEvent;
+use swarmio::persistence::Database;
+use swarmio::search::{EngineReport, PluginUpdateOutcome, SearchPluginManager, SearchRequest};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -61,11 +59,7 @@ impl Harness {
         query: &str,
         category: &str,
         engines: &[&str],
-    ) -> (
-        Vec<torrent_video_player::search::SearchResult>,
-        Vec<EngineReport>,
-        bool,
-    ) {
+    ) -> (Vec<swarmio::search::SearchResult>, Vec<EngineReport>, bool) {
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         self.manager.search(
@@ -102,12 +96,7 @@ impl Harness {
         &mut self,
         query: &str,
         engines: &[&str],
-    ) -> Vec<(
-        String,
-        usize,
-        usize,
-        Vec<torrent_video_player::search::SearchResult>,
-    )> {
+    ) -> Vec<(String, usize, usize, Vec<swarmio::search::SearchResult>)> {
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         self.manager.search(
@@ -258,7 +247,7 @@ fn minimal_plugin_installs_through_nova_and_searches() {
     assert_eq!(result.pub_date, Some(1_700_000_000));
     assert_eq!(result.engine, "minimal");
     assert_eq!(result.engine_name, "Minimal Test Engine");
-    assert!(torrent_video_player::search::is_magnet(&result.link));
+    assert!(swarmio::search::is_magnet(&result.link));
 }
 
 #[test]
@@ -339,9 +328,9 @@ fn magnet_and_torrent_url_results_are_distinguished() {
     let (results, _, _) = h.search("q", "all", &[]);
     let magnet = results.iter().find(|r| r.engine == "minimal").unwrap();
     let url = results.iter().find(|r| r.engine == "torrenturl").unwrap();
-    assert!(torrent_video_player::search::is_magnet(&magnet.link));
+    assert!(swarmio::search::is_magnet(&magnet.link));
     assert!(
-        !torrent_video_player::search::is_magnet(&url.link) && url.link.starts_with("http://"),
+        !swarmio::search::is_magnet(&url.link) && url.link.starts_with("http://"),
         "direct torrent link stays a URL: {}",
         url.link
     );
@@ -384,7 +373,7 @@ fn plugin_custom_download_torrent_handler_is_used() {
         "custom download_torrent() output expected, got {:?}",
         String::from_utf8_lossy(&bytes)
     );
-    assert!(torrent_video_player::search::looks_like_torrent(&bytes));
+    assert!(swarmio::search::looks_like_torrent(&bytes));
 }
 
 #[test]
@@ -914,7 +903,7 @@ fn engine_concurrency_is_bounded() {
 /// the sources that have proven fast and productive answer first.
 #[test]
 fn reliability_orders_the_engine_queue() {
-    use torrent_video_player::search::Reliability;
+    use swarmio::search::Reliability;
 
     let mut h = Harness::new();
     let dir = tempfile::tempdir().unwrap();
@@ -1070,8 +1059,8 @@ fn update_all_from_sources_summarizes_updates_local_skips_and_failures() {
 
 #[test]
 fn coordinator_auto_updates_on_startup_and_manual_command_updates() {
-    use torrent_video_player::coordinator::AppCoordinator;
-    use torrent_video_player::core::commands::Command;
+    use swarmio::coordinator::AppCoordinator;
+    use swarmio::core::commands::Command;
 
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
@@ -1140,8 +1129,8 @@ fn coordinator_auto_updates_on_startup_and_manual_command_updates() {
 
 #[test]
 fn coordinator_installs_multiple_plugin_urls_and_reports_partial_failures() {
-    use torrent_video_player::coordinator::AppCoordinator;
-    use torrent_video_player::core::commands::Command;
+    use swarmio::coordinator::AppCoordinator;
+    use swarmio::core::commands::Command;
 
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
@@ -1248,8 +1237,8 @@ fn coordinator_installs_multiple_plugin_urls_and_reports_partial_failures() {
     assert_eq!(coordinator.search_plugins().len(), 2);
 }
 
-fn trained_reliability(successes: u32, failures: u32) -> torrent_video_player::search::Reliability {
-    use torrent_video_player::search::reliability::{EngineOutcome, Reliability};
+fn trained_reliability(successes: u32, failures: u32) -> swarmio::search::Reliability {
+    use swarmio::search::reliability::{EngineOutcome, Reliability};
     let mut reliability = Reliability::neutral();
     for _ in 0..successes {
         reliability.record(&EngineOutcome {
@@ -1370,7 +1359,7 @@ fn auto_disable_ignores_undeclared_categories_and_legacy_rows() {
 
     // Legacy rows have samples but no outcome breakdown, so they never
     // trigger auto-disable.
-    let legacy = torrent_video_player::search::Reliability::from_parts(0.0, 20, 900);
+    let legacy = swarmio::search::Reliability::from_parts(0.0, 20, 900);
     h.manager.set_engine_reliability("multcat", "all", legacy);
     h.manager
         .set_engine_reliability("multcat", "movies", legacy);
@@ -1415,8 +1404,8 @@ fn auto_disable_protects_plugins_with_a_healthy_supported_category() {
 
 #[test]
 fn coordinator_auto_disables_unreliable_plugin_after_search() {
-    use torrent_video_player::coordinator::AppCoordinator;
-    use torrent_video_player::core::commands::Command;
+    use swarmio::coordinator::AppCoordinator;
+    use swarmio::core::commands::Command;
 
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
@@ -1517,8 +1506,8 @@ fn coordinator_auto_disables_unreliable_plugin_after_search() {
 
 #[test]
 fn coordinator_does_not_auto_disable_when_setting_is_off() {
-    use torrent_video_player::coordinator::AppCoordinator;
-    use torrent_video_player::core::commands::Command;
+    use swarmio::coordinator::AppCoordinator;
+    use swarmio::core::commands::Command;
 
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
@@ -1699,8 +1688,8 @@ class nonvideo:
 
 #[test]
 fn coordinator_plugin_test_reports_video_categories() {
-    use torrent_video_player::coordinator::AppCoordinator;
-    use torrent_video_player::core::commands::Command;
+    use swarmio::coordinator::AppCoordinator;
+    use swarmio::core::commands::Command;
 
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
@@ -1756,9 +1745,9 @@ fn coordinator_plugin_test_reports_video_categories() {
 
 #[test]
 fn coordinator_skips_auto_disable_for_cancelled_search() {
-    use torrent_video_player::coordinator::AppCoordinator;
-    use torrent_video_player::core::events::AppEvent;
-    use torrent_video_player::persistence::reliability::SavedReliability;
+    use swarmio::coordinator::AppCoordinator;
+    use swarmio::core::events::AppEvent;
+    use swarmio::persistence::reliability::SavedReliability;
 
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
@@ -1808,8 +1797,8 @@ fn coordinator_skips_auto_disable_for_cancelled_search() {
 
 #[test]
 fn coordinator_bulk_plugin_actions_enable_disable_and_remove() {
-    use torrent_video_player::coordinator::AppCoordinator;
-    use torrent_video_player::core::commands::Command;
+    use swarmio::coordinator::AppCoordinator;
+    use swarmio::core::commands::Command;
 
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");

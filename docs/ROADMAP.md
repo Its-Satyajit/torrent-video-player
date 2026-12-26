@@ -1,4 +1,4 @@
-# Roadmap — Torrent Video Player
+# Roadmap — Swarmio
 
 **Evidence-based, vertical-slice development plan**
 **Stack:** Rust · GPUI-CE · librqbit · libmpv

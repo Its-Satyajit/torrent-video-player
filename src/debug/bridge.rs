@@ -40,12 +40,12 @@ pub fn socket_path() -> PathBuf {
         return PathBuf::from(value);
     }
     if let Some(runtime) = dirs::runtime_dir() {
-        return runtime.join("torrent-video-player").join("debug.sock");
+        return runtime.join("swarmio").join("debug.sock");
     }
     dirs::data_dir()
         .or_else(|| dirs::home_dir().map(|home| home.join(".local/share")))
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("torrent-video-player")
+        .join("swarmio")
         .join("debug")
         .join("debug.sock")
 }

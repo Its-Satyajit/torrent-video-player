@@ -101,10 +101,19 @@ fn restore_library_backup_at(
 
 impl AppPaths {
     pub fn app_default() -> Self {
-        let data_dir = dirs::data_dir()
+        let base = dirs::data_dir()
             .or_else(|| dirs::home_dir().map(|h| h.join(".local/share")))
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("torrent-video-player");
+            .unwrap_or_else(|| PathBuf::from("."));
+        let new_dir = base.join("swarmio");
+        let legacy_dir = base.join("torrent-video-player");
+        let data_dir = if !new_dir.exists()
+            && legacy_dir.exists()
+            && std::fs::rename(&legacy_dir, &new_dir).is_err()
+        {
+            legacy_dir
+        } else {
+            new_dir
+        };
         Self {
             database_path: data_dir.join("library.sqlite3"),
             torrent_state_dir: data_dir.join("torrent-state"),
@@ -997,7 +1006,7 @@ impl AppCoordinator {
                 Ok(manifest) => AppEvent::BackupRestored {
                     ok: true,
                     message: format!(
-                        "Restored {} torrents, {} media items and {} plugins. Restart Torrent Video Player to load the restored library.",
+                        "Restored {} torrents, {} media items and {} plugins. Restart Swarmio to load the restored library.",
                         manifest.counts.torrents,
                         manifest.counts.media_items,
                         manifest.counts.plugins

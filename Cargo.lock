@@ -7453,6 +7453,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "swarmio"
+version = "0.1.2"
+dependencies = [
+ "anyhow",
+ "dirs 7.0.0",
+ "embed-resource",
+ "flate2",
+ "futures",
+ "gpui-ce",
+ "gpui-icons",
+ "gpui_ce_platform",
+ "image",
+ "libc",
+ "libmpv-sys",
+ "librqbit",
+ "raw-window-handle",
+ "regex",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "x11rb 0.14.0",
+ "zip",
+]
+
+[[package]]
 name = "swash"
 version = "0.2.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7857,39 +7890,6 @@ name = "toml_writer"
 version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
-
-[[package]]
-name = "torrent-video-player"
-version = "0.1.2"
-dependencies = [
- "anyhow",
- "dirs 7.0.0",
- "embed-resource",
- "flate2",
- "futures",
- "gpui-ce",
- "gpui-icons",
- "gpui_ce_platform",
- "image",
- "libc",
- "libmpv-sys",
- "librqbit",
- "raw-window-handle",
- "regex",
- "reqwest",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "tokio",
- "tokio-util",
- "tracing",
- "tracing-subscriber",
- "url",
- "x11rb 0.14.0",
- "zip",
-]
 
 [[package]]
 name = "tower"

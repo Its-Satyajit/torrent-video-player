@@ -4,10 +4,10 @@
 use std::fs::OpenOptions;
 use std::path::PathBuf;
 use std::sync::Arc;
-use torrent_video_player::core::state::AppSettings;
-use torrent_video_player::library::LibraryManager;
-use torrent_video_player::persistence::Database;
-use torrent_video_player::torrent::ownership::{
+use swarmio::core::state::AppSettings;
+use swarmio::library::LibraryManager;
+use swarmio::persistence::Database;
+use swarmio::torrent::ownership::{
     DatabaseFileTracker, DeleteOutcome, FileFingerprint, ManagedFileTracker, delete_owned_file,
     verify_owned_file,
 };
@@ -50,7 +50,7 @@ fn claim_file(
 fn record_for(
     db: &Database,
     info_hash: &str,
-) -> torrent_video_player::persistence::managed_downloads::ManagedDownloadRecord {
+) -> swarmio::persistence::managed_downloads::ManagedDownloadRecord {
     db.list_managed_downloads_for(info_hash)
         .unwrap()
         .into_iter()

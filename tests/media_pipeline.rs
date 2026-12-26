@@ -7,10 +7,10 @@ mod common;
 use common::{Seeder, create_torrent_fixture, generate_large_video};
 use std::path::Path;
 use std::time::{Duration, Instant};
-use torrent_video_player::coordinator::AppCoordinator;
-use torrent_video_player::core::commands::Command;
-use torrent_video_player::core::state::{PlaybackStatus, ResultInspection, Screen};
-use torrent_video_player::media::VideoCategory;
+use swarmio::coordinator::AppCoordinator;
+use swarmio::core::commands::Command;
+use swarmio::core::state::{PlaybackStatus, ResultInspection, Screen};
+use swarmio::media::VideoCategory;
 
 fn wait_until(mut condition: impl FnMut() -> bool, timeout: Duration, what: &str) {
     let deadline = Instant::now() + timeout;
@@ -795,9 +795,9 @@ fn corrections_artwork_and_media_items_survive_restart_and_torrent_removal() {
 #[test]
 fn media_settings_round_trip_through_the_database() {
     use std::sync::Arc;
-    use torrent_video_player::core::state::AppSettings;
-    use torrent_video_player::library::LibraryManager;
-    use torrent_video_player::persistence::Database;
+    use swarmio::core::state::AppSettings;
+    use swarmio::library::LibraryManager;
+    use swarmio::persistence::Database;
 
     let db = Arc::new(Database::open_in_memory().unwrap());
     let library = LibraryManager::new(Some(db));
@@ -824,8 +824,7 @@ fn media_settings_round_trip_through_the_database() {
     assert_eq!(loaded.video_extensions.as_deref(), Some("mkv, mp4, rmvb"));
     assert_eq!(loaded.search_content_category, "anime");
     assert_eq!(loaded.search_sort, "size");
-    let rules =
-        torrent_video_player::media::MediaRules::from_settings(loaded.video_extensions.as_deref());
+    let rules = swarmio::media::MediaRules::from_settings(loaded.video_extensions.as_deref());
     assert!(rules.is_video_path("clip.rmvb"));
 }
 
@@ -899,10 +898,7 @@ fn real_vobsub_pair_is_detected_fetched_with_companion_and_selected() {
         "VobSub pair folds into one asset"
     );
     let asset = &inspection.subtitles[0];
-    assert_eq!(
-        asset.format,
-        torrent_video_player::media::SubtitleFormat::Idx
-    );
+    assert_eq!(asset.format, swarmio::media::SubtitleFormat::Idx);
     assert_eq!(asset.language.as_deref(), Some("en"));
     assert!(asset.companion_file_index.is_some());
     assert!(asset.flags.iter().any(|flag| flag == "vobsub"));
