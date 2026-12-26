@@ -25,9 +25,7 @@ Built with Rust, GPUI, librqbit and libmpv.
 ### Linux x86_64 and aarch64
 
 ```sh
-curl -fsSL -o /tmp/install-linux.sh \
-  https://github.com/Its-Satyajit/swarmio/releases/latest/download/install-linux.sh
-bash /tmp/install-linux.sh
+curl -fsSL https://github.com/Its-Satyajit/swarmio/releases/latest/download/install-linux.sh | bash
 ```
 
 The script downloads the latest release, verifies `SHA256SUMS` and installs to
@@ -37,11 +35,7 @@ update. No sudo is required.
 ### Windows x86_64
 
 ```powershell
-$installer = "$env:TEMP\install-windows.ps1"
-Invoke-WebRequest -UseBasicParsing `
-  -Uri "https://github.com/Its-Satyajit/swarmio/releases/latest/download/install-windows.ps1" `
-  -OutFile $installer
-powershell -ExecutionPolicy Bypass -File $installer
+powershell -ExecutionPolicy Bypass -Command "irm https://github.com/Its-Satyajit/swarmio/releases/latest/download/install-windows.ps1 | iex"
 ```
 
 The script installs to `%LOCALAPPDATA%\Programs\Swarmio` and creates a Start
