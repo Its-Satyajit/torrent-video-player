@@ -28,3 +28,11 @@ pub fn bridge_enabled() -> bool {
         false
     }
 }
+
+// x11rb is used by the debug screenshot bridge. Release builds compile that
+// module out, so reference the dependency here to satisfy Cargo's
+// unused-dependency check without disabling the lint globally.
+#[cfg(all(target_os = "linux", not(debug_assertions)))]
+const _: () = {
+    use x11rb as _;
+};
