@@ -2,7 +2,7 @@
 //! server drives the coordinator's lookup, match acceptance, title/genre/
 //! overview enrichment and external poster download/validation.
 //!
-//! Kept in its own test binary because it sets TVP_TMDB_* environment
+//! Kept in its own test binary because it sets SWARMIO_TMDB_* environment
 //! variables read by `ExternalConfig::from_env`.
 
 mod common;
@@ -159,10 +159,10 @@ fn external_metadata_enriches_movie_and_uses_validated_external_poster() {
     // SAFETY: this integration test binary is its own process and the test
     // sets these variables before constructing the coordinator.
     unsafe {
-        std::env::set_var("TVP_TMDB_API_KEY", "test-key");
-        std::env::set_var("TVP_TMDB_BASE_URL", format!("http://{}/3", server.addr));
+        std::env::set_var("SWARMIO_TMDB_API_KEY", "test-key");
+        std::env::set_var("SWARMIO_TMDB_BASE_URL", format!("http://{}/3", server.addr));
         std::env::set_var(
-            "TVP_TMDB_IMAGE_BASE",
+            "SWARMIO_TMDB_IMAGE_BASE",
             format!("http://{}/images", server.addr),
         );
     }

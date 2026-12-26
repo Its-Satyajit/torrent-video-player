@@ -128,11 +128,11 @@ enum Windowing {
 
 /// Resolve the windowing preference from the environment.
 ///
-/// `TVP_WINDOWING=wayland|x11` forces one backend; `TVP_FORCE_X11=1` and
-/// `TVP_FORCE_WAYLAND=1` are kept as aliases for the same overrides.
+/// `SWARMIO_WINDOWING=wayland|x11` forces one backend; `SWARMIO_FORCE_X11=1` and
+/// `SWARMIO_FORCE_WAYLAND=1` are kept as aliases for the same overrides.
 #[cfg(target_os = "linux")]
 fn windowing_preference() -> Windowing {
-    let explicit = std::env::var("TVP_WINDOWING")
+    let explicit = std::env::var("SWARMIO_WINDOWING")
         .ok()
         .map(|v| v.trim().to_ascii_lowercase());
     let flag = |name: &str| std::env::var(name).map(|v| v == "1").unwrap_or(false);
@@ -140,8 +140,8 @@ fn windowing_preference() -> Windowing {
         Some("wayland") => Windowing::WaylandOnly,
         Some("x11") => Windowing::X11Only,
         Some(_) => Windowing::WaylandFirst,
-        None if flag("TVP_FORCE_X11") => Windowing::X11Only,
-        None if flag("TVP_FORCE_WAYLAND") => Windowing::WaylandOnly,
+        None if flag("SWARMIO_FORCE_X11") => Windowing::X11Only,
+        None if flag("SWARMIO_FORCE_WAYLAND") => Windowing::WaylandOnly,
         None => Windowing::WaylandFirst,
     }
 }

@@ -13,7 +13,7 @@ environment variables are listed in
 
 - Extension list defaults: `mkv mp4 avi mov wmv webm m4v mpg mpeg ts m2ts ogv
   3gp vob flv`. Configurable via Settings → Content & Subtitles → Video
-  extensions (persisted setting) or `TVP_VIDEO_EXTENSIONS`.
+  extensions (persisted setting) or `SWARMIO_VIDEO_EXTENSIONS`.
 - A torrent is **eligible for Discover only when its actual file list contains
   at least one supported video file**. Titles, plugin categories and
   extensions are never trusted as proof.
@@ -260,11 +260,11 @@ Metadata lookup order: TMDB → AniList → TVmaze → OMDb for Anime; TMDB → 
 
 - Stored in `<data_dir>/providers.json` (mode `0600` on Unix, atomic
   temp-file + rename), **not** in `AppSettings`, the `settings` table, debug
-  snapshots, logs or `.tvpbackup` archives.
+  snapshots, logs or `.swarmiobackup` archives.
 - The Settings field is a masked input; the stored key is never read back into
   the UI (status shows only *Configured* / *Configured from environment*).
-- `TVP_TMDB_API_KEY` and `TVP_OMDB_API_KEY` remain as environment fallbacks and
-  the `TVP_*_BASE_URL` / `TVP_TMDB_IMAGE_BASE` variables override endpoints —
+- `SWARMIO_TMDB_API_KEY` and `SWARMIO_OMDB_API_KEY` remain as environment fallbacks and
+  the `SWARMIO_*_BASE_URL` / `SWARMIO_TMDB_IMAGE_BASE` variables override endpoints —
   see the [configuration reference](../../engineering/configuration.md).
 - Removing a key or disabling a provider clears that provider's cached
   responses and resets its failure state.

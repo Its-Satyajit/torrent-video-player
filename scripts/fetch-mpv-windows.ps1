@@ -65,7 +65,7 @@ $libTool = Find-VsTool "lib.exe" $Lib
 
 if (-not $Archive) {
     Write-Host "Fetching the latest mpv-dev Windows archive..."
-    $headers = @{ "User-Agent" = "tvp-fetch-mpv" }
+    $headers = @{ "User-Agent" = "swarmio-fetch-mpv" }
     if ($env:GITHUB_TOKEN) { $headers["Authorization"] = "Bearer $env:GITHUB_TOKEN" }
     $release = Invoke-RestMethod -UseBasicParsing -Headers $headers -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest"
     # Plain x86_64 (not -v3) so the package runs on any 64-bit Windows CPU.

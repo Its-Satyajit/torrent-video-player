@@ -34,7 +34,7 @@ struct PendingUpdate {
 }
 
 fn api_url() -> String {
-    std::env::var("TVP_UPDATE_API_URL")
+    std::env::var("SWARMIO_UPDATE_API_URL")
         .ok()
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| UPDATE_API_URL.to_string())

@@ -13,7 +13,7 @@ APIs alone.
 
 Render video by attaching mpv to the GPUI window's native handle (`wid` on
 X11), positioned by the UI layout. Prefer X11 on Linux when `DISPLAY` is set;
-fall back to Wayland/platform default, with `TVP_FORCE_WAYLAND=1` override. The
+fall back to Wayland/platform default, with `SWARMIO_FORCE_WAYLAND=1` override. The
 UI renders chrome/controls around the native surface; the surface is hidden
 when not on the Player screen.
 
@@ -26,7 +26,7 @@ when not on the Player screen.
 
 ## Amendment 2026-12-17 — native Wayland verified unsupported
 
-Live verification of `TVP_FORCE_WAYLAND=1` on KDE Plasma Wayland confirmed that
+Live verification of `SWARMIO_FORCE_WAYLAND=1` on KDE Plasma Wayland confirmed that
 libmpv's `--wid` is an X11/Win32 option: passing a `wl_surface` pointer leaves
 the embedded video area black while playback advances. At that point the app
 rejected native Wayland video embedding with an explicit backend error and

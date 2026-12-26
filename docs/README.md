@@ -32,7 +32,7 @@ This directory is the design record for Swarmio. Start here.
 | [`product/features/download-priority.md`](product/features/download-priority.md) | Playback-aware ordering and bandwidth |
 | [`product/features/backup.md`](product/features/backup.md) | Backup and restore |
 | [`engineering/architecture.md`](engineering/architecture.md) | Module boundaries, services, data flow |
-| [`engineering/configuration.md`](engineering/configuration.md) | Every `TVP_*` environment variable, defaults, consumers |
+| [`engineering/configuration.md`](engineering/configuration.md) | Every `SWARMIO_*` environment variable, defaults, consumers |
 | [`engineering/performance.md`](engineering/performance.md) | How performance is measured and the budgets |
 | [`engineering/cross-platform.md`](engineering/cross-platform.md) | Linux and Windows packaging; macOS draft |
 | [`engineering/ci.md`](engineering/ci.md) | Local gate and the (disabled) GitHub workflow |

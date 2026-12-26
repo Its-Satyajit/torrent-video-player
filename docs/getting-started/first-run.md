@@ -57,5 +57,5 @@ audit that produced this behaviour are in
 
 Settings → Downloads holds the download folder and simultaneous download
 limit; Settings → Backup & Restore covers backups (`docs/BACKUP.md`); every
-`TVP_*` environment variable is in
+`SWARMIO_*` environment variable is in
 [`../engineering/configuration.md`](../engineering/configuration.md).

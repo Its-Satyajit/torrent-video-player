@@ -22,7 +22,7 @@ const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Whether the debug bridge should start in this debug build.
 pub fn enabled() -> bool {
-    std::env::var("TVP_DEBUG_BRIDGE")
+    std::env::var("SWARMIO_DEBUG_BRIDGE")
         .map(|value| {
             !matches!(
                 value.trim().to_ascii_lowercase().as_str(),
@@ -32,9 +32,9 @@ pub fn enabled() -> bool {
         .unwrap_or(true)
 }
 
-/// Resolve the socket path. Override with `TVP_DEBUG_SOCKET`.
+/// Resolve the socket path. Override with `SWARMIO_DEBUG_SOCKET`.
 pub fn socket_path() -> PathBuf {
-    if let Ok(value) = std::env::var("TVP_DEBUG_SOCKET")
+    if let Ok(value) = std::env::var("SWARMIO_DEBUG_SOCKET")
         && !value.trim().is_empty()
     {
         return PathBuf::from(value);
@@ -91,7 +91,7 @@ fn start_server() -> Result<
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     let (tx, rx) = unbounded_channel::<crate::debug::protocol::BridgeJob>();
     std::thread::Builder::new()
-        .name("tvp-debug-bridge".into())
+        .name("swarmio-debug-bridge".into())
         .spawn(move || accept_loop(listener, tx))?;
     Ok((path, rx))
 }
@@ -106,7 +106,7 @@ fn accept_loop(
             Ok(stream) => {
                 let tx = tx.clone();
                 let _ = std::thread::Builder::new()
-                    .name("tvp-debug-client".into())
+                    .name("swarmio-debug-client".into())
                     .spawn(move || {
                         if let Err(error) = handle_connection(stream, tx) {
                             logging::log("debug", format!("bridge client ended: {error}"));
@@ -214,7 +214,7 @@ fn handle_connection(
 /// failures are logged and never prevent the app from running.
 pub fn start_bridge(window: &Window, cx: &Context<AppView>) -> Option<Task<()>> {
     if !enabled() {
-        logging::log("debug", "debug bridge disabled by TVP_DEBUG_BRIDGE");
+        logging::log("debug", "debug bridge disabled by SWARMIO_DEBUG_BRIDGE");
         return None;
     }
     #[cfg(not(unix))]

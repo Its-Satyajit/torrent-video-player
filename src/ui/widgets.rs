@@ -14,7 +14,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 actions!(
-    tvp_text_input,
+    swarmio_text_input,
     [
         Backspace,
         Delete,

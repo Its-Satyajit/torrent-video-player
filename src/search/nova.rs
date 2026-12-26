@@ -188,11 +188,11 @@ fn find_in_dirs(program: &str, dirs: impl IntoIterator<Item = PathBuf>) -> Optio
 
 /// Find a Python interpreter that can run the Nova runtime.
 ///
-/// `TVP_PYTHON` overrides the search. Candidates whose version is too old are
+/// `SWARMIO_PYTHON` overrides the search. Candidates whose version is too old are
 /// reported in the error message so the user knows what to install.
 pub fn detect_python() -> Result<PythonRuntime, String> {
     let mut candidates: Vec<String> = Vec::new();
-    if let Ok(explicit) = std::env::var("TVP_PYTHON")
+    if let Ok(explicit) = std::env::var("SWARMIO_PYTHON")
         && !explicit.trim().is_empty()
     {
         candidates.push(explicit.trim().to_string());
@@ -222,7 +222,7 @@ pub fn detect_python() -> Result<PythonRuntime, String> {
     }
     if too_old.is_empty() {
         Err(format!(
-            "no Python 3.{MIN_PYTHON_MINOR}+ interpreter found; install Python 3.{MIN_PYTHON_MINOR} or newer, or set TVP_PYTHON"
+            "no Python 3.{MIN_PYTHON_MINOR}+ interpreter found; install Python 3.{MIN_PYTHON_MINOR} or newer, or set SWARMIO_PYTHON"
         ))
     } else {
         Err(format!(

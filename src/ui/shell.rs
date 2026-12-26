@@ -234,7 +234,7 @@ impl AppView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(theme::text()))
                     .truncate()
-                    .child("TVP"),
+                    .child("Swarmio"),
             );
         let header = div()
             .id("shell.identity")

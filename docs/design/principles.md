@@ -195,7 +195,7 @@ debug/accessibility IDs.
   a visible focus ring.
 - Responsive: below 1280 px the center links move into a compact menu
   (`topnav.menu` / `topnav.menu_panel`) with the same seven destinations in
-  the same order; brand shortens to `TVP`.
+  the same order; brand shortens to `Swarmio`.
 - Content spans the full window width with the shared 32 px gutters (16 px
   compact) below the top bar; the Player uses the full window and has no global
   top bar.

@@ -82,7 +82,7 @@ impl Default for MediaRules {
 
 impl MediaRules {
     /// Defaults with the video list replaced by a comma-separated extension
-    /// list (for example from the `TVP_VIDEO_EXTENSIONS` environment variable
+    /// list (for example from the `SWARMIO_VIDEO_EXTENSIONS` environment variable
     /// or the `video_extensions` setting). Invalid/empty entries are ignored.
     pub fn with_video_extension_csv(csv: &str) -> Self {
         let mut rules = Self::default();
@@ -126,14 +126,14 @@ impl MediaRules {
     }
 
     /// Resolve the active rules: the explicit setting wins, then the
-    /// `TVP_VIDEO_EXTENSIONS` environment variable, then the defaults.
+    /// `SWARMIO_VIDEO_EXTENSIONS` environment variable, then the defaults.
     pub fn from_settings(video_extensions: Option<&str>) -> Self {
         if let Some(csv) = video_extensions
             && !csv.trim().is_empty()
         {
             return Self::with_video_extension_csv(csv);
         }
-        if let Ok(env_csv) = std::env::var("TVP_VIDEO_EXTENSIONS")
+        if let Ok(env_csv) = std::env::var("SWARMIO_VIDEO_EXTENSIONS")
             && !env_csv.trim().is_empty()
         {
             return Self::with_video_extension_csv(&env_csv);

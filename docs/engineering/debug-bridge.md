@@ -67,7 +67,7 @@ source rather than inventing a parallel inspection model:
 
 ```sh
 cargo run
-TVP_DEBUG_BRIDGE=0 cargo run   # normal interactive profile, no forced a11y tree
+SWARMIO_DEBUG_BRIDGE=0 cargo run   # normal interactive profile, no forced a11y tree
 ```
 
 The dev profile optimizes dependencies at `opt-level = 2` and app code at
@@ -88,12 +88,12 @@ Environment overrides:
 
 | Variable | Effect |
 |---|---|
-| `TVP_DEBUG_BRIDGE=0` (also `false`, `off`, `no`) | Disable bridge startup |
-| `TVP_DEBUG_SOCKET=/path/to.sock` | Override the socket path |
+| `SWARMIO_DEBUG_BRIDGE=0` (also `false`, `off`, `no`) | Disable bridge startup |
+| `SWARMIO_DEBUG_SOCKET=/path/to.sock` | Override the socket path |
 
 Release builds (`cargo build --release`) compile the bridge, protocol,
 snapshot, action and screenshot modules out. No socket is created even if
-`TVP_DEBUG_BRIDGE` or `TVP_DEBUG_SOCKET` is set. Live release verification is
+`SWARMIO_DEBUG_BRIDGE` or `SWARMIO_DEBUG_SOCKET` is set. Live release verification is
 recorded in an internal note.
 
 ## IPC protocol

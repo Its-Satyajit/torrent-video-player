@@ -183,8 +183,8 @@ The redesign targets current Linux desktops, so the window now opens on native
 Wayland and only falls back to X11 ([ADR 0006](../decisions/0006-windowing-wayland-first.md)).
 `src/main.rs::windowing_preference` allows both backends
 (`WindowingModes::WAYLAND | X11`) so gpui picks Wayland when `WAYLAND_DISPLAY`
-is set and X11 otherwise; `TVP_WINDOWING=wayland|x11` (or
-`TVP_FORCE_WAYLAND`/`TVP_FORCE_X11`) forces one.
+is set and X11 otherwise; `SWARMIO_WINDOWING=wayland|x11` (or
+`SWARMIO_FORCE_WAYLAND`/`SWARMIO_FORCE_X11`) forces one.
 
 Because the Wayland path renders libmpv frames into GPUI rather than into a
 native child window, the player can draw state overlays on the video there:
@@ -229,7 +229,7 @@ Deliberate simplifications (not bugs):
   backend=wayland`, software renderer active, local playback reached `Playing`
   with the position advancing, and every screen was inspected from real window
   screenshots.
-- Live X11 run (`TVP_WINDOWING=x11`): `backend=x11`, mpv `wid` embedding, all
+- Live X11 run (`SWARMIO_WINDOWING=x11`): `backend=x11`, mpv `wid` embedding, all
   screens and the Add Video dialog inspected at 880×620, 1400×900 and
   1680×1000.
 - Journeys exercised through the debug bridge: open Add Video → Escape closes →

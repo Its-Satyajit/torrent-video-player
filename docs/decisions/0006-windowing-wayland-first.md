@@ -35,8 +35,8 @@ Escape hatches, in `src/main.rs::windowing_preference`:
 | Setting | Result |
 |---|---|
 | (unset) | Wayland first, X11 fallback |
-| `TVP_WINDOWING=wayland` / `TVP_FORCE_WAYLAND=1` | Wayland only |
-| `TVP_WINDOWING=x11` / `TVP_FORCE_X11=1` | X11 only (needed for X11-only video embedding, and for window-capture tooling) |
+| `SWARMIO_WINDOWING=wayland` / `SWARMIO_FORCE_WAYLAND=1` | Wayland only |
+| `SWARMIO_WINDOWING=x11` / `SWARMIO_FORCE_X11=1` | X11 only (needed for X11-only video embedding, and for window-capture tooling) |
 
 ## Consequences
 

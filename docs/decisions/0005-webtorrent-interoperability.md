@@ -37,7 +37,7 @@ hash-verified piece exchange with a browser WebTorrent peer in one direction
 ## Controlled prototype result (2026-12-17)
 
 A throwaway prototype lived outside the repository and outside the app's
-dependency graph (`/tmp/tvp_webtorrent_proto`; no `Cargo.toml` or source change
+dependency graph (`/tmp/swarmio_webtorrent_proto`; no `Cargo.toml` or source change
 in this repo). It used `frostwire-rlibtorrent` 0.1.0 with feature `webtorrent`
 against libtorrent `2fdc87690` plus `deps/libdatachannel` `a02b7519` and its
 recursive submodules (plog, libjuice, usrsctp, nlohmann/json, libsrtp).

@@ -1117,7 +1117,7 @@ fn library_backup_and_restore_round_trip() {
         Duration::from_secs(15),
         "backup finished",
     );
-    let backup_file = tmp.path().join("manual.tvpbackup");
+    let backup_file = tmp.path().join("manual.swarmiobackup");
     assert!(backup_file.is_file(), "backup written: {backup_file:?}");
     let notice = coordinator
         .state()
@@ -1162,7 +1162,7 @@ fn library_backup_and_restore_round_trip() {
         .unwrap()
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().to_string())
-        .find(|name| name.starts_with("pre-restore-") && name.ends_with(".tvpbackup"));
+        .find(|name| name.starts_with("pre-restore-") && name.ends_with(".swarmiobackup"));
     assert!(
         safety.is_some(),
         "pre-restore snapshot written next to the file"
@@ -1182,7 +1182,7 @@ fn restoring_a_foreign_file_is_rejected() {
     let download_dir = tmp.path().join("downloads");
     std::fs::create_dir_all(&data_dir).unwrap();
     let mut coordinator = AppCoordinator::new_local_test(data_dir.clone(), download_dir).unwrap();
-    let not_a_backup = tmp.path().join("random.tvpbackup");
+    let not_a_backup = tmp.path().join("random.swarmiobackup");
     std::fs::write(&not_a_backup, b"not a zip at all").unwrap();
 
     coordinator.execute(Command::BackupRestore {
@@ -1204,7 +1204,7 @@ fn restoring_a_foreign_file_is_rejected() {
     assert!(notice.is_error, "{notice:?}");
     assert!(notice.message.contains("Restore failed"), "{notice:?}");
     assert!(
-        !tmp.path().join("pre-restore-1.tvpbackup").exists(),
+        !tmp.path().join("pre-restore-1.swarmiobackup").exists(),
         "a rejected file never triggers a pre-restore snapshot"
     );
 }

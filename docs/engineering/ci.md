@@ -51,15 +51,15 @@ extract `libmpv-2.dll` and generate `mpv.lib` with the runner's VS build tools
 
 ## `visual` — the screenshot gate
 
-Runs when the repository variable `TVP_VISUAL_GATE` is `1` (it is enabled). It
+Runs when the repository variable `SWARMIO_VISUAL_GATE` is `1` (it is enabled). It
 compares the rendered PNGs from `tests/ui_screenshots.rs` against a baseline.
 
 Baselines are **not** committed (`target/ui-screens/baseline/`) because
 anti-aliasing differs between GPU drivers, so the job keeps them in the Actions
 cache:
 
-- cache key `tvp-ui-baseline-<os>-v3` (bump the suffix to force a re-seed);
-- cache miss → seed with `TVP_UPDATE_SCREENSHOTS=1` and let the cache save them;
+- cache key `swarmio-ui-baseline-<os>-v3` (bump the suffix to force a re-seed);
+- cache miss → seed with `SWARMIO_UPDATE_SCREENSHOTS=1` and let the cache save them;
 - cache hit → run the tests normally, so a visual change fails the job with the
   changed share of pixels and the box that moved.
 
@@ -73,7 +73,7 @@ To re-seed after an intentional UI change, delete the cache entry
 printed for local runs:
 
 ```sh
-TVP_UPDATE_SCREENSHOTS=1 cargo test --test ui_screenshots -- --ignored --nocapture
+SWARMIO_UPDATE_SCREENSHOTS=1 cargo test --test ui_screenshots -- --ignored --nocapture
 ```
 
 ## Known issues

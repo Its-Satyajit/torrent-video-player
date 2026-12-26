@@ -696,8 +696,8 @@ class echo:
 /// plugin `.py` files. Run with:
 ///
 /// ```sh
-/// TVP_REAL_PLUGIN_DIR=/path/to/plugins \
-/// TVP_REAL_PLUGIN_QUERY="ubuntu" \
+/// SWARMIO_REAL_PLUGIN_DIR=/path/to/plugins \
+/// SWARMIO_REAL_PLUGIN_QUERY="ubuntu" \
 ///   cargo test --test search_plugins real_community_plugins -- --ignored --nocapture
 /// ```
 ///
@@ -723,9 +723,9 @@ fn multi_threaded_plugin_with_many_workers_runs_under_memory_cap() {
 #[test]
 #[ignore = "needs network and downloaded community plugins"]
 fn real_community_plugins_smoke() {
-    let dir = std::env::var("TVP_REAL_PLUGIN_DIR")
-        .expect("set TVP_REAL_PLUGIN_DIR to a folder of qBittorrent plugin .py files");
-    let query = std::env::var("TVP_REAL_PLUGIN_QUERY").unwrap_or_else(|_| "ubuntu".to_string());
+    let dir = std::env::var("SWARMIO_REAL_PLUGIN_DIR")
+        .expect("set SWARMIO_REAL_PLUGIN_DIR to a folder of qBittorrent plugin .py files");
+    let query = std::env::var("SWARMIO_REAL_PLUGIN_QUERY").unwrap_or_else(|_| "ubuntu".to_string());
     let mut h = Harness::new();
     let mut installed = Vec::new();
     for entry in std::fs::read_dir(&dir).unwrap() {

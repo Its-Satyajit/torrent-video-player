@@ -195,8 +195,8 @@ impl ProviderId {
 
     fn env_key(self) -> Option<&'static str> {
         match self {
-            ProviderId::Tmdb => Some("TVP_TMDB_API_KEY"),
-            ProviderId::Omdb => Some("TVP_OMDB_API_KEY"),
+            ProviderId::Tmdb => Some("SWARMIO_TMDB_API_KEY"),
+            ProviderId::Omdb => Some("SWARMIO_OMDB_API_KEY"),
             ProviderId::Tvmaze | ProviderId::Anilist => None,
         }
     }
@@ -257,11 +257,11 @@ impl Endpoints {
                 .unwrap_or_else(|| default.to_string())
         };
         Self {
-            tmdb_base: read("TVP_TMDB_BASE_URL", DEFAULT_TMDB_BASE),
-            tmdb_image_base: read("TVP_TMDB_IMAGE_BASE", DEFAULT_TMDB_IMAGE_BASE),
-            omdb_base: read("TVP_OMDB_BASE_URL", DEFAULT_OMDB_BASE),
-            tvmaze_base: read("TVP_TVMAZE_BASE_URL", DEFAULT_TVMAZE_BASE),
-            anilist_base: read("TVP_ANILIST_BASE_URL", DEFAULT_ANILIST_BASE),
+            tmdb_base: read("SWARMIO_TMDB_BASE_URL", DEFAULT_TMDB_BASE),
+            tmdb_image_base: read("SWARMIO_TMDB_IMAGE_BASE", DEFAULT_TMDB_IMAGE_BASE),
+            omdb_base: read("SWARMIO_OMDB_BASE_URL", DEFAULT_OMDB_BASE),
+            tvmaze_base: read("SWARMIO_TVMAZE_BASE_URL", DEFAULT_TVMAZE_BASE),
+            anilist_base: read("SWARMIO_ANILIST_BASE_URL", DEFAULT_ANILIST_BASE),
         }
     }
 

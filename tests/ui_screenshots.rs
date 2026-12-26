@@ -9,10 +9,10 @@
 //! ```
 //!
 //! The first run seeds the baseline; later runs compare against it and fail with
-//! the changed-pixel share and the area that moved. `TVP_UPDATE_SCREENSHOTS=1`
+//! the changed-pixel share and the area that moved. `SWARMIO_UPDATE_SCREENSHOTS=1`
 //! accepts the current pixels as the new baseline. Baselines live in
 //! `target/ui-screens/baseline/` because anti-aliasing differs between drivers;
-//! point `TVP_UI_BASELINE_DIR` elsewhere to keep them in version control.
+//! point `SWARMIO_UI_BASELINE_DIR` elsewhere to keep them in version control.
 //!
 //! The comparison itself is covered by `pixel_diff_detects_changes_and_ignores_noise`,
 //! which runs in the normal (non-ignored) suite.
@@ -165,7 +165,7 @@ fn out_dir() -> PathBuf {
 }
 
 fn baseline_dir() -> PathBuf {
-    let dir = std::env::var_os("TVP_UI_BASELINE_DIR")
+    let dir = std::env::var_os("SWARMIO_UI_BASELINE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| out_dir().join("baseline"));
     std::fs::create_dir_all(&dir).unwrap();
@@ -262,7 +262,7 @@ fn diff_image(expected: &image::RgbaImage, actual: &image::RgbaImage) -> image::
 
 fn check_against_baseline(name: &str, image: &image::RgbaImage) {
     let baseline_path = baseline_dir().join(format!("{name}.png"));
-    let update = std::env::var_os("TVP_UPDATE_SCREENSHOTS").is_some_and(|v| v != "0");
+    let update = std::env::var_os("SWARMIO_UPDATE_SCREENSHOTS").is_some_and(|v| v != "0");
     if update || !baseline_path.exists() {
         image.save(&baseline_path).expect("save baseline");
         let verb = if update { "updated" } else { "seeded" };
@@ -275,7 +275,7 @@ fn check_against_baseline(name: &str, image: &image::RgbaImage) {
     assert_eq!(
         (expected.width(), expected.height()),
         (image.width(), image.height()),
-        "{name}: window size changed, re-seed with TVP_UPDATE_SCREENSHOTS=1"
+        "{name}: window size changed, re-seed with SWARMIO_UPDATE_SCREENSHOTS=1"
     );
     let diff = diff_images(&expected, image);
     if diff.ratio() <= MAX_DIFF_RATIO {
@@ -293,7 +293,7 @@ fn check_against_baseline(name: &str, image: &image::RgbaImage) {
     let (x0, y0, x1, y1) = diff.bounds.expect("changed pixels have bounds");
     panic!(
         "{name}: {:.2}% of pixels changed (limit {:.2}%), area x {x0}..{x1} y {y0}..{y1}; \
-         see {} against {} (accept with TVP_UPDATE_SCREENSHOTS=1)",
+         see {} against {} (accept with SWARMIO_UPDATE_SCREENSHOTS=1)",
         diff.ratio() * 100.0,
         MAX_DIFF_RATIO * 100.0,
         diff_path.display(),

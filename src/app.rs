@@ -43,7 +43,7 @@ pub fn classify_dropped_paths(paths: &[PathBuf]) -> DroppedPaths {
 }
 
 actions!(
-    tvp_player,
+    swarmio_player,
     [
         TogglePlay,
         SeekBackward,

@@ -3,8 +3,8 @@
 #
 # Usage:
 #   ./install-linux.sh
-#   TVP_VERSION=v0.1.2 ./install-linux.sh
-#   TVP_INSTALL_DIR="$HOME/.local/bin" ./install-linux.sh
+#   SWARMIO_VERSION=v0.1.2 ./install-linux.sh
+#   SWARMIO_INSTALL_DIR="$HOME/.local/bin" ./install-linux.sh
 #
 # The script downloads the release archive and SHA256SUMS from GitHub Releases,
 # verifies the checksum, and installs a per-user copy without sudo.
@@ -12,7 +12,7 @@ set -euo pipefail
 
 REPO="Its-Satyajit/swarmio"
 API="https://api.github.com/repos/${REPO}/releases/latest"
-BIN_DIR="${TVP_INSTALL_DIR:-$HOME/.local/bin}"
+BIN_DIR="${SWARMIO_INSTALL_DIR:-$HOME/.local/bin}"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
 
 if [ "$(uname -s)" != "Linux" ]; then
@@ -37,7 +37,7 @@ for tool in curl tar sha256sum; do
   fi
 done
 
-TAG="${TVP_VERSION:-}"
+TAG="${SWARMIO_VERSION:-}"
 if [ -z "$TAG" ]; then
   echo "Checking the latest GitHub release..."
   RELEASE_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' -H "User-Agent: swarmio-installer" "$API")"

@@ -1,4 +1,4 @@
-//! Portable `.tvpbackup` archives: library, plugins and everything else that
+//! Portable `.swarmiobackup` archives: library, plugins and everything else that
 //! cannot be re-downloaded.
 //!
 //! A backup is a zip with a JSON manifest, a consistent database snapshot
@@ -22,7 +22,7 @@ pub const BACKUP_FORMAT: u32 = 1;
 pub const BACKUP_APP: &str = "swarmio";
 const LEGACY_BACKUP_APP: &str = "torrent-video-player";
 /// File extension used by the save dialog.
-pub const BACKUP_EXTENSION: &str = "tvpbackup";
+pub const BACKUP_EXTENSION: &str = "swarmiobackup";
 const MANIFEST_ENTRY: &str = "manifest.json";
 const DATABASE_ENTRY: &str = "library.sqlite3";
 const PLUGINS_PREFIX: &str = "plugins/";
@@ -133,7 +133,7 @@ fn engines_dir(data_dir: &Path) -> PathBuf {
     crate::search::SearchPaths::new(data_dir).engines_dir
 }
 
-/// Write a `.tvpbackup` for `data_dir`. A previous file at `target` is
+/// Write a `.swarmiobackup` for `data_dir`. A previous file at `target` is
 /// replaced. Returns the manifest written into the archive.
 pub fn create_backup(
     data_dir: &Path,
@@ -530,7 +530,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
         let db = seed_data_dir(tmp.path());
-        let backup = tmp.path().join("snapshot.tvpbackup");
+        let backup = tmp.path().join("snapshot.swarmiobackup");
         let manifest = create_backup(&data, Path::new("/downloads"), &db, &backup).unwrap();
         assert_eq!(manifest.format, BACKUP_FORMAT);
         assert_eq!(manifest.plugins, vec!["demo".to_string()]);
@@ -608,7 +608,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
         let db = seed_data_dir(tmp.path());
-        let backup = tmp.path().join("snapshot.tvpbackup");
+        let backup = tmp.path().join("snapshot.swarmiobackup");
         create_backup(&data, Path::new("/downloads"), &db, &backup).unwrap();
         drop(db);
 
@@ -634,14 +634,14 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
         let db = seed_data_dir(tmp.path());
-        let backup = tmp.path().join("snapshot.tvpbackup");
+        let backup = tmp.path().join("snapshot.swarmiobackup");
         create_backup(&data, Path::new("/downloads"), &db, &backup).unwrap();
         drop(db);
 
         let before = fs::read(data.join("artwork").join("poster.jpg")).unwrap();
 
         // A zip that is not ours.
-        let foreign = tmp.path().join("foreign.tvpbackup");
+        let foreign = tmp.path().join("foreign.swarmiobackup");
         let mut writer = ZipWriter::new(fs::File::create(&foreign).unwrap());
         writer
             .start_file("hello.txt", SimpleFileOptions::default())
@@ -654,7 +654,7 @@ mod tests {
 
         // A truncated copy of a real backup.
         let bytes = fs::read(&backup).unwrap();
-        let truncated = tmp.path().join("truncated.tvpbackup");
+        let truncated = tmp.path().join("truncated.swarmiobackup");
         fs::write(&truncated, &bytes[..bytes.len() / 2]).unwrap();
         assert!(restore_backup(&truncated, &data).is_err());
 
@@ -686,7 +686,7 @@ mod tests {
     fn suggested_names_sort_by_time() {
         let name = suggested_file_name();
         assert!(name.starts_with("swarmio-"), "{name}");
-        assert!(name.ends_with(".tvpbackup"), "{name}");
+        assert!(name.ends_with(".swarmiobackup"), "{name}");
         assert_eq!(chrono_like_stamp(0), "19700101-0000");
         assert_eq!(chrono_like_stamp(1_700_000_000), "20231114-2213");
         let _ = Cursor::new(Vec::<u8>::new());

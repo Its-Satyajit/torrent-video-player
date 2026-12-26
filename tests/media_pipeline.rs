@@ -829,14 +829,14 @@ fn media_settings_round_trip_through_the_database() {
 }
 
 /// Real VobSub (`.idx` + `.sub`) smoke test. Requires a real VobSub sample:
-/// set `TVP_VOBSUB_SAMPLE_IDX` to a `.idx` file whose sibling `.sub` exists,
+/// set `SWARMIO_VOBSUB_SAMPLE_IDX` to a `.idx` file whose sibling `.sub` exists,
 /// then run `cargo test --test media_pipeline real_vobsub -- --ignored`.
 /// The sample files are never committed (they may be copyrighted).
 #[test]
-#[ignore = "requires TVP_VOBSUB_SAMPLE_IDX pointing at a real VobSub .idx/.sub pair"]
+#[ignore = "requires SWARMIO_VOBSUB_SAMPLE_IDX pointing at a real VobSub .idx/.sub pair"]
 fn real_vobsub_pair_is_detected_fetched_with_companion_and_selected() {
-    let idx_path = std::env::var("TVP_VOBSUB_SAMPLE_IDX")
-        .expect("TVP_VOBSUB_SAMPLE_IDX must point to a VobSub .idx file");
+    let idx_path = std::env::var("SWARMIO_VOBSUB_SAMPLE_IDX")
+        .expect("SWARMIO_VOBSUB_SAMPLE_IDX must point to a VobSub .idx file");
     let idx_path = std::path::PathBuf::from(idx_path);
     let sub_path = idx_path.with_extension("sub");
     let idx_bytes = std::fs::read(&idx_path).expect("read VobSub sample .idx");

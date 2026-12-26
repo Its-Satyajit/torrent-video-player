@@ -22,7 +22,7 @@ and the debug bridge in [`DEBUG_BRIDGE.md`](../DEBUG_BRIDGE.md) and
   category/poster corrections surviving restart and torrent removal; settings
   round trip. Plus an ignored real-VobSub smoke test
   (`real_vobsub_pair_is_detected_fetched_with_companion_and_selected`): given
-  `TVP_VOBSUB_SAMPLE_IDX` pointing at a real `.idx` with sibling `.sub`, it
+  `SWARMIO_VOBSUB_SAMPLE_IDX` pointing at a real `.idx` with sibling `.sub`, it
   verifies the pair folds into one asset, both files are fetched byte-exact to
   `<data_dir>/subtitles/` with matching base names, and mpv selects the
   external VobSub track. Verified against the FFmpeg sample
@@ -108,14 +108,14 @@ cargo test --test search_handoff  # search result -> torrent engine -> playback
 cargo test --test media_pipeline   # video-only Discover, classification, subtitles, artwork
 cargo test --test external_metadata # optional external metadata flow against a mock TMDB server
 cargo test --test providers          # TVmaze, AniList, availability, caching/quota, redaction (mock servers)
-TVP_VOBSUB_SAMPLE_IDX=/path/to/sample.idx cargo test --test media_pipeline real_vobsub -- --ignored
+SWARMIO_VOBSUB_SAMPLE_IDX=/path/to/sample.idx cargo test --test media_pipeline real_vobsub -- --ignored
 cargo test --test ui_screenshots -- --ignored --nocapture  # render real UI pixels to target/ui-screens/
 ```
 
 Community plugin smoke test (needs network and downloaded plugin `.py` files):
 
 ```sh
-TVP_REAL_PLUGIN_DIR=/path/to/plugins TVP_REAL_PLUGIN_QUERY=ubuntu \
+SWARMIO_REAL_PLUGIN_DIR=/path/to/plugins SWARMIO_REAL_PLUGIN_QUERY=ubuntu \
   cargo test --test search_plugins real_community_plugins -- --ignored --nocapture
 ```
 
@@ -133,8 +133,8 @@ player shots need `ffmpeg`.
 
 Each shot is compared with a stored baseline, so a visual change fails the run
 with the changed share of pixels and the box that moved, plus a magenta mask in
-`target/ui-screens/diff/`. The first run seeds the baseline; `TVP_UPDATE_SCREENSHOTS=1`
-accepts new pixels, and `TVP_UI_BASELINE_DIR=<dir>` keeps baselines somewhere
+`target/ui-screens/diff/`. The first run seeds the baseline; `SWARMIO_UPDATE_SCREENSHOTS=1`
+accepts new pixels, and `SWARMIO_UI_BASELINE_DIR=<dir>` keeps baselines somewhere
 that survives `cargo clean` (or in version control). Up to 0.2% of pixels may
 differ, ignoring per-channel steps of 8/255, because anti-aliasing is not stable
 across machines. A pure accent-colour change trips it at ~0.7%.
@@ -253,7 +253,7 @@ The full add-magnet → select → play-before-complete → seek/buffer → clos
 restart UI journey was verified live on X11 on 2026-12-17 using the GPUI debug
 bridge (`docs/DEBUG_BRIDGE.md`) in the debug build against a local tracker and
 throttled seeded torrent (120,000 B/s, 45 s H.264/AAC fixture). Evidence in
-an internal note and `/tmp/tvp_journey3/`: clipboard-pasted
+an internal note and `/tmp/swarmio_journey3/`: clipboard-pasted
 magnet resolved metadata; selection and throttled download started; playback
 began with 205,592 / 2,925,336 bytes downloaded and animated composited frames
 (frame diff 9.40, 98.9% non-black); seeking +20 s into a missing region showed
@@ -269,7 +269,7 @@ on 2026-12-17 (X11, 1100x760 window) also covered UI tree/state/logs/errors, ID
 and coordinate clicks, typing, keyboard toggle, redacted input values,
 1100x760 PNG screenshot capture and a `Ctrl+Shift+D` overlay screenshot; the
 release binary contained no bridge strings and created no debug socket even
-with `TVP_DEBUG_SOCKET` set.
+with `SWARMIO_DEBUG_SOCKET` set.
 
 Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
 
@@ -283,14 +283,14 @@ Release verification performed 2026-12-17 (packaged binary, isolated HOME/XDG):
   "mpv"`), window resize updated the embedded surface (1100x760 → 900x650),
   and `f`/Escape toggled fullscreen (1920x1080) and restored the window while
   playback continued.
-- Native Wayland (`TVP_FORCE_WAYLAND=1`, KDE Plasma Wayland) now plays video
+- Native Wayland (`SWARMIO_FORCE_WAYLAND=1`, KDE Plasma Wayland) now plays video
   through libmpv's software render API into GPUI images: a local MP4 opened
   with no backend error, animated test-pattern frames painted inside the GPUI
   window with no X11 child surface, and player controls auto-hid after 3 s of
   playback. Pointer motion inside the app window revealed the hidden controls
   and they hid again after 4 s stationary. Playing an H.264/AAC fixture produced
   an active PipeWire sink input (`application.name = mpv`, non-corked, unmuted,
-  100% volume, `media.name = "tvp_wl_audio.mp4 - mpv"`). X11/XWayland remains
+  100% volume, `media.name = "swarmio_wl_audio.mp4 - mpv"`). X11/XWayland remains
   preferred when `DISPLAY` is set.
 - A/V lip-sync measured with a 60 s fixture embedding a per-frame barcode,
   white border flashes and 2 kHz beeps every second (screenshots decoded the

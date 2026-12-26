@@ -33,7 +33,7 @@ explanation instead of being silently accepted.
    are installed as `<data_dir>/search/nova3/engines/<engine>.py` — the
    layout Nova discovers (`engines/*.py`, file stem = module name = class
    name).
-2. **Python detection**: `TVP_PYTHON`, then `python3`, `python3.14`,
+2. **Python detection**: `SWARMIO_PYTHON`, then `python3`, `python3.14`,
    `python3.13`. Anything older than 3.13 fails with an actionable message.
 3. **Discovery / capabilities**: `python3 -I -B nova2.py --capabilities --names`
    and `--capabilities` give the importable engines and their `name`, `url`

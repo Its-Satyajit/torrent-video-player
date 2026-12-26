@@ -14,15 +14,15 @@
     inside the window, which also allows state overlays on the video. The
     software path is CPU-bound and capped at 960 px on the longest side.
   - X11/XWayland: native mpv `wid` embedding into a dedicated child window.
-  - `TVP_WINDOWING=wayland|x11` forces a backend (aliases: `TVP_FORCE_WAYLAND=1`,
-    `TVP_FORCE_X11=1`); `TVP_VIDEO_EXTENSIONS` overrides the video extension
-    list; the `TVP_TMDB_*` / `TVP_OMDB_*` / `TVP_TVMAZE_*` / `TVP_ANILIST_*`
+  - `SWARMIO_WINDOWING=wayland|x11` forces a backend (aliases: `SWARMIO_FORCE_WAYLAND=1`,
+    `SWARMIO_FORCE_X11=1`); `SWARMIO_VIDEO_EXTENSIONS` overrides the video extension
+    list; the `SWARMIO_TMDB_*` / `SWARMIO_OMDB_*` / `SWARMIO_TVMAZE_*` / `SWARMIO_ANILIST_*`
     variables configure the optional metadata providers (off unless enabled in
     Settings). Every variable, with defaults and consumers, is listed in the
     [configuration reference](../engineering/configuration.md); provider
     behaviour is in [`docs/INTEGRATIONS.md`](../product/features/integrations.md)
 - Python **3.13+** (CPython) for qBittorrent search plugins. Upstream Nova 3
-  declares `requires-python = ">=3.13"`; the app checks `TVP_PYTHON` first,
+  declares `requires-python = ">=3.13"`; the app checks `SWARMIO_PYTHON` first,
   then `python3`, `python3.14`, `python3.13` (see the
   [configuration reference](../engineering/configuration.md)). Without a suitable Python the rest of
   the app works and the Search screen explains what to install.
@@ -46,7 +46,7 @@ Windows 10/11 x86_64 is a supported release target alongside Linux.
   `build.rs` links `target/mpv/mpv.lib` (or `MPV_LIBS`) and copies
   `libmpv-2.dll` next to the built exe so `cargo run` and `cargo test` work.
 - Python **3.13+** (CPython) for qBittorrent search plugins. The app checks
-  `TVP_PYTHON`, then `python`, `python3`, `python3.14`, `python3.13` and the
+  `SWARMIO_PYTHON`, then `python`, `python3`, `python3.14`, `python3.13` and the
   `py` launcher (resolved to an absolute path); without one the rest of the
   app works and the Search screen explains what to install.
 - `ffmpeg` is only needed to generate media fixtures for tests.
@@ -73,7 +73,7 @@ For UI work, the dev profile is also usable for frame-time checks (app code
 `opt-level = 1`, dependencies `opt-level = 2`):
 
 ```sh
-TVP_DEBUG_BRIDGE=0 cargo run
+SWARMIO_DEBUG_BRIDGE=0 cargo run
 ```
 
 Open a local file directly:
@@ -98,15 +98,15 @@ Debug builds (`cargo build` / `cargo run`, where `debug_assertions` is on)
 use optimized dependencies and lightly optimized app code (`Cargo.toml` dev
 profile) so `cargo run` is fast enough to judge the UI. For an honest
 interactive performance profile without the forced accessibility tree, run
-`TVP_DEBUG_BRIDGE=0 cargo run`. Debug builds also expose a local JSON Lines
+`SWARMIO_DEBUG_BRIDGE=0 cargo run`. Debug builds also expose a local JSON Lines
 debug bridge over a user-only Unix socket
 (`$XDG_RUNTIME_DIR/swarmio/debug.sock`, or
 `<data dir>/debug/debug.sock`), force GPUI's accessibility tree, and add a
 `Ctrl+Shift+D` component-bounds overlay. An AI agent or developer can query
 `get_ui_tree`, `get_ui_state`, `get_logs`, `get_errors`, `get_screenshot`, then
 drive `click`, `type_text` and `press_key` by stable component IDs and verify
-the result with a follow-up snapshot. Set `TVP_DEBUG_BRIDGE=0` to disable it or
-`TVP_DEBUG_SOCKET` to override the path. Release builds compile the bridge out
+the result with a follow-up snapshot. Set `SWARMIO_DEBUG_BRIDGE=0` to disable it or
+`SWARMIO_DEBUG_SOCKET` to override the path. Release builds compile the bridge out
 and never create a socket. See [`docs/DEBUG_BRIDGE.md`](../DEBUG_BRIDGE.md)
 for the protocol, command list, UI ID registry, architecture, limitations and
 test coverage.

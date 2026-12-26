@@ -5,20 +5,20 @@ Frame-time instrumentation lives in `src/perf.rs` and is off by default.
 ## Live frame log
 
 ```sh
-TVP_FRAME_LOG=1 cargo run --release                    # app-side timings only
-TVP_FRAME_LOG=1 cargo run --release --features frame-profiler   # + GPUI histograms
-TVP_FRAME_LOG=1 cargo run --features frame-profiler    # optimized dev build
-TVP_FRAME_LOG=1 TVP_DEBUG_BRIDGE=0 cargo run           # honest interactive dev profile
+SWARMIO_FRAME_LOG=1 cargo run --release                    # app-side timings only
+SWARMIO_FRAME_LOG=1 cargo run --release --features frame-profiler   # + GPUI histograms
+SWARMIO_FRAME_LOG=1 cargo run --features frame-profiler    # optimized dev build
+SWARMIO_FRAME_LOG=1 SWARMIO_DEBUG_BRIDGE=0 cargo run           # honest interactive dev profile
 ```
 
 The dev/test profiles build app code with `opt-level = 1` and dependencies
 with `opt-level = 2` (`Cargo.toml`), so `cargo run` is usable for judging
 interactive frame times and playback without a release build. The debug bridge
 still forces the accessibility tree in debug builds; use
-`TVP_DEBUG_BRIDGE=0` when measuring interactive frames (or `--release` for the
+`SWARMIO_DEBUG_BRIDGE=0` when measuring interactive frames (or `--release` for the
 final numbers).
 
-With `TVP_FRAME_LOG=1` every 5 s one `[perf]` line is printed to stderr and
+With `SWARMIO_FRAME_LOG=1` every 5 s one `[perf]` line is printed to stderr and
 written to `app.log`. Fields:
 
 - `frames/s`, `interval_ms` p50/p95/max — `AppView::render` calls and the gap
@@ -48,7 +48,7 @@ histograms for the same 5 s window (and cumulative counters):
   `AppView:<phase>`; a phase that spikes without a matching view entry is
   element-level work inside GPUI (layout, text shaping, deferred draws).
 
-`TVP_DEBUG_BRIDGE=0` turns off the debug bridge and its forced accessibility
+`SWARMIO_DEBUG_BRIDGE=0` turns off the debug bridge and its forced accessibility
 tree, which adds ~0.5–0.9 ms to draw time in debug builds.
 
 ## Deterministic probe
@@ -76,5 +76,5 @@ torrents is virtualized: static downloads measured 2.71 / 3.20 ms p95 in dev
 and 2.80 / 3.02 ms in release (previously 103.88 / 106.09 ms). The first build
 after switching dependency opt-level took ~9 minutes on this machine; later
 app-only rebuilds are incremental (debug_ui test binary ~7 s, release app
-~95 s). Run live playback checks with `TVP_FRAME_LOG=1 TVP_DEBUG_BRIDGE=0
+~95 s). Run live playback checks with `SWARMIO_FRAME_LOG=1 SWARMIO_DEBUG_BRIDGE=0
 cargo run` and `--features frame-profiler` for final numbers.

@@ -40,7 +40,7 @@ pub struct AppPaths {
     pub default_download_dir: PathBuf,
 }
 
-/// Write a `.tvpbackup` archive. The save dialog may hand back a path without
+/// Write a `.swarmiobackup` archive. The save dialog may hand back a path without
 /// our extension, so the extension is added when missing.
 fn create_library_backup_at(
     data_dir: &Path,
@@ -70,7 +70,7 @@ fn create_library_backup_at(
     Ok(manifest)
 }
 
-/// Restore a `.tvpbackup` over `data_dir`. Writes a `pre-restore-*.tvpbackup`
+/// Restore a `.swarmiobackup` over `data_dir`. Writes a `pre-restore-*.swarmiobackup`
 /// next to `source` first; the running process keeps its old database until
 /// the app restarts.
 fn restore_library_backup_at(
@@ -901,7 +901,7 @@ impl AppCoordinator {
             .ok_or_else(|| "the library database is not available".to_string())
     }
 
-    /// Write a `.tvpbackup` of the library database, plugins, posters and
+    /// Write a `.swarmiobackup` of the library database, plugins, posters and
     /// torrent resume state into `target`, on the UI thread.
     pub fn create_library_backup(
         &mut self,
@@ -916,8 +916,8 @@ impl AppCoordinator {
         )
     }
 
-    /// Restore a `.tvpbackup` over the current data directory, on the UI
-    /// thread. Writes a `pre-restore-*.tvpbackup` next to `source` first; the
+    /// Restore a `.swarmiobackup` over the current data directory, on the UI
+    /// thread. Writes a `pre-restore-*.swarmiobackup` next to `source` first; the
     /// running process keeps its old database until the app restarts.
     pub fn restore_library_backup(
         &mut self,
@@ -4799,7 +4799,7 @@ mod backup_busy_tests {
     #[test]
     fn dispatch_sets_the_matching_backup_flag() {
         let (mut coord, tmp) = coordinator();
-        let path = tmp.path().join("b.tvpbackup");
+        let path = tmp.path().join("b.swarmiobackup");
         coord.execute(Command::BackupCreate {
             path: path.to_string_lossy().to_string(),
         });
@@ -5152,7 +5152,7 @@ mod worker_panic_tests {
         let (mut coord, tmp) = coordinator();
         coord.state.backup_creating = true;
         coord.state.backup_restoring = true;
-        coord.spawn_library_backup_inner(tmp.path().join("b.tvpbackup"), true);
+        coord.spawn_library_backup_inner(tmp.path().join("b.swarmiobackup"), true);
         wait_for(
             || {
                 coord.process_events();
@@ -5171,7 +5171,7 @@ mod worker_panic_tests {
         );
 
         coord.state.backup_creating = true;
-        coord.spawn_library_restore_inner(tmp.path().join("b.tvpbackup"), true);
+        coord.spawn_library_restore_inner(tmp.path().join("b.swarmiobackup"), true);
         wait_for(
             || {
                 coord.process_events();

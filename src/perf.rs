@@ -1,4 +1,4 @@
-//! Opt-in frame-time probe (`TVP_FRAME_LOG=1`).
+//! Opt-in frame-time probe (`SWARMIO_FRAME_LOG=1`).
 //!
 //! Collects render build time, time between renders, software video frame
 //! time, tick rate and notify rate, and prints a rolling summary every 5 s to
@@ -215,7 +215,7 @@ fn state() -> Option<&'static Mutex<Samples>> {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     static STATE: OnceLock<Mutex<Samples>> = OnceLock::new();
     let enabled = *ENABLED.get_or_init(|| {
-        std::env::var("TVP_FRAME_LOG")
+        std::env::var("SWARMIO_FRAME_LOG")
             .map(|v| !matches!(v.as_str(), "" | "0" | "false" | "off"))
             .unwrap_or(false)
     });

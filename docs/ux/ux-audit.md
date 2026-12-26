@@ -71,7 +71,7 @@ Medium.
   and "+" alone does not say "Add Video".
 - Recommendation: keep a compact labelled nav rail/menu, add a visible cue
   for Add Video on narrow widths.
-- Example: "The window opened narrow; I saw 'TVP' and five symbols and did not
+- Example: "The window opened narrow; I saw 'Swarmio' and five symbols and did not
   know this was a video app with a Library."
 
 **F4 — The notification banner covers page content** — Severity: High.
@@ -112,7 +112,7 @@ High.
 - Location: Discover red alert, Plugins runtime error block;
   `nova.rs:142–175`.
 - Problem: failure text is `no Python 3.13+ interpreter found; install
-  python3.13 or newer, or set TVP_PYTHON`, with no install command, no link,
+  python3.13 or newer, or set SWARMIO_PYTHON`, with no install command, no link,
   and no way to re-check without restarting. **[code-verified]**
 - User impact: the user cannot act on the message; Discover looks broken.
 - Recommendation: friendly explanation, copyable install hint, link, and a

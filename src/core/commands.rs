@@ -179,11 +179,11 @@ pub enum Command {
     /// Reveal the next page of search results in the Discover grid.
     SearchShowMoreResults,
     SearchCloseDetails,
-    /// Write a `.tvpbackup` of the library, plugins and torrent state.
+    /// Write a `.swarmiobackup` of the library, plugins and torrent state.
     BackupCreate {
         path: String,
     },
-    /// Restore a `.tvpbackup`; the app must restart to load it.
+    /// Restore a `.swarmiobackup`; the app must restart to load it.
     BackupRestore {
         path: String,
     },

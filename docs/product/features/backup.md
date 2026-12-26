@@ -6,7 +6,7 @@ large and can be fetched again.
 
 ## What goes into a backup
 
-`.tvpbackup` is a zip archive with a JSON manifest:
+`.swarmiobackup` is a zip archive with a JSON manifest:
 
 | Entry | Contents |
 |---|---|
@@ -26,10 +26,10 @@ directory.
 ## Backing up
 
 **Settings → Data → Back up library…** opens the platform save dialog with a
-timestamped file name (`swarmio-YYYYMMDD-HHMM.tvpbackup`). The
+timestamped file name (`swarmio-YYYYMMDD-HHMM.swarmiobackup`). The
 snapshot is taken from a running app without stopping playback, and the
 notification reports how many torrents, media items and plugins were saved.
-A missing `.tvpbackup` extension is added automatically.
+A missing `.swarmiobackup` extension is added automatically.
 
 Backups are ordinary zip files: copy them to another disk or a cloud drive.
 
@@ -39,7 +39,7 @@ Backups are ordinary zip files: copy them to another disk or a cloud drive.
 
 1. validates the manifest — wrong app, unknown format or a library schema
    newer than this build is rejected **before** anything is touched;
-2. writes `pre-restore-<timestamp>.tvpbackup` next to the chosen file, so a
+2. writes `pre-restore-<timestamp>.swarmiobackup` next to the chosen file, so a
    restore can itself be undone;
 3. extracts into `.restore-staging/` inside the data directory;
 4. replaces the database (and removes the stale WAL/SHM), the plugin sources,
@@ -51,7 +51,7 @@ exactly as they were backed up (including disabled plugins), and library
 entries added after the backup are gone. The pre-restore snapshot from step 2
 is the undo.
 
-Plugins are executable Python, so treat a `.tvpbackup` like a programme you
+Plugins are executable Python, so treat a `.swarmiobackup` like a programme you
 were given: only restore files from a source you trust. Restored plugins load
 on the next search or capability check, not during the restore itself.
 

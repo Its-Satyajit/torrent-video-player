@@ -80,7 +80,7 @@ impl TorrentSession {
     ) -> Result<Self> {
         let runtime = Builder::new_multi_thread()
             .worker_threads(2)
-            .thread_name("tvp-torrent")
+            .thread_name("swarmio-torrent")
             .enable_all()
             .build()
             .map_err(|e| AppError::Torrent(format!("failed to create tokio runtime: {e}")))?;
@@ -191,7 +191,7 @@ impl TorrentSession {
         // Fail early with an actionable error when the destination is not
         // writable, without creating any torrent files yet.
         let probe = download_dir.join(format!(
-            ".tvp-write-check-{}-{}",
+            ".swarmio-write-check-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

@@ -43,8 +43,8 @@ providers are skipped without network calls.
 - Endpoints: `/search/movie`, `/search/tv`, `/tv/{id}/season/{n}`,
   `/movie/{id}/watch/providers`, `/tv/{id}/watch/providers`; images from the
   configured TMDB image base.
-- Key: Settings (`providers.json`, mode `0600`) or `TVP_TMDB_API_KEY`.
-- Endpoint overrides: `TVP_TMDB_BASE_URL`, `TVP_TMDB_IMAGE_BASE`.
+- Key: Settings (`providers.json`, mode `0600`) or `SWARMIO_TMDB_API_KEY`.
+- Endpoint overrides: `SWARMIO_TMDB_BASE_URL`, `SWARMIO_TMDB_IMAGE_BASE`.
 - Capabilities: metadata, artwork, availability.
 - Cache keys: `v1:tmdb:search:{movie|tv}:{normalized_title}:y{year|-}`,
   `v1:tmdb:season:{id}:{season}`, `v1:tmdb:watch:{movie|tv}:{id}`.
@@ -55,7 +55,7 @@ providers are skipped without network calls.
 ### OMDb (`ProviderId::Omdb`, keyed, fallback)
 
 - Endpoints: `s=` search plus one `i=` detail call.
-- Key: Settings or `TVP_OMDB_API_KEY`; override `TVP_OMDB_BASE_URL`.
+- Key: Settings or `SWARMIO_OMDB_API_KEY`; override `SWARMIO_OMDB_BASE_URL`.
 - Local daily budget: 1,000 requests/day (free-plan limit), counted before
   every HTTP attempt including retries and persisted per UTC day.
 - No automatic retry (`max_retries = 0`) to protect the small quota.
@@ -69,7 +69,7 @@ providers are skipped without network calls.
 
 - Official API: <https://www.tvmaze.com/api> — free public API, no key.
 - Endpoints: `/search/shows`, `/shows/{id}/episodes` (both overridable with
-  `TVP_TVMAZE_BASE_URL`).
+  `SWARMIO_TVMAZE_BASE_URL`).
 - Opt-in: disabled by default; enabled in Settings, persisted as a non-secret
   flag in `providers.json`.
 - Throttle: 600 ms between requests (stays below the documented 20 calls /
@@ -87,7 +87,7 @@ providers are skipped without network calls.
 
 - Official API docs: <https://docs.anilist.co/> (GraphQL at
   `https://graphql.anilist.co`, POST JSON; overridable with
-  `TVP_ANILIST_BASE_URL`).
+  `SWARMIO_ANILIST_BASE_URL`).
 - Used only for the **Anime** category.
 - Opt-in: disabled by default; persisted as a non-secret flag in
   `providers.json`.
@@ -136,7 +136,7 @@ providers are skipped without network calls.
 - Error messages never include API keys or request URLs; timeouts and network
   errors strip URLs (`reqwest::Error::without_url`).
 - Keys live in `<data_dir>/providers.json` (0600, atomic temp+rename) and are
-  excluded from settings, debug snapshots, logs and `.tvpbackup` backups.
+  excluded from settings, debug snapshots, logs and `.swarmiobackup` backups.
   Removing a key clears that provider's cache and resets failure state.
 - Old `providers.json` files without the keyless `enabled` map load unchanged:
   keyed providers stay configured, keyless providers default to disabled.
@@ -225,7 +225,7 @@ outside the codebase:
 1. **TMDB API**: terms of use, required attribution notice ("This product uses
    the TMDB API but is not endorsed or certified by TMDB"), commercial-use
    approval if applicable, and image/logo usage rules. Configurable via
-   `TVP_TMDB_BASE_URL` / `TVP_TMDB_IMAGE_BASE`.
+   `SWARMIO_TMDB_BASE_URL` / `SWARMIO_TMDB_IMAGE_BASE`.
 2. **JustWatch via TMDB Watch Providers**: required JustWatch attribution and
    linking back to the TMDB-provided watch page; confirm display rules for
    offers/logos and regional data. Availability is link-only and never playable
@@ -319,6 +319,6 @@ until each capability has a working backend and explicit user consent.
 
 | Variable | Purpose |
 |---|---|
-| `TVP_TMDB_API_KEY`, `TVP_OMDB_API_KEY` | Environment fallback keys (status shows "Configured from environment") |
-| `TVP_TMDB_BASE_URL`, `TVP_TMDB_IMAGE_BASE` | TMDB API and image base overrides (tests/self-hosted proxy) |
-| `TVP_OMDB_BASE_URL`, `TVP_TVMAZE_BASE_URL`, `TVP_ANILIST_BASE_URL` | Provider endpoint overrides |
+| `SWARMIO_TMDB_API_KEY`, `SWARMIO_OMDB_API_KEY` | Environment fallback keys (status shows "Configured from environment") |
+| `SWARMIO_TMDB_BASE_URL`, `SWARMIO_TMDB_IMAGE_BASE` | TMDB API and image base overrides (tests/self-hosted proxy) |
+| `SWARMIO_OMDB_BASE_URL`, `SWARMIO_TVMAZE_BASE_URL`, `SWARMIO_ANILIST_BASE_URL` | Provider endpoint overrides |

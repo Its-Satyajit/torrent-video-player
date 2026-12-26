@@ -2211,7 +2211,7 @@ impl AppView {
             let backup_creating = self.coordinator.state().backup_creating;
             let backup_restoring = self.coordinator.state().backup_restoring;
             let label = "Back up library and plugins";
-            let desc = "Saves library metadata, playback history, plugins, posters and torrent state to one .tvpbackup file. Downloaded videos are not included — they can be downloaded again.";
+            let desc = "Saves library metadata, playback history, plugins, posters and torrent state to one .swarmiobackup file. Downloaded videos are not included — they can be downloaded again.";
             if data_section_match || matches_query(&query, &[label, desc, "backup", "export"]) {
                 data_rows.push(setting_row(
                     label,
@@ -2300,7 +2300,7 @@ impl AppView {
                                     directories: false,
                                     multiple: false,
                                     prompt: Some(gpui::SharedString::from(
-                                        "Open a .tvpbackup file",
+                                        "Open a .swarmiobackup file",
                                     )),
                                 });
                                 cx.spawn(async move |view, cx| match receiver.await {

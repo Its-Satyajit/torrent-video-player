@@ -1028,14 +1028,14 @@ pub const STATIC_COMPONENTS: &[ComponentSpec] = &[
         id: "settings.backup.create",
         component_type: "button",
         screen: "settings",
-        description: "Back up library and plugins to a .tvpbackup file",
+        description: "Back up library and plugins to a .swarmiobackup file",
         shortcut: None,
     },
     ComponentSpec {
         id: "settings.backup.restore",
         component_type: "button",
         screen: "settings",
-        description: "Restore the library and plugins from a .tvpbackup file",
+        description: "Restore the library and plugins from a .swarmiobackup file",
         shortcut: None,
     },
     ComponentSpec {

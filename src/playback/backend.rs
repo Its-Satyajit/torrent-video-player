@@ -120,7 +120,7 @@ impl Mpv {
             let thread_waker = event_waker.clone();
             let ctx_addr = ctx as usize;
             let event_thread = std::thread::Builder::new()
-                .name("tvp-mpv-events".into())
+                .name("swarmio-mpv-events".into())
                 .spawn(move || {
                     let ctx = ctx_addr as *mut sys::mpv_handle;
                     // Queue one player event and wake the foreground task.

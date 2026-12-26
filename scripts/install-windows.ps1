@@ -49,7 +49,7 @@ $versionNumber = $tag.TrimStart("v")
 
 $asset = "swarmio-$versionNumber-windows-$arch.zip"
 $baseUrl = "https://github.com/$Repo/releases/download/$tag"
-$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("tvp-install-" + [guid]::NewGuid().ToString("N"))
+$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("swarmio-install-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 
 try {

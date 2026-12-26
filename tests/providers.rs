@@ -2,7 +2,7 @@
 //! cache, fallback order, secret redaction and coordinator wiring.
 //!
 //! One local mock HTTP server stands in for both TMDB and OMDb so the tests
-//! never touch the network. No `TVP_*` environment variables are set here
+//! never touch the network. No `SWARMIO_*` environment variables are set here
 //! (the env fallback is covered by `tests/external_metadata.rs`).
 
 use std::io::{Read, Write};
@@ -833,7 +833,7 @@ fn coordinator_manages_provider_keys_and_excludes_them_from_backups() {
     );
 
     // Backups never include provider keys.
-    let backup_path = tmp.path().join("with-keys.tvpbackup");
+    let backup_path = tmp.path().join("with-keys.swarmiobackup");
     coordinator.execute(Command::BackupCreate {
         path: backup_path.to_string_lossy().to_string(),
     });

@@ -10,7 +10,7 @@ as untested until someone builds and launches it there.
 | Dependency | Purpose | Notes |
 |---|---|---|
 | `libmpv.so.2` (mpv) | Media decoding, playback, audio, video rendering | Linked at runtime via `libmpv-sys`; installed system-wide, not bundled. Native Wayland needs libmpv's software render API (`MPV_RENDER_API_TYPE_SW`; tested with mpv 0.42). |
-| Native Wayland or X11/XWayland display | GPUI window + video output | Native Wayland is preferred when `WAYLAND_DISPLAY` is set: libmpv renders software frames into GPUI images (CPU-bound, capped at 960 px longest side). X11/XWayland falls back to mpv `wid` embedding. Force one with `TVP_WINDOWING=wayland|x11` (ADR 0006). |
+| Native Wayland or X11/XWayland display | GPUI window + video output | Native Wayland is preferred when `WAYLAND_DISPLAY` is set: libmpv renders software frames into GPUI images (CPU-bound, capped at 960 px longest side). X11/XWayland falls back to mpv `wid` embedding. Force one with `SWARMIO_WINDOWING=wayland|x11` (ADR 0006). |
 | Audio server (PipeWire/PulseAudio/ALSA) | Audio output | Provided through mpv. |
 | glibc / GPU drivers | OpenGL/Vulkan for GPUI | Provided by the distribution. |
 
@@ -156,9 +156,9 @@ user data under the app data directory is untouched.
 Manual Linux install:
 
 ```sh
-tar -xzf dist/swarmio-*-linux-*.tar.gz -C /tmp/tvp
-install -Dm755 /tmp/tvp/bin/swarmio ~/.local/bin/swarmio
-install -Dm644 /tmp/tvp/share/applications/swarmio.desktop \
+tar -xzf dist/swarmio-*-linux-*.tar.gz -C /tmp/swarmio
+install -Dm755 /tmp/swarmio/bin/swarmio ~/.local/bin/swarmio
+install -Dm644 /tmp/swarmio/share/applications/swarmio.desktop \
   ~/.local/share/applications/swarmio.desktop
 ```
 
